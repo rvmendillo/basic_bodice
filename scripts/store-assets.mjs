@@ -86,13 +86,13 @@ function frameHTML(img, W, H, head, sub, landscape) {
   <div class="dev"><img src="data:image/png;base64,${img.toString('base64')}"></div></body></html>`;
 }
 
-async function frame(raw, file, W, H, head, sub, landscape = false) {
+async function frame(raw, file, W, H, head, sub, landscape = false, type = 'png') {
   const { readFileSync } = await import('node:fs');
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   const p = await ctx.newPage();
   await p.setContent(frameHTML(readFileSync(raw), W, H, head, sub, landscape));
   await p.waitForLoadState('load');
-  await p.screenshot({ path: file, type: 'png', omitBackground: false });
+  await p.screenshot({ path: file, type, ...(type === 'jpeg' ? { quality: 85 } : {}), omitBackground: false });
   await ctx.close();
 }
 
@@ -126,6 +126,29 @@ if (!VIDEO_ONLY) {
   await ctx.close();
 }
 
+// ---------- Messenger: 9:16 and 16:9 JPEG frames, small enough to send in chat ----------
+if (!VIDEO_ONLY) {
+  const mdir = `${out}messenger/`;
+  mkdirSync(mdir, { recursive: true });
+  const { ctx, p } = await appPage(360, 640, 3);
+  for (const [name, head, sub, prep] of SHOTS) {
+    await prep(p);
+    await p.waitForTimeout(400);
+    await shot(p, `${tmp}m-${name}.png`);
+    await frame(`${tmp}m-${name}.png`, `${mdir}${name}.jpg`, 1080, 1920, head, sub, false, 'jpeg');
+    await p.click('#seg-seam button[data-v="0"]').catch(() => {});
+  }
+  await ctx.close();
+  const l = await appPage(640, 360, 3);
+  await l.p.click('#seg-seam button[data-v="0.625"]');
+  await tab(l.p, 'view-pattern');
+  await l.p.evaluate(() => window.scrollTo(0, 300));
+  await l.p.waitForTimeout(400);
+  await shot(l.p, `${tmp}m-land.png`);
+  await frame(`${tmp}m-land.png`, `${mdir}10-landscape.jpg`, 1920, 1080, 'Turn it sideways', 'More room for the pattern in landscape.', true, 'jpeg');
+  await l.ctx.close();
+}
+
 // ---------- video ----------
 const vdir = `${out}video/`;
 mkdirSync(vdir, { recursive: true });
@@ -149,13 +172,12 @@ if (PIPER && PIPER_VOICE) {
     voice.push({ file, dur });
   }
 }
-const timeline = [];
-let tRec;
-{
-  const VW = 443, VH = 960;
-  tRec = Date.now();
-  const { ctx, p } = await appPage(VW, VH, 2, false, { dir: tmp, size: { width: VW * 2, height: VH * 2 } });
-  const t0 = Date.now();
+// One narrated take at a css viewport; the video is recorded at VW*scale x VH*scale, edge to edge.
+async function record(name, VW, VH, scale) {
+  const timeline = [];
+  const tRec = Date.now();
+  const land = VW > VH;
+  const { ctx, p } = await appPage(VW, VH, scale, false, { dir: tmp, size: { width: VW * scale, height: VH * scale } });
   // Caption bar and full-screen cards, built with the DOM (the app's CSP allows no inline style text).
   const hideCard = () => p.evaluate(() => document.getElementById('ad-card')?.remove());
   const showCard = async (title, sub) => {
@@ -174,7 +196,7 @@ let tRec;
     let d = document.getElementById('ad-cap');
     if (!d) {
       d = document.createElement('div'); d.id = 'ad-cap';
-      Object.assign(d.style, { position: 'fixed', left: '16px', right: '16px', bottom: '96px', zIndex: '98', padding: '14px 18px', borderRadius: '16px',
+      Object.assign(d.style, { position: 'fixed', left: land ? '25%' : '16px', right: land ? '25%' : '16px', bottom: land ? '64px' : '96px', zIndex: '98', padding: '14px 18px', borderRadius: '16px',
         background: 'rgba(0,0,0,.78)', color: '#fff', fontSize: '20px', fontWeight: '700', textAlign: 'center', pointerEvents: 'none' });
       document.body.append(d);
     }
@@ -237,38 +259,57 @@ let tRec;
     if (left > 0) await p.waitForTimeout(left);
     void text;
   }
-  const secs = (Date.now() - t0) / 1000;
+  const secs = (Date.now() - tRec) / 1000;
   const video = p.video();
   await ctx.close();
-  renameSync(await video.path(), `${tmp}raw.webm`);
-  console.log(`recorded ${secs.toFixed(1)} s`);
+  renameSync(await video.path(), `${tmp}${name}.webm`);
+  console.log(`recorded ${name} ${secs.toFixed(1)} s`);
+  return { raw: `${tmp}${name}.webm`, timeline, secs };
 }
+const takes = {
+  preview: await record('preview', 443, 960, 2), // App Store preview 886x1920
+  portrait: await record('portrait', 360, 640, 3), // 1080x1920, full frame
+  landscape: await record('landscape', 640, 360, 3), // 1920x1080, full frame
+};
 await browser.close();
 srv.close();
 
-// ffmpeg: drop the first blank frames, H.264 30 fps, a silent audio track (stores expect one), three sizes.
+// ffmpeg: drop the first blank frames, H.264 30 fps, voiceover (or a silent track: stores expect audio).
 const ff = (args) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args], { stdio: 'inherit' });
-const enc = ['-r', '30', '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-crf', '20', '-preset', 'slow',
-  '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart'];
 const TRIM = 0.4;
-const src = ['-ss', String(TRIM), '-i', `${tmp}raw.webm`];
-let audio;
-if (voice.length) {
-  // each line placed at the start of its scene, then a gentle loudness pass
-  voice.forEach((v) => src.push('-i', v.file));
-  const parts = voice.map((v, i) => `[${i + 1}:a]aresample=48000,adelay=${Math.max(0, Math.round((timeline[i] - TRIM) * 1000))}:all=1[v${i}]`);
-  audio = `${parts.join(';')};${voice.map((_, i) => `[v${i}]`).join('')}amix=inputs=${voice.length}:normalize=0,apad,loudnorm=I=-16:TP=-1.5[a]`;
-} else {
-  src.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
+function make({ raw, timeline, secs }, vf, file, { maxSecs = 0, messenger = false } = {}) {
+  // App Store previews are 30 s at most: speed the whole take up a little rather than cut the end card.
+  const speed = maxSecs && secs - TRIM > maxSecs ? (secs - TRIM) / maxSecs : 1;
+  const src = ['-ss', String(TRIM), '-i', raw];
+  let audio;
+  if (voice.length) {
+    voice.forEach((v) => src.push('-i', v.file));
+    const parts = voice.map((v, i) => `[${i + 1}:a]aresample=48000,adelay=${Math.max(0, Math.round((timeline[i] - TRIM) * 1000))}:all=1[v${i}]`);
+    audio = `${parts.join(';')};${voice.map((_, i) => `[v${i}]`).join('')}amix=inputs=${voice.length}:normalize=0,apad,`
+      + `${speed > 1 ? `atempo=${speed.toFixed(4)},` : ''}loudnorm=I=-16:TP=-1.5[a]`;
+  } else {
+    src.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
+    audio = '[1:a]anull[a]';
+  }
+  const v = `${vf}${speed > 1 ? `,setpts=PTS/${speed.toFixed(4)}` : ''}`;
+  // Messenger: main profile, capped bitrate, 44.1 kHz AAC, well under its 25 MB limit.
+  const enc = messenger
+    ? ['-c:v', 'libx264', '-profile:v', 'main', '-crf', '23', '-maxrate', '4M', '-bufsize', '8M', '-c:a', 'aac', '-b:a', '128k', '-ar', '44100']
+    : ['-c:v', 'libx264', '-profile:v', 'high', '-crf', '20', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000'];
+  ff([...src, '-filter_complex', `[0:v]${v}[v];${audio}`, '-map', '[v]', '-map', '[a]',
+    '-t', String(maxSecs || (secs - TRIM) + 0.2), '-r', '30', '-pix_fmt', 'yuv420p', '-preset', 'slow', ...enc, '-movflags', '+faststart', file]);
 }
-const make = (vf, file) => ff([...src, ...(audio ? ['-filter_complex', `[0:v]${vf}[v];${audio}`, '-map', '[v]', '-map', '[a]'] : ['-vf', vf]),
-  '-t', '30', '-shortest', ...enc, file]);
-make('scale=886:1920:flags=lanczos,setsar=1', `${vdir}app-preview-886x1920.mp4`);
-make('scale=-2:1920:flags=lanczos,pad=1080:1920:(ow-iw)/2:0:color=0x0a84ff,setsar=1', `${vdir}ad-1080x1920.mp4`);
-make('scale=-2:1080:flags=lanczos,pad=1920:1080:(ow-iw)/2:0:color=0x0a84ff,setsar=1', `${vdir}ad-1920x1080.mp4`);
+const mdir = `${out}messenger/`;
+mkdirSync(mdir, { recursive: true });
+make(takes.preview, 'scale=886:1920:flags=lanczos,setsar=1', `${vdir}app-preview-886x1920.mp4`, { maxSecs: 30 });
+make(takes.portrait, 'scale=1080:1920:flags=lanczos,setsar=1', `${vdir}ad-1080x1920.mp4`);
+make(takes.landscape, 'scale=1920:1080:flags=lanczos,setsar=1', `${vdir}ad-1920x1080.mp4`);
+make(takes.portrait, 'scale=1080:1920:flags=lanczos,setsar=1', `${mdir}ad-1080x1920.mp4`, { messenger: true });
+make(takes.landscape, 'scale=1920:1080:flags=lanczos,setsar=1', `${mdir}ad-1920x1080.mp4`, { messenger: true });
 
 rmSync(tmp, { recursive: true, force: true });
 writeFileSync(`${out}README.md`, `# Store assets\n\nGenerated by \`npm run store\` (scripts/store-assets.mjs). Do not edit by hand.\n\n`
   + `- iphone-6.9 (1320x2868), iphone-6.5 (1284x2778), ipad-13 (2064x2752): light and -dark sets, ${SHOTS.length} screens each\n`
-  + '- iphone-6.9-landscape (2868x1320)\n- video/app-preview-886x1920.mp4 (App Store app preview), ad-1080x1920.mp4 (vertical social), ad-1920x1080.mp4\n');
+  + '- iphone-6.9-landscape (2868x1320)\n- video/app-preview-886x1920.mp4 (App Store app preview, 30 s), ad-1080x1920.mp4, ad-1920x1080.mp4 (full frame)\n'
+  + '- messenger/: NN-name.jpg (1080x1920) and 10-landscape.jpg (1920x1080), JPEG for chat; ad-1080x1920.mp4 and ad-1920x1080.mp4 (H.264 main, under 25 MB)\n');
 console.log(readdirSync(out).join(', '));
