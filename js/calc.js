@@ -154,6 +154,8 @@ function armholeMark(chest, uslGuide, d) {
 // ---------- main computation ----------
 /** Gap between the front and back pieces, inches. */
 export const GAP = 3;
+/** Seam allowance choices, inches (0 = net pattern). 5/8 is the commercial standard. */
+export const SEAMS = [0, 0.375, 0.5, 0.625];
 const BELOW_BACK = 5, BELOW_FRONT = 3.5;
 const FRONT_PTS = ['CFW', 'CFH', 'sideHipF', 'FSS', 'FSSorig', 'FWL', 'FNW', 'FNH', 'frontNeckMark', 'FSP',
   'frontShoulderGuide', 'dart1Top', 'BustPt', 'CFChest', 'CFBust', 'frontBustMark', 'FC',
@@ -490,6 +492,16 @@ export function compute(m, opt = {}) {
     [line('Gap between front and back', `${f(GAP)}`, GAP,
       sep <= -1 / 16 ? `front and back still overlap by ${f(-sep)} at the ${sepWaist <= sepUSL ? 'waist' : 'underarm'}: trace them separately` : undefined)]);
 
+  // ---- C. Cutting: seam allowance, grain, how many to cut ----
+  const seam = SEAMS.includes(opt.seam) ? opt.seam : 0;
+  step('C', 'Cutting Layout',
+    'Trace each piece separately. Grainline parallel to CB and CF (lengthwise thread). Back: cut 2 (CB is a seam). Front: cut 1 on the fold at CF (no seam allowance on the fold). Add seam allowance on every other edge; darts are sewn inside the piece.',
+    [
+      line('Seam allowance', seam ? 'added outside the cutting line' : 'none (net pattern)', seam),
+      line('Back', 'cut 2, mirror image', null),
+      line('Front', 'cut 1 on fold at CF', null),
+    ]);
+
   // ---- assemble pattern geometry ----
   const pts = {
     CBW, CFW, CBH, CFH, sideHip, NCB, BSS, FSS: FSSfinal, FSSorig: FSS,
@@ -545,7 +557,7 @@ export function compute(m, opt = {}) {
     gap: GAP, backBelow, frontBelow, curves,
   };
 
-  return { table, steps, pts, darts, stages, summary, den, pattern, removeSecondDart, curves, gap: GAP, width: halfHip + GAP, top: Math.max(FNH.y, BNH.y), bottom: -whl };
+  return { table, steps, pts, darts, stages, summary, den, pattern, removeSecondDart, curves, seam, gap: GAP, width: halfHip + GAP, top: Math.max(FNH.y, BNH.y), bottom: -whl };
 }
 
 export const _test = { atY, atX, landOnLevel, perpDown };

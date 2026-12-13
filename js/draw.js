@@ -259,7 +259,130 @@ export function buildOps(c, opts = {}) {
   const gy = c.bottom / 2 - 0.6;
   line({ x: p.sideHip.x, y: gy }, { x: p.sideHipF.x, y: gy }, guide, '22');
   label({ x: (p.sideHip.x + p.sideHipF.x) / 2, y: gy }, `${c.gap}" gap`, 'a', '22', null, INK, false, true);
+
+  // C. Cutting layout: seam allowance, grainlines, cut counts
+  const cut = { stroke: INK, width: 0.9 };
+  for (const piece of pieceOutlines(c)) {
+    if (c.seam) poly(offsetOutline(piece, c.seam), cut, 'C');
+  }
+  const grainY0 = c.bottom + 1.2, grainY1 = p.CBChest.y - 1;
+  const grain = (x) => {
+    const a = { x, y: grainY0 }, b = { x, y: grainY1 }, h = 0.35;
+    line(a, b, cut, 'C');
+    poly([{ x: x - h * 0.5, y: b.y - h }, b, { x: x + h * 0.5, y: b.y - h }], cut, 'C');
+    poly([{ x: x - h * 0.5, y: a.y + h }, a, { x: x + h * 0.5, y: a.y + h }], cut, 'C');
+  };
+  grain((p.NCB.x + darts.back.l.x) / 2);
+  grain((darts.front1.r.x + p.CFW.x) / 2);
+  const cutY = pieceY - 0.9;
+  label({ x: p.sideHip.x / 2, y: cutY }, 'Cut 2', 'a', 'C', null, BACK, false, true);
+  label({ x: (p.sideHipF.x + p.CFW.x) / 2, y: cutY }, 'Cut 1 on fold', 'a', 'C', null, FRONT, false, true);
   return ops;
+}
+
+// ---------------- pieces and seam allowance ----------------
+const bez = (a, c1, c2, b, t) => {
+  const u = 1 - t;
+  return { x: u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x,
+    y: u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y };
+};
+/** Path ops -> points, curves sampled in 16 pieces. Returns [{ x, y }] without the start point repeated. */
+function flatten(d) {
+  const out = [];
+  let cur = null;
+  for (const s of d) {
+    if (s.M) { cur = s.M; if (!out.length) out.push(cur); } else if (s.L) { out.push(s.L); cur = s.L; } else {
+      const [c1, c2, b] = s.C;
+      for (let i = 1; i <= 16; i++) out.push(bez(cur, c1, c2, b, i / 16));
+      cur = b;
+    }
+  }
+  return out;
+}
+const reversePath = (d) => {
+  // only M/L/C paths; returns the same path walked backwards
+  const pts = [];
+  let cur = null;
+  for (const s of d) {
+    if (s.M) cur = s.M;
+    else if (s.L) { pts.push({ from: cur, L: s.L }); cur = s.L; } else { pts.push({ from: cur, C: s.C }); cur = s.C[2]; }
+  }
+  const out = [{ M: cur }];
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const q = pts[i];
+    out.push(q.L ? { L: q.from } : { C: [q.C[1], q.C[0], q.from] });
+  }
+  return out;
+};
+/**
+ * Closed outline of each finished piece as points with the seam allowance of the edge leaving each point
+ * (0 on the front fold at CF). Back: hip line, side seam, armhole, shoulder, neck, CB. Front likewise, CF on fold.
+ */
+export function pieceOutlines(c) {
+  const { pts: p, curves: cv } = c;
+  const u = c.stages.frontUSL;
+  const edges = (list) => {
+    const pts = [], sa = [];
+    for (const [d, a] of list) {
+      const f = flatten(d);
+      const start = pts.length ? 1 : 0; // shared joint
+      if (start) sa[sa.length - 1] = a; // the joint's leaving segment belongs to this edge
+      for (let i = start; i < f.length; i++) { pts.push(f[i]); sa.push(a); }
+    }
+    pts.pop(); sa.pop(); // closed: the last point is the first
+    return { pts, sa };
+  };
+  const S = c.seam;
+  const back = edges([
+    [[{ M: p.CBH }, { L: p.sideHip }], S],
+    [reversePath([{ M: p.BSS }, { C: hipCurve(p.BSS, p.sideHip, cv.hip) }]), S],
+    [[{ M: p.BSS }, { L: p.backUSLTop }], S],
+    [reversePath(armholePath(p.BSP, p.backShoulderGuide, p.BC, p.backArmMark, p.backUSLGuide, p.backUSLTop, cv.armTension)), S],
+    [[{ M: p.BSP }, { L: p.BNH }], S],
+    [[{ M: p.BNH }, { C: neckCurve(p.BNH, p.backNeckMark, cv.neck) }, { L: p.BWL }], S],
+    [[{ M: p.BWL }, { L: p.CBChest }, { L: p.NCB }], S],
+    [[{ M: p.NCB }, { C: hipCurve(p.NCB, p.CBH, cv.hip) }], S],
+  ]);
+  const front = edges([
+    [[{ M: p.CFH }, { L: p.FWL }], 0],
+    [[{ M: p.FWL }, { L: p.frontNeckMark }, { C: reverseCurve(p.FNH, neckCurve(p.FNH, p.frontNeckMark, cv.neck)) }], S],
+    [[{ M: p.FNH }, { L: p.FSP }], S],
+    [armholePath(p.FSP, p.frontShoulderGuide, p.FC, u.arm.mark, u.guide, u.top, cv.armTension), S],
+    [[{ M: u.top }, { L: p.FSS }], S],
+    [[{ M: p.FSS }, { C: hipCurve(p.FSS, p.sideHipF, cv.hip) }], S],
+    [[{ M: p.sideHipF }, { L: p.CFH }], S],
+  ]);
+  return [back, front];
+}
+/** Offset a closed outline outward, each edge by its own allowance; corners mitred (limited to 3x). */
+export function offsetOutline({ pts, sa }) {
+  const n = pts.length;
+  let area = 0;
+  for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n]; area += a.x * b.y - b.x * a.y; }
+  const sgn = area > 0 ? 1 : -1; // counter-clockwise: outward normal is to the right
+  const lines = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
+    const nx = (sgn * dy) / l, ny = (-sgn * dx) / l, d = sa[i];
+    lines.push({ a: { x: a.x + nx * d, y: a.y + ny * d }, b: { x: b.x + nx * d, y: b.y + ny * d }, d });
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const L1 = lines[(i - 1 + n) % n], L2 = lines[i];
+    const r = { x: L1.b.x - L1.a.x, y: L1.b.y - L1.a.y }, s2 = { x: L2.b.x - L2.a.x, y: L2.b.y - L2.a.y };
+    const den = r.x * s2.y - r.y * s2.x;
+    let q = L2.a;
+    if (Math.abs(den) > 1e-9) {
+      const t = ((L2.a.x - L1.a.x) * s2.y - (L2.a.y - L1.a.y) * s2.x) / den;
+      const cand = { x: L1.a.x + r.x * t, y: L1.a.y + r.y * t };
+      const lim = 3 * Math.max(L1.d, L2.d, 1e-9);
+      if (Math.hypot(cand.x - pts[i].x, cand.y - pts[i].y) <= lim) q = cand;
+    }
+    out.push(q);
+  }
+  out.push(out[0]);
+  return out;
 }
 
 // ---------------- label layout ----------------
@@ -269,7 +392,7 @@ export function buildOps(c, opts = {}) {
 const GUIDE_LABELS = new Set(['FSL', 'BSL', 'CB-Chest', 'CF-Chest', 'CB-Bust', 'CF-Bust']);
 const PRIORITY = ['CB-Waist', 'CF-Waist', 'CB-Hip', 'CF-Hip', 'Side Hip', 'NCB', 'BSS', 'FSS', 'FWL', 'BWL', 'FNW', 'FNH',
   'BNW', 'BNH', 'Bust Point', 'FC', 'BC', 'Front USL', 'Back USL', 'Front Bust', 'Back Bust', 'FSL', 'BSL', 'Shoulder',
-  'CB-Chest', 'CF-Chest', 'CB-Bust', 'CF-Bust', 'BACK', 'FRONT', '3" gap'];
+  'CB-Chest', 'CF-Chest', 'CB-Bust', 'CF-Bust', 'BACK', 'FRONT', '3" gap', 'Cut 2', 'Cut 1 on fold'];
 const NEAR = ['r', 'l', 'a', 'b', 'ar', 'al', 'br', 'bl'];
 const FAR = NEAR.map((p) => `${p}2`);
 export const labelKey = (op) => `${op.text}|${op.x.toFixed(4)}|${op.y.toFixed(4)}`;

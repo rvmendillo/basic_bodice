@@ -24,6 +24,7 @@ const state = {
   den: 8,
   removeSecondDart: true,
   curves: { ...CURVE_DEFAULTS },
+  seam: 0,
   labels: true,
   grid: true,
   guides: true,
@@ -43,7 +44,7 @@ function load() {
   const raw = readJSON(DATA_KEY);
   data = raw ? sanitize(raw) : (migrateV1(readJSON(LEGACY_KEY), readJSON(LEGACY_DONE_KEY)) || defaultData());
   const pr = data.prefs;
-  Object.assign(state, { paper: pr.paper, labels: pr.labels, grid: pr.grid, guides: pr.guides });
+  Object.assign(state, { paper: pr.paper, labels: pr.labels, grid: pr.grid, guides: pr.guides, seam: pr.seam });
   applyProfile();
   if (!raw) save(); // first run of v1.1: keep the migrated data
 }
@@ -60,7 +61,7 @@ function applyProfile() {
 function save() {
   const p = current();
   Object.assign(p, { m: { ...state.m }, den: state.den, removeSecondDart: state.removeSecondDart, curves: { ...state.curves }, done: [...state.done], updated: Date.now() });
-  data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides };
+  data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides, seam: state.seam };
   writeJSON(DATA_KEY, data);
 }
 const saveDone = save;
@@ -329,7 +330,7 @@ function update() {
   save();
   const err = $('#error');
   try {
-    state.result = compute(state.m, { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves });
+    state.result = compute(state.m, { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves, seam: state.seam });
     err.hidden = true;
   } catch (e) {
     // Drop the previous result: it no longer matches the measurements, so it must not be shown or exported.
@@ -635,7 +636,7 @@ function bindProfiles() {
   $('#btn-new').onclick = () => { const p = addProfile('New profile', DEFAULTS); closeSheet('#sheet-profiles'); toast(`Added “${p.name}” with the Size 8 values`); $('#profile-name').focus(); };
   $('#btn-dup').onclick = () => {
     const c = current();
-    const p = addProfile(`${c.name} copy`, state.m, { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves });
+    const p = addProfile(`${c.name} copy`, state.m, { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves, seam: state.seam });
     closeSheet('#sheet-profiles'); toast(`Added “${p.name}”`);
   };
   $('#btn-del').onclick = () => {
@@ -768,6 +769,7 @@ function init() {
   syncDen = segmented('#seg-den', () => state.den, (v) => { state.den = +v; });
   segmented('#seg-paper', () => state.paper, (v) => { state.paper = v; });
   $('#btn-curves-reset').addEventListener('click', () => { state.curves = { ...CURVE_DEFAULTS }; buildCurves(); update(); toast('Curves set back to the standard'); });
+  segmented('#seg-seam', () => state.seam, (v) => { state.seam = Number(v); });
   syncPattern = segmented('#seg-pattern', () => (state.removeSecondDart ? 2 : 1), (v) => { state.removeSecondDart = v === '2'; });
   $('#opt-labels').checked = state.labels; $('#opt-grid').checked = state.grid; $('#opt-guides').checked = state.guides;
   $('#opt-guides').addEventListener('change', (e) => { state.guides = e.target.checked; save(); syncLegend(); renderPattern(); renderTileInfo(); });
@@ -825,7 +827,7 @@ function init() {
   try {
     // Largest zoom (up to 100%) whose drawing fits the screen width. Labels keep a readable pixel size,
     // so they take more pattern-inches when zoomed out: search rather than divide.
-    const c = compute(state.m, { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves });
+    const c = compute(state.m, { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves, seam: state.seam });
     const fit = Math.min(window.innerWidth, 900) - 32 - 4;
     const widthPx = (z) => { const b = screenLayout(c, 40 * z).bounds; return (b.maxX - b.minX) * 40 * z; };
     let lo = 0.25, hi = 1;

@@ -8,7 +8,7 @@ export const NAME_MAX = 40;
 export const MIN_IN = 1;
 export const MAX_IN = 120;
 export const SAMPLE_NAME = 'Size 8 (class sample)';
-export const DEFAULT_PREFS = Object.freeze({ paper: 'letter', labels: true, grid: true, guides: true, installHint: true });
+export const DEFAULT_PREFS = Object.freeze({ paper: 'letter', labels: true, grid: true, guides: true, installHint: true, seam: 0 });
 
 export const validMeasurement = (v) => typeof v === 'number' && Number.isFinite(v) && v >= MIN_IN && v <= MAX_IN;
 
@@ -76,6 +76,7 @@ export function sanitize(raw) {
   const prefs = {
     paper: r.paper === 'a4' ? 'a4' : 'letter',
     labels: bool(r.labels, true), grid: bool(r.grid, true), guides: bool(r.guides, true), installHint: bool(r.installHint, true),
+    seam: [0.375, 0.5, 0.625].includes(r.seam) ? r.seam : 0,
   };
   return { v: 2, current, profiles, prefs };
 }

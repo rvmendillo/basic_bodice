@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compute, DEFAULTS, fmt, parseInches, roundTo, cleanCurves, CURVE_DEFAULTS } from '../js/calc.js';
-import { buildOps, toSVG, contentBounds, textWidth, armholePath, withLabelsPlaced, labelBoxes, placeLabels, applyPlacement, helveticaEm, toAscii } from '../js/draw.js';
+import { buildOps, toSVG, contentBounds, textWidth, armholePath, pieceOutlines, offsetOutline, withLabelsPlaced, labelBoxes, placeLabels, applyPlacement, helveticaEm, toAscii } from '../js/draw.js';
 import { pdfFit, pdfTiled, pdfText, tiledPages, fitPage, tilePlan, tileName, patternBounds, PAGE } from '../js/pdf.js';
 import { pngWithDpi, crc32 } from '../js/png.js';
 
@@ -438,4 +438,30 @@ test('patterns 1 and 2, 3" gap, darts below the waist', () => {
   near(s.darts.back.below.y, -3, 'clamped back');
   near(s.darts.front1.below.y, -3, 'clamped front');
   assert.equal(compute({ ...DEFAULTS }, { removeSecondDart: true }).pattern, 2, 'legacy flag');
+});
+
+test('cutting layout: seam allowance outside every edge except the front fold', () => {
+  for (const pattern of [1, 2]) {
+    const c = compute({ ...DEFAULTS }, { pattern, seam: 0.625 });
+    assert.ok(c.steps.some((s) => s.n === 'C'));
+    const [back, front] = pieceOutlines(c);
+    for (const piece of [back, front]) {
+      const off = offsetOutline(piece);
+      // every offset point is at least ~the allowance from the outline (sampled distance), unless on the fold
+      const distToOutline = (q) => Math.min(...piece.pts.map((a, i) => {
+        const b = piece.pts[(i + 1) % piece.pts.length];
+        const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2));
+        return Math.hypot(q.x - a.x - t * dx, q.y - a.y - t * dy);
+      }));
+      const ds = off.map(distToOutline);
+      assert.ok(Math.max(...ds) <= 0.625 * 3 + 1e-6, 'mitre limit');
+      if (piece === back) assert.ok(Math.min(...ds) > 0.6, 'back: allowance all round');
+    }
+    // front fold: CF line keeps no allowance
+    const offF = offsetOutline(front);
+    assert.ok(offF.some((q) => Math.abs(q.x - c.pts.CFW.x) < 1e-6), 'front fold on CF');
+    assert.ok(Math.max(...offF.map((q) => q.x)) <= c.pts.CFW.x + 1e-6, 'nothing beyond the fold');
+  }
+  assert.equal(compute({ ...DEFAULTS }, { seam: 0.7 }).seam, 0, 'unknown allowance -> none');
 });
