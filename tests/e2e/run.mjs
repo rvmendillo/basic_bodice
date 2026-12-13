@@ -251,7 +251,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.8.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.8.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -281,8 +281,9 @@ try {
   const lctx = await b.newContext({ ...devices['iPhone 13 landscape'] });
   const lp = await lctx.newPage(); watch(lp, 'landscape');
   await lp.goto(URL0 + '#pattern'); await lp.waitForSelector('#pattern-canvas svg');
-  ok('5.1 landscape: canvas fills under the nav', await lp.evaluate(() => { const r = document.getElementById('pattern-canvas').getBoundingClientRect(); const tb = document.querySelector('.tabbar').getBoundingClientRect();
-    return r.height > window.innerHeight * 0.5 && r.height <= tb.top - 44 + 1; }));
+  ok('landscape: pattern full width, height follows the drawing', await lp.evaluate(() => {
+    const w = document.getElementById('pattern-canvas'), s = w.querySelector('svg').getBoundingClientRect();
+    return s.width >= w.clientWidth - 6 && Math.abs(w.clientHeight - s.height) < 6; }));
   ok('5.1 tap targets >= 44px (landscape pattern)', (await lp.evaluate(smallTargets)).length === 0, (await lp.evaluate(smallTargets)).join(' '));
   await lp.evaluate(() => window.scrollTo(0, document.getElementById('pattern-canvas').getBoundingClientRect().top + window.scrollY - 44));
   await lp.screenshot({ path: `${OUT}/m-landscape-pattern.png` });

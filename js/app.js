@@ -323,11 +323,14 @@ function setZoom(z, clientX, clientY) {
 }
 
 /** Largest zoom (up to maxZ) at which the whole drawing fits the canvas box. */
+/** Landscape (not full screen): the pattern fills the width and the canvas grows to its height. */
+const wideFit = () => window.matchMedia('(orientation: landscape)').matches && !isFullscreen();
+const fitMax = () => (isFullscreen() || wideFit() ? 4 : 1);
 function fitZoom(maxZ = 1) {
   const c = state.result;
   if (!c) return state.zoom;
   const wrap = $('#pattern-canvas');
-  const W = wrap.clientWidth - 4, H = wrap.clientHeight - 4;
+  const W = wrap.clientWidth - 4, H = wideFit() ? 0 : wrap.clientHeight - 4;
   const fits = (z) => {
     const b = screenLayout(c, 40 * z).bounds;
     return (b.maxX - b.minX) * 40 * z <= W && (H <= 0 || (b.maxY - b.minY) * 40 * z <= H);
@@ -346,7 +349,7 @@ function fit(maxZ) {
 let lastToggle = 0;
 function toggleFit(x, y) {
   lastToggle = Date.now();
-  const f = fitZoom(isFullscreen() ? 4 : 1);
+  const f = fitZoom(fitMax());
   if (Math.abs(state.zoom - f) < 0.01 && Math.abs(f - 1) > 0.01) setZoom(1, x, y);
   else { setZoom(f); const w = $('#pattern-canvas'); w.scrollLeft = 0; w.scrollTop = 0; }
 }
@@ -390,7 +393,9 @@ function bindFullscreen() {
   $('#fs-close').onclick = closeFullscreen;
   $('#fs-prev').onclick = () => stepBy(-1);
   $('#fs-next').onclick = () => stepBy(+1);
-  $('#zoom-fit').onclick = () => fit(1);
+  $('#zoom-fit').onclick = () => fit(fitMax());
+  // turning the phone: fit again (width in landscape, whole drawing in portrait)
+  window.matchMedia('(orientation: landscape)').addEventListener('change', () => { if (state.result && !isFullscreen()) requestAnimationFrame(() => fit(fitMax())); });
   document.addEventListener('keydown', (e) => {
     if (!isFullscreen()) return;
     if (e.key === 'Escape') { e.preventDefault(); closeFullscreen(); return; }
@@ -1105,9 +1110,10 @@ function init() {
     // Largest zoom (up to 100%) whose drawing fits the screen width. Labels keep a readable pixel size,
     // so they take more pattern-inches when zoomed out: search rather than divide.
     const c = draft();
-    const fit = Math.min(window.innerWidth, 900) - 32 - 4;
+    const wide = window.matchMedia('(orientation: landscape)').matches;
+    const fit = (wide ? window.innerWidth : Math.min(window.innerWidth, 900)) - 32 - 4;
     const widthPx = (z) => { const b = screenLayout(c, 40 * z).bounds; return (b.maxX - b.minX) * 40 * z; };
-    let lo = 0.25, hi = 1;
+    let lo = 0.25, hi = wide ? 4 : 1;
     if (widthPx(hi) <= fit) lo = hi;
     else for (let k = 0; k < 14; k++) { const mid = (lo + hi) / 2; if (widthPx(mid) <= fit) lo = mid; else hi = mid; }
     state.zoom = lo;
