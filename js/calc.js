@@ -46,8 +46,8 @@ export function roundTo(v, den = 8) {
  * only to eighths when they are even (6/16 -> 3/8).
  */
 export function fmt(v, den = 8) {
-  const neg = v < 0;
   const n = Math.round(Math.abs(v) * den);
+  const neg = v < 0 && n > 0; // a tiny negative that rounds to 0 prints "0", not "-0"
   let whole = Math.floor(n / den);
   let num = n % den;
   let d = den;
@@ -56,10 +56,11 @@ export function fmt(v, den = 8) {
   return (neg ? '-' : '') + s;
 }
 
-/** Parse "35 4/8", "35-4/8", "4/8", "35.5", "35½" into a number. NaN if invalid. */
+/** Parse "35 4/8", "35-4/8", "4/8", "35.5", "35,5", "35½" into a number. NaN if invalid. */
 export function parseInches(str) {
   if (typeof str === 'number') return str;
   let s = String(str).trim().replace(/["″]/g, '').replace(/½/g, ' 1/2').replace(/¼/g, ' 1/4').replace(/¾/g, ' 3/4');
+  s = s.replace(/(\d),(\d)/g, '$1.$2'); // decimal comma (keyboards in comma-decimal locales)
   s = s.replace(/(\d)\s*-\s*(\d+\/)/, '$1 $2').trim();
   if (s === '') return NaN;
   let m;
@@ -91,9 +92,9 @@ function atX(a, b, xv) {
 }
 
 /** From `from`, find point on horizontal line y = yv at distance L, going in x direction dir (-1 left, +1 right). */
-function landOnLevel(from, yv, L, dir) {
+function landOnLevel(from, yv, L, dir, why = 'Shoulder length is shorter than the drop to the shoulder level.') {
   const dy = from.y - yv;
-  if (Math.abs(dy) > L) throw new Error('Shoulder length is shorter than the drop to the shoulder level.');
+  if (Math.abs(dy) > L) throw new Error(why);
   return P(from.x + dir * Math.sqrt(L * L - dy * dy), yv);
 }
 
@@ -216,11 +217,13 @@ export function compute(m, opt = {}) {
   const fnwExact = (m.neckline / 2) / 3 + 3 / 8;
   const fnw = r(fnwExact);
   const FNW = P(FWL.x - fnw, FWL.y);
-  const frontNeckMark = P(FWL.x, FWL.y - 3 / 8);
+  // 3/8 in from FWL along the FWL-FNW line: the neckline curve ends here and runs square into CF,
+  // so the CF length stays the Front Waist Length.
+  const frontNeckMark = P(FWL.x - 3 / 8, FWL.y);
   step('6', 'Front Neckline Width (FNW)', 'Square left from FWL. Label as FNW. Mark in 3/8 from FWL.',
     [
       line('FNW', `(${f(m.neckline)} / 2 / 3) + 3/8 = ${fnwExact.toFixed(4)}`, fnw),
-      line('Mark in from FWL', '3/8', 3 / 8),
+      line('Mark in from FWL (toward FNW)', '3/8', 3 / 8),
     ]);
 
   // ---- 7. FNH ----
@@ -238,7 +241,8 @@ export function compute(m, opt = {}) {
     [line('FSL', `(2/5) × ${f(fnh)} = ${fslExact.toFixed(4)}`, fsl)]);
 
   // ---- 9. Front shoulder ----
-  const FSP = landOnLevel(FNH, fslY, m.shoulderLength, -1); // front shoulder point
+  const FSP = landOnLevel(FNH, fslY, m.shoulderLength, -1, // front shoulder point
+    `Front shoulder: Shoulder Length (${fmt(m.shoulderLength, 16)}) is shorter than the drop from FNH to FSL (${fmt(FNH.y - fslY, 16)}). Check Shoulder Length and Neckline.`);
   const frontShoulderGuide = add(FSP, mul(perpDown(sub(FSP, FNH)), 3 / 8));
   step('9', 'Shoulder Length (Front)',
     'From FNH, square down until it lands on FSL. Square down 3/8 perpendicular to shoulder length to establish armhole shaping guide.',
@@ -266,11 +270,12 @@ export function compute(m, opt = {}) {
   // ---- 12. BNW ----
   const bnw = fnw + 2 / 8;
   const BNW = P(BWL.x + bnw, BWL.y);
-  const backNeckMark = P(BWL.x, BWL.y - 3 / 8);
+  // 3/8 in from BWL along the BWL-BNW line (neckline runs square into CB; CB length stays the Back Waist Length).
+  const backNeckMark = P(BWL.x + 3 / 8, BWL.y);
   step('12', 'Back Neckline Width (BNW)', 'Square right from BWL. Label as BNW. Mark in 3/8 from BWL.',
     [
       line('BNW', `${f(fnw)} + 2/8`, bnw),
-      line('Mark in from BWL', '3/8', 3 / 8),
+      line('Mark in from BWL (toward BNW)', '3/8', 3 / 8),
     ]);
 
   // ---- 13. BNH ----
@@ -300,14 +305,18 @@ export function compute(m, opt = {}) {
     [line('BSL', `${f(bnw)} + 6/8`, bsl)]);
 
   // ---- 16. Back shoulder ----
-  const BSP = landOnLevel(BNH, bslY, m.shoulderLength, +1);
+  const BSP = landOnLevel(BNH, bslY, m.shoulderLength, +1,
+    `Back shoulder: Shoulder Length (${fmt(m.shoulderLength, 16)}) is shorter than the drop from BNH to BSL (${fmt(Math.abs(BNH.y - bslY), 16)}). ` +
+    'BSL depends on the chest level, so check Bust Point, Front and Back Waist Length, Neckline and Shoulder Length.');
   const backShoulderGuide = add(BSP, mul(perpDown(sub(BSP, BNH)), 3 / 8));
+  const bslReach = BSP.x - BC.x;
   step('16', 'Shoulder Length (Back)',
     'From BNH, square down until it lands on BSL. Square down 3/8 perpendicular to shoulder length to establish armhole shaping guide.',
     [
       line('Shoulder length', 'Shoulder Length', m.shoulderLength),
       line('Perpendicular guide', '3/8', 3 / 8),
-      line('BSL line from BC (square right)', 'shoulder lands at', BSP.x - BC.x, BSP.x - BC.x < 2 ? 'within the 2" line' : 'beyond 2" — extend BSL line'),
+      line('BSL line from BC (square right)', 'shoulder lands at', bslReach,
+        bslReach < 0 ? 'left of BC — extend BSL line to the left' : bslReach < 2 ? 'within the 2" line' : 'beyond 2" — extend BSL line'),
     ]);
 
   // ---- 17. Back bodice & darts finishing ----
@@ -323,10 +332,10 @@ export function compute(m, opt = {}) {
     'a. Connect CB-Chest to NCB-Waist by straight line. b. Back Dart: mark halfway of back shoulder length and connect to back dart location. Along this line, mark down 1" from chest level and then connect to back dart opening at waist. c. 1st Front Dart: mark down 1" below bust point along dart location. Connect to front dart opening. d. 2nd Front Dart: mark down 2" below bust line along dart location. Connect to front dart opening.',
     [
       line('a. CB-Chest → NCB-Waist length', 'straight line', dist(CBChest, NCB)),
-      line('b. Back dart tip above waist', '1" below chest level along line', backDartApex.y),
+      line('b. Back dart tip above waist', '1" below chest level along line', backDartApex.y, `replaces the ${f(backDartDepth)} depth from step 3`),
       line('b. Back dart length', 'tip → waist', dist(backDartApex, backDartLoc)),
-      line('c. 1st front dart tip above waist', `Bust − 1`, dart1Apex.y),
-      line('d. 2nd front dart tip above waist', `Bust − 2`, dart2Apex.y),
+      line('c. 1st front dart tip above waist', `Bust − 1`, dart1Apex.y, `replaces the ${f(frontDartDepth)} depth from step 4a`),
+      line('d. 2nd front dart tip above waist', `Bust − 2`, dart2Apex.y, `replaces the ${f(frontDartDepth)} depth from step 4b`),
     ]);
 
   // ---- 18. Bust Level ----
@@ -371,7 +380,8 @@ export function compute(m, opt = {}) {
     dart1Base = tipBelow;
     dart1Apex = P(dart1X, tipBelow.y + 1); // extend depth by 1"
   }
-  const frontUSL = uslFromSS(FSSfinal, frontBustMark, +1);
+  const frontUSL0 = uslFromSS(FSS, frontBustMark, +1); // step 19, from the original FSS
+  const frontUSL = removeSecondDart ? uslFromSS(FSSfinal, frontBustMark, +1) : frontUSL0; // re-drafted (R1)
   const backUSL = uslFromSS(BSS, backBustMark, -1);
   step('19', 'Underarm Side Length (USL)',
     'a. Front USL — square up from FSS passing through Front Bust marking. Square right 3/8 perpendicular to USL. b. Back USL — square up from BSS passing through Back Bust marking. Square left 3/8 perpendicular to USL.',
@@ -383,7 +393,8 @@ export function compute(m, opt = {}) {
     step('R', 'How to Remove the Second Front Dart',
       '1. Mark in 4/8 from FSS. Re-draft front USL and side hip. 2. Mark out 1/8 on both sides of 1st front dart opening and connect to 1" below bust point. 3. Extend front dart depth by 1". Connect new dart depth to new front dart opening.',
       [
-        line('1. New FSS from CF-Waist', `${f(fssDist)} − 4/8`, fssDist - 0.5),
+        line('1. New FSS from CF-Waist', `${f(fssDist)} − 4/8`, fssDist - 0.5, 'Re-draft front USL and side hip from the new FSS'),
+        line('1. Re-drafted front USL', `${f(usl)} from new FSS through Front Bust marking`, usl),
         line('2. 1st dart opening (each side)', '3/8 + 1/8', dart1Open),
         line('3. 1st dart tip above waist', `(Bust − 1) + 1`, dart1Apex.y),
       ]);
@@ -409,12 +420,23 @@ export function compute(m, opt = {}) {
     front2: removeSecondDart ? null : { l: P(dart2X - 3 / 8, 0), r: P(dart2X + 3 / 8, 0), apex: dart2Apex, x: dart2X },
   };
 
+  // Geometry as it stands at earlier steps (superseded later), for the step-by-step view.
+  const stages = {
+    backDart3: { l: backDartL, r: backDartR, apex: backDartInitialApex },
+    front1_4a: { l: P(dart1X - 3 / 8, 0), r: P(dart1X + 3 / 8, 0), apex: P(dart1X, frontDartDepth) },
+    front2_4b: { l: P(dart2X - 3 / 8, 0), r: P(dart2X + 3 / 8, 0), apex: P(dart2X, frontDartDepth) },
+    front1_17: { l: P(dart1X - 3 / 8, 0), r: P(dart1X + 3 / 8, 0), apex: P(dart1X, bustY - 1) },
+    front2_17: { l: P(dart2X - 3 / 8, 0), r: P(dart2X + 3 / 8, 0), apex: dart2Apex },
+    front1_R: removeSecondDart ? { l: P(dart1X - dart1Open, 0), r: P(dart1X + dart1Open, 0), base: dart1Base, apex: dart1Apex } : null,
+    FSS0: FSS, frontUSL0, frontUSL,
+  };
+
   const summary = {
     halfHip, backHip, frontHip, backWaist, frontWaist, bssDist, fssDist: removeSecondDart ? fssDist - 0.5 : fssDist,
     fnw, fnh, fsl, bnw, bnh, bsl, fcDist, bcDist, frontBust, backBust, usl, bustY, chestY,
   };
 
-  return { table, steps, pts, darts, summary, den, removeSecondDart, width: halfHip, top: Math.max(FNH.y, BNH.y), bottom: -whl };
+  return { table, steps, pts, darts, stages, summary, den, removeSecondDart, width: halfHip, top: Math.max(FNH.y, BNH.y), bottom: -whl };
 }
 
 export const _test = { atY, atX, landOnLevel, perpDown };

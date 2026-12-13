@@ -1,22 +1,33 @@
 // Minimal vector PDF writer for the pattern ops (no dependencies).
 // 72 pt = 1 inch, so 1:1 output is exact when printed at 100% / "Actual size".
 
-const PAGE = { letter: [612, 792], a4: [595.28, 841.89] };
+import { contentBounds, textWidth, toAscii, withLabelsPlaced } from './draw.js';
+
+export const PAGE = { letter: [612, 792], a4: [595.28, 841.89] };
+export const PDF_TEXT_IN = 0.18; // label height in pattern inches, in every PDF
+const MARGIN = 36; // 0.5" printable-area margin
 
 function rgb(hex) {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => (v / 255).toFixed(3)).join(' ');
 }
-const ASCII = { '½': '1/2', '¼': '1/4', '¾': '3/4', '×': 'x', '−': '-', '—': '-', '–': '-', '→': '->', '“': '"', '”': '"', '″': '"', '’': "'", '‘': "'", '•': '-' };
-const pdfStr = (s) => '(' + String(s).replace(/[½¼¾×−—–→“”″’‘•]/g, (c) => ASCII[c]).replace(/[\\()]/g, (c) => '\\' + c).replace(/[^\x20-\x7e]/g, '?') + ')';
+const pdfStr = (s) => '(' + toAscii(s).replace(/[\\()]/g, (c) => '\\' + c) + ')';
+const n = (v) => v.toFixed(2);
 
-/** Render ops into a PDF content stream. map(x,y)->[px,py] in points; s = points per inch. */
-function opsToStream(ops, map, s, extra = '') {
+/** Text at (x, y) in points; size in pt; bold; color hex. */
+function text(x, y, size, str, bold = false, color = '#000000') {
+  return `BT ${rgb(color)} rg /${bold ? 'F2' : 'F1'} ${n(size)} Tf ${n(x)} ${n(y)} Td ${pdfStr(str)} Tj ET\n`;
+}
+/** Font size that fits `str` in `maxW` points, at most `size`. */
+const fitSize = (str, size, maxW, bold) => Math.min(size, maxW / textWidth(str, 1, bold));
+
+/** Render ops into a PDF content stream. map(x,y)->[px,py] in points; s = points per pattern inch;
+ *  textIn = label height in pattern inches. */
+function opsToStream(ops, map, s, textIn = PDF_TEXT_IN) {
   const out = [];
-  const n = (v) => v.toFixed(2);
   for (const op of ops) {
     if (op.t === 'path') {
-      out.push(`${rgb(op.stroke)} RG ${n(op.width * s / 72 * 0.9)} w 1 J 1 j ${op.dash ? `[${n(s * 0.06)} ${n(s * 0.045)}] 0 d` : '[] 0 d'}`);
+      out.push(`${rgb(op.stroke)} RG ${n(Math.max(0.35, op.width * s / 72 * 0.9))} w 1 J 1 j ${op.dash ? `[${n(s * 0.06)} ${n(s * 0.045)}] 0 d` : '[] 0 d'}`);
       const parts = op.d.map((seg) => {
         if (seg.M) { const [x, y] = map(seg.M.x, seg.M.y); return `${n(x)} ${n(y)} m`; }
         if (seg.L) { const [x, y] = map(seg.L.x, seg.L.y); return `${n(x)} ${n(y)} l`; }
@@ -24,38 +35,34 @@ function opsToStream(ops, map, s, extra = '') {
       });
       out.push(parts.join(' ') + ' S');
     } else if (op.t === 'dot') {
-      const [x, y] = map(op.x, op.y); const r = s * 0.035;
+      const [x, y] = map(op.x, op.y); const r = Math.max(0.8, s * 0.035);
       out.push(`${rgb(op.color)} rg ${n(x - r)} ${n(y - r)} ${n(2 * r)} ${n(2 * r)} re f`);
     } else if (op.t === 'text') {
-      const [x, y] = map(op.x, op.y);
-      const size = s * 0.18;
-      const w = op.text.length * size * 0.5;
+      const size = textIn * s;
+      const [x, y] = map(op.x + op.dx * textIn, op.y + op.dy * textIn);
+      const w = textWidth(op.text, size, op.bold);
       const ax = op.anchor === 'end' ? x - w : op.anchor === 'middle' ? x - w / 2 : x;
-      const font = op.text === 'BACK' || op.text === 'FRONT' ? '/F2' : '/F1';
-      out.push(`BT ${rgb(op.color)} rg ${font} ${n(size)} Tf ${n(ax)} ${n(y)} Td ${pdfStr(op.text)} Tj ET`);
+      out.push(text(ax, y, size, op.text, op.bold, op.color).trimEnd());
     }
   }
-  return out.join('\n') + '\n' + extra;
+  return out.join('\n') + '\n';
 }
 
-function text(x, y, size, str, bold = false) {
-  return `BT 0 0 0 rg /${bold ? 'F2' : 'F1'} ${size} Tf ${x.toFixed(2)} ${y.toFixed(2)} Td ${pdfStr(str)} Tj ET\n`;
-}
-
-function assemble(streams, [W, H]) {
+/** pages: [{ size: [W, H], content }] -> PDF file as a binary string (all text is ASCII). */
+export function assemble(pages) {
   const objs = [];
   const add = (s) => { objs.push(s); return objs.length; };
   const catalog = add(null);
-  const pages = add(null);
+  const pagesObj = add(null);
   const f1 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   const f2 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
   const kids = [];
-  for (const st of streams) {
-    const c = add(`<< /Length ${st.length} >>\nstream\n${st}\nendstream`);
-    kids.push(add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R >>`));
+  for (const pg of pages) {
+    const c = add(`<< /Length ${pg.content.length} >>\nstream\n${pg.content}\nendstream`);
+    kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${n(pg.size[0])} ${n(pg.size[1])}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R >>`));
   }
-  objs[catalog - 1] = `<< /Type /Catalog /Pages ${pages} 0 R /ViewerPreferences << /PrintScaling /None >> >>`;
-  objs[pages - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
+  objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R /ViewerPreferences << /PrintScaling /None >> >>`;
+  objs[pagesObj - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
   let pdf = '%PDF-1.4\n';
   const offs = [];
   objs.forEach((o, i) => { offs.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
@@ -65,76 +72,203 @@ function assemble(streams, [W, H]) {
   return pdf;
 }
 
-/** One page, scaled to fit, landscape, plus the computed values listed beneath. */
-export function pdfFit(ops, b, title, size = 'letter', summaryLines = []) {
+/** Labels laid out at text height textIn, and the bounds of the result. */
+function prepare(ops, textIn = PDF_TEXT_IN) {
+  const placed = withLabelsPlaced(ops, textIn);
+  return { ops: placed, b: contentBounds(placed, textIn, 0.3) };
+}
+export const patternBounds = (ops, textIn = PDF_TEXT_IN) => prepare(ops, textIn).b;
+const MIN_FIT_LABEL_PT = 6;
+
+// ---------------- one page, scaled to fit ----------------
+/** One page with the whole pattern scaled to fit, in whichever orientation gives the larger scale. */
+export function fitPage(ops, title, size = 'letter', summaryLines = []) {
+  const m = 30, head = 36;
   const [pw, ph] = PAGE[size];
-  const W = ph, H = pw; // landscape
-  const m = 30;
-  const head = 34, foot = summaryLines.length ? 14 * Math.ceil(summaryLines.length / 3) + 10 : 0;
-  const s = Math.min((W - 2 * m) / (b.maxX - b.minX), (H - 2 * m - head - foot) / (b.maxY - b.minY));
-  const ox = m + ((W - 2 * m) - (b.maxX - b.minX) * s) / 2;
-  const oy = m + foot;
+  const choose = (b) => {
+    const bw = b.maxX - b.minX, bh = b.maxY - b.minY;
+    const plan = (W, H, cols) => {
+      const rows = Math.ceil(summaryLines.length / cols);
+      const foot = rows ? rows * 12 + 10 : 0;
+      const s = Math.min((W - 2 * m) / bw, (H - 2 * m - head - foot) / bh);
+      return { W, H, cols, foot, s, bw, bh };
+    };
+    const portrait = plan(pw, ph, 2), landscape = plan(ph, pw, 3);
+    return landscape.s > portrait.s ? landscape : portrait;
+  };
+  // Labels at least MIN_FIT_LABEL_PT on paper: their size in pattern inches depends on the scale, which depends on them.
+  let textIn = PDF_TEXT_IN, prep, pick;
+  for (let k = 0; k < 10; k++) {
+    prep = prepare(ops, textIn);
+    pick = choose(prep.b);
+    if (textIn * pick.s >= MIN_FIT_LABEL_PT - 1e-9) break;
+    textIn = Math.max(PDF_TEXT_IN, MIN_FIT_LABEL_PT / pick.s) * 1.002; // a hair over, so the fixed point lands at or above the minimum
+  }
+  const { b, ops: placed } = prep;
+  const { W, H, cols, foot, s, bw, bh } = pick;
+  const ox = m + ((W - 2 * m) - bw * s) / 2;
+  const oy = m + foot + ((H - 2 * m - head - foot) - bh * s) / 2;
   const map = (x, y) => [ox + (x - b.minX) * s, oy + (y - b.minY) * s];
-  let extra = text(m, H - m - 14, 14, title, true);
-  extra += text(m, H - m - 28, 8, `Scaled to fit (${(s / 72 * 100).toFixed(1)}% of full size). Use the 1:1 tiled PDF for a full-size pattern.`);
+  let c = opsToStream(placed, map, s, textIn);
+  c += text(m, H - m - 14, fitSize(title, 14, W - 2 * m, true), title, true);
+  c += text(m, H - m - 28, 8, `Scaled to fit: ${(s / 72 * 100).toFixed(1)}% of full size. For a full-size pattern use the 1:1 tiled PDF.`);
+  const colW = (W - 2 * m) / cols;
   summaryLines.forEach((l, i) => {
-    const col = i % 3, row = Math.floor(i / 3);
-    extra += text(m + col * (W - 2 * m) / 3, m + foot - 14 - row * 14, 8, l);
+    const col = i % cols, row = Math.floor(i / cols);
+    c += text(m + col * colW, m + foot - 12 - row * 12, fitSize(l, 8, colW - 6, false), l);
   });
-  return assemble([opsToStream(ops, map, s, extra)], [W, H]);
+  return { size: [W, H], content: c, scale: s / 72, labelPt: textIn * s };
 }
 
-/** Full-scale (1:1) pattern tiled across pages with overlap marks. */
-export function pdfTiled(ops, b, title, size = 'letter') {
-  const [W, H] = PAGE[size];
-  const margin = 36; // 0.5"
-  const S = 72;
-  const tileW = (W - 2 * margin) / S, tileH = (H - 2 * margin) / S; // inches per tile
-  const cols = Math.ceil((b.maxX - b.minX) / tileW);
-  const rows = Math.ceil((b.maxY - b.minY) / tileH);
-  const streams = [];
+export function pdfFit(ops, title, size = 'letter', summaryLines = []) {
+  return assemble([fitPage(ops, title, size, summaryLines)]);
+}
+
+// ---------------- full size (1:1), tiled ----------------
+const rowName = (r) => (r < 26 ? String.fromCharCode(65 + r) : `R${r + 1}`);
+export const tileName = (r, c) => `${rowName(r)}${c + 1}`;
+
+/** Grid of printable tiles covering `b` (inches) at 1:1; picks the orientation with fewer pages (portrait on a tie). */
+export function tilePlan(b, size = 'letter') {
+  const [pw, ph] = PAGE[size];
+  const w = b.maxX - b.minX, h = b.maxY - b.minY;
+  const opt = (W, H, orientation) => {
+    const tw = (W - 2 * MARGIN) / 72, th = (H - 2 * MARGIN) / 72;
+    const cols = Math.ceil(w / tw - 1e-9), rows = Math.ceil(h / th - 1e-9);
+    return { W, H, orientation, tw, th, cols, rows, tiles: rows * cols, w, h };
+  };
+  const p = opt(pw, ph, 'portrait'), l = opt(ph, pw, 'landscape');
+  return l.tiles < p.tiles ? l : p;
+}
+
+/** Cover page (instructions, test square, assembly map) followed by the 1:1 tiles. */
+export function tiledPages(rawOps, title, size = 'letter') {
+  const { ops, b } = prepare(rawOps);
+  const plan = tilePlan(b, size);
+  const { W, H, tw, th, rows, cols } = plan;
+  const pages = [];
+
+  // --- cover (portrait) ---
+  const [CW, CH] = PAGE[size];
+  const m = 48;
+  let y = CH - m;
+  let c = '';
+  const fs = fitSize(title, 16, CW - 2 * m, true);
+  c += text(m, (y -= fs), fs, title, true);
+  const info = `Full-size pattern: ${plan.w.toFixed(1)} x ${plan.h.toFixed(1)} in on ${plan.tiles} ${plan.orientation} pages (${rows} rows x ${cols} columns), plus this cover.`;
+  for (const ln of wrapText(info, 10, CW - 2 * m)) c += text(m, (y -= 14), 10, ln);
+  y -= 8;
+  const steps = [
+    ['1.', 'Print every page at 100% / "Actual size". Turn off "Fit to page" or "Scale to fit".'],
+    ['2.', 'Measure the test square below. It must be exactly 1 inch on each side; if it is not, check the print settings and print again.'],
+    ['3.', 'Trim each page on its dashed line.'],
+    ['4.', 'Lay the pages out as in the map below, A1 at the top left. Match the half-diamonds on the edges, butt the edges so the lines meet, and tape.'],
+  ];
+  for (const [num, s] of steps) {
+    wrapText(s, 10, CW - 2 * m - 16, false).forEach((ln, i) => {
+      y -= 13;
+      if (i === 0) c += text(m, y, 10, num);
+      c += text(m + 16, y, 10, ln);
+    });
+  }
+  y -= 18;
+  c += `0 0 0 RG 1 w [] 0 d ${n(m)} ${n(y - 72)} 72 72 re S\n`;
+  c += text(m + 84, y - 30, 10, '1 inch test square', true);
+  c += text(m + 84, y - 44, 9, 'Measure it before you cut or tape.');
+  y -= 72 + 28;
+  c += text(m, (y -= 12), 11, 'Assembly map', true);
+  y -= 10;
+  // map: the whole pattern with the tile grid over it
+  const gw = cols * tw, gh = rows * th; // grid size in inches (>= pattern)
+  const ms = Math.min((CW - 2 * m) / gw, (y - m) / gh);
+  const mx = m + ((CW - 2 * m) - gw * ms) / 2, myTop = y;
+  const mapPt = (px, py) => [mx + (px - b.minX) * ms, myTop - (b.maxY - py) * ms];
+  c += opsToStream(ops.filter((op) => op.t !== 'text'), mapPt, ms);
+  c += '0.55 0.55 0.55 RG 0.6 w [] 0 d\n';
   for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const x0 = b.minX + c * tileW;
-      const yTop = b.maxY - r * tileH;
-      const map = (x, y) => [margin + (x - x0) * S, H - margin - (yTop - y) * S];
-      let extra = '0.6 0.6 0.6 RG 0.5 w [3 3] 0 d ' + `${margin} ${margin} ${W - 2 * margin} ${H - 2 * margin} re S\n[] 0 d\n`;
-      extra += text(margin, H - margin + 12, 8, `${title} - page ${r * cols + c + 1} of ${rows * cols}  (row ${r + 1}, col ${c + 1}). Print at 100% / Actual size. Trim on dashed line and tape edges.`);
-      if (r === 0 && c === 0) {
-        extra += `0 0 0 RG 1 w [] 0 d ${margin + 18} ${H - margin - 18 - 72} 72 72 re S\n`;
-        extra += text(margin + 96, H - margin - 18 - 40, 9, '1 inch test square - measure to check scale');
-      }
-      // tile label watermark
-      extra += `BT 0.85 0.85 0.85 rg /F2 28 Tf ${W / 2 - 30} ${margin + 8} Td ${pdfStr(`${String.fromCharCode(65 + r)}${c + 1}`)} Tj ET\n`;
-      // clip to the printable area so lines stop at the trim line
-      const body = `q ${margin} ${margin} ${W - 2 * margin} ${H - 2 * margin} re W n\n${opsToStream(ops, map, S)}Q\n`;
-      streams.push(body + extra);
+    for (let k = 0; k < cols; k++) {
+      const x0 = mx + k * tw * ms, y0 = myTop - (r + 1) * th * ms;
+      c += `${n(x0)} ${n(y0)} ${n(tw * ms)} ${n(th * ms)} re S\n`;
+      const name = tileName(r, k);
+      const tsz = Math.min(18, th * ms * 0.3);
+      c += text(x0 + (tw * ms - textWidth(name, tsz, true)) / 2, y0 + th * ms / 2 - tsz / 3, tsz, name, true, '#8e8e93');
     }
   }
-  return { pdf: assemble(streams, [W, H]), pages: rows * cols, rows, cols };
+  pages.push({ size: [CW, CH], content: c });
+
+  // --- tiles ---
+  const total = rows * cols;
+  const pw = W - 2 * MARGIN, ph = H - 2 * MARGIN;
+  for (let r = 0; r < rows; r++) {
+    for (let k = 0; k < cols; k++) {
+      const x0 = b.minX + k * tw;
+      const yTop = b.maxY - r * th;
+      const map = (x, yy) => [MARGIN + (x - x0) * 72, H - MARGIN - (yTop - yy) * 72];
+      let t = `q ${MARGIN} ${MARGIN} ${n(pw)} ${n(ph)} re W n\n${opsToStream(ops, map, 72)}Q\n`;
+      // trim line
+      t += `0.6 0.6 0.6 RG 0.5 w [3 3] 0 d ${MARGIN} ${MARGIN} ${n(pw)} ${n(ph)} re S\n[] 0 d\n`;
+      // half-diamond alignment marks on edges shared with a neighbour; they make whole diamonds when butted
+      const tri = (ax, ay, bx, by, cx, cy) => `0.35 0.35 0.35 rg ${n(ax)} ${n(ay)} m ${n(bx)} ${n(by)} l ${n(cx)} ${n(cy)} l f\n`;
+      const cxm = MARGIN + pw / 2, cym = MARGIN + ph / 2, d = 7;
+      if (k + 1 < cols) t += tri(W - MARGIN, cym - d, W - MARGIN, cym + d, W - MARGIN - d, cym);
+      if (k > 0) t += tri(MARGIN, cym - d, MARGIN, cym + d, MARGIN + d, cym);
+      if (r > 0) t += tri(cxm - d, H - MARGIN, cxm + d, H - MARGIN, cxm, H - MARGIN - d);
+      if (r + 1 < rows) t += tri(cxm - d, MARGIN, cxm + d, MARGIN, cxm, MARGIN + d);
+      // neighbour names in the margins, hugging the trim line: printers cannot print the outer ~1/4" of the sheet
+      const nb = (str, x, yy) => text(x, yy, 8, str, true, '#8e8e93');
+      if (k + 1 < cols) t += nb(`${tileName(r, k + 1)} >`, W - MARGIN + 3, cym + 12);
+      if (k > 0) { const s = `< ${tileName(r, k - 1)}`; t += nb(s, MARGIN - 3 - textWidth(s, 8, true), cym + 12); }
+      if (r > 0) t += nb(`^ ${tileName(r - 1, k)}`, cxm + 12, H - MARGIN + 4);
+      if (r + 1 < rows) t += nb(`v ${tileName(r + 1, k)}`, cxm + 12, MARGIN - 12);
+      // header, footer, tile name
+      const name = tileName(r, k);
+      const head = `${name} - page ${r * cols + k + 1} of ${total} (row ${r + 1}, column ${k + 1})`;
+      t += text(MARGIN, H - MARGIN + 14, 9, head, true);
+      t += text(MARGIN, H - MARGIN + 4, fitSize(title, 7, pw * 0.6, false), title);
+      t += text(MARGIN, MARGIN - 14, 8, 'Print at 100% / Actual size. Trim on the dashed line.');
+      t += `BT 0.85 0.85 0.85 rg /F2 28 Tf ${n(W - MARGIN - 8 - textWidth(name, 28, true))} ${n(MARGIN + 8)} Td ${pdfStr(name)} Tj ET\n`;
+      pages.push({ size: [W, H], content: t });
+    }
+  }
+  return { pages, plan };
 }
 
-/** Plain text document (steps & calculations). items: [{text, size, bold, indent, color}] */
-export function pdfText(items, size = 'letter') {
+export function pdfTiled(ops, title, size = 'letter') {
+  const { pages, plan } = tiledPages(ops, title, size);
+  return { pdf: assemble(pages), pages: pages.length, rows: plan.rows, cols: plan.cols, orientation: plan.orientation, plan };
+}
+
+/** Split `str` into lines no wider than maxW points. */
+export function wrapText(str, size, maxW, bold = false) {
+  const words = String(str).split(' '); const lines = []; let l = '';
+  for (const w of words) {
+    const cand = l ? `${l} ${w}` : w;
+    if (l && textWidth(cand, size, bold) > maxW) { lines.push(l); l = w; } else l = cand;
+  }
+  if (l) lines.push(l);
+  return lines;
+}
+
+// ---------------- text pages ----------------
+/** Plain text pages. items: [{ text, size, bold, indent, color, gap }] */
+export function textPages(items, size = 'letter') {
   const [W, H] = PAGE[size];
   const m = 50;
-  const streams = [];
+  const pages = [];
   let cur = '', y = H - m;
-  const wrap = (s, fs, maxW) => {
-    const maxC = Math.max(10, Math.floor(maxW / (fs * 0.5)));
-    const words = String(s).split(' '); const lines = []; let l = '';
-    for (const w of words) { if ((l + ' ' + w).trim().length > maxC) { lines.push(l); l = w; } else l = (l + ' ' + w).trim(); }
-    if (l) lines.push(l); return lines;
-  };
   for (const it of items) {
     const fs = it.size || 10, ind = it.indent || 0;
     if (it.gap) y -= it.gap;
-    for (const ln of wrap(it.text, fs, W - 2 * m - ind)) {
-      if (y < m + fs) { streams.push(cur); cur = ''; y = H - m; }
+    for (const ln of wrapText(it.text, fs, W - 2 * m - ind, it.bold)) {
+      if (y - fs * 1.35 < m) { pages.push({ size: [W, H], content: cur }); cur = ''; y = H - m; }
       y -= fs * 1.35;
-      cur += `BT ${it.color ? rgb(it.color) : '0 0 0'} rg /${it.bold ? 'F2' : 'F1'} ${fs} Tf ${(m + ind).toFixed(2)} ${y.toFixed(2)} Td ${pdfStr(ln)} Tj ET\n`;
+      cur += text(m + ind, y, fs, ln, it.bold, it.color || '#000000');
     }
   }
-  streams.push(cur);
-  return assemble(streams, [W, H]);
+  pages.push({ size: [W, H], content: cur });
+  return pages;
+}
+
+export function pdfText(items, size = 'letter') {
+  return assemble(textPages(items, size));
 }

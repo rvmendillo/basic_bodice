@@ -1,195 +1,474 @@
 // Turns computed geometry into a list of drawing ops (inches, y-up),
-// rendered to SVG (screen/PNG) and to PDF (vector, true scale).
+// rendered to SVG (screen/PNG/SVG export) and to PDF (vector, true scale).
+//
+// Every op is tagged with the step that draws it (`s`) and, when a later step
+// replaces it, the step that removes it (`u`). buildOps(c, {upto}) therefore
+// shows the draft as it stands after any step, with that step highlighted.
 
-const BACK = '#0a84ff';
-const FRONT = '#ff375f';
-const GUIDE = '#8e8e93';
-const DART = '#30b0c7';
+export const COLORS = { BACK: '#0a84ff', FRONT: '#ff375f', GUIDE: '#8e8e93', HIGHLIGHT: '#ff9500', INK: '#3a3a3c' };
+const { BACK, FRONT, GUIDE, HIGHLIGHT, INK } = COLORS;
+/** Font of every drawing; the app measures label widths in it on screen. */
+export const FONT_STACK = "-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif";
 
-function cubicFromCatmull(points) {
-  // Centripetal-ish uniform Catmull-Rom -> cubic beziers through all points.
-  const segs = [];
-  for (let i = 0; i < points.length - 1; i++) {
-    const p0 = points[i - 1] || points[i];
-    const p1 = points[i];
-    const p2 = points[i + 1];
-    const p3 = points[i + 2] || p2;
-    segs.push([
-      { x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6 },
-      { x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6 },
-      p2,
-    ]);
-  }
-  return segs;
-}
+const unit = (a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1; return { x: dx / l, y: dy / l }; };
 
-/** Neckline: from neck-height point down/across to the 3/8 marking on the center line (quarter-ellipse). */
+/** Neckline from the neck-height point to the 3/8 marking, arriving square (horizontal) to CF/CB:
+ *  a quarter-ellipse inside the box whose corner is the neckline-width point. Returns [c1, c2, to]. */
 function neckCurve(from, to) {
   const corner = { x: from.x, y: to.y };
   const k = 0.552;
-  return [[
+  return [
     { x: from.x + (corner.x - from.x) * k, y: from.y + (corner.y - from.y) * k },
     { x: to.x + (corner.x - to.x) * k, y: to.y + (corner.y - to.y) * k },
     to,
-  ]];
+  ];
 }
 
-/** Waist-to-hip curve that arrives vertically at the hip. */
+/** Reverse a cubic [c1, c2, end] that starts at `start`: the same curve from `end` back to `start`. */
+function reverseCurve(start, seg) {
+  return [seg[1], seg[0], start];
+}
+
+/** Waist-to-hip curve that arrives vertically at the hip. Returns [c1, c2, hipPt]. */
 function hipCurve(waistPt, hipPt) {
   const L = waistPt.y - hipPt.y;
-  return [[
+  return [
     { x: waistPt.x + (hipPt.x - waistPt.x) * 0.7, y: waistPt.y - L * 0.3 },
     { x: hipPt.x, y: hipPt.y + L * 0.45 },
     hipPt,
-  ]];
+  ];
 }
 
-/** Armhole: shoulder tip -> chest point -> USL top, leaving the shoulder along its 3/8
- * perpendicular guide and arriving at the USL along its 3/8 perpendicular guide. */
-function armhole(tip, tipGuide, chest, top, topGuide) {
-  const u = (a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy); return { x: dx / l, y: dy / l }; };
-  const t0 = u(tip, tipGuide), t2 = u(topGuide, top), t1 = u(tip, top);
-  const seg = (a, ta, b, tb) => { const k = Math.hypot(b.x - a.x, b.y - a.y) * 0.4;
-    return [{ x: a.x + ta.x * k, y: a.y + ta.y * k }, { x: b.x - tb.x * k, y: b.y - tb.y * k }, b]; };
-  return [seg(tip, t0, chest, t1), seg(chest, t1, top, t2)];
+/**
+ * Armhole (step 20): "Connect 3/8 marking at shoulder, chest (FC/BC), and 3/8 marking at USL by curve."
+ * Path: shoulder point -> its 3/8 perpendicular marking (straight) -> curve through the chest point
+ * -> the USL 3/8 marking -> straight back to the top of the USL. The curve leaves and arrives along
+ * the 3/8 guides, so the armhole meets the shoulder and the side seam square.
+ */
+export function armholePath(tip, tipGuide, chest, uslGuide, uslTop) {
+  const t0 = unit(tip, tipGuide);
+  const t1 = unit(tipGuide, uslGuide);
+  const t2 = unit(uslGuide, uslTop);
+  const seg = (a, ta, b, tb) => {
+    const k = Math.hypot(b.x - a.x, b.y - a.y) * 0.4;
+    return [{ x: a.x + ta.x * k, y: a.y + ta.y * k }, { x: b.x - tb.x * k, y: b.y - tb.y * k }, b];
+  };
+  return [{ M: tip }, { L: tipGuide }, { C: seg(tipGuide, t0, chest, t1) }, { C: seg(chest, t1, uslGuide, t2) }, { L: uslTop }];
 }
 
+// Label placement: [text-anchor, dx, dy], offsets in em (multiples of the label text height).
+// The "2" positions sit a little further out, for crowded points where every near side crosses a line.
+const POS = {
+  r: ['start', 0.45, -0.35], l: ['end', -0.45, -0.35],
+  a: ['middle', 0, 0.55], b: ['middle', 0, -1.3],
+  ar: ['start', 0.3, 0.45], al: ['end', -0.3, 0.45],
+  br: ['start', 0.3, -1.25], bl: ['end', -0.3, -1.25],
+  r2: ['start', 0.95, -0.35], l2: ['end', -0.95, -0.35],
+  a2: ['middle', 0, 1.0], b2: ['middle', 0, -1.75],
+  ar2: ['start', 0.7, 0.8], al2: ['end', -0.7, 0.8],
+  br2: ['start', 0.7, -1.6], bl2: ['end', -0.7, -1.6],
+};
+
+/**
+ * @param c result of compute()
+ * @param opts {
+ *   labels: boolean (default true)
+ *   upto: step key, or null for the finished pattern
+ *   all: every mark any step ever draws (including ones later steps replace), no highlight;
+ *        used to lay labels out once so they stay put while stepping through the draft
+ * }
+ */
 export function buildOps(c, opts = {}) {
-  const { pts: p, darts } = c;
+  const { pts: p, darts, stages: st } = c;
+  const order = c.steps.map((s) => s.n);
+  const idx = (k) => order.indexOf(k);
+  const stepping = !opts.all && opts.upto != null && idx(opts.upto) >= 0;
+  const lim = stepping ? idx(opts.upto) : order.length - 1;
+  const labels = opts.labels !== false;
   const ops = [];
-  const lineOp = (a, b, style) => ops.push({ t: 'path', d: [{ M: a }, { L: b }], ...style });
-  const poly = (arr, style) => ops.push({ t: 'path', d: [{ M: arr[0] }, ...arr.slice(1).map((q) => ({ L: q }))], ...style });
-  const curve = (start, segs, style) => ops.push({ t: 'path', d: [{ M: start }, ...segs.map((s) => ({ C: s }))], ...style });
-  const label = (pt, text, dx = 0.12, dy = 0.12, color = '#1c1c1e', anchor = 'start') =>
-    ops.push({ t: 'text', x: pt.x + dx, y: pt.y + dy, text, color, anchor });
-  const dot = (pt, color = '#1c1c1e') => ops.push({ t: 'dot', x: pt.x, y: pt.y, color });
+
+  const push = (op, s, u) => {
+    const si = idx(s);
+    if (si < 0) throw new Error(`unknown step ${s}`);
+    const ui = opts.all || u == null || idx(u) < 0 ? Infinity : idx(u);
+    if (si > lim || ui <= lim) return;
+    op.s = s;
+    if (stepping && si === lim) {
+      op.hl = true;
+      if (op.t === 'path') { op.stroke = HIGHLIGHT; op.width = Math.max(op.width, 1.1) * 1.8; }
+      else op.color = HIGHLIGHT;
+    }
+    ops.push(op);
+  };
+  const path = (d, style, s, u) => push({ t: 'path', d, ...style }, s, u);
+  const line = (a, b, style, s, u) => path([{ M: a }, { L: b }], style, s, u);
+  const poly = (arr, style, s, u) => path([{ M: arr[0] }, ...arr.slice(1).map((q) => ({ L: q }))], style, s, u);
+  const curve = (a, seg, style, s, u) => path([{ M: a }, { C: seg }], style, s, u);
+  const dot = (pt, s, u, color = INK) => push({ t: 'dot', x: pt.x, y: pt.y, color }, s, u);
+  const label = (pt, text, pos, s, u, color = INK, bold = false, fixed = false) => {
+    if (!labels) return;
+    const [anchor, dx, dy] = POS[pos];
+    push({ t: 'text', x: pt.x, y: pt.y, pos, dx, dy, text, anchor, color, bold, fixed }, s, u);
+  };
+  const point = (pt, text, pos, s, u) => { dot(pt, s, u); label(pt, text, pos, s, u); };
 
   const guide = { stroke: GUIDE, width: 0.6, dash: true };
   const back = { stroke: BACK, width: 1.4 };
   const front = { stroke: FRONT, width: 1.4 };
-  const dartS = (color) => ({ stroke: color, width: 1 });
+  const backDart = { stroke: BACK, width: 1 };
+  const frontDart = { stroke: FRONT, width: 1 };
+  const R = c.removeSecondDart ? 'R' : null; // the step that replaces the two-dart front, if any
+  const dartV = (d) => [d.l, d.apex, d.r];
 
-  // --- foundation guides ---
-  poly([p.CBH, p.CFH, p.CFW, p.CBW, p.CBH], guide); // waist-hip square
-  lineOp(p.CBChest, p.CFChest, guide); // chest level
-  lineOp(p.CBBust, p.CFBust, guide); // bust level
-  lineOp(p.CBW, p.BWL, guide);
-  lineOp(p.CFW, p.FWL, guide);
-  lineOp(p.FWL, p.FNW, guide);
-  lineOp(p.FNW, p.FNH, guide);
-  lineOp(p.fslLeft, p.fslRight, guide);
-  lineOp(p.BWL, p.BNW, guide);
-  lineOp(p.BNW, p.BNH, guide);
-  lineOp(p.BC, p.bslLeft, guide);
-  lineOp(p.bslLeft, p.bslRight, guide);
-  lineOp(p.dart1Top, { x: darts.front1.x, y: 0 }, guide); // 1st dart line extended to shoulder
-  lineOp(p.backShoulderMid, p.backDartLoc, guide); // back dart guide line
-  if (c.removeSecondDart) lineOp(p.FSSorig, { x: p.FSSorig.x, y: 0.6 }, guide);
+  // 1. Waist-Hip square and hip marks
+  poly([p.CBH, p.CFH, p.CFW, p.CBW, p.CBH], guide, '1');
+  line(p.CBH, p.sideHip, back, '1');
+  line(p.sideHip, p.CFH, front, '1');
+  line(p.CFH, p.CFW, front, '1');
+  point(p.CBW, 'CB-Waist', 'l', '1'); point(p.CFW, 'CF-Waist', 'r', '1');
+  point(p.CBH, 'CB-Hip', 'l', '1'); point(p.CFH, 'CF-Hip', 'r', '1');
+  point(p.sideHip, 'Side Hip', 'b', '1');
+  label({ x: p.sideHip.x / 2, y: c.bottom / 2 }, 'BACK', 'a', '1', null, BACK, true, true);
+  label({ x: (p.sideHip.x + p.CFW.x) / 2, y: c.bottom / 2 }, 'FRONT', 'a', '1', null, FRONT, true, true);
 
-  // --- BACK bodice ---
-  curve(p.NCB, hipCurve(p.NCB, p.CBH), back); // NCB to CB-Hip
-  lineOp(p.CBH, p.sideHip, back);
-  curve(p.BSS, hipCurve(p.BSS, p.sideHip), back);
-  lineOp(p.NCB, p.CBChest, back); // 17a
-  lineOp(p.CBChest, p.backNeckMark, back);
-  curve(p.BNH, neckCurve(p.BNH, p.backNeckMark), back);
-  lineOp(p.BNH, p.BSP, back);
-  lineOp(p.BSS, p.backUSLTop, back); // back USL
-  curve(p.BSP, armhole(p.BSP, p.backShoulderGuide, p.BC, p.backUSLTop, p.backUSLGuide), back);
-  lineOp(p.BSS, p.NCB, { stroke: BACK, width: 1 });
-  poly([darts.back.l, darts.back.apex, darts.back.r], dartS(BACK));
-  lineOp(p.BSP, p.backShoulderGuide, guide);
-  lineOp(p.backUSLTop, p.backUSLGuide, guide);
+  // 2. New center back
+  curve(p.NCB, hipCurve(p.NCB, p.CBH), back, '2');
+  point(p.NCB, 'NCB', 'br', '2');
 
-  // --- FRONT bodice ---
-  curve(p.FSS, hipCurve(p.FSS, p.sideHip), front);
-  lineOp(p.sideHip, p.CFH, front);
-  lineOp(p.CFH, p.frontNeckMark, front);
-  curve(p.FNH, neckCurve(p.FNH, p.frontNeckMark), front);
-  lineOp(p.FNH, p.FSP, front);
-  lineOp(p.FSS, p.frontUSLTop, front);
-  curve(p.FSP, armhole(p.FSP, p.frontShoulderGuide, p.FC, p.frontUSLTop, p.frontUSLGuide), front);
-  lineOp(p.FSS, p.CFW, { stroke: FRONT, width: 1 });
-  poly([darts.front1.l, darts.front1.apex, darts.front1.r], dartS(FRONT));
-  if (darts.front1.base) {
-    poly([darts.front1.l, darts.front1.base, darts.front1.r], { stroke: GUIDE, width: 0.6, dash: true });
-  }
-  if (darts.front2) poly([darts.front2.l, darts.front2.apex, darts.front2.r], dartS(FRONT));
-  lineOp(p.FSP, p.frontShoulderGuide, guide);
-  lineOp(p.frontUSLTop, p.frontUSLGuide, guide);
+  // 3. Back side seam and back dart (first depth)
+  line(p.NCB, p.BSS, back, '3');
+  curve(p.BSS, hipCurve(p.BSS, p.sideHip), back, '3');
+  point(p.BSS, 'BSS', 'bl', '3');
+  poly(dartV(st.backDart3), backDart, '3', '17');
 
-  // --- points & labels ---
-  if (opts.labels !== false) {
-    const L = [
-      [p.CBW, 'CB-Waist', -0.15, 0.2, 'end'], [p.CFW, 'CF-Waist', 0.15, 0.2],
-      [p.CBH, 'CB-Hip', -0.15, -0.35, 'end'], [p.CFH, 'CF-Hip', 0.15, -0.35],
-      [p.sideHip, 'Side Hip', 0, -0.4, 'middle'],
-      [p.NCB, 'NCB', 0.1, -0.35], [p.BSS, 'BSS', -0.15, -0.35, 'end'], [p.FSS, 'FSS', 0.15, -0.35],
-      [p.FWL, 'FWL', 0.15, 0], [p.FNW, 'FNW', 0.12, -0.32], [p.FNH, 'FNH', 0.1, 0.15],
-      [p.fslLeft, 'FSL', -0.1, -0.3, 'end'],
-      [p.BWL, 'BWL', -0.15, 0, 'end'], [p.BNW, 'BNW', 0.12, -0.32], [p.BNH, 'BNH', -0.1, 0.15, 'end'],
-      [p.bslRight, 'BSL', 0.12, 0.05],
-      [p.CBChest, 'CB-Chest', -0.15, 0, 'end'], [p.CFChest, 'CF-Chest', 0.15, 0],
-      [p.FC, 'FC', 0.1, 0.15], [p.BC, 'BC', -0.1, 0.15, 'end'],
-      [p.CBBust, 'CB-Bust', -0.15, 0, 'end'], [p.CFBust, 'CF-Bust', 0.15, 0],
-      [p.BustPt, 'Bust Point', 0.15, 0.12],
-      [p.frontUSLTop, 'Front USL', 0.2, 0.25], [p.backUSLTop, 'Back USL', -0.2, 0.25, 'end'],
-      [p.FSP, 'Front Shoulder', 0.2, 0.3, 'start'], [p.BSP, 'Back Shoulder', -0.2, 0.3, 'end'],
-    ];
-    for (const [pt, t, dx, dy, a] of L) { dot(pt); label(pt, t, dx, dy, '#3a3a3c', a || 'start'); }
-    label({ x: c.width * 0.22, y: -c.summary.bustY * 0 - 4.4 }, 'BACK', 0, 0, BACK, 'middle');
-    label({ x: c.width * 0.78, y: -4.4 }, 'FRONT', 0, 0, FRONT, 'middle');
+  // 4. Front side seam and front darts (first depth)
+  line(st.FSS0, p.CFW, front, '4', R);
+  curve(st.FSS0, hipCurve(st.FSS0, p.sideHip), front, '4', R);
+  point(st.FSS0, 'FSS', 'br', '4', R);
+  poly(dartV(st.front1_4a), frontDart, '4a', '17');
+  poly(dartV(st.front2_4b), frontDart, '4b', '17');
+
+  // 5-9. Front waist length, front neckline, front shoulder
+  line(p.CFW, p.FWL, front, '5');
+  point(p.FWL, 'FWL', 'r', '5');
+  line(p.FWL, p.FNW, guide, '6');
+  point(p.FNW, 'FNW', 'br', '6');
+  dot(p.frontNeckMark, '6');
+  line(p.FNW, p.FNH, guide, '7');
+  path([{ M: p.FWL }, { L: p.frontNeckMark }, { C: reverseCurve(p.FNH, neckCurve(p.FNH, p.frontNeckMark)) }], front, '7');
+  point(p.FNH, 'FNH', 'a', '7');
+  line(p.fslLeft, p.fslRight, guide, '8');
+  label(p.fslLeft, 'FSL', 'l', '8');
+  line(p.FNH, p.FSP, front, '9');
+  line(p.FSP, p.frontShoulderGuide, guide, '9');
+  point(p.FSP, 'Shoulder', 'al', '9');
+
+  // 10. Bust point and bust level
+  line({ x: darts.front1.x, y: 0 }, p.dart1Top, guide, '10');
+  line(p.CBBust, p.CFBust, guide, '10');
+  point(p.BustPt, 'Bust Point', 'ar', '10');
+  label(p.CBBust, 'CB-Bust', 'l', '10'); label(p.CFBust, 'CF-Bust', 'r', '10');
+
+  // 11-13. Back waist length and back neckline
+  line(p.CBW, p.BWL, back, '11', '17');
+  point(p.BWL, 'BWL', 'l', '11');
+  line(p.BWL, p.BNW, guide, '12');
+  point(p.BNW, 'BNW', 'br', '12');
+  dot(p.backNeckMark, '12');
+  line(p.BNW, p.BNH, guide, '13');
+  path([{ M: p.BWL }, { L: p.backNeckMark }, { C: reverseCurve(p.BNH, neckCurve(p.BNH, p.backNeckMark)) }], back, '13');
+  point(p.BNH, 'BNH', 'a', '13');
+
+  // 14. Chest level
+  line(p.CBChest, p.CFChest, guide, '14');
+  label(p.CBChest, 'CB-Chest', 'l', '14'); label(p.CFChest, 'CF-Chest', 'r', '14');
+  point(p.FC, 'FC', 'ar', '14'); point(p.BC, 'BC', 'al', '14');
+
+  // 15-16. Back shoulder level and back shoulder
+  line(p.BC, p.bslLeft, guide, '15');
+  line(p.bslLeft, p.bslRight, guide, '15');
+  label(p.bslRight, 'BSL', 'r', '15');
+  line(p.BNH, p.BSP, back, '16');
+  // Shoulder lands left of BC: extend the BSL line to the left so the shoulder point sits on it.
+  if (p.BSP.x < p.bslLeft.x) line({ x: p.BSP.x - 0.5, y: p.bslLeft.y }, p.bslLeft, guide, '16');
+  line(p.BSP, p.backShoulderGuide, guide, '16');
+  point(p.BSP, 'Shoulder', 'ar', '16');
+
+  // 17. Back bodice and waist darts finishing
+  line(p.CBW, p.CBChest, guide, '17');
+  line(p.CBChest, p.BWL, back, '17');
+  line(p.NCB, p.CBChest, back, '17');
+  line(p.backShoulderMid, p.backDartLoc, guide, '17');
+  dot(p.backShoulderMid, '17');
+  poly(dartV(darts.back), backDart, '17');
+  poly(dartV(st.front1_17), frontDart, '17', R);
+  poly(dartV(st.front2_17), frontDart, '17', R);
+
+  // 18. Bust level marks
+  point(p.frontBustMark, 'Front Bust', 'br', '18');
+  point(p.backBustMark, 'Back Bust', 'bl', '18');
+
+  // 19. Underarm side length
+  line(p.BSS, p.backUSLTop, back, '19');
+  line(p.backUSLTop, p.backUSLGuide, guide, '19');
+  point(p.backUSLTop, 'Back USL', 'al', '19');
+  line(st.FSS0, st.frontUSL0.top, front, '19', R);
+  line(st.frontUSL0.top, st.frontUSL0.guide, guide, '19', R);
+  point(st.frontUSL0.top, 'Front USL', 'ar', '19', R);
+
+  // 20. Armholes
+  path(armholePath(p.BSP, p.backShoulderGuide, p.BC, p.backUSLGuide, p.backUSLTop), back, '20');
+  path(armholePath(p.FSP, p.frontShoulderGuide, p.FC, st.frontUSL0.guide, st.frontUSL0.top), front, '20', R);
+
+  // R. Remove the second front dart
+  if (R) {
+    const fss = p.FSS, u = st.frontUSL;
+    line(fss, p.CFW, front, 'R');
+    curve(fss, hipCurve(fss, p.sideHip), front, 'R');
+    point(fss, 'FSS', 'br', 'R');
+    line(fss, u.top, front, 'R');
+    line(u.top, u.guide, guide, 'R');
+    point(u.top, 'Front USL', 'ar', 'R');
+    path(armholePath(p.FSP, p.frontShoulderGuide, p.FC, u.guide, u.top), front, 'R');
+    poly([st.front1_R.l, st.front1_R.base, st.front1_R.r], guide, 'R');
+    poly(dartV(st.front1_R), frontDart, 'R');
   }
   return ops;
 }
 
-export const COLORS = { BACK, FRONT, GUIDE };
+// ---------------- label layout ----------------
+// Labels are placed in priority order; each tries its preferred side first, then the others,
+// and takes the side that crosses the fewest lines and no other label.
+const PRIORITY = ['CB-Waist', 'CF-Waist', 'CB-Hip', 'CF-Hip', 'Side Hip', 'NCB', 'BSS', 'FSS', 'FWL', 'BWL', 'FNW', 'FNH',
+  'BNW', 'BNH', 'Bust Point', 'FC', 'BC', 'Front USL', 'Back USL', 'Front Bust', 'Back Bust', 'FSL', 'BSL', 'Shoulder',
+  'CB-Chest', 'CF-Chest', 'CB-Bust', 'CF-Bust', 'BACK', 'FRONT'];
+const NEAR = ['r', 'l', 'a', 'b', 'ar', 'al', 'br', 'bl'];
+const FAR = NEAR.map((p) => `${p}2`);
+export const labelKey = (op) => `${op.text}|${op.x.toFixed(4)}|${op.y.toFixed(4)}`;
+
+function labelBox(op, pos, textIn, measure = helveticaEm) {
+  const [anchor, dx, dy] = POS[pos];
+  const w = measure(op.text, op.bold) * textIn;
+  const x = op.x + dx * textIn, y = op.y + dy * textIn;
+  const x0 = anchor === 'end' ? x - w : anchor === 'middle' ? x - w / 2 : x;
+  return { x0, x1: x0 + w, y0: y - 0.25 * textIn, y1: y + 0.8 * textIn };
+}
+const overlaps = (a, b, gap = 0) => a.x0 - gap < b.x1 && b.x0 - gap < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+/** Points along every path (and the point markers), weighted: outline 1, guides 0.3, markers 3. */
+function obstacles(ops, step) {
+  const pts = [];
+  for (const op of ops) {
+    if (op.t === 'dot') { pts.push({ x: op.x, y: op.y, w: 3 }); continue; }
+    if (op.t !== 'path') continue;
+    const w = op.dash ? 0.3 : 1;
+    let prev = null;
+    for (const sg of op.d) {
+      if (sg.M) { prev = sg.M; continue; }
+      if (sg.L) {
+        const n = Math.max(1, Math.ceil(Math.hypot(sg.L.x - prev.x, sg.L.y - prev.y) / step));
+        for (let i = 1; i <= n; i++) pts.push({ x: prev.x + (sg.L.x - prev.x) * i / n, y: prev.y + (sg.L.y - prev.y) * i / n, w });
+        prev = sg.L;
+      } else {
+        const [c1, c2, e] = sg.C;
+        const L = Math.hypot(c1.x - prev.x, c1.y - prev.y) + Math.hypot(c2.x - c1.x, c2.y - c1.y) + Math.hypot(e.x - c2.x, e.y - c2.y);
+        const n = Math.max(2, Math.ceil(L / step));
+        for (let i = 1; i <= n; i++) {
+          const t = i / n, u = 1 - t;
+          pts.push({
+            x: u * u * u * prev.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * e.x,
+            y: u * u * u * prev.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * e.y, w,
+          });
+        }
+        prev = e;
+      }
+    }
+  }
+  return pts;
+}
+
+/**
+ * Choose a side for every label. Returns Map(labelKey -> pos), with null for a label dropped
+ * because every side collides with a label already placed (only when `drop` is set).
+ * measure(text, bold) -> width in em; Helvetica metrics unless the caller measures its own font.
+ */
+export function placeLabels(ops, textIn, { drop = false, measure = helveticaEm } = {}) {
+  // Line samples, bucketed by inch so each candidate box only looks at its neighbourhood.
+  const grid = new Map();
+  for (const o of obstacles(ops, Math.max(0.02, textIn * 0.25))) {
+    const k = `${Math.floor(o.x)},${Math.floor(o.y)}`;
+    if (!grid.has(k)) grid.set(k, []);
+    grid.get(k).push(o);
+  }
+  const rank = (o) => (o.hl ? -1000 : 0) + (PRIORITY.includes(o.text) ? PRIORITY.indexOf(o.text) : PRIORITY.length);
+  const texts = ops.filter((o) => o.t === 'text').sort((a, b) => rank(a) - rank(b));
+  const placed = [];
+  const out = new Map();
+  const near = 0.35 * textIn;
+  const gap = 0.15 * textIn; // labels keep at least this much space between them
+  for (const t of texts) {
+    // Preferred side first, then the other near sides, then the far ones (a label further from its point costs more).
+    const cands = t.fixed ? [t.pos] : [t.pos, ...NEAR.filter((p) => p !== t.pos), ...FAR];
+    let best = null;
+    cands.forEach((pos, i) => {
+      const b = labelBox(t, pos, textIn, measure);
+      let score = i < 8 ? i * 0.6 : 3 + (i - 8) * 0.4;
+      for (const q of placed) if (overlaps(b, q, gap)) score += 1000;
+      for (let gx = Math.floor(b.x0); gx <= Math.floor(b.x1); gx++) {
+        for (let gy = Math.floor(b.y0); gy <= Math.floor(b.y1); gy++) {
+          for (const o of grid.get(`${gx},${gy}`) || []) {
+            if (o.x > b.x0 && o.x < b.x1 && o.y > b.y0 && o.y < b.y1 && Math.hypot(o.x - t.x, o.y - t.y) > near) score += o.w;
+          }
+        }
+      }
+      if (!best || score < best.score) best = { pos, score, b };
+    });
+    if (drop && best.score >= 1000) { out.set(labelKey(t), null); continue; }
+    placed.push(best.b);
+    out.set(labelKey(t), best.pos);
+  }
+  return out;
+}
+
+/** Apply a placement: move labels to their chosen side, drop the ones placed as null. */
+export function applyPlacement(ops, placement) {
+  const res = [];
+  for (const op of ops) {
+    if (op.t !== 'text') { res.push(op); continue; }
+    const k = labelKey(op);
+    if (placement.has(k) && placement.get(k) === null) continue;
+    const pos = placement.get(k) || op.pos;
+    const [anchor, dx, dy] = POS[pos];
+    res.push({ ...op, pos, anchor, dx, dy });
+  }
+  return res;
+}
+
+/** Lay out the labels of `ops` (all kept) at text height textIn. */
+export const withLabelsPlaced = (ops, textIn, measure = helveticaEm) => applyPlacement(ops, placeLabels(ops, textIn, { measure }));
+
+/** Label boxes of the text ops, in pattern inches (for tests and checks). */
+export function labelBoxes(ops, textIn, measure = helveticaEm) {
+  return ops.filter((o) => o.t === 'text').map((o) => ({ text: o.text, ...labelBox(o, o.pos, textIn, measure) }));
+}
+
+// Advance widths of Helvetica and Helvetica-Bold (1/1000 em) for ASCII 32-126, from the standard AFM metrics.
+// The PDFs are set in these fonts, so PDF layout is exact; on screen the app measures with the browser.
+const HELV = [
+  278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+  556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+  1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+  667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+  333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
+  556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
+const HELV_BOLD = [
+  278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278,
+  556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611,
+  975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778,
+  667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556,
+  333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611,
+  611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584];
+
+// What the PDF writer prints for characters outside ASCII (anything else prints as '?').
+const ASCII_MAP = { '½': '1/2', '¼': '1/4', '¾': '3/4', '×': 'x', '−': '-', '—': '-', '–': '-', '→': '->', '“': '"', '”': '"', '″': '"', '’': "'", '‘': "'", '•': '-' };
+export const toAscii = (s) => String(s).replace(/[½¼¾×−—–→“”″’‘•]/g, (ch) => ASCII_MAP[ch]).replace(/[^\x20-\x7e]/g, '?');
+
+/** Width of `text` in em, as Helvetica (Bold) prints it. */
+export function helveticaEm(text, bold = false) {
+  const t = bold ? HELV_BOLD : HELV;
+  let w = 0;
+  for (const ch of toAscii(text)) w += t[ch.charCodeAt(0) - 32];
+  return w / 1000;
+}
+
+/** Width of `text` at font size `size` (any unit), as Helvetica (Bold) prints it. */
+export function textWidth(text, size, bold = false) {
+  return helveticaEm(text, bold) * size;
+}
+
+/** Bounding box of the ops in pattern inches, with labels measured at text height textIn. */
+export function contentBounds(ops, textIn, pad = 0.3, measure = helveticaEm) {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const add = (x, y) => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); };
+  for (const op of ops) {
+    if (op.t === 'path') {
+      for (const s of op.d) (s.M ? [s.M] : s.L ? [s.L] : s.C).forEach((q) => add(q.x, q.y));
+    } else if (op.t === 'dot') {
+      add(op.x, op.y);
+    } else if (op.t === 'text') {
+      const w = measure(op.text, op.bold) * textIn;
+      const x = op.x + op.dx * textIn, y = op.y + op.dy * textIn;
+      const x0 = op.anchor === 'end' ? x - w : op.anchor === 'middle' ? x - w / 2 : x;
+      add(x0, y - 0.25 * textIn); add(x0 + w, y + 0.8 * textIn);
+    }
+  }
+  return { minX: minX - pad, maxX: maxX + pad, minY: minY - pad, maxY: maxY + pad };
+}
 
 // ---------------- SVG ----------------
 const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
 
 /**
  * @param ops drawing ops
- * @param bounds {minX,maxX,minY,maxY} inches
- * @param o { pxPerIn, grid, title, background }
+ * @param bounds {minX,maxX,minY,maxY} in inches (see contentBounds)
+ * @param o {
+ *   pxPerIn: px per inch (default 40)
+ *   textIn: label height in inches (default 0.26)
+ *   strokeScale: px per stroke-width unit (default pxPerIn/40)
+ *   grid: 1" grid (default true)
+ *   title: header line (adds a band above the pattern)
+ *   testSquare: 1" test square (adds a band below the pattern)
+ *   physical: size the document in inches (true scale in any viewer) instead of CSS px
+ *   background
+ * }
  */
 export function toSVG(ops, bounds, o = {}) {
   const S = o.pxPerIn || 40;
-  const W = (bounds.maxX - bounds.minX) * S;
-  const H = (bounds.maxY - bounds.minY) * S;
+  const textIn = o.textIn || 0.26;
+  const fs = textIn * S;
+  const sw = o.strokeScale || S / 40;
+  const head = o.title ? 0.9 * S : 0;
+  const foot = o.testSquare ? 1.7 * S : 0;
+  const PW = (bounds.maxX - bounds.minX) * S;
+  const PH = (bounds.maxY - bounds.minY) * S;
+  const W = PW, H = PH + head + foot;
   const X = (x) => ((x - bounds.minX) * S).toFixed(2);
-  const Y = (y) => ((bounds.maxY - y) * S).toFixed(2);
-  const lw = (w) => (w * S / 40).toFixed(2);
+  const Y = (y) => (head + (bounds.maxY - y) * S).toFixed(2);
+  const lw = (w) => (w * sw).toFixed(2);
   const out = [];
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(1)}" height="${H.toFixed(1)}" viewBox="0 0 ${W.toFixed(1)} ${H.toFixed(1)}" font-family="-apple-system, Helvetica, Arial, sans-serif">`);
+  // Unitless width/height are CSS px (96 per inch), so a file drawn at 72 units per inch would show at 75%.
+  const size = o.physical
+    ? `width="${(W / S).toFixed(4)}in" height="${(H / S).toFixed(4)}in"`
+    : `width="${W.toFixed(1)}" height="${H.toFixed(1)}"`;
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" ${size} viewBox="0 0 ${W.toFixed(1)} ${H.toFixed(1)}" font-family="${FONT_STACK.replace(/"/g, "'")}">`);
   out.push(`<rect width="100%" height="100%" fill="${o.background || '#ffffff'}"/>`);
   if (o.grid !== false) {
-    out.push('<g stroke="#e5e5ea" stroke-width="' + lw(0.5) + '">');
-    for (let x = Math.ceil(bounds.minX); x <= bounds.maxX; x++) out.push(`<line x1="${X(x)}" y1="0" x2="${X(x)}" y2="${H.toFixed(1)}"/>`);
+    out.push(`<g stroke="#e5e5ea" stroke-width="${Math.max(0.5, 0.5 * sw).toFixed(2)}">`);
+    for (let x = Math.ceil(bounds.minX); x <= bounds.maxX; x++) out.push(`<line x1="${X(x)}" y1="${head.toFixed(1)}" x2="${X(x)}" y2="${(head + PH).toFixed(1)}"/>`);
     for (let y = Math.ceil(bounds.minY); y <= bounds.maxY; y++) out.push(`<line x1="0" y1="${Y(y)}" x2="${W.toFixed(1)}" y2="${Y(y)}"/>`);
     out.push('</g>');
   }
-  for (const op of ops) {
+  // Highlighted ops last, so the current step sits on top.
+  const sorted = [...ops.filter((op) => !op.hl), ...ops.filter((op) => op.hl)];
+  for (const op of sorted) {
     if (op.t === 'path') {
       const d = op.d.map((s) => s.M ? `M${X(s.M.x)} ${Y(s.M.y)}` : s.L ? `L${X(s.L.x)} ${Y(s.L.y)}`
         : `C${s.C.map((q) => `${X(q.x)} ${Y(q.y)}`).join(' ')}`).join(' ');
       out.push(`<path d="${d}" fill="none" stroke="${op.stroke}" stroke-width="${lw(op.width)}" stroke-linecap="round" stroke-linejoin="round"${op.dash ? ` stroke-dasharray="${lw(4)} ${lw(3)}"` : ''}/>`);
     } else if (op.t === 'dot') {
-      out.push(`<circle cx="${X(op.x)}" cy="${Y(op.y)}" r="${lw(2.2)}" fill="${op.color}"/>`);
+      out.push(`<circle cx="${X(op.x)}" cy="${Y(op.y)}" r="${lw(op.hl ? 3 : 2.2)}" fill="${op.color}"/>`);
     } else if (op.t === 'text') {
-      out.push(`<text x="${X(op.x)}" y="${Y(op.y)}" fill="${op.color}" font-size="${(S * 0.26).toFixed(1)}" text-anchor="${op.anchor}"${op.text === 'BACK' || op.text === 'FRONT' ? ' font-weight="700"' : ''}>${esc(op.text)}</text>`);
+      const x = op.x + op.dx * textIn, y = op.y + op.dy * textIn;
+      out.push(`<text x="${X(x)}" y="${Y(y)}" fill="${op.color}" font-size="${fs.toFixed(1)}" text-anchor="${op.anchor}"${op.bold ? ' font-weight="700"' : ''}>${esc(op.text)}</text>`);
     }
   }
-  if (o.title) out.push(`<text x="${(S * 0.3).toFixed(1)}" y="${(S * 0.5).toFixed(1)}" font-size="${(S * 0.32).toFixed(1)}" font-weight="600" fill="#1c1c1e">${esc(o.title)}</text>`);
+  if (o.title) out.push(`<text x="${(S * 0.3).toFixed(1)}" y="${(S * 0.55).toFixed(1)}" font-size="${(S * 0.3).toFixed(1)}" font-weight="600" fill="#1c1c1e">${esc(o.title)}</text>`);
   if (o.testSquare) {
-    const x0 = S * 0.3, y0 = H - S * 1.5;
-    out.push(`<rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${S}" height="${S}" fill="none" stroke="#000" stroke-width="${lw(1)}"/>`);
-    out.push(`<text x="${(x0 + S * 1.15).toFixed(1)}" y="${(y0 + S * 0.6).toFixed(1)}" font-size="${(S * 0.22).toFixed(1)}" fill="#000">1 inch test square</text>`);
+    const x0 = S * 0.3, y0 = head + PH + S * 0.35;
+    out.push(`<rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${S}" height="${S}" fill="none" stroke="#000" stroke-width="${Math.max(1, sw).toFixed(2)}"/>`);
+    out.push(`<text x="${(x0 + S * 1.2).toFixed(1)}" y="${(y0 + S * 0.45).toFixed(1)}" font-size="${(S * 0.22).toFixed(1)}" fill="#000">1 inch test square</text>`);
+    out.push(`<text x="${(x0 + S * 1.2).toFixed(1)}" y="${(y0 + S * 0.8).toFixed(1)}" font-size="${(S * 0.18).toFixed(1)}" fill="#555">Grid lines are 1 inch apart.</text>`);
   }
   out.push('</svg>');
   return out.join('');
-}
-
-export function boundsOf(c, margin = 1.5) {
-  return { minX: -margin - 0.8, maxX: c.width + margin + 0.8, minY: c.bottom - margin, maxY: c.top + margin };
 }

@@ -20,8 +20,8 @@
 <body>
 <main id="views">
   <!-- Measurements -->
-  <section class="view active" id="view-measure" data-title="Measurements">
-    <header class="nav"><div class="nav-bar"><span class="nav-small">Measurements</span></div><h1 class="large-title">Measurements</h1></header>
+  <section class="view active" role="tabpanel" id="view-measure" data-title="Measurements">
+    <header class="nav"><div class="nav-bar"><span class="nav-small">Measurements</span></div></header><h1 class="large-title">Measurements</h1>
     <div class="content">
       <p class="footnote">Inches. Type fractions like <b>35 4/8</b> or decimals like <b>35.5</b>. Defaults are the Size 8 sheet.</p>
       <div class="group-title">Body measurements</div>
@@ -43,39 +43,48 @@
       <div class="group-title">Measurement table</div>
       <div class="group table-wrap"><table class="mtable" id="mtable"></table></div>
       <p class="footnote">F = ¼ + 2/8 and B = ¼ − 2/8 for bust and waist; hip is reversed (F −2/8, B +2/8), as on the sheet.</p>
-      <div id="error" class="error" hidden></div>
+      <div id="error" class="error" role="alert" hidden></div>
     </div>
   </section>
 
   <!-- Steps -->
-  <section class="view" id="view-steps" data-title="Steps">
-    <header class="nav"><div class="nav-bar"><span class="nav-small">Steps</span></div><h1 class="large-title">Steps</h1></header>
-    <div class="content" id="steps"></div>
+  <section class="view" role="tabpanel" id="view-steps" data-title="Steps">
+    <header class="nav"><div class="nav-bar"><span class="nav-small">Steps</span></div></header><h1 class="large-title">Steps</h1>
+    <div class="content" id="steps-list"></div>
   </section>
 
   <!-- Pattern -->
-  <section class="view" id="view-pattern" data-title="Pattern">
-    <header class="nav"><div class="nav-bar"><span class="nav-small">Pattern</span><button class="nav-btn" id="btn-share-top">Export</button></div><h1 class="large-title">Pattern</h1></header>
+  <section class="view" role="tabpanel" id="view-pattern" data-title="Pattern">
+    <header class="nav"><div class="nav-bar"><span class="nav-small">Pattern</span><button class="nav-btn" id="btn-share-top">Export</button></div></header><h1 class="large-title">Pattern</h1>
     <div class="content">
+      <div class="group stepper-group">
+        <div class="stepper">
+          <button id="step-prev" aria-label="Previous step">‹</button>
+          <select id="step-select" aria-label="Show the pattern as it stands after a step"></select>
+          <button id="step-next" aria-label="Next step">›</button>
+        </div>
+        <div class="step-caption" id="step-caption" aria-live="polite"></div>
+      </div>
+      <div class="legend"><span class="sw back"></span>Back <span class="sw front"></span>Front <span class="sw guide"></span>Guide <span class="sw hl"></span>This step</div>
+      <div class="canvas-wrap" id="pattern-canvas"></div>
+      <div class="zoom"><button id="zoom-out" aria-label="Zoom out">−</button><span id="zoom-v" aria-live="polite">100%</span><button id="zoom-in" aria-label="Zoom in">+</button></div>
+      <p class="footnote">Pinch to zoom. On a keyboard, ← → step through the draft.</p>
       <div class="group">
-        <div class="cell">
+        <label class="cell">
           <span class="cell-label">Labels</span>
           <input type="checkbox" class="switch" id="opt-labels" checked>
-        </div>
-        <div class="cell">
+        </label>
+        <label class="cell">
           <span class="cell-label">Grid (1")</span>
           <input type="checkbox" class="switch" id="opt-grid" checked>
-        </div>
+        </label>
       </div>
-      <div class="legend"><span class="sw back"></span>Back <span class="sw front"></span>Front <span class="sw guide"></span>Guide</div>
-      <div class="canvas-wrap" id="pattern"></div>
-      <div class="zoom"><button id="zoom-out" aria-label="Zoom out">−</button><span id="zoom-v">100%</span><button id="zoom-in" aria-label="Zoom in">+</button></div>
     </div>
   </section>
 
   <!-- Export -->
-  <section class="view" id="view-export" data-title="Export">
-    <header class="nav"><div class="nav-bar"><span class="nav-small">Export</span></div><h1 class="large-title">Export</h1></header>
+  <section class="view" role="tabpanel" id="view-export" data-title="Export">
+    <header class="nav"><div class="nav-bar"><span class="nav-small">Export</span></div></header><h1 class="large-title">Export</h1>
     <div class="content">
       <div class="group-title">Image</div>
       <div class="group">
@@ -91,19 +100,24 @@
         <button class="cell cell-button" id="ex-pdf-fit">One page, scaled to fit <span class="chev">›</span></button>
         <button class="cell cell-button" id="ex-pdf-tiled">Full size 1:1, tiled pages <span class="chev">›</span></button>
         <button class="cell cell-button" id="ex-pdf-steps">Steps & calculations <span class="chev">›</span></button>
+        <button class="cell cell-button" id="ex-pdf-all">Complete: steps, pattern and full-size pages <span class="chev">›</span></button>
       </div>
       <p class="footnote" id="tile-info"></p>
-      <p class="footnote">Print the 1:1 PDF at 100% (“Actual size”). Check the 1 inch test square on page 1 before cutting.</p>
-      <div id="ex-status" class="footnote status"></div>
+      <p class="footnote">Print the 1:1 PDF at 100% (“Actual size”). Check the 1 inch test square on the cover page before cutting.</p>
+      <div class="group-title">Text</div>
+      <div class="group">
+        <button class="cell cell-button" id="ex-copy">Copy all calculations <span class="chev">›</span></button>
+      </div>
+      <div id="ex-status" class="footnote status" role="status" aria-live="polite"></div>
     </div>
   </section>
 </main>
 
-<nav class="tabbar" role="tablist">
-  <button class="tab active" data-view="view-measure"><svg viewBox="0 0 24 24"><path d="M3 7h18v10H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 7v4M11 7v6M15 7v4M19 7v6" stroke="currentColor" stroke-width="1.6"/></svg><span>Measure</span></button>
-  <button class="tab" data-view="view-steps"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="4.5" cy="6" r="1.5" fill="currentColor"/><circle cx="4.5" cy="12" r="1.5" fill="currentColor"/><circle cx="4.5" cy="18" r="1.5" fill="currentColor"/></svg><span>Steps</span></button>
-  <button class="tab" data-view="view-pattern"><svg viewBox="0 0 24 24"><path d="M5 20V9l3-4h3l1 2 1-2h3l3 4v11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20l1-6 1 6M14 20l1-6 1 6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span>Pattern</span></button>
-  <button class="tab" data-view="view-export"><svg viewBox="0 0 24 24"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 11H5v10h14V11h-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>Export</span></button>
+<nav class="tabbar" role="tablist" aria-label="Sections">
+  <button class="tab active" role="tab" aria-selected="true" aria-controls="view-measure" data-view="view-measure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v10H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 7v4M11 7v6M15 7v4M19 7v6" stroke="currentColor" stroke-width="1.6"/></svg><span>Measure</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-steps" data-view="view-steps"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="4.5" cy="6" r="1.5" fill="currentColor"/><circle cx="4.5" cy="12" r="1.5" fill="currentColor"/><circle cx="4.5" cy="18" r="1.5" fill="currentColor"/></svg><span>Steps</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-pattern" data-view="view-pattern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V9l3-4h3l1 2 1-2h3l3 4v11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20l1-6 1 6M14 20l1-6 1 6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span>Pattern</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-export" data-view="view-export"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 11H5v10h14V11h-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>Export</span></button>
 </nav>
 
 <script type="module" src="js/app.js"></script>

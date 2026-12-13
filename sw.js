@@ -1,7 +1,7 @@
-const CACHE = 'bodice-v1';
+const CACHE = 'bodice-v3';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
-  './js/app.js', './js/calc.js', './js/draw.js', './js/pdf.js',
+  './js/app.js', './js/calc.js', './js/draw.js', './js/pdf.js', './js/png.js',
   './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png',
 ];
 self.addEventListener('install', (e) => {
@@ -15,8 +15,11 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
     fetch(e.request).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(e.request, copy));
+      // Cache only complete, successful same-origin responses: a 404/5xx must never replace the offline copy.
+      if (res.status === 200 && res.type === 'basic') {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
+      }
       return res;
     }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('./index.html')))
   );

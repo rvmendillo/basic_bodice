@@ -23,14 +23,15 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .nav { position: sticky; top: 0; z-index: 5; padding-top: env(safe-area-inset-top);
   background: var(--bg); }
 .nav.scrolled { background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
-  border-bottom: .5px solid var(--sep); }
+  box-shadow: 0 .5px 0 var(--sep); /* a shadow, not a border: the bar height must not change on scroll */ }
 .nav-bar { height: 44px; display: flex; align-items: center; justify-content: center; position: relative; }
 .nav-small { font-weight: 600; opacity: 0; transition: opacity .2s; }
 .nav.scrolled .nav-small { opacity: 1; }
 .nav-btn { position: absolute; right: 16px; color: var(--blue); }
+/* The large title sits after the sticky .nav and scrolls under it, so the header height never changes on scroll
+   (hiding it inside the sticky header made content jump and could make the scroll position oscillate). */
 .large-title { font-size: 34px; font-weight: 700; letter-spacing: .37px; margin: 0; padding: 0 16px 8px;
   padding-left: calc(16px + env(safe-area-inset-left)); }
-.nav.scrolled .large-title { display: none; }
 
 .content { padding: 0 16px; padding-left: calc(16px + env(safe-area-inset-left)); padding-right: calc(16px + env(safe-area-inset-right));
   max-width: 900px; margin: 0 auto; }
@@ -107,3 +108,33 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 4px; color: #999; font-size: 10px; font-weight: 500; }
 .tab svg { width: 26px; height: 26px; }
 .tab.active { color: var(--blue); }
+
+/* step-by-step drafting */
+.stepper { display: flex; align-items: center; gap: 8px; padding: 8px; }
+.stepper button { width: 44px; height: 36px; border-radius: 8px; background: var(--fill); color: var(--blue); font-size: 24px; line-height: 1; flex: none; }
+.stepper button:disabled { color: var(--label2); opacity: .5; }
+.stepper select { flex: 1; min-width: 0; height: 36px; border-radius: 8px; border: 0; background: var(--fill); color: var(--label);
+  font: 600 16px/1 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; padding: 0 10px; -webkit-appearance: none; appearance: none; text-align: center; text-align-last: center; }
+.step-caption { border-top: .5px solid var(--sep); }
+.step-caption .cap-head { display: flex; gap: 10px; align-items: center; padding: 10px 16px 0; }
+.step-caption .cap-text { font-size: 14px; color: var(--label2); margin: 6px 16px 10px; }
+.step-caption .step-line { padding-left: 16px; }
+.step-caption .step-line::before { left: 16px; }
+.step-num.hl { background: #ff9500; }
+.sw.hl { background: #ff9500; height: 4px; }
+
+/* steps: progress, done checkmarks, show on pattern */
+.progress { display: flex; align-items: center; gap: 12px; margin: 4px 4px 14px; font-size: 13px; color: var(--label2); }
+.progress .bar { flex: 1; height: 6px; border-radius: 3px; background: var(--fill); overflow: hidden; }
+.progress .bar span { display: block; height: 100%; background: var(--green); border-radius: 3px; transition: width .25s; }
+.step-check { flex: none; border-radius: 50%; }
+.step-check:focus-visible, .step-show:focus-visible, .cell-button:focus-visible, .stepper button:focus-visible, .tab:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.step.done .step-num { background: var(--green); }
+.step.done .step-title { color: var(--label2); }
+.step-show { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 44px; padding: 0 16px 0 56px;
+  color: var(--blue); font-size: 15px; position: relative; text-align: left; }
+.step-show::before { content: ""; position: absolute; top: 0; left: 56px; right: 0; border-top: .5px solid var(--sep); }
+.step-show:active { background: var(--fill); }
+.cell-button:disabled { color: var(--label2); }
+.canvas-wrap svg { transition: none; will-change: transform; }
+@media (prefers-reduced-motion: reduce) { .progress .bar span, .switch, .switch::after, .nav-small { transition: none; } }

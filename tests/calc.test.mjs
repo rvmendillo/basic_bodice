@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compute, DEFAULTS, fmt, parseInches, roundTo } from '../js/calc.js';
-import { buildOps, toSVG, boundsOf } from '../js/draw.js';
-import { pdfFit, pdfTiled, pdfText } from '../js/pdf.js';
+import { buildOps, toSVG, contentBounds, textWidth, armholePath, withLabelsPlaced, labelBoxes, placeLabels, applyPlacement, helveticaEm, toAscii } from '../js/draw.js';
+import { pdfFit, pdfTiled, pdfText, tiledPages, fitPage, tilePlan, tileName, patternBounds, PAGE } from '../js/pdf.js';
+import { pngWithDpi, crc32 } from '../js/png.js';
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a} != ${b}`);
 const val = (c, n, label) => {
@@ -28,6 +29,12 @@ test('fraction format and parse', () => {
   assert.ok(Number.isNaN(parseInches('abc')));
   assert.ok(Number.isNaN(parseInches('3/0')));
   assert.equal(roundTo(6.8125), 6.875);
+  // decimal comma (iOS keypad in comma-decimal locales)
+  assert.equal(parseInches('35,5'), 35.5);
+  assert.equal(parseInches('4,75'), 4.75);
+  // a tiny negative that rounds to zero is "0", not "-0"
+  assert.equal(fmt(-0.01), '0');
+  assert.equal(fmt(-0.375), '-3/8');
 });
 
 test('measurement table matches the sheet (Size 8)', () => {
@@ -137,20 +144,254 @@ test('invalid input rejected', () => {
 test('renderers produce valid output', () => {
   const c = compute({ ...DEFAULTS });
   const ops = buildOps(c);
-  const svg = toSVG(ops, boundsOf(c));
+  const b = contentBounds(ops, 0.26);
+  const svg = toSVG(ops, b);
   assert.match(svg, /^<svg/);
-  assert.ok(!/NaN/.test(svg));
-  const fit = pdfFit(ops, boundsOf(c), 'T', 'letter', ['a']);
+  assert.ok(!/NaN|undefined/.test(svg));
+  const fit = pdfFit(ops, 'T', 'letter', ['a']);
   assert.match(fit, /^%PDF-1\.4/);
   assert.match(fit, /%%EOF$/);
-  assert.ok(!/NaN/.test(fit));
-  const t = pdfTiled(ops, boundsOf(c), 'T', 'letter');
+  assert.ok(!/NaN|undefined/.test(fit));
+  const t = pdfTiled(ops, 'T', 'letter');
   assert.equal((t.pdf.match(/\/Type \/Page /g) || []).length, t.pages);
-  assert.ok(t.pages > 1);
+  assert.equal(t.pages, t.rows * t.cols + 1, 'tiles plus a cover page');
+  assert.ok(!/NaN|undefined/.test(t.pdf));
   // xref offsets point at objects
   const xref = +t.pdf.match(/startxref\n(\d+)/)[1];
   assert.equal(t.pdf.slice(xref, xref + 4), 'xref');
   const offs = [...t.pdf.slice(xref).matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => +m[1]);
   offs.forEach((o, i) => assert.equal(t.pdf.slice(o, o + String(i + 1).length + 6), `${i + 1} 0 obj`));
+  // every content stream's /Length is exact
+  for (const m of t.pdf.matchAll(/<< \/Length (\d+) >>\nstream\n/g)) {
+    const startAt = m.index + m[0].length;
+    assert.equal(t.pdf.slice(startAt + +m[1], startAt + +m[1] + 10), '\nendstream');
+  }
   assert.match(pdfText([{ text: 'hello ½ × −' }]), /hello 1\/2 x -/);
+  // exported SVG declares its size in inches, so its 1 inch test square is 1 inch in any viewer
+  const phys = toSVG(ops, b, { pxPerIn: 72, physical: true });
+  assert.match(phys, new RegExp(`^<svg [^>]*width="${(b.maxX - b.minX).toFixed(4)}in" height="${(b.maxY - b.minY).toFixed(4)}in"`));
+  assert.match(svg, /^<svg [^>]*width="[\d.]+" /);
+});
+
+/** Text runs drawn outside clipped (q ... Q) blocks: [{ x, size, bold, str }]. */
+function pageTexts(content) {
+  const unclipped = content.replace(/q [\d. ]+ re W n\n[\s\S]*?\nQ\n/g, '');
+  return [...unclipped.matchAll(/\/F(\d) (-?[\d.]+) Tf (-?[\d.]+) (-?[\d.]+) Td \((.*?)\) Tj/g)]
+    .map((m) => ({ bold: m[1] === '2', size: +m[2], x: +m[3], y: +m[4], str: m[5] }));
+}
+
+test('no PDF text runs off its page, even with long titles', () => {
+  const c = compute({ ...DEFAULTS, bust: 35.9375 }, { removeSecondDart: true, den: 16 });
+  const title = 'Basic Bodice Block (one front dart) - Bust 35 15/16, Waist 28 13/16, Hip 37 15/16';
+  const lines = ['1/2 Hip: 19 7/16', 'Front Bust: 9 7/16  Back Bust: 8 15/16', 'BNW: 3 5/16  BNH: 1 11/16  BSL: 4 1/16'];
+  for (const size of ['letter', 'a4']) {
+    const pages = [...tiledPages(buildOps(c), title, size).pages, fitPage(buildOps(c), title, size, lines)];
+    for (const pg of pages) {
+      for (const t of pageTexts(pg.content)) {
+        const right = t.x + textWidth(t.str, t.size, t.bold);
+        assert.ok(t.x >= 0 && right <= pg.size[0] + 0.5, `${size}: "${t.str}" ends at ${right.toFixed(1)} > ${pg.size[0]}`);
+        assert.ok(t.y >= 0 && t.y <= pg.size[1], `${size}: "${t.str}" at y ${t.y}`);
+      }
+    }
+    assert.match(pages[1].content, /Trim on the dashed line/);
+  }
+});
+
+test('neckline marks: 3/8 in from FWL and BWL along the neckline-width lines', () => {
+  const c = compute({ ...DEFAULTS });
+  const p = c.pts;
+  near(p.frontNeckMark.y, p.FWL.y, 'front mark level with FWL');
+  near(p.FWL.x - p.frontNeckMark.x, 0.375, 'front mark 3/8 from FWL');
+  assert.ok(p.frontNeckMark.x > p.FNW.x, 'front mark between FWL and FNW');
+  near(p.backNeckMark.y, p.BWL.y, 'back mark level with BWL');
+  near(p.backNeckMark.x - p.BWL.x, 0.375, 'back mark 3/8 from BWL');
+  // CF and CB keep their full waist lengths: the neckline meets CF at FWL and CB at BWL
+  const ops = buildOps(c);
+  const ends = ops.filter((o) => o.t === 'path').flatMap((o) => o.d.map((s) => s.M || s.L || s.C[2]));
+  assert.ok(ends.some((q) => Math.abs(q.x - p.FWL.x) < 1e-9 && Math.abs(q.y - 13) < 1e-9));
+  assert.ok(ends.some((q) => Math.abs(q.x) < 1e-9 && Math.abs(q.y - 14.25) < 1e-9));
+});
+
+test('armhole runs through the 3/8 markings and the chest point, square to shoulder and side seam', () => {
+  const c = compute({ ...DEFAULTS });
+  const p = c.pts;
+  for (const [tip, g, chest, ug, top] of [
+    [p.FSP, p.frontShoulderGuide, p.FC, p.frontUSLGuide, p.frontUSLTop],
+    [p.BSP, p.backShoulderGuide, p.BC, p.backUSLGuide, p.backUSLTop],
+  ]) {
+    const d = armholePath(tip, g, chest, ug, top);
+    assert.deepEqual([d[0].M, d[1].L, d[2].C[2], d[3].C[2], d[4].L], [tip, g, chest, ug, top]);
+    // leaves the shoulder marking along the 3/8 guide, arrives at the USL marking along its guide
+    const cross = (a, b, q) => (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x);
+    near(cross(tip, g, d[2].C[0]), 0, 'start tangent on shoulder guide');
+    near(cross(ug, top, d[3].C[1]), 0, 'end tangent on USL guide');
+    // tangent continuity at the chest point
+    near(cross(d[2].C[1], chest, d[3].C[0]), 0, 'smooth at chest');
+  }
+});
+
+test('step-by-step view: each step adds its own highlighted work; later steps replace earlier marks', () => {
+  for (const removeSecondDart of [false, true]) {
+    const c = compute({ ...DEFAULTS }, { removeSecondDart });
+    const keys = c.steps.map((s) => s.n);
+    const finished = buildOps(c);
+    assert.ok(finished.every((o) => !o.hl), 'finished pattern has no highlight');
+    for (const k of keys) {
+      const ops = buildOps(c, { upto: k });
+      assert.ok(ops.some((o) => o.hl && o.s === k), `step ${k} draws something`);
+      assert.ok(ops.every((o) => keys.indexOf(o.s) <= keys.indexOf(k)), `step ${k} shows nothing from later steps`);
+    }
+    // the last step shows exactly the finished pattern
+    assert.equal(buildOps(c, { upto: keys.at(-1) }).length, finished.length);
+    // back dart: first depth (5 6/8) from step 3 until step 17 replaces it
+    const apexYs = (k) => buildOps(c, { upto: k }).filter((o) => o.t === 'path' && o.stroke !== '#8e8e93' && o.d.length === 3)
+      .map((o) => o.d[1].L.y);
+    assert.ok(apexYs('16').some((y) => Math.abs(y - 5.75) < 1e-9));
+    assert.ok(!apexYs('17').some((y) => Math.abs(y - 5.75) < 1e-9));
+    assert.ok(apexYs('17').some((y) => Math.abs(y - c.pts.backDartApex.y) < 1e-9));
+    // removing the 2nd dart replaces the original FSS work
+    const hasFSS0 = (k) => buildOps(c, { upto: k }).some((o) => o.t === 'text' && o.text === 'FSS' && Math.abs(o.x - c.stages.FSS0.x) < 1e-9);
+    assert.ok(hasFSS0('20'));
+    assert.equal(hasFSS0(keys.at(-1)), !removeSecondDart);
+  }
+});
+
+test('tiling: every page holds part of the pattern; the cheaper orientation wins', () => {
+  for (const size of ['letter', 'a4']) {
+    for (const opt of [{}, { removeSecondDart: true }]) {
+      const c = compute({ ...DEFAULTS }, opt);
+      const ops = buildOps(c);
+      const b = patternBounds(ops);
+      const plan = tilePlan(b, size);
+      // a sample of points along every path
+      const pts = [];
+      for (const o of ops.filter((x) => x.t === 'path')) {
+        let prev = null;
+        for (const s of o.d) {
+          const q = s.M || s.L || s.C[2];
+          if (prev) for (let t = 0; t <= 1; t += 0.02) pts.push({ x: prev.x + (q.x - prev.x) * t, y: prev.y + (q.y - prev.y) * t });
+          prev = q;
+        }
+      }
+      for (let r = 0; r < plan.rows; r++) {
+        for (let k = 0; k < plan.cols; k++) {
+          const x0 = b.minX + k * plan.tw, y1 = b.maxY - r * plan.th;
+          assert.ok(pts.some((q) => q.x >= x0 && q.x <= x0 + plan.tw && q.y <= y1 && q.y >= y1 - plan.th), `${size} ${tileName(r, k)} is blank`);
+        }
+      }
+      const [W, H] = PAGE[size];
+      const other = plan.orientation === 'portrait'
+        ? Math.ceil((b.maxX - b.minX) / ((H - 72) / 72)) * Math.ceil((b.maxY - b.minY) / ((W - 72) / 72))
+        : Math.ceil((b.maxX - b.minX) / ((W - 72) / 72)) * Math.ceil((b.maxY - b.minY) / ((H - 72) / 72));
+      assert.ok(plan.tiles <= other);
+    }
+  }
+  // Size 8 on Letter: 9 pages, not the 12 of the padded layout
+  assert.equal(tilePlan(patternBounds(buildOps(compute({ ...DEFAULTS }))), 'letter').tiles, 9);
+});
+
+test('scaled-to-fit page: larger-scale orientation, labels at least 6 pt', () => {
+  for (const size of ['letter', 'a4']) {
+    const c = compute({ ...DEFAULTS });
+    const pg = fitPage(buildOps(c), 'T', size, ['a', 'b']);
+    assert.ok(pg.labelPt >= 6 - 1e-6, `labels ${pg.labelPt} pt`);
+    const s = pg.scale * 72;
+    const b = patternBounds(buildOps(c), pg.labelPt / s);
+    const [W, H] = PAGE[size];
+    const portrait = Math.min((W - 60) / (b.maxX - b.minX), (H - 60 - 36 - 22) / (b.maxY - b.minY));
+    const landscape = Math.min((H - 60) / (b.maxX - b.minX), (W - 60 - 36 - 22) / (b.maxY - b.minY));
+    assert.deepEqual(pg.size, portrait >= landscape ? [W, H] : [H, W]);
+    assert.ok(Math.abs(s - Math.max(portrait, landscape)) < 1e-6);
+  }
+});
+
+test('labels never overlap each other, at print and at screen sizes', () => {
+  for (const opt of [{}, { removeSecondDart: true }]) {
+    const c = compute({ ...DEFAULTS }, opt);
+    for (const textIn of [0.18, 0.2, 0.26]) {
+      const placed = withLabelsPlaced(buildOps(c), textIn);
+      const boxes = labelBoxes(placed, textIn);
+      for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j];
+        assert.ok(!(a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1), `${textIn}: "${a.text}" overlaps "${b.text}"`);
+      }
+    }
+    // big screen labels (zoomed out): colliding labels are dropped rather than overlapped
+    const all = buildOps(c, { all: true });
+    const pl = placeLabels(all, 0.7, { drop: true });
+    const kept = labelBoxes(applyPlacement(all, pl), 0.7);
+    for (let i = 0; i < kept.length; i++) for (let j = i + 1; j < kept.length; j++) {
+      const a = kept[i], b = kept[j];
+      assert.ok(!(a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1), `screen: "${a.text}" overlaps "${b.text}"`);
+    }
+    assert.ok(kept.length >= 20, `kept ${kept.length} labels`);
+  }
+});
+
+test('label widths use the Helvetica metrics the PDF prints with', () => {
+  assert.equal(helveticaEm('FNW'), (611 + 722 + 944) / 1000);
+  assert.equal(helveticaEm('Bust Point'), (667 + 556 + 500 + 278 + 278 + 667 + 556 + 222 + 556 + 278) / 1000);
+  assert.equal(helveticaEm('BACK', true), (722 + 722 + 722 + 722) / 1000);
+  assert.equal(textWidth('ii', 10), 4.44);
+  // non-ASCII is measured as the PDF prints it
+  assert.equal(toAscii('½ “x” — é'), '1/2 "x" - ?');
+  assert.equal(helveticaEm('½'), helveticaEm('1/2'));
+});
+
+test('labels never overlap in a wider screen font either', () => {
+  const wide = (t, bold) => helveticaEm(t, bold) * 1.18; // e.g. a fallback sans wider than Helvetica
+  for (const opt of [{}, { removeSecondDart: true }]) {
+    const c = compute({ ...DEFAULTS }, opt);
+    const all = buildOps(c, { all: true });
+    for (const textIn of [0.09, 0.2, 0.35]) {
+      const pl = placeLabels(all, textIn, { drop: true, measure: wide });
+      const kept = labelBoxes(applyPlacement(all, pl), textIn, wide);
+      for (let i = 0; i < kept.length; i++) for (let j = i + 1; j < kept.length; j++) {
+        const a = kept[i], b = kept[j];
+        assert.ok(!(a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1), `${textIn}: "${a.text}" overlaps "${b.text}"`);
+      }
+      // stepping through the draft reuses the same placement: every label of every step is one of these
+      for (const st of c.steps) {
+        const shown = applyPlacement(buildOps(c, { upto: st.n }), pl).filter((o) => o.t === 'text');
+        for (const o of shown) assert.ok(pl.has(`${o.text}|${o.x.toFixed(4)}|${o.y.toFixed(4)}`), `step ${st.n}: ${o.text} not laid out`);
+      }
+      if (textIn <= 0.2) assert.ok(kept.length >= 24, `${textIn}: kept ${kept.length} labels`);
+    }
+  }
+});
+
+test('PNG resolution chunk', () => {
+  // 1x1 PNG
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const out = Buffer.from(pngWithDpi(png, 150));
+  const chunks = [];
+  for (let i = 8; i < out.length;) {
+    const len = out.readUInt32BE(i);
+    const type = out.subarray(i + 4, i + 8).toString('latin1');
+    const data = out.subarray(i + 8, i + 8 + len);
+    const crc = out.readUInt32BE(i + 8 + len);
+    assert.equal(crc32(out.subarray(i + 4, i + 8 + len)), crc, `${type} CRC`);
+    chunks.push({ type, data });
+    i += 12 + len;
+  }
+  assert.deepEqual(chunks.map((ch) => ch.type), ['IHDR', 'pHYs', 'IDAT', 'IEND']);
+  const ph = Buffer.from(chunks[1].data);
+  assert.equal(ph.readUInt32BE(0), 5906);
+  assert.equal(ph.readUInt32BE(4), 5906);
+  assert.equal(ph[8], 1);
+  // replacing keeps a single pHYs
+  const again = pngWithDpi(out, 300);
+  assert.equal(Buffer.from(again).toString('latin1').split('pHYs').length - 1, 1);
+});
+
+test('errors name the side and the measurements to check', () => {
+  assert.throws(() => compute({ ...DEFAULTS, bustPoint: 95 }), /Back shoulder: .*Bust Point/);
+  assert.throws(() => compute({ ...DEFAULTS, shoulderLength: 1 }), /Front shoulder: .*Neckline/);
+});
+
+test('back shoulder landing left of BC is not reported as within the 2" line', () => {
+  const c = compute({ ...DEFAULTS, backChest: 16 });
+  const l = val(c, '16', 'BSL line');
+  assert.ok(l.value < 0);
+  assert.match(l.extra, /left of BC/);
 });
