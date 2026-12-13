@@ -19,3 +19,8 @@ Source: class book p.43 "Hip to Waist Ratio" + "Waist Dart Intake Chart" (photos
 
 # Story 4.5: Line lengths
 Switch "Line lengths" (Pattern view, saved): every outline and dart line labelled with its length; darts show one leg at the point. Also in exports.
+
+## Update (user feedback, v1.7.1)
+- Below the waist each dart has the same opening at the waistline as the dart above (same waist points); the point is on the dart centre line, so both legs are equal. The chart gives only the leg length.
+- Every dart continues below the waist, including the 2nd front dart in Pattern 1 (chart 2nd-dart leg, else the same as the 1st).
+- The side seam stays straight through the waist (no shift). Legs are straight.

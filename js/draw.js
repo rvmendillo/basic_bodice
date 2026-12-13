@@ -519,7 +519,11 @@ export function pieceOutlines(c) {
       const f = flatten(d);
       const start = pts.length ? 1 : 0; // shared joint
       if (start) sa[sa.length - 1] = a; // the joint's leaving segment belongs to this edge
-      for (let i = start; i < f.length; i++) { pts.push(f[i]); sa.push(a); }
+      for (let i = start; i < f.length; i++) {
+        const q = pts[pts.length - 1];
+        if (q && Math.hypot(f[i].x - q.x, f[i].y - q.y) < 1e-9) { sa[sa.length - 1] = a; continue; } // zero-length edge
+        pts.push(f[i]); sa.push(a);
+      }
     }
     pts.pop(); sa.pop(); // closed: the last point is the first
     return { pts, sa };
@@ -557,7 +561,11 @@ function skirtOutlines(c) {
       const f = flatten(d);
       const start = pts.length ? 1 : 0;
       if (start) sa[sa.length - 1] = a;
-      for (let i = start; i < f.length; i++) { pts.push(f[i]); sa.push(a); }
+      for (let i = start; i < f.length; i++) {
+        const q = pts[pts.length - 1];
+        if (q && Math.hypot(f[i].x - q.x, f[i].y - q.y) < 1e-9) { sa[sa.length - 1] = a; continue; } // zero-length edge
+        pts.push(f[i]); sa.push(a);
+      }
     }
     pts.pop(); sa.pop();
     return { pts, sa };

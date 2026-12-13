@@ -425,15 +425,18 @@ test('patterns 1 and 2, 3" gap, darts below the waist', () => {
     near(c.pts.sideHipF.x - c.pts.sideHip.x, 3, 'gap at side hip');
     near(c.pts.sideHipF.y, c.pts.sideHip.y, 'side hips level');
     assert.ok(c.pts.FSS.x - c.pts.BSS.x > 3, 'side seams more than 3" apart at waist');
-    // Size 8: hip 37 4/8 − waist 28 = 9 4/8 -> row 9"-10": back intake 1, leg 4 1/2 below; front intake 1 1/2, leg 6 1/2
-    const bl = c.darts.back.lower;
-    near(bl.tip.y, -4.5, 'back leg 4 1/2'); near(bl.r.x - bl.l.x, 1, 'back intake 1');
-    near(bl.tip.x, c.darts.back.x, 'back point on centre line');
-    assert.ok(bl.d.every((q) => !q.C), 'back dart straight');
-    const fl = c.darts.front1.lower;
-    near(fl.tip.y, -6.5, 'front leg 6 1/2'); near(fl.r.x - fl.l.x, 1.5, 'front intake 1 1/2');
-    assert.ok(fl.d.every((q) => !q.C), '9"-10": front leg straight');
-    assert.equal(c.darts.front2 ? c.darts.front2.lower : null, null, 'chart row has one front dart');
+    // Size 8: 9 4/8 -> row 9"-10": back leg 4 1/2, front leg 6 1/2; openings the same as above the waist
+    const legs = (d) => [Math.hypot(d.tip.x - d.l.x, d.tip.y - d.l.y), Math.hypot(d.tip.x - d.r.x, d.tip.y - d.r.y)];
+    const same = (dart, low, leg) => {
+      near(low.l.x, dart.l.x, 'same waist point l'); near(low.r.x, dart.r.x, 'same waist point r');
+      near(low.tip.y, -leg, 'leg length'); const [a, b] = legs(low); near(a, b, 'legs equal');
+      assert.ok(low.d.every((q) => !q.C), 'straight legs');
+    };
+    same(c.darts.back, c.darts.back.lower, 4.5);
+    same(c.darts.front1, c.darts.front1.lower, 6.5);
+    if (pattern === 1) same(c.darts.front2, c.darts.front2.lower, 6.5); // one-dart row: 2nd dart as long as the 1st
+    near(c.pts.BSSlow.x, c.pts.BSS.x, 'back side seam straight through the waist');
+    near(c.pts.FSSlow.x, c.pts.FSS.x, 'front side seam straight through the waist');
     assert.ok(['21', '22'].every((n) => c.steps.some((s) => s.n === n)));
   }
   // short waist-hip level: tips stay 1" above hip
@@ -477,28 +480,21 @@ test('waist dart intake chart rows', async () => {
   assert.equal(dartChartRow(10).back[0].tip, 7);
   assert.ok(dartChartRow(5).inward && !dartChartRow(7).inward, 'front leg curved inward up to 6"');
   const small = compute({ ...DEFAULTS, hip: 37.5, waist: 35.75 }, { pattern: 2 });
-  near(small.darts.back.lower.r.x - small.darts.back.lower.l.x, 0.125, '1"-2": back 1/8');
-  assert.ok(small.darts.front1.lower.d.some((q) => q.C), 'inward curve');
+  near(small.darts.back.lower.tip.y, -0.5, '1"-2": back leg 1/2');
   const r = dartChartRow(11.5); assert.ok(r.two); assert.deepEqual(r.front.map((d) => d.intake), [1.25, 0.5]);
   assert.ok(dartChartRow(14).warn);
-  // Pattern 1 with an 11-12 difference: both front darts continue below the waist
+  // Pattern 1 with an 11-12 difference: the 2nd front dart uses the chart's 2nd-dart leg
   const c = compute({ ...DEFAULTS, hip: 40, waist: 28.5 }, { pattern: 1 });
   near(c.darts.front2.lower.tip.y, -2.5, '2nd dart leg 2 1/2');
-  const b1 = c.darts.back.lower, b2 = c.darts.back.lower2;
-  near(b1.tip.y, -3.5, 'back 1st leg 3 1/2'); near(b2.tip.y, -2.5, 'back 2nd leg 2 1/2');
-  near(b1.l.x - b2.r.x, 1.25, 'back darts 1 1/4 apart');
-  // side seams below the waist keep the lower waist equal to the upper one
-  near(c.pts.BSS.x - c.pts.BSSlow.x, 1.25 - (0.75 + 0.5), 'back moves in by opening − intakes');
+  near(c.darts.back.lower.tip.y, -3.5, 'back leg 3 1/2');
+  assert.equal(c.darts.back.lower2, null, 'one back dart above, one below');
 });
 
 test('side seam shift below waist, chart suggestion, cutting labels, lengths', () => {
   for (const removeSecondDart of [true, false]) {
     const c = compute(DEFAULTS, { removeSecondDart, seam: 0.5 });
     const { backShift, frontShift } = c.summary;
-    assert.ok(Math.abs(backShift) > 1e-6);
-    assert.equal(frontShift, removeSecondDart ? -0.5 : 0);
-    assert.ok(Math.abs(c.pts.BSS.x - c.pts.BSSlow.x - backShift) < 1e-9);
-    assert.ok(Math.abs(c.pts.FSSlow.x - c.pts.FSS.x - frontShift) < 1e-9);
+    assert.equal(backShift, 0); assert.equal(frontShift, 0);
     const s21 = c.steps.find(s => s.n === '21').lines.map(l => l.label);
     // size 8 difference is a one-dart row: Pattern 1 gets the suggestion, Pattern 2 does not
     assert.equal(s21.includes('Chart suggests'), !removeSecondDart);
