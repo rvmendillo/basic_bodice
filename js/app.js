@@ -49,7 +49,7 @@ function load() {
   const raw = readJSON(DATA_KEY);
   data = raw ? sanitize(raw) : (migrateV1(readJSON(LEGACY_KEY), readJSON(LEGACY_DONE_KEY)) || defaultData());
   const pr = data.prefs;
-  Object.assign(state, { paper: pr.paper, labels: pr.labels, grid: pr.grid, guides: pr.guides, seam: pr.seam, lengths: pr.lengths, forSale: pr.forSale, saleSize: pr.saleSize });
+  Object.assign(state, { paper: pr.paper, labels: pr.labels, grid: pr.grid, guides: pr.guides, seam: pr.seam, lengths: pr.lengths, forSale: pr.forSale });
   applyProfile();
   if (!raw) save(); // first run of v1.1: keep the migrated data
 }
@@ -62,12 +62,13 @@ function applyProfile() {
   state.garment = p.garment === 'skirt' ? 'skirt' : 'bodice';
   state.curves = cleanCurves(p.curves);
   state.done = new Set(p.done);
+  state.saleSize = p.saleSize || '';
   state.upto = null;
 }
 function save() {
   const p = current();
-  Object.assign(p, { m: { ...state.m }, den: state.den, removeSecondDart: state.removeSecondDart, garment: state.garment, curves: { ...state.curves }, done: [...state.done], updated: Date.now() });
-  data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides, seam: state.seam, lengths: state.lengths, forSale: state.forSale, saleSize: state.saleSize };
+  Object.assign(p, { m: { ...state.m }, den: state.den, removeSecondDart: state.removeSecondDart, garment: state.garment, curves: { ...state.curves }, done: [...state.done], saleSize: state.saleSize, updated: Date.now() });
+  data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides, seam: state.seam, lengths: state.lengths, forSale: state.forSale };
   writeJSON(DATA_KEY, data);
 }
 const saveDone = save;
@@ -168,14 +169,16 @@ const skirtTableRows = (t) => [
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const stepLines = (s) => s.lines.map((l) => `<div class="step-line"><span>${esc(l.label)}<span class="f">${esc(l.formula)}</span>${l.extra ? `<span class="x">${esc(l.extra)}</span>` : ''}</span><span class="v">${esc(l.display)}${l.display ? '"' : ''}</span></div>`).join('');
 
+/** Tick key of a step: skirt steps are kept apart from bodice steps of the same number. */
+const tick = (n) => (state.garment === 'skirt' ? `skirt:${n}` : n);
 function renderSteps(c) {
   const keys = c.steps.map((s) => s.n);
-  const doneCount = keys.filter((k) => state.done.has(k)).length;
+  const doneCount = keys.filter((k) => state.done.has(tick(k))).length;
   $('#steps-list').innerHTML = `
     <div class="progress" role="status"><div class="bar"><span></span></div>
       <span class="progress-label">${doneCount} of ${keys.length} steps drafted</span></div>` +
     c.steps.map((s) => {
-      const done = state.done.has(s.n);
+      const done = state.done.has(tick(s.n));
       return `
     <div class="step${done ? ' done' : ''}" id="step-${esc(s.n)}">
       <div class="step-head">
@@ -399,7 +402,7 @@ function title() {
   return `Basic Bodice Block - Pattern ${state.removeSecondDart ? '2 (1 front dart)' : '1 (2 front darts)'} - ${current().name} - Bust ${fmt(state.m.bust, 16)}, Waist ${fmt(state.m.waist, 16)}, Hip ${fmt(state.m.hip, 16)}`;
 }
 /** File-name part from the profile name: "Ana's dress" -> "ana-s-dress". */
-const slug = () => (state.garment === 'skirt' ? 'skirt-' : '') + `pattern${state.removeSecondDart ? 2 : 1}-` + (current().name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'profile');
+const slug = () => `pattern${state.removeSecondDart ? 2 : 1}-` + (current().name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'profile');
 function stamp() {
   const d = new Date(); // local date, not UTC
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -439,7 +442,7 @@ const EXPORT_TEXT_IN = 0.2; // label height on exported images, in inches at ful
 function exportSVG(S, physical) {
   const ops = withLabelsPlaced(patternOps(), EXPORT_TEXT_IN, exportEm);
   const bounds = contentBounds(ops, EXPORT_TEXT_IN, 0.3, exportEm);
-  return { svg: toSVG(ops, bounds, { pxPerIn: S, textIn: EXPORT_TEXT_IN, strokeScale: 0.9 * S / 72, grid: state.grid, title: title(), testSquare: !state.forSale, physical, logo: state.forSale ? null : logoSVG({ id: 'bbx' }) }), bounds };
+  return { svg: toSVG(ops, bounds, { pxPerIn: S, textIn: EXPORT_TEXT_IN, strokeScale: 0.9 * S / 72, grid: state.grid && !state.forSale, title: title(), testSquare: !state.forSale, physical, logo: state.forSale ? null : logoSVG({ id: 'bbx' }) }), bounds };
 }
 
 function svgBlob() {
@@ -563,9 +566,9 @@ function bindExports() {
   $('#ex-png').onclick = guard(async () => deliver(await pngBlob(), `${state.garment}-${slug()}-${stamp()}.png`));
   $('#ex-svg').onclick = guard(async () => deliver(svgBlob(), `${state.garment}-${slug()}-${stamp()}.svg`));
   $('#ex-pdf-fit').onclick = guard(async () =>
-    deliver(pdfBlob(assemble([fitPage(ops(), title(), state.paper, summaryLines())])), `${state.garment}-fit-${slug()}-${stamp()}.pdf`));
+    deliver(pdfBlob(assemble([fitPage(ops(), title(), state.paper, summaryLines(), { sale: state.forSale })])), `${state.garment}-fit-${slug()}-${stamp()}.pdf`));
   $('#ex-pdf-tiled').onclick = guard(async () =>
-    deliver(pdfBlob(assemble(tiledPages(ops(), title(), state.paper).pages)), `${state.garment}-1to1-${state.paper}-${slug()}-${stamp()}.pdf`));
+    deliver(pdfBlob(assemble(tiledPages(ops(), title(), state.paper, { sale: state.forSale }).pages)), `${state.garment}-1to1-${state.paper}-${slug()}-${stamp()}.pdf`));
   $('#ex-pdf-steps').onclick = guard(async () => deliver(pdfBlob(stepsPdf()), `${state.garment}-steps-${slug()}-${stamp()}.pdf`));
   $('#ex-pdf-all').onclick = guard(async () => {
     const pages = [...textPages(stepsItems(), state.paper), fitPage(ops(), title(), state.paper, summaryLines()), ...tiledPages(ops(), title(), state.paper).pages];
@@ -631,7 +634,9 @@ function closeSheet(id) { const d = $(id); if (d.open) (d.close ? d.close() : d.
 let syncDen = () => {};
 let syncPattern = () => {};
 let syncGarment = () => {};
-const summaryOf = (m) => `Bust ${fmt(m.bust, 16)} · Waist ${fmt(m.waist, 16)} · Hip ${fmt(m.hip, 16)}`;
+const summaryOf = (m, garment) => (garment === 'skirt'
+  ? `Skirt · Waist ${fmt(m.waist, 16)} · Hip ${fmt(m.hip, 16)} · Length ${fmt(m.skirtLength, 16)}`
+  : `Bust ${fmt(m.bust, 16)} · Waist ${fmt(m.waist, 16)} · Hip ${fmt(m.hip, 16)}`);
 
 function renderProfileHeader() {
   const p = current();
@@ -644,7 +649,7 @@ function renderProfileSheet() {
   const p = current();
   $('#profile-list').innerHTML = data.profiles.map((q) => `
     <button class="cell cell-button profile-row" data-id="${esc(q.id)}" aria-current="${q.id === p.id}">
-      <span class="profile-text"><span class="profile-name">${esc(q.name)}</span><span class="profile-sum">${esc(summaryOf(q.m))}</span></span>
+      <span class="profile-text"><span class="profile-name">${esc(q.name)}</span><span class="profile-sum">${esc(summaryOf(q.m, q.garment))}</span></span>
       <span class="check" aria-hidden="true">${q.id === p.id ? '✓' : ''}</span>
     </button>`).join('');
   $('#btn-dup').textContent = `Duplicate “${p.name}”`;
@@ -718,7 +723,7 @@ async function shareProfile() {
   const url = shareURL();
   const name = current().name;
   if (navigator.share && !framed) {
-    try { await navigator.share({ title: `${BRAND.name}: ${name}`, text: `Bodice measurements for ${name}`, url }); return; }
+    try { await navigator.share({ title: `${BRAND.name}: ${name}`, text: `${state.garment === 'skirt' ? 'Skirt' : 'Bodice'} measurements for ${name}`, url }); return; }
     catch (e) { if (e.name === 'AbortError') return; }
   }
   if (await copyText(url)) { toast('Link copied. Anyone who opens it can add these measurements.'); return; }
@@ -837,6 +842,7 @@ function init() {
   syncSale = () => {
     $('#sale-size-cell').hidden = !state.forSale;
     $('#sale-size').placeholder = current().name;
+    if (document.activeElement !== $('#sale-size')) $('#sale-size').value = state.saleSize;
     for (const id of ['#ex-pdf-steps', '#ex-pdf-all', '#ex-copy']) $(id).disabled = state.forSale;
     $('#sale-preview').textContent = state.forSale ? `Prints only the lines and: ${sizeLine()}` : '';
   };
@@ -863,7 +869,7 @@ function init() {
     const chk = e.target.closest('.step-check');
     if (chk) {
       const k = chk.dataset.step;
-      if (state.done.has(k)) state.done.delete(k); else state.done.add(k);
+      if (state.done.has(tick(k))) state.done.delete(tick(k)); else state.done.add(tick(k));
       saveDone();
       const y = window.scrollY;
       renderSteps(state.result);

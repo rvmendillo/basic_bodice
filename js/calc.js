@@ -532,7 +532,7 @@ export function compute(m, opt = {}) {
       ...(bk1 ? [line('Back dart length below waist (leg)', `chart leg ${f(bk1.leg)}`, backBelow, `opening ${f(backDartOpening)}, same as above`)] : []),
       ...(fr1 ? [line(fr2Leg ? '1st front dart length below waist (leg)' : 'Front dart length below waist (leg)', `chart leg ${f(fr1.leg)}`, frontBelow, `opening ${f(2 * dart1Open)}, same as above`)] : []),
       ...(fr2Leg ? [line('2nd front dart length below waist (leg)', dRow.front[1] ? `chart leg ${f(fr2Leg)}` : 'same as 1st', front2Below, `opening ${f(2 * (3 / 8))}, same as above`)] : []),
-      ...(dRow.two !== !removeSecondDart ? [line('Chart suggests', dRow.two ? 'Pattern 1 (2 darts)' : 'Pattern 2 (1 dart)', null,
+      ...(dRow.front.length && dRow.two !== !removeSecondDart ? [line('Chart suggests', dRow.two ? 'Pattern 1 (2 darts)' : 'Pattern 2 (1 dart)', null,
         `the chart has ${dRow.two ? 'two' : 'one'} front dart${dRow.two ? 's' : ''} for this difference`)] : []),
       ...(dRow.warn ? [line('Note', dRow.warn, null)] : []),
     ]);

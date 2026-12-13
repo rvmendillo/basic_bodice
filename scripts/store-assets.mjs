@@ -40,6 +40,9 @@ const SHOTS = [
   ['09-profiles', 'One app for every client', 'Save, duplicate and share measurements by link.', async (p) => { await tab(p, 'view-measure'); await p.click('#btn-profiles'); }],
 ];
 
+// Seam allowance back to None without clicking a hidden control.
+const resetSeam = (p) => p.evaluate(() => document.querySelector('#seg-seam button[data-v="0"]')?.click());
+
 async function tab(p, id) {
   await p.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
   await p.click(`.tab[data-view=${id}]`);
@@ -108,7 +111,7 @@ for (const [dir, W, H, vw, vh, s] of VIDEO_ONLY ? [] : DEVICES) {
       const raw = `${tmp}${dir}-${dark ? 'd' : 'l'}-${name}.png`;
       await shot(p, raw);
       await frame(raw, `${folder}${name}.png`, W, H, head, sub);
-      await p.click('#seg-seam button[data-v="0"]').catch(() => {});
+      await resetSeam(p);
     }
     await ctx.close();
   }
@@ -136,7 +139,7 @@ if (!VIDEO_ONLY) {
     await p.waitForTimeout(400);
     await shot(p, `${tmp}m-${name}.png`);
     await frame(`${tmp}m-${name}.png`, `${mdir}${name}.jpg`, 1080, 1920, head, sub, false, 'jpeg');
-    await p.click('#seg-seam button[data-v="0"]').catch(() => {});
+    await resetSeam(p);
   }
   await ctx.close();
   const l = await appPage(640, 360, 3);
@@ -232,7 +235,7 @@ async function record(name, VW, VH, scale) {
       await caption('Watch the pattern draft itself');
       await tab(p, 'view-pattern');
       await p.selectOption('#step-select', '1');
-      const n = 25, each = Math.max(120, Math.min(260, (dur * 1000) / n - 40));
+      const n = await p.$$eval('#step-select option', (o) => o.length - 1), each = Math.max(120, Math.min(260, (dur * 1000) / n - 40));
       for (let i = 0; i < n; i++) { await p.click('#step-next'); await p.waitForTimeout(each); }
     }],
     ['Add seam allowance and grainlines. It is ready to cut.', async () => {

@@ -101,7 +101,7 @@ const MIN_FIT_LABEL_PT = 6;
 
 // ---------------- one page, scaled to fit ----------------
 /** One page with the whole pattern scaled to fit, in whichever orientation gives the larger scale. */
-export function fitPage(ops, title, size = 'letter', summaryLines = []) {
+export function fitPage(ops, title, size = 'letter', summaryLines = [], { sale = false } = {}) {
   const m = 30, head = 36;
   const [pw, ph] = PAGE[size];
   const choose = (b) => {
@@ -129,10 +129,12 @@ export function fitPage(ops, title, size = 'letter', summaryLines = []) {
   const oy = m + foot + ((H - 2 * m - head - foot) - bh * s) / 2;
   const map = (x, y) => [ox + (x - b.minX) * s, oy + (y - b.minY) * s];
   let c = opsToStream(placed, map, s, textIn);
-  c += logo(m, H - m - 20, 20);
-  c += text(m + 28, H - m - 14, fitSize(title, 14, W - 2 * m - 28, true), title, true);
-  c += text(W - m - textWidth(brandLine(), 7), m - 18, 7, brandLine(), false, '#8e8e93');
-  c += text(m, H - m - 28, 8, `Scaled to fit: ${(s / 72 * 100).toFixed(1)}% of full size. For a full-size pattern use the 1:1 tiled PDF.`);
+  if (!sale) { // For sale: only the lines and the size line drawn on the pattern
+    c += logo(m, H - m - 20, 20);
+    c += text(m + 28, H - m - 14, fitSize(title, 14, W - 2 * m - 28, true), title, true);
+    c += text(W - m - textWidth(brandLine(), 7), m - 18, 7, brandLine(), false, '#8e8e93');
+    c += text(m, H - m - 28, 8, `Scaled to fit: ${(s / 72 * 100).toFixed(1)}% of full size. For a full-size pattern use the 1:1 tiled PDF.`);
+  }
   const colW = (W - 2 * m) / cols;
   summaryLines.forEach((l, i) => {
     const col = i % cols, row = Math.floor(i / cols);
@@ -163,7 +165,7 @@ export function tilePlan(b, size = 'letter') {
 }
 
 /** Cover page (instructions, test square, assembly map) followed by the 1:1 tiles. */
-export function tiledPages(rawOps, title, size = 'letter') {
+export function tiledPages(rawOps, title, size = 'letter', { sale = false } = {}) {
   const { ops, b } = prepare(rawOps);
   const plan = tilePlan(b, size);
   const { W, H, tw, th, rows, cols } = plan;
@@ -174,10 +176,12 @@ export function tiledPages(rawOps, title, size = 'letter') {
   const m = 48;
   let y = CH - m;
   let c = '';
-  c += logo(m, y - 30, 30);
-  c += text(m + 40, y - 13, 12, BRAND.name, true, BRAND.blue);
-  c += text(m + 40, y - 27, 9, BRAND.tagline, false, '#8e8e93');
-  y -= 44;
+  if (!sale) {
+    c += logo(m, y - 30, 30);
+    c += text(m + 40, y - 13, 12, BRAND.name, true, BRAND.blue);
+    c += text(m + 40, y - 27, 9, BRAND.tagline, false, '#8e8e93');
+    y -= 44;
+  }
   const fs = fitSize(title, 16, CW - 2 * m, true);
   c += text(m, (y -= fs), fs, title, true);
   const info = `Full-size pattern: ${plan.w.toFixed(1)} x ${plan.h.toFixed(1)} in on ${plan.tiles} ${plan.orientation} pages (${rows} rows x ${cols} columns), plus this cover.`;

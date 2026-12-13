@@ -276,7 +276,7 @@ export function buildOps(c, opts = {}) {
   label({ x: (p.sideHip.x + p.sideHipF.x) / 2, y: gy }, `${c.gap}" gap`, 'a', '22', null, INK, false, true);
 
   // C. Cutting layout: seam allowance, grainlines, cut counts
-  const cut = { stroke: INK, width: 0.9 };
+  const cut = { stroke: INK, width: 0.9, cut: true };
   for (const piece of pieceOutlines(c)) {
     if (c.seam) poly(offsetOutline(piece, c.seam), cut, 'C');
   }
@@ -392,14 +392,14 @@ function skirtOps(c, h) {
   line(...yIn(0.25), guide, 'WB3');
   line(...yIn(b.w - 0.25), guide, 'WB3');
   line(...yIn(b.w / 2), guide, 'WB3');
-  const notch = { stroke: INK, width: 0.9 };
+  const notch = { stroke: INK, width: 0.9, cut: true };
   for (const x of b.notches) {
     line({ x, y: p.bandTL.y + 0.2 }, { x, y: p.bandTL.y - 0.25 }, notch, 'WB3');
     line({ x, y: p.bandBL.y - 0.2 }, { x, y: p.bandBL.y + 0.25 }, notch, 'WB3');
   }
 
   // C. Cutting: seam allowance, grainlines, cut counts
-  const cut = { stroke: INK, width: 0.9 };
+  const cut = { stroke: INK, width: 0.9, cut: true };
   for (const piece of pieceOutlines(c)) if (c.seam && piece.sa.some((a) => a > 0)) poly(offsetOutline(piece, c.seam), cut, 'C');
   const arrow = (a, z) => {
     const ux = Math.sign(z.x - a.x), uy = Math.sign(z.y - a.y), hh = 0.35;
@@ -441,7 +441,7 @@ export function saleSizeLine(size, m, garment = 'bodice') {
 
 function addLengths(ops, c) {
   for (const op of ops.slice()) {
-    if (op.t !== 'path' || op.dash || op.width < 1) continue;
+    if (op.t !== 'path' || op.dash || op.cut || op.width < 1) continue;
     const pts = flatten(op.d);
     let len = 0;
     for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
@@ -605,14 +605,15 @@ export function offsetOutline({ pts, sa }) {
     const L1 = lines[(i - 1 + n) % n], L2 = lines[i];
     const r = { x: L1.b.x - L1.a.x, y: L1.b.y - L1.a.y }, s2 = { x: L2.b.x - L2.a.x, y: L2.b.y - L2.a.y };
     const den = r.x * s2.y - r.y * s2.x;
-    let q = L2.a;
+    let q = null;
     if (Math.abs(den) > 1e-9) {
       const t = ((L2.a.x - L1.a.x) * s2.y - (L2.a.y - L1.a.y) * s2.x) / den;
       const cand = { x: L1.a.x + r.x * t, y: L1.a.y + r.y * t };
       const lim = 3 * Math.max(L1.d, L2.d, 1e-9);
       if (Math.hypot(cand.x - pts[i].x, cand.y - pts[i].y) <= lim) q = cand;
     }
-    out.push(q);
+    // mitre too long (sharp corner): bevel, ending one edge's offset and starting the next, so the line never cuts the piece
+    if (q) out.push(q); else out.push(L1.b, L2.a);
   }
   return removeLoops(out);
 }

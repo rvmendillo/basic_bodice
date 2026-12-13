@@ -180,7 +180,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.7.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.7.2') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -328,7 +328,7 @@ try {
     const f = `${OUT}/${dl.suggestedFilename()}`; await dl.saveAs(f);
     ok(`skirt: ${id} downloads`, dl.suggestedFilename().startsWith('skirt-') && statSync(f).size > 1000, dl.suggestedFilename());
   }
-  await p2.click('#seg-seam button[data-v="0"]').catch(() => {});
+  await p2.evaluate(() => document.querySelector('#seg-seam button[data-v="0"]')?.click());
   ok('skirt: saved in the profile', await p2.evaluate(() => window.__bodice.data().profiles.find((q) => q.id === window.__bodice.data().current).garment === 'skirt'));
   await p2.click('.tab[data-view=view-measure]');
   await p2.click('#btn-share-m');

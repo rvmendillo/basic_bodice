@@ -593,3 +593,19 @@ test('for sale size line: skirt has no bust', async () => {
   const { saleSizeLine } = await import('../js/draw.js');
   assert.equal(saleSizeLine('Size 8', { bust: 35.5, waist: 26, hip: 38 }, 'skirt'), 'Size 8, W-26 H-38');
 });
+
+test('seam allowance never crosses the piece (sharp shoulder corner bevelled)', () => {
+  const m = { bust: 36.625, waist: 30.5, hip: 39.5, frontWaistLength: 13.125, backWaistLength: 15.25, neckline: 13.5, bustPoint: 11.125,
+    bustDistance: 6.75, shoulderLength: 4.125, frontChest: 13.625, backChest: 15.625, waistHipLevel: 9.125, skirtLength: 22 };
+  const c = compute(m, { pattern: 2, seam: 0.625 });
+  const cross = (a, b, p, q) => {
+    const d = (u, v, w) => (v.x - u.x) * (w.y - u.y) - (v.y - u.y) * (w.x - u.x);
+    return d(a, b, p) * d(a, b, q) < 0 && d(p, q, a) * d(p, q, b) < 0;
+  };
+  for (const piece of pieceOutlines(c)) {
+    const off = offsetOutline(piece), P = piece.pts;
+    for (let i = 0; i < off.length; i++) for (let j = 0; j < P.length; j++) {
+      assert.ok(!cross(off[i], off[(i + 1) % off.length], P[j], P[(j + 1) % P.length]), 'cutting line crosses the piece');
+    }
+  }
+});

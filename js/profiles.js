@@ -8,7 +8,7 @@ export const NAME_MAX = 40;
 export const MIN_IN = 1;
 export const MAX_IN = 120;
 export const SAMPLE_NAME = 'Size 8 (class sample)';
-export const DEFAULT_PREFS = Object.freeze({ paper: 'letter', labels: true, grid: true, guides: true, installHint: true, seam: 0, lengths: false, forSale: false, saleSize: '' });
+export const DEFAULT_PREFS = Object.freeze({ paper: 'letter', labels: true, grid: true, guides: true, installHint: true, seam: 0, lengths: false, forSale: false });
 
 export const validMeasurement = (v) => typeof v === 'number' && Number.isFinite(v) && v >= MIN_IN && v <= MAX_IN;
 
@@ -57,7 +57,7 @@ function cleanProfile(p, used) {
   const ts = (t) => (Number.isFinite(t) ? t : Date.now());
   return {
     id, name: cleanName(p.name), m, den: p.den === 16 ? 16 : 8, removeSecondDart: typeof p.removeSecondDart === 'boolean' ? p.removeSecondDart : true,
-    curves: cleanCurves(p.curves), garment: cleanGarment(p.garment),
+    curves: cleanCurves(p.curves), garment: cleanGarment(p.garment), saleSize: typeof p.saleSize === 'string' ? p.saleSize.slice(0, 40) : '',
     done: Array.isArray(p.done) ? [...new Set(p.done.filter((d) => typeof d === 'string' && d.length <= 4))] : [],
     created: ts(p.created), updated: ts(p.updated),
   };
@@ -83,7 +83,6 @@ export function sanitize(raw) {
     seam: SEAMS.includes(r.seam) ? r.seam : 0,
     lengths: bool(r.lengths, false),
     forSale: bool(r.forSale, false),
-    saleSize: typeof r.saleSize === 'string' ? r.saleSize.slice(0, 40) : '',
   };
   return { v: 2, current, profiles, prefs };
 }
