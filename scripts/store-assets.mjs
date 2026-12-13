@@ -34,7 +34,7 @@ const SHOTS = [
   ['03-steps', 'Every step, every calculation', 'Follows the class notes to the eighth of an inch.', async (p) => { await tab(p, 'view-steps'); }],
   ['04-pattern', 'Front and back, ready to trace', 'Darts below the waist and a 3" gap between pieces.', async (p) => { await tab(p, 'view-pattern'); await p.selectOption('#step-select', ''); }],
   ['05-step-by-step', 'Watch the draft grow', 'Step through the pattern. Each step is highlighted.', async (p) => { await tab(p, 'view-pattern'); await p.selectOption('#step-select', '20'); }],
-  ['06-curves', 'Standard curves you can tune', '45° armhole guide, neckline and hip settings.', async (p) => { await tab(p, 'view-measure'); await p.evaluate(() => document.querySelector('#curves').scrollIntoView({ block: 'center' })); }],
+  ['06-curves', 'Standard curves you can tune', '45° armhole guide, neckline and hip settings.', async (p) => { await tab(p, 'view-measure'); await p.evaluate(() => { document.querySelector('#advanced').open = true; document.querySelector('#curves').scrollIntoView({ block: 'center' }); }); }],
   ['07-cutting', 'Seam allowance and grainline', 'Cut 2 back, cut 1 front on the fold.', async (p) => { await p.click('#seg-seam button[data-v="0.625"]'); await tab(p, 'view-pattern'); await p.selectOption('#step-select', ''); }],
   ['08-export', 'Print full size or share', 'Tiled 1:1 PDF, PNG, SVG and the full calculation sheet.', async (p) => { await tab(p, 'view-export'); }],
   ['09-profiles', 'One app for every client', 'Save, duplicate and share measurements by link.', async (p) => { await tab(p, 'view-measure'); await p.click('#btn-profiles'); }],

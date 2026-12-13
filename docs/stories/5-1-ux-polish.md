@@ -1,6 +1,6 @@
 # Story 5.1: UI/UX polish
 
-Status: in-progress
+Status: done
 
 ## Acceptance Criteria
 1. Bodice | Skirt is a full-width segmented control under the Measure title; the "Garment / Draft" group is gone. Brand card subtitle and the Steps/Pattern nav titles name the garment.

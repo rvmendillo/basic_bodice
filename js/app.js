@@ -171,23 +171,32 @@ const stepLines = (s) => s.lines.map((l) => `<div class="step-line"><span>${esc(
 
 /** Tick key of a step: skirt steps are kept apart from bodice steps of the same number. */
 const tick = (n) => (state.garment === 'skirt' ? `skirt:${n}` : n);
+const expanded = new Set(); // finished steps opened again on the Steps tab (this session only)
+/** Smooth scrolling, unless the user asked for reduced motion. */
+const scrollBehavior = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 function renderSteps(c) {
   const keys = c.steps.map((s) => s.n);
   const doneCount = keys.filter((k) => state.done.has(tick(k))).length;
   $('#steps-list').innerHTML = `
-    <div class="progress" role="status"><div class="bar"><span></span></div>
-      <span class="progress-label">${doneCount} of ${keys.length} steps drafted</span></div>` +
+    <div class="progress"><div class="bar"><span></span></div>
+      <span class="progress-label" role="status">${doneCount} of ${keys.length} steps drafted</span>
+      <button class="continue-btn" id="btn-continue"${doneCount === keys.length ? ' disabled' : ''}>Continue</button></div>` +
     c.steps.map((s) => {
       const done = state.done.has(tick(s.n));
+      const open = done && expanded.has(tick(s.n));
+      const id = `step-${esc(s.n)}`;
       return `
-    <div class="step${done ? ' done' : ''}" id="step-${esc(s.n)}">
+    <div class="step${done ? ' done' : ''}${open ? ' open' : ''}" id="${id}">
       <div class="step-head">
         <button class="step-check" data-step="${esc(s.n)}" aria-pressed="${done}" aria-label="Mark step ${esc(s.n)} as drafted"><span class="step-num">${done ? '✓' : esc(s.n)}</span></button>
-        <span class="step-title">${esc(s.title)}</span>
+        ${done ? `<button class="step-title step-expand" data-step="${esc(s.n)}" aria-expanded="${open}" aria-controls="${id}-body">${esc(s.title)}</button>` : `<span class="step-title">${esc(s.title)}</span>`}
       </div>
+      <div id="${id}-body">
       <div class="step-text">${esc(s.text)}</div>
       ${stepLines(s)}
       <button class="step-show" data-step="${esc(s.n)}">Show on pattern <span class="chev">›</span></button>
+      ${done ? '' : `<button class="step-next" data-step="${esc(s.n)}">Done &amp; next</button>`}
+      </div>
     </div>`;
     }).join('') +
     `<div class="group"><button class="cell cell-button destructive" id="btn-clear-done"${doneCount ? '' : ' disabled'}>Clear checkmarks</button></div>`;
@@ -267,8 +276,9 @@ function renderStepper() {
   const opts = [['', 'Finished pattern'], ...c.steps.map((s) => [s.n, `${s.n} · ${s.title}`])];
   sel.innerHTML = opts.map(([v, t]) => `<option value="${esc(v)}"${(state.upto ?? '') === v ? ' selected' : ''}>${esc(t)}</option>`).join('');
   const i = state.upto == null ? -1 : c.steps.findIndex((s) => s.n === state.upto);
-  $('#step-prev').disabled = i === 0;
-  $('#step-next').disabled = i === -1;
+  $('#step-prev').disabled = $('#fs-prev').disabled = i === 0;
+  $('#step-next').disabled = $('#fs-next').disabled = i === -1;
+  $('#fs-cap').textContent = i < 0 ? 'Finished pattern' : `${c.steps[i].n} · ${c.steps[i].title}`;
   if (i < 0) {
     setCaption(cap, '<p class="cap-text">Back in blue, front in red, guides dashed. Step through the draft with ‹ ›, or tap <b>Show on pattern</b> on any step.</p>');
   } else {
@@ -299,13 +309,130 @@ function setZoom(z, clientX, clientY) {
   const r = wrap.getBoundingClientRect();
   const ax = clientX == null ? wrap.clientWidth / 2 : clientX - r.left;
   const ay = clientY == null ? wrap.clientHeight / 2 : clientY - r.top;
-  const ix = v.bounds.minX + (wrap.scrollLeft + ax) / v.S;
-  const iy = v.bounds.maxY - (wrap.scrollTop + ay) / v.S;
+  // The drawing is centred when smaller than the box: measure from the drawing's own corner.
+  const off = () => { const s = wrap.querySelector('svg')?.getBoundingClientRect(), w = wrap.getBoundingClientRect();
+    return s ? { x: s.left - w.left + wrap.scrollLeft, y: s.top - w.top + wrap.scrollTop } : { x: 0, y: 0 }; };
+  const o = off();
+  const ix = v.bounds.minX + (wrap.scrollLeft + ax - o.x) / v.S;
+  const iy = v.bounds.maxY - (wrap.scrollTop + ay - o.y) / v.S;
   state.zoom = z;
   renderPattern();
-  const nv = state.view;
-  wrap.scrollLeft = (ix - nv.bounds.minX) * nv.S - ax;
-  wrap.scrollTop = (nv.bounds.maxY - iy) * nv.S - ay;
+  const nv = state.view, no = off();
+  wrap.scrollLeft = (ix - nv.bounds.minX) * nv.S + no.x - ax;
+  wrap.scrollTop = (nv.bounds.maxY - iy) * nv.S + no.y - ay;
+}
+
+/** Largest zoom (up to maxZ) at which the whole drawing fits the canvas box. */
+function fitZoom(maxZ = 1) {
+  const c = state.result;
+  if (!c) return state.zoom;
+  const wrap = $('#pattern-canvas');
+  const W = wrap.clientWidth - 4, H = wrap.clientHeight - 4;
+  const fits = (z) => {
+    const b = screenLayout(c, 40 * z).bounds;
+    return (b.maxX - b.minX) * 40 * z <= W && (H <= 0 || (b.maxY - b.minY) * 40 * z <= H);
+  };
+  let lo = 0.25, hi = maxZ;
+  if (fits(hi)) return hi;
+  for (let k = 0; k < 14; k++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
+  return lo;
+}
+function fit(maxZ) {
+  setZoom(fitZoom(maxZ));
+  const wrap = $('#pattern-canvas');
+  wrap.scrollLeft = 0; wrap.scrollTop = 0;
+}
+/** Double-tap (or double-click): Fit <-> 100% at the tapped point. */
+let lastToggle = 0;
+function toggleFit(x, y) {
+  lastToggle = Date.now();
+  const f = fitZoom(isFullscreen() ? 4 : 1);
+  if (Math.abs(state.zoom - f) < 0.01 && Math.abs(f - 1) > 0.01) setZoom(1, x, y);
+  else { setZoom(f); const w = $('#pattern-canvas'); w.scrollLeft = 0; w.scrollTop = 0; }
+}
+
+// ---------- full-screen pattern ----------
+const isFullscreen = () => $('#canvas-box').classList.contains('fs');
+let fsZoom = null;
+let fsInert = [], fsScroll = 0;
+function openFullscreen() {
+  const box = $('#canvas-box');
+  if (isFullscreen()) return;
+  fsZoom = state.zoom;
+  fsScroll = window.scrollY;
+  box.classList.add('fs');
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-label', 'Pattern, full screen');
+  $('#fs-bar').hidden = false;
+  document.documentElement.classList.add('fs-open');
+  fsInert = $$('.tabbar, #view-pattern > .nav, #view-pattern > .large-title, #view-pattern .content > :not(#canvas-box)').filter((el) => !el.inert);
+  for (const el of fsInert) el.inert = true;
+  fit(4);
+  $('#fs-close').focus();
+}
+function closeFullscreen() {
+  const box = $('#canvas-box');
+  if (!isFullscreen()) return;
+  box.classList.remove('fs');
+  for (const a of ['role', 'aria-modal', 'aria-label']) box.removeAttribute(a);
+  $('#fs-bar').hidden = true;
+  document.documentElement.classList.remove('fs-open');
+  for (const el of fsInert) el.inert = false; // only what openFullscreen made inert
+  fsInert = [];
+  if (fsZoom != null) setZoom(fsZoom);
+  fsZoom = null;
+  window.scrollTo(0, fsScroll);
+  $('#btn-full').focus({ preventScroll: true });
+}
+function bindFullscreen() {
+  $('#btn-full').onclick = openFullscreen;
+  $('#fs-close').onclick = closeFullscreen;
+  $('#fs-prev').onclick = () => stepBy(-1);
+  $('#fs-next').onclick = () => stepBy(+1);
+  $('#zoom-fit').onclick = () => fit(1);
+  document.addEventListener('keydown', (e) => {
+    if (!isFullscreen()) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeFullscreen(); return; }
+    if (e.key !== 'Tab') return;
+    // Keep focus inside the full-screen view.
+    const f = [...$$('#fs-bar button').filter((b) => !b.disabled), $('#pattern-canvas')];
+    const i = f.indexOf(document.activeElement);
+    e.preventDefault();
+    f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+  });
+  const wrap = $('#pattern-canvas');
+  wrap.addEventListener('dblclick', (e) => { if (Date.now() - lastToggle > 500) toggleFit(e.clientX, e.clientY); });
+  let tap = null, touches = 0, multi = false; // multi: a pinch is under way until every finger lifts
+  wrap.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && ++touches > 1) multi = true; });
+  wrap.addEventListener('pointercancel', (e) => {
+    if (e.pointerType === 'touch') touches = Math.max(0, touches - 1);
+    if (!touches) multi = false;
+    tap = null;
+  });
+  wrap.addEventListener('pointerup', (e) => {
+    if (e.pointerType !== 'touch') return;
+    touches = Math.max(0, touches - 1);
+    if (multi) { tap = null; if (!touches) multi = false; return; }
+    const now = Date.now();
+    if (tap && now - tap.t < 300 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30) {
+      tap = null;
+      toggleFit(e.clientX, e.clientY);
+    } else tap = { t: now, x: e.clientX, y: e.clientY };
+  });
+  // Swipe the step caption left/right to step.
+  const cap = $('#step-caption');
+  let sw = null;
+  // touch and pen only: a mouse drag here is text selection
+  cap.addEventListener('pointerdown', (e) => { sw = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY }; });
+  cap.addEventListener('pointercancel', () => { sw = null; });
+  cap.addEventListener('pointerup', (e) => {
+    if (!sw) return;
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    sw = null;
+    if (String(window.getSelection?.() || '')) return;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) stepBy(dx < 0 ? +1 : -1);
+  });
 }
 
 function bindPinch() {
@@ -351,6 +478,13 @@ function bindPinch() {
   }, { passive: false });
 }
 
+/** Brand subtitle and the Steps/Pattern titles name the garment. */
+function syncTitles() {
+  const g = state.garment === 'skirt' ? 'Skirt' : 'Bodice';
+  $('#brand-tag').textContent = `Draft your ${g.toLowerCase()} block, step by step.`;
+  for (const el of $$('[data-g]')) el.textContent = `${g} ${el.dataset.g}`;
+}
+
 // ---------- main update ----------
 /** Draft the current garment from the working state (throws on bad measurements). */
 function draft() {
@@ -358,6 +492,7 @@ function draft() {
   return state.garment === 'skirt' ? computeSkirt(state.m, o) : compute(state.m, o);
 }
 function update() {
+  syncTitles(); // depends only on the garment, so also right when the draft fails
   save();
   const err = $('#error');
   try {
@@ -375,6 +510,7 @@ function update() {
     return;
   }
   renderTable(state.result.table);
+  syncTitles();
   syncSale();
   renderSteps(state.result);
   renderPattern();
@@ -434,7 +570,11 @@ async function deliver(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
   status(`Saved ${filename}`);
 }
-function status(msg) { $('#ex-status').textContent = msg; }
+/** Export status: a toast, unless a toast with an action (Undo, Reload) is showing; then a quiet live region. */
+function status(msg) {
+  if ($('#toast .toast-action')) { $('#ex-status').textContent = msg; return; }
+  toast(msg);
+}
 
 const EXPORT_TEXT_IN = 0.2; // label height on exported images, in inches at full size
 
@@ -558,9 +698,24 @@ async function copyText(text) {
 }
 
 function bindExports() {
-  const guard = (fn) => async () => {
+  const buttons = () => $$('#view-export .cell-button[id^="ex-"]');
+  const guard = (fn, defer = true) => async (e) => {
     if (!state.result) { status(`Fix the measurements first: ${$('#error').textContent}`); return; }
-    try { await fn(); } catch (e) { status('Export failed: ' + e.message); }
+    const btn = e?.currentTarget;
+    if (btn?.classList.contains('busy')) return;
+    btn?.classList.add('busy'); btn?.setAttribute('aria-busy', 'true');
+    for (const b of buttons()) b.disabled = true;
+    // Let the busy state paint before the (synchronous) PDF/PNG work starts.
+    // Not for Copy: Safari allows clipboard writes only straight from the tap.
+    if (defer) await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+    try { await fn(); } catch (err) { status('Export failed: ' + err.message); }
+    finally {
+      btn?.classList.remove('busy'); btn?.removeAttribute('aria-busy');
+      const lost = document.activeElement === document.body;
+      for (const b of buttons()) b.disabled = false;
+      syncSale(); // keeps the For-sale-only buttons disabled
+      if (lost && btn && !btn.disabled) btn.focus({ preventScroll: true }); // keyboard users keep their place
+    }
   };
   const ops = patternOps;
   $('#ex-png').onclick = guard(async () => deliver(await pngBlob(), `${state.garment}-${slug()}-${stamp()}.png`));
@@ -574,12 +729,13 @@ function bindExports() {
     const pages = [...textPages(stepsItems(), state.paper), fitPage(ops(), title(), state.paper, summaryLines()), ...tiledPages(ops(), title(), state.paper).pages];
     await deliver(pdfBlob(assemble(pages)), `${state.garment}-complete-${state.paper}-${slug()}-${stamp()}.pdf`);
   });
-  $('#ex-copy').onclick = guard(async () => status(await copyText(calculationsText()) ? 'Calculations copied' : 'Could not copy'));
+  $('#ex-copy').onclick = guard(async () => status(await copyText(calculationsText()) ? 'Calculations copied' : 'Could not copy'), false);
   $('#btn-share-top').onclick = () => showView('view-export');
 }
 
 // ---------- chrome ----------
 function showView(id, { scroll = true } = {}) {
+  if (id !== 'view-pattern') closeFullscreen();
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === id));
   $$('.tab').forEach((t) => {
     const on = t.dataset.view === id;
@@ -860,7 +1016,7 @@ function init() {
   $('#step-next').onclick = () => stepBy(+1);
   $('#step-select').addEventListener('change', (e) => setStep(e.target.value));
   document.addEventListener('keydown', (e) => {
-    if (!$('#view-pattern').classList.contains('active') || e.target.closest('input, select, textarea')) return;
+    if (!$('#view-pattern').classList.contains('active') || e.target.closest('input, select, textarea, #pattern-canvas')) return;
     if (e.altKey || e.ctrlKey || e.metaKey) return; // leave browser shortcuts (e.g. Alt+← for Back) alone
     if (e.key === 'ArrowLeft') { e.preventDefault(); stepBy(-1); }
     if (e.key === 'ArrowRight') { e.preventDefault(); stepBy(+1); }
@@ -878,12 +1034,54 @@ function init() {
       $(`.step-check[data-step="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
       return;
     }
+    const exp = e.target.closest('.step-expand');
+    if (exp) {
+      const k = tick(exp.dataset.step);
+      const open = !expanded.has(k);
+      if (open) expanded.add(k); else expanded.delete(k);
+      exp.closest('.step').classList.toggle('open', open);
+      exp.setAttribute('aria-expanded', String(open));
+      return;
+    }
+    const next = e.target.closest('.step-next');
+    if (next) {
+      const k = next.dataset.step;
+      state.done.add(tick(k));
+      saveDone();
+      const y = window.scrollY;
+      renderSteps(state.result);
+      window.scrollTo(0, y);
+      const keys = state.result.steps.map((s) => s.n);
+      const i = keys.indexOf(k);
+      // next unticked step after this one, wrapping round to earlier ones
+      goToStep([...keys.slice(i + 1), ...keys.slice(0, i)].find((n) => !state.done.has(tick(n))));
+      return;
+    }
+    if (e.target.closest('#btn-continue')) {
+      goToStep(state.result.steps.map((s) => s.n).find((n) => !state.done.has(tick(n))));
+      return;
+    }
     const show = e.target.closest('.step-show');
     if (show) { state.upto = show.dataset.step; showView('view-pattern'); renderPattern(); return; }
     if (e.target.closest('#btn-clear-done')) {
       state.done.clear(); saveDone(); renderSteps(state.result);
       $('.step-check')?.focus(); // the clear button is now disabled; continue from the first step
     }
+  });
+  const goToStep = (n) => {
+    if (n == null) { toast('All steps drafted.'); return; }
+    const el = document.getElementById(`step-${n}`);
+    el?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+    el?.querySelector('.step-check')?.focus({ preventScroll: true });
+  };
+  const adv = $('#advanced');
+  adv.open = !!data.prefs.advancedOpen;
+  adv.addEventListener('toggle', () => { if (data.prefs.advancedOpen !== adv.open) { data.prefs.advancedOpen = adv.open; save(); } });
+  // Typing replaces the value: select it on focus (after the tap, or iOS drops the selection).
+  document.addEventListener('focusin', (e) => {
+    const inp = e.target;
+    if (!(inp instanceof HTMLInputElement) || inp.type !== 'text' || inp.readOnly) return;
+    setTimeout(() => { if (document.activeElement === inp) inp.select(); }, 0);
   });
   let resetTimer = 0;
   $('#btn-reset').onclick = () => {
@@ -902,6 +1100,7 @@ function init() {
   bindProfiles();
   bindChrome();
   bindPinch();
+  bindFullscreen();
   try {
     // Largest zoom (up to 100%) whose drawing fits the screen width. Labels keep a readable pixel size,
     // so they take more pattern-inches when zoomed out: search rather than divide.
@@ -926,5 +1125,5 @@ function init() {
   registerWorker();
 }
 
-window.__bodice = { state, compute, computeSkirt, pngBlob, stepsPdf, calculationsText, setZoom, setStep, data: () => data, toast, VERSION };
+window.__bodice = { state, compute, computeSkirt, pngBlob, stepsPdf, calculationsText, setZoom, setStep, fitZoom, data: () => data, toast, VERSION };
 init();

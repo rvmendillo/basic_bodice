@@ -34,6 +34,12 @@ const labelCheck = () => {
   return { n: bx.length, bad, out: bx.filter((b) => b.x0 < -0.5 || b.x1 > W + 0.5 || b.y0 < -0.5 || b.y1 > H + 0.5).map((b) => b.s) };
 };
 
+// Visible buttons, summaries, selects and links smaller than 44 x 44 px (story 5.1 AC5).
+const smallTargets = () => [...document.querySelectorAll('button, summary, select, a[href]')].filter((e) => {
+  const r = e.getBoundingClientRect(); if (!r.width || !r.height || e.closest('[hidden], dialog:not([open])')) return false;
+  return r.height < 43.5 || r.width < 43.5;
+}).map((e) => `${e.id || e.className || e.tagName}:${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`);
+
 async function axe(pg, what) {
   await pg.waitForTimeout(350); // let fades (nav title) finish
   // Evaluated, not added as a <script>: the page's CSP rightly blocks inline scripts.
@@ -50,11 +56,29 @@ try {
   const ctx = await b.newContext({ ...devices['iPhone 13'], permissions: ['clipboard-read', 'clipboard-write'] });
   await ctx.addInitScript(cspWatch);
   const pg = await ctx.newPage(); watch(pg, 'iphone');
-  await pg.goto(URL0); await pg.waitForSelector('#mtable tr');
+  await pg.goto(URL0); await pg.waitForSelector('#mtable tr', { state: 'attached' });
   ok('brand header and logo', (await pg.textContent('.brand-card')).includes('Basic Bodice Block') && (await pg.$$('.brand-card svg')).length === 1);
   ok('install hint shown on iPhone Safari', await pg.isVisible('#install-hint'), await pg.textContent('#install-text'));
   ok('one Size 8 profile to start', (await pg.inputValue('#profile-name')) === 'Size 8 (class sample)' && (await pg.textContent('#profile-count')) === '1');
   await pg.screenshot({ path: `${OUT}/m-measure.png` });
+  // story 5.1 AC1-AC2: garment control on top, Advanced section
+  ok('5.1 garment control is first and full width', await pg.evaluate(() => { const g = document.getElementById('seg-garment'); const c = g.parentElement;
+    return c.firstElementChild === g && Math.abs(g.getBoundingClientRect().width - c.clientWidth + parseFloat(getComputedStyle(c).paddingLeft) + parseFloat(getComputedStyle(c).paddingRight)) < 2; }));
+  const titles = await pg.$$eval('#view-measure .content > .group-title', (e) => e.map((t) => t.textContent).join());
+  ok('5.1 Measure order: Profile, Body measurements, Options; no Garment group', titles === 'Profile,Body measurements,Options', titles);
+  ok('5.1 brand subtitle names the garment', (await pg.textContent('#brand-tag')).includes('bodice'));
+  ok('5.1 Advanced closed by default, table hidden', !(await pg.$eval('#advanced', (d) => d.open)) && !(await pg.isVisible('#mtable')) && !(await pg.isVisible('#btn-reset')));
+  ok('5.1 pattern footnote is one line', await pg.$eval('#pattern-note', (e) => e.getBoundingClientRect().height < 24));
+  await pg.click('#advanced > summary');
+  ok('5.1 Advanced opens, open state saved', await pg.isVisible('#curves') && await pg.isVisible('#mtable') && await pg.evaluate(() => window.__bodice.data().prefs.advancedOpen === true));
+  await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
+  ok('5.1 Advanced open state persists', await pg.$eval('#advanced', (d) => d.open));
+  ok('5.1 tap targets >= 44px (measure)', (await pg.evaluate(smallTargets)).length === 0, (await pg.evaluate(smallTargets)).join(' '));
+  await pg.click('#advanced > summary');
+  await pg.focus('#f-bust');
+  await pg.waitForTimeout(50);
+  ok('5.1 input selects its text on focus', await pg.$eval('#f-bust', (i) => i.selectionStart === 0 && i.selectionEnd === i.value.length && i.value.length > 0));
+  await pg.locator('#f-bust').blur();
   await axe(pg, 'measurements');
   await pg.click('#install-close');
   ok('install hint can be dismissed', !(await pg.isVisible('#install-hint')));
@@ -68,6 +92,20 @@ try {
   await pg.focus('.step-check[data-step="5"]'); await pg.keyboard.press('Space');
   ok('keyboard tick keeps focus', (await pg.evaluate(() => document.activeElement?.dataset?.step)) === '5');
   await pg.keyboard.press('Space');
+  // story 5.1 AC4
+  ok('5.1 finished steps collapse to the title', !(await pg.isVisible('#step-1 .step-text')) && await pg.isVisible('#step-3 .step-text'));
+  await pg.click('#step-1 .step-expand');
+  ok('5.1 tap a finished step to expand', await pg.isVisible('#step-1 .step-text') && (await pg.getAttribute('#step-1 .step-expand', 'aria-expanded')) === 'true');
+  await pg.click('#step-1 .step-expand');
+  await pg.evaluate(() => window.scrollTo(0, 0));
+  await pg.click('#btn-continue'); await pg.waitForTimeout(800);
+  ok('5.1 Continue jumps to the first unticked step', await pg.evaluate(() => { const r = document.getElementById('step-3').getBoundingClientRect(); return window.scrollY > 0 && r.top >= 0 && r.top < 200; }));
+  ok('5.1 progress bar is sticky', await pg.$eval('.progress', (e) => getComputedStyle(e).position === 'sticky' && e.getBoundingClientRect().top >= 40 && e.getBoundingClientRect().top < 120));
+  await pg.click('#step-3 .step-next'); await pg.waitForTimeout(800);
+  ok('5.1 Done & next ticks and moves to the next step', (await pg.textContent('.progress-label')).startsWith('3 of 26') && await pg.evaluate(() => { const r = document.getElementById('step-4').getBoundingClientRect(); return r.top >= 0 && r.top < 200; }));
+  ok('5.1 tap targets >= 44px (steps)', (await pg.evaluate(smallTargets)).length === 0, (await pg.evaluate(smallTargets)).join(' '));
+  await pg.click('#step-3 .step-check');
+  await pg.screenshot({ path: `${OUT}/m-steps.png` });
   await axe(pg, 'steps');
   await pg.reload(); await pg.waitForSelector('.progress');
   ok('ticks persist', (await pg.textContent('.progress-label')).startsWith('2 of 26'));
@@ -91,6 +129,39 @@ try {
   ok('no label overlaps at any step', problems.length === 0 && seen > 100, problems.join(' | ') || seen);
   await pg.screenshot({ path: `${OUT}/m-pattern.png` });
   await axe(pg, 'pattern');
+  // story 5.1 AC3
+  ok('5.1 canvas about 70% of the viewport (portrait)', await pg.$eval('#pattern-canvas', (w) => Math.abs(w.clientHeight / window.innerHeight - 0.7) < 0.03));
+  ok('5.1 Pattern titles name the garment', (await pg.textContent('#view-pattern .large-title')) === 'Bodice pattern');
+  ok('5.1 tap targets >= 44px (pattern)', (await pg.evaluate(smallTargets)).length === 0, (await pg.evaluate(smallTargets)).join(' '));
+  await pg.click('#zoom-fit');
+  const fz = await pg.evaluate(() => window.__bodice.state.zoom);
+  ok('5.1 Fit fits the drawing in the canvas', await pg.$eval('#pattern-canvas', (w) => w.scrollWidth <= w.clientWidth + 1 && w.scrollHeight <= w.clientHeight + 1));
+  await pg.dblclick('#pattern-canvas');
+  ok('5.1 double-tap toggles Fit -> 100%', (await pg.evaluate(() => window.__bodice.state.zoom)) === 1);
+  await pg.waitForTimeout(600);
+  await pg.dblclick('#pattern-canvas');
+  ok('5.1 double-tap toggles 100% -> Fit', Math.abs((await pg.evaluate(() => window.__bodice.state.zoom)) - fz) < 1e-6);
+  await pg.selectOption('#step-select', '5');
+  const swipe = (dx) => pg.evaluate((d) => { const c = document.getElementById('step-caption'); const r = c.getBoundingClientRect();
+    const ev = (t, x) => c.dispatchEvent(new PointerEvent(t, { bubbles: true, clientX: x, clientY: r.top + 20, pointerType: 'touch', pointerId: 7 }));
+    ev('pointerdown', r.left + 150); ev('pointerup', r.left + 150 + d); }, dx);
+  await swipe(-120);
+  ok('5.1 swipe left on the caption steps forward', (await pg.$eval('#step-select', (e) => e.value)) === '6');
+  await swipe(120);
+  ok('5.1 swipe right steps back', (await pg.$eval('#step-select', (e) => e.value)) === '5');
+  await pg.click('#btn-full');
+  ok('5.1 full screen covers the screen, focus on Close', await pg.$eval('#pattern-canvas', (w) => { const r = w.getBoundingClientRect(); return r.bottom >= window.innerHeight - 40 && r.width >= window.innerWidth - 1; })
+    && (await pg.evaluate(() => document.activeElement.id)) === 'fs-close' && await pg.isVisible('#fs-prev'));
+  await pg.screenshot({ path: `${OUT}/m-fullscreen.png` });
+  await axe(pg, 'pattern full screen');
+  await pg.click('#fs-next');
+  ok('5.1 full-screen stepper steps', (await pg.$eval('#step-select', (e) => e.value)) === '6' && (await pg.textContent('#fs-cap')).startsWith('6'));
+  const trail = [];
+  for (let i = 0; i < 6; i++) { await pg.keyboard.press('Tab'); trail.push(await pg.evaluate(() => document.activeElement.closest('#canvas-box') ? 'in' : document.activeElement.id || document.activeElement.tagName)); }
+  ok('5.1 focus stays inside full screen', trail.every((t) => t === 'in'), trail.join());
+  await pg.keyboard.press('Escape');
+  ok('5.1 Esc closes full screen, focus back on the button', !(await pg.isVisible('#fs-bar')) && (await pg.evaluate(() => document.activeElement.id)) === 'btn-full');
+  await pg.evaluate((z) => { window.__bodice.setZoom(z); window.__bodice.setStep(''); }, fz);
 
   // guides switch
   const dashed = () => pg.$$eval('#pattern-canvas path[stroke-dasharray]', (e) => e.length);
@@ -157,7 +228,7 @@ try {
   await pg.click('#btn-profiles');
   ok('last profile cannot be deleted (2 now, enabled)', !(await pg.isDisabled('#btn-del')));
   await pg.click('#sheet-profiles [data-close]');
-  await pg.reload(); await pg.waitForSelector('#mtable tr');
+  await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
   ok('profiles persist', (await pg.inputValue('#profile-name')) === 'Ana' && (await pg.textContent('#profile-count')) === '2');
 
   // share link (clipboard fallback when Web Share is missing)
@@ -180,7 +251,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.7.2') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.8.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -202,9 +273,40 @@ try {
   ok('hash opens pattern without jumping', (await dp.evaluate(() => window.scrollY)) === 0);
   await dp.screenshot({ path: `${OUT}/m-dark-pattern.png` });
   await axe(dp, 'pattern, dark');
-  await dp.goto(URL0 + '#measure'); await dp.waitForSelector('#mtable tr');
+  await dp.goto(URL0 + '#measure'); await dp.waitForSelector('#mtable tr', { state: 'attached' });
   await dp.screenshot({ path: `${OUT}/m-dark-measure.png` });
   await axe(dp, 'measurements, dark');
+
+  // story 5.1: landscape phone, iPad, reduced motion
+  const lctx = await b.newContext({ ...devices['iPhone 13 landscape'] });
+  const lp = await lctx.newPage(); watch(lp, 'landscape');
+  await lp.goto(URL0 + '#pattern'); await lp.waitForSelector('#pattern-canvas svg');
+  ok('5.1 landscape: canvas fills under the nav', await lp.evaluate(() => { const r = document.getElementById('pattern-canvas').getBoundingClientRect(); const tb = document.querySelector('.tabbar').getBoundingClientRect();
+    return r.height > window.innerHeight * 0.5 && r.height <= tb.top - 44 + 1; }));
+  ok('5.1 tap targets >= 44px (landscape pattern)', (await lp.evaluate(smallTargets)).length === 0, (await lp.evaluate(smallTargets)).join(' '));
+  await lp.evaluate(() => window.scrollTo(0, document.getElementById('pattern-canvas').getBoundingClientRect().top + window.scrollY - 44));
+  await lp.screenshot({ path: `${OUT}/m-landscape-pattern.png` });
+  await lp.click('#btn-full');
+  await lp.screenshot({ path: `${OUT}/m-landscape-fullscreen.png` });
+  await axe(lp, 'landscape full screen');
+  await lp.keyboard.press('Escape');
+  await lp.goto(URL0 + '#steps'); await lp.waitForSelector('.progress');
+  await lp.screenshot({ path: `${OUT}/m-landscape-steps.png` });
+  await axe(lp, 'landscape steps');
+  const ictx = await b.newContext({ ...devices['iPad Pro 11'], colorScheme: 'dark', reducedMotion: 'reduce' });
+  const ip = await ictx.newPage(); watch(ip, 'ipad');
+  await ip.goto(URL0 + '#steps'); await ip.waitForSelector('.progress');
+  await ip.click('.step-check[data-step="1"]');
+  await ip.click('#btn-continue');
+  ok('5.1 reduced motion: Continue jumps without smooth scroll', await ip.evaluate(() => { const r = document.getElementById('step-2').getBoundingClientRect(); return r.top >= 0 && r.top < 200; }));
+  await ip.screenshot({ path: `${OUT}/t-dark-steps.png` });
+  await axe(ip, 'iPad steps, dark');
+  await ip.goto(URL0 + '#pattern'); await ip.waitForSelector('#pattern-canvas svg');
+  await ip.screenshot({ path: `${OUT}/t-dark-pattern.png` });
+  await ip.goto(URL0 + '#measure'); await ip.waitForSelector('#mtable tr', { state: 'attached' });
+  await ip.screenshot({ path: `${OUT}/t-dark-measure.png` });
+  await axe(ip, 'iPad measure, dark');
+  await lctx.close(); await ictx.close();
 
   // v1 migration
   const mctx = await b.newContext();
@@ -215,14 +317,14 @@ try {
     }
   });
   const mp = await mctx.newPage(); watch(mp, 'migrate');
-  await mp.goto(URL0); await mp.waitForSelector('#mtable tr');
+  await mp.goto(URL0); await mp.waitForSelector('#mtable tr', { state: 'attached' });
   ok('v1.0 data migrates', (await mp.inputValue('#profile-name')) === 'My measurements' && (await mp.evaluate(() => [window.__bodice.state.m.bust, window.__bodice.state.den, window.__bodice.state.removeSecondDart, window.__bodice.state.done.size, window.__bodice.state.paper].join())) === '36,16,true,3,a4');
 
   // storage blocked
   const nctx = await b.newContext();
   await nctx.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('denied', 'SecurityError'); } }); });
   const np = await nctx.newPage(); watch(np, 'nostorage');
-  await np.goto(URL0); await np.waitForSelector('#mtable tr');
+  await np.goto(URL0); await np.waitForSelector('#mtable tr', { state: 'attached' });
   ok('starts without storage', (await np.$$eval('#mtable tr', (r) => r.length)) === 4);
   await np.click('#btn-about');
   ok('About explains changes are not saved', await np.isVisible('#about-storage'));
@@ -247,6 +349,7 @@ try {
   ok('3" gap between front and back', await p2.evaluate(() => { const p = window.__bodice.state.result.pts; return Math.abs(p.sideHipF.x - p.sideHip.x - 3) < 1e-9; }));
   await p2.click('#seg-pattern button[data-v="2"]');
   ok('pattern 2 has one front dart', await p2.evaluate(() => window.__bodice.state.result.darts.front2 === null));
+  await p2.click('#advanced > summary');
   await p2.fill('#c-armBack', '1,375'); // decimal comma, as comma-decimal keyboards type it
   ok('curve setting changes the 45° armhole mark', await p2.evaluate(() => { const p = window.__bodice.state.result.pts; return Math.abs(Math.hypot(p.backArmMark.x - p.backArmCorner.x, p.backArmMark.y - p.backArmCorner.y) - 1.375) < 1e-9; }));
   await p2.fill('#c-neck', '5');
@@ -262,6 +365,12 @@ try {
   await p2.click('#btn-curves-reset');
   ok('standard curves restored', await p2.evaluate(() => window.__bodice.state.curves.armBack === 1.25) && (await p2.inputValue('#c-armBack')) === '1.25');
   await p2.click('.tab[data-view=view-export]');
+  const busy = await p2.evaluate(() => { document.getElementById('ex-pdf-all').click(); const b = document.getElementById('ex-pdf-all');
+    return b.classList.contains('busy') && b.getAttribute('aria-busy') === 'true' && [...document.querySelectorAll('#view-export .cell-button[id^="ex-"]')].every((x) => x.disabled); });
+  await p2.waitForEvent('download');
+  await p2.waitForFunction(() => !document.getElementById('ex-pdf-all').disabled);
+  ok('5.1 export shows busy state, buttons disabled meanwhile', busy);
+  ok('5.1 export status shows as a toast', (await p2.textContent('#toast')).includes('Saved'));
   const files = {};
   for (const id of ['ex-png', 'ex-svg', 'ex-pdf-fit', 'ex-pdf-tiled', 'ex-pdf-steps', 'ex-pdf-all']) {
     const [dl] = await Promise.all([p2.waitForEvent('download'), p2.click('#' + id)]);
@@ -292,7 +401,7 @@ try {
   ok('copy calculations', (await p2.evaluate(() => navigator.clipboard.readText())).includes('= 6 7/8"'));
   ok('no CSP violations (desktop)', (await p2.evaluate(() => window.__csp.length)) === 0, await p2.evaluate(() => window.__csp.join(',')));
   await p2.evaluate(() => setTimeout(() => { throw new Error('boom'); }));
-  await p2.waitForSelector('#toast:not([hidden])');
+  await p2.waitForFunction(() => document.getElementById('toast').textContent.includes('Something went wrong'));
   ok('uncaught errors are reported in a toast', (await p2.textContent('#toast')).includes('Something went wrong'));
   errs.splice(0, errs.length, ...errs.filter((e) => !e.includes('boom')));
 
@@ -301,6 +410,8 @@ try {
   await p2.click('#seg-garment button[data-v="skirt"]');
   const skFields = await p2.$$eval('#fields input', (e) => e.map((i) => i.dataset.k).join());
   ok('skirt: only skirt fields', skFields === 'waist,hip,bustDistance,waistHipLevel,skirtLength', skFields);
+  ok('5.1 skirt: brand subtitle and Steps/Pattern titles name the skirt', (await p2.textContent('#brand-tag')).includes('skirt')
+    && (await p2.textContent('#view-steps .nav-small')) === 'Skirt steps' && (await p2.textContent('#view-pattern .large-title')) === 'Skirt pattern');
   ok('skirt: armhole and neckline curves hidden', (await p2.$$('#curves input')).length === 1 && !!(await p2.$('#c-hip')));
   ok('skirt: table shows ½ hip 19 2/8 and ¼ hip 9 5/8', /19 2\/8.*9 5\/8/.test(await p2.textContent('#mtable')));
   await p2.click('#seg-pattern button[data-v="1"]');
@@ -334,7 +445,7 @@ try {
   await p2.click('#btn-share-m');
   const skLink = await p2.evaluate(() => navigator.clipboard.readText()).catch(() => '');
   ok('skirt: share link carries g=skirt', skLink.includes('g=skirt') && skLink.includes('skirtLength=22'), skLink.slice(0, 120));
-  await p2.reload(); await p2.waitForSelector('#mtable tr');
+  await p2.reload(); await p2.waitForSelector('#mtable tr', { state: 'attached' });
   ok('skirt: choice persists after reload', await p2.evaluate(() => window.__bodice.state.garment === 'skirt') && (await p2.getAttribute('#seg-garment button[data-v="skirt"]', 'aria-pressed')) === 'true');
   await axe(p2, 'skirt measurements');
   await p2.click('#seg-garment button[data-v="bodice"]');

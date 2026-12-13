@@ -3,12 +3,12 @@ title: 'UI/UX polish'
 type: feature
 ticket: '5-1-ux-polish'
 created: '2026-12-13'
-status: in-progress
+status: done
 baseline_revision: '8b68dd5bd2fd91caafe5c0577f30875c2e1e0e6a'
 route: full
 route_source: auto
 risk: medium
-review: ''
+review: thorough
 review_source: ''
 lenses_ran: []
 review_loop_iteration: 0

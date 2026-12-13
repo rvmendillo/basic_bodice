@@ -74,22 +74,16 @@
   <section class="view active" role="tabpanel" id="view-measure" data-title="Measurements">
     <header class="nav"><div class="nav-bar"><span class="nav-small">Measurements</span></div></header><h1 class="large-title">Measurements</h1>
     <div class="content">
+      <div class="segmented segmented-full" id="seg-garment" role="group" aria-label="Garment"><button data-v="bodice" class="on">Bodice</button><button data-v="skirt">Skirt</button></div>
       <div class="brand-card">
         <span class="brand-logo" data-size="44"></span>
-        <div class="brand-text"><div class="brand-name">Basic Bodice Block</div><div class="brand-tag">Draft your block, step by step.</div></div>
+        <div class="brand-text"><div class="brand-name">Basic Bodice Block</div><div class="brand-tag" id="brand-tag">Draft your bodice block, step by step.</div></div>
         <button class="info-btn" id="btn-about" aria-label="About this app">i</button>
       </div>
       <div class="install-hint" id="install-hint" hidden>
         <p id="install-text"></p>
         <button class="pill" id="btn-install" hidden>Install</button>
         <button class="install-close" id="install-close" aria-label="Hide install tip">×</button>
-      </div>
-      <div class="group-title">Garment</div>
-      <div class="group">
-        <div class="cell">
-          <span class="cell-label">Draft</span>
-          <div class="segmented" id="seg-garment" aria-label="Garment"><button data-v="bodice" class="on">Bodice</button><button data-v="skirt">Skirt</button></div>
-        </div>
       </div>
       <div class="group-title">Profile</div>
       <div class="group">
@@ -116,7 +110,10 @@
           <div class="segmented" id="seg-seam" aria-label="Seam allowance"><button data-v="0" class="on">None</button><button data-v="0.375">3/8"</button><button data-v="0.5">1/2"</button><button data-v="0.625">5/8"</button></div>
         </div>
       </div>
-      <p class="footnote" id="pattern-note">Pattern 1: two front darts, for a large bust. Pattern 2: one front dart, for a normal bust (most used). Both have a 3" gap between front and back.</p>
+      <p class="footnote" id="pattern-note">Pattern 1: large bust. Pattern 2: most figures.</p>
+      <div id="error" class="error" role="alert" hidden></div>
+      <details class="advanced" id="advanced">
+      <summary class="adv-summary">Advanced <span class="chev" aria-hidden="true">›</span></summary>
       <div class="group-title" id="curves-title">Curves</div>
       <div class="group" id="curves" role="group" aria-labelledby="curves-title"></div>
       <div class="group"><button class="cell cell-button" id="btn-curves-reset">Use standard curves</button></div>
@@ -128,19 +125,19 @@
       <div class="group-title">Measurement table</div>
       <div class="group table-wrap" tabindex="0" role="region" aria-label="Measurement table"><table class="mtable" id="mtable"></table></div>
       <p class="footnote" id="table-note">F = ¼ + 2/8 and B = ¼ − 2/8 for bust and waist; hip is reversed (F −2/8, B +2/8), as on the sheet.</p>
-      <div id="error" class="error" role="alert" hidden></div>
+      </details>
     </div>
   </section>
 
   <!-- Steps -->
   <section class="view" role="tabpanel" id="view-steps" data-title="Steps">
-    <header class="nav"><div class="nav-bar"><span class="nav-small">Steps</span></div></header><h1 class="large-title">Steps</h1>
+    <header class="nav"><div class="nav-bar"><span class="nav-small" data-g="steps">Bodice steps</span></div></header><h1 class="large-title" data-g="steps">Bodice steps</h1>
     <div class="content" id="steps-list"></div>
   </section>
 
   <!-- Pattern -->
   <section class="view" role="tabpanel" id="view-pattern" data-title="Pattern">
-    <header class="nav"><div class="nav-bar"><span class="nav-small">Pattern</span><button class="nav-btn" id="btn-share-top">Export</button></div></header><h1 class="large-title">Pattern</h1>
+    <header class="nav"><div class="nav-bar"><span class="nav-small" data-g="pattern">Bodice pattern</span><button class="nav-btn" id="btn-share-top">Export</button></div></header><h1 class="large-title" data-g="pattern">Bodice pattern</h1>
     <div class="content">
       <div class="group stepper-group">
         <div class="stepper">
@@ -151,9 +148,17 @@
         <div class="step-caption" id="step-caption" aria-live="polite"></div>
       </div>
       <div class="legend"><span class="sw back"></span>Back <span class="sw front"></span>Front <span id="legend-guide"><span class="sw guide"></span>Guide</span> <span class="sw hl"></span>This step</div>
-      <div class="canvas-wrap" id="pattern-canvas"></div>
-      <div class="zoom"><button id="zoom-out" aria-label="Zoom out">−</button><span id="zoom-v" aria-live="polite">100%</span><button id="zoom-in" aria-label="Zoom in">+</button></div>
-      <p class="footnote">Pinch to zoom. On a keyboard, ← → step through the draft.</p>
+      <div class="canvas-box" id="canvas-box">
+        <div class="fs-bar" id="fs-bar" hidden>
+          <button id="fs-prev" aria-label="Previous step">‹</button>
+          <span class="fs-cap" id="fs-cap" aria-live="polite"></span>
+          <button id="fs-next" aria-label="Next step">›</button>
+          <button id="fs-close" class="fs-close">Close</button>
+        </div>
+        <div class="canvas-wrap" id="pattern-canvas" tabindex="0" role="region" aria-label="Pattern drawing"></div>
+      </div>
+      <div class="zoom"><button id="zoom-out" aria-label="Zoom out">−</button><span id="zoom-v" aria-live="polite">100%</span><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-fit" class="zoom-txt">Fit</button><button id="btn-full" class="zoom-txt" aria-label="Full screen">Full screen</button></div>
+      <p class="footnote">Pinch or double-tap to zoom. Swipe the step text or use ← → to step.</p>
       <div class="group">
         <label class="cell">
           <span class="cell-label">Labels</span>
@@ -209,7 +214,6 @@
       <div class="group">
         <button class="cell cell-button" id="ex-copy">Copy all calculations <span class="chev">›</span></button>
       </div>
-      <div id="ex-status" class="footnote status" role="status" aria-live="polite"></div>
     </div>
   </section>
 </main>
@@ -222,6 +226,7 @@
 </div></nav>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="sr-only" id="ex-status" role="status" aria-live="polite"></div>
 
 <dialog class="sheet" id="sheet-profiles" aria-labelledby="ttl-profiles">
   <div class="sheet-head"><h2 id="ttl-profiles">Profiles</h2><button class="nav-text" data-close>Done</button></div>
