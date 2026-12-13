@@ -235,18 +235,23 @@ async function record(name, VW, VH, scale) {
       await caption('Watch the pattern draft itself');
       await tab(p, 'view-pattern');
       await p.selectOption('#step-select', '1');
+      // Full screen: the drawing fills the frame, no page background around it.
+      await p.click('#btn-full'); await p.waitForTimeout(300);
       const n = await p.$$eval('#step-select option', (o) => o.length - 1), each = Math.max(120, Math.min(260, (dur * 1000) / n - 40));
-      for (let i = 0; i < n; i++) { await p.click('#step-next'); await p.waitForTimeout(each); }
+      for (let i = 0; i < n; i++) { await p.click('#fs-next', { force: true }); await p.waitForTimeout(each); }
     }],
     ['Add seam allowance and grainlines. It is ready to cut.', async () => {
       await caption('Seam allowance & grainline');
+      await p.click('#fs-close');
       await tab(p, 'view-measure');
       await p.evaluate(() => document.querySelector('#seg-seam').scrollIntoView({ block: 'center' }));
       await p.click('#seg-seam button[data-v="0.625"]'); await p.waitForTimeout(500);
       await tab(p, 'view-pattern'); await p.selectOption('#step-select', '');
+      await p.click('#btn-full');
     }],
     ['Print it full size at home, or save it as a P D F.', async () => {
       await caption('Print full size, at home');
+      await p.click('#fs-close');
       await tab(p, 'view-export');
     }],
     ['Basic Bodice Block. Free, and it works offline.', async () => {
