@@ -12,7 +12,11 @@ const { chromium } = require('playwright');
 const root = new URL('..', import.meta.url).pathname;
 const out = `${root}store/`;
 const tmp = `${out}.tmp/`;
-rmSync(out, { recursive: true, force: true });
+// STORE_ONLY=video: remake only the videos, keep the screenshots.
+const VIDEO_ONLY = process.env.STORE_ONLY === 'video';
+// Voiceover with Piper (offline neural TTS): PIPER = path of the piper binary, PIPER_VOICE = .onnx voice.
+const PIPER = process.env.PIPER, PIPER_VOICE = process.env.PIPER_VOICE;
+rmSync(VIDEO_ONLY ? `${out}video/` : out, { recursive: true, force: true });
 mkdirSync(tmp, { recursive: true });
 
 // [folder, width, height, css viewport w, h, scale, landscape?]
@@ -93,7 +97,7 @@ async function frame(raw, file, W, H, head, sub, landscape = false) {
 }
 
 // ---------- screenshots ----------
-for (const [dir, W, H, vw, vh, s] of DEVICES) {
+for (const [dir, W, H, vw, vh, s] of VIDEO_ONLY ? [] : DEVICES) {
   for (const dark of [false, true]) {
     const folder = `${out}${dir}${dark ? '-dark' : ''}/`;
     mkdirSync(folder, { recursive: true });
@@ -109,7 +113,7 @@ for (const [dir, W, H, vw, vh, s] of DEVICES) {
     await ctx.close();
   }
 }
-{
+if (!VIDEO_ONLY) {
   const [dir, W, H, vw, vh, s] = LANDSCAPE;
   mkdirSync(`${out}${dir}/`, { recursive: true });
   const { ctx, p } = await appPage(vw, vh, s);
@@ -125,12 +129,36 @@ for (const [dir, W, H, vw, vh, s] of DEVICES) {
 // ---------- video ----------
 const vdir = `${out}video/`;
 mkdirSync(vdir, { recursive: true });
+const LINES = [
+  'Meet Basic Bodice Block. Draft your bodice block, step by step.',
+  'Enter your measurements, in inches or centimeters.',
+  'Choose pattern one, with two darts for a fuller bust, or pattern two, with one dart.',
+  'Every step and every calculation is shown, just like your class notes.',
+  'Then watch your pattern draft itself, line by line.',
+  'Add seam allowance and grainlines. It is ready to cut.',
+  'Print it full size at home, or save it as a P D F.',
+  'Basic Bodice Block. Free, and it works offline.',
+];
+// Voiceover lines first, so each scene can last as long as its line.
+const voice = [];
+if (PIPER && PIPER_VOICE) {
+  for (const [i, text] of LINES.entries()) {
+    const file = `${tmp}vo-${i}.wav`;
+    execFileSync(PIPER, ['-m', PIPER_VOICE, '-f', file, '--length_scale', '0.95', '--sentence_silence', '0.15'], { input: text, stdio: ['pipe', 'ignore', 'ignore'] });
+    const dur = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).toString());
+    voice.push({ file, dur });
+  }
+}
+const timeline = [];
+let tRec;
 {
   const VW = 443, VH = 960;
+  tRec = Date.now();
   const { ctx, p } = await appPage(VW, VH, 2, false, { dir: tmp, size: { width: VW * 2, height: VH * 2 } });
   const t0 = Date.now();
   // Caption bar and full-screen cards, built with the DOM (the app's CSP allows no inline style text).
-  const card = async (title, sub, ms) => {
+  const hideCard = () => p.evaluate(() => document.getElementById('ad-card')?.remove());
+  const showCard = async (title, sub) => {
     await p.evaluate(([svg, title, sub]) => {
       const d = document.createElement('div');
       d.id = 'ad-card';
@@ -141,8 +169,6 @@ mkdirSync(vdir, { recursive: true });
       const s = document.createElement('div'); s.textContent = sub; Object.assign(s.style, { fontSize: '19px', opacity: '.92' });
       d.append(img, h, s); document.body.append(d);
     }, [logoSVG({ size: 128, id: 'v' }), title, sub]);
-    await p.waitForTimeout(ms);
-    await p.evaluate(() => document.getElementById('ad-card')?.remove());
   };
   const caption = (text) => p.evaluate((text) => {
     let d = document.getElementById('ad-cap');
@@ -155,34 +181,62 @@ mkdirSync(vdir, { recursive: true });
     d.textContent = text;
   }, text);
 
-  await card(BRAND.name, 'Draft your bodice block, step by step.', 2400);
-  await caption('Enter your measurements');
-  await p.fill('#f-bust', ''); await p.type('#f-bust', '36 4/8', { delay: 90 });
-  await p.fill('#f-waist', ''); await p.type('#f-waist', '29', { delay: 90 });
-  await p.locator('#f-waist').blur();
-  await p.waitForTimeout(500);
-  await caption('Pattern 1 or Pattern 2');
-  await p.evaluate(() => document.querySelector('#seg-pattern').scrollIntoView({ block: 'center' }));
-  await p.waitForTimeout(500);
-  await p.click('#seg-pattern button[data-v="1"]'); await p.waitForTimeout(700);
-  await p.click('#seg-pattern button[data-v="2"]'); await p.waitForTimeout(700);
-  await caption('Every calculation shown');
-  await tab(p, 'view-steps');
-  await p.mouse.wheel(0, 900); await p.waitForTimeout(900);
-  await p.mouse.wheel(0, 900); await p.waitForTimeout(900);
-  await caption('Watch the pattern draft itself');
-  await tab(p, 'view-pattern');
-  await p.selectOption('#step-select', '1');
-  for (let i = 0; i < 25; i++) { await p.click('#step-next'); await p.waitForTimeout(260); }
-  await caption('Seam allowance & grainline');
-  await tab(p, 'view-measure');
-  await p.evaluate(() => document.querySelector('#seg-seam').scrollIntoView({ block: 'center' }));
-  await p.click('#seg-seam button[data-v="0.625"]'); await p.waitForTimeout(500);
-  await tab(p, 'view-pattern'); await p.selectOption('#step-select', ''); await p.waitForTimeout(1500);
-  await caption('Print full size, at home');
-  await tab(p, 'view-export'); await p.waitForTimeout(1600);
-  await p.evaluate(() => document.getElementById('ad-cap')?.remove());
-  await card('Free. Works offline.', BRAND.url.replace('https://', ''), 2600);
+  // Scenes: [voiceover line, action]. Each scene lasts at least as long as its line.
+  const scenes = [
+    ['Meet Basic Bodice Block. Draft your bodice block, step by step.', async () => {
+      await showCard(BRAND.name, 'Draft your bodice block, step by step.'); await p.waitForTimeout(2400); await hideCard();
+    }],
+    ['Enter your measurements, in inches or centimeters.', async () => {
+      await caption('Enter your measurements');
+      await p.fill('#f-bust', ''); await p.type('#f-bust', '36 4/8', { delay: 90 });
+      await p.fill('#f-waist', ''); await p.type('#f-waist', '29', { delay: 90 });
+      await p.locator('#f-waist').blur();
+    }],
+    ['Choose pattern one, with two darts for a fuller bust, or pattern two, with one dart.', async () => {
+      await caption('Pattern 1 or Pattern 2');
+      await p.evaluate(() => document.querySelector('#seg-pattern').scrollIntoView({ block: 'center' }));
+      await p.waitForTimeout(500);
+      await p.click('#seg-pattern button[data-v="1"]'); await p.waitForTimeout(900);
+      await p.click('#seg-pattern button[data-v="2"]');
+    }],
+    ['Every step and every calculation is shown, just like your class notes.', async () => {
+      await caption('Every calculation shown');
+      await tab(p, 'view-steps');
+      await p.mouse.wheel(0, 900); await p.waitForTimeout(900);
+      await p.mouse.wheel(0, 900);
+    }],
+    ['Then watch your pattern draft itself, line by line.', async (dur) => {
+      await caption('Watch the pattern draft itself');
+      await tab(p, 'view-pattern');
+      await p.selectOption('#step-select', '1');
+      const n = 25, each = Math.max(120, Math.min(260, (dur * 1000) / n - 40));
+      for (let i = 0; i < n; i++) { await p.click('#step-next'); await p.waitForTimeout(each); }
+    }],
+    ['Add seam allowance and grainlines. It is ready to cut.', async () => {
+      await caption('Seam allowance & grainline');
+      await tab(p, 'view-measure');
+      await p.evaluate(() => document.querySelector('#seg-seam').scrollIntoView({ block: 'center' }));
+      await p.click('#seg-seam button[data-v="0.625"]'); await p.waitForTimeout(500);
+      await tab(p, 'view-pattern'); await p.selectOption('#step-select', '');
+    }],
+    ['Print it full size at home, or save it as a P D F.', async () => {
+      await caption('Print full size, at home');
+      await tab(p, 'view-export');
+    }],
+    ['Basic Bodice Block. Free, and it works offline.', async () => {
+      await p.evaluate(() => document.getElementById('ad-cap')?.remove());
+      await showCard('Free. Works offline.', BRAND.url.replace('https://', '')); await p.waitForTimeout(2600);
+    }],
+  ];
+  for (const [i, [text, act]] of scenes.entries()) {
+    const dur = voice[i]?.dur ?? 0;
+    const start = Date.now();
+    timeline.push((start - tRec) / 1000);
+    await act(dur);
+    const left = start + dur * 1000 + 350 - Date.now();
+    if (left > 0) await p.waitForTimeout(left);
+    void text;
+  }
   const secs = (Date.now() - t0) / 1000;
   const video = p.video();
   await ctx.close();
@@ -195,11 +249,23 @@ srv.close();
 // ffmpeg: drop the first blank frames, H.264 30 fps, a silent audio track (stores expect one), three sizes.
 const ff = (args) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args], { stdio: 'inherit' });
 const enc = ['-r', '30', '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-crf', '20', '-preset', 'slow',
-  '-c:a', 'aac', '-b:a', '128k', '-shortest', '-movflags', '+faststart'];
-const src = ['-ss', '0.4', '-i', `${tmp}raw.webm`, '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo'];
-ff([...src, '-vf', 'scale=886:1920:flags=lanczos,setsar=1', '-t', '30', ...enc, `${vdir}app-preview-886x1920.mp4`]);
-ff([...src, '-vf', 'scale=-2:1920:flags=lanczos,pad=1080:1920:(ow-iw)/2:0:color=0x0a84ff,setsar=1', '-t', '30', ...enc, `${vdir}ad-1080x1920.mp4`]);
-ff([...src, '-vf', 'scale=-2:1080:flags=lanczos,pad=1920:1080:(ow-iw)/2:0:color=0x0a84ff,setsar=1', '-t', '30', ...enc, `${vdir}ad-1920x1080.mp4`]);
+  '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart'];
+const TRIM = 0.4;
+const src = ['-ss', String(TRIM), '-i', `${tmp}raw.webm`];
+let audio;
+if (voice.length) {
+  // each line placed at the start of its scene, then a gentle loudness pass
+  voice.forEach((v) => src.push('-i', v.file));
+  const parts = voice.map((v, i) => `[${i + 1}:a]aresample=48000,adelay=${Math.max(0, Math.round((timeline[i] - TRIM) * 1000))}:all=1[v${i}]`);
+  audio = `${parts.join(';')};${voice.map((_, i) => `[v${i}]`).join('')}amix=inputs=${voice.length}:normalize=0,apad,loudnorm=I=-16:TP=-1.5[a]`;
+} else {
+  src.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
+}
+const make = (vf, file) => ff([...src, ...(audio ? ['-filter_complex', `[0:v]${vf}[v];${audio}`, '-map', '[v]', '-map', '[a]'] : ['-vf', vf]),
+  '-t', '30', '-shortest', ...enc, file]);
+make('scale=886:1920:flags=lanczos,setsar=1', `${vdir}app-preview-886x1920.mp4`);
+make('scale=-2:1920:flags=lanczos,pad=1080:1920:(ow-iw)/2:0:color=0x0a84ff,setsar=1', `${vdir}ad-1080x1920.mp4`);
+make('scale=-2:1080:flags=lanczos,pad=1920:1080:(ow-iw)/2:0:color=0x0a84ff,setsar=1', `${vdir}ad-1920x1080.mp4`);
 
 rmSync(tmp, { recursive: true, force: true });
 writeFileSync(`${out}README.md`, `# Store assets\n\nGenerated by \`npm run store\` (scripts/store-assets.mjs). Do not edit by hand.\n\n`
