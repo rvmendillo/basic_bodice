@@ -44,7 +44,7 @@ test('sanitize: corrupt values fall back one by one, never throws', () => {
   assert.equal(a.name, 'Ana');
   assert.equal(a.m.bust, DEFAULTS.bust); assert.equal(a.m.waist, DEFAULTS.waist); assert.equal(a.m.hip, DEFAULTS.hip);
   assert.equal(a.m.neckline, DEFAULTS.neckline);
-  assert.equal(a.den, 16); assert.equal(a.removeSecondDart, false); assert.deepEqual(a.done, ['1', '3']);
+  assert.equal(a.den, 16); assert.equal(a.removeSecondDart, true, 'junk falls back to pattern 2'); assert.deepEqual(a.done, ['1', '3']);
   assert.notEqual(b.id, a.id, 'duplicate ids are made unique');
   assert.equal(b.name, 'Untitled');
   assert.equal(d.current, a.id);

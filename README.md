@@ -1,6 +1,6 @@
 # Basic Bodice Block — iOS PWA
 
-Drafts the Basic Bodice Block from the class notes (steps 1–20 and "How to remove the second front dart").
+Drafts the Basic Bodice Block from the class notes (steps 1–20 and "How to remove the second front dart"), plus darts below the waistline (standard: back 5", front 3 4/8") and a 3" gap between front and back. Two patterns: **Pattern 1** — two front darts, for a large bust; **Pattern 2** — one front dart, normal bust (default, most used).
 It shows every calculation and draws the pattern to scale.
 
 - **Measurements**: type inches as `35 4/8`, `35.5`, `35,5` or `35½`. Values are rounded to 1/8" (or 1/16") the way the notes do.

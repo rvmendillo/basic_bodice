@@ -80,7 +80,7 @@ test('every step value matches the handwritten answers', () => {
 test('geometry follows the instructions', () => {
   const c = compute({ ...DEFAULTS });
   const p = c.pts;
-  near(p.CFW.x, 19.25, 'square width');
+  near(p.CFW.x, 19.25 + 3, 'square width plus 3" gap');
   near(p.CBH.y, -8.5, 'square height');
   near(p.NCB.x, 0.5, 'NCB');
   near(p.BSS.x - p.NCB.x, 8.25, 'BSS from NCB');
@@ -286,8 +286,8 @@ test('tiling: every page holds part of the pattern; the cheaper orientation wins
       assert.ok(plan.tiles <= other);
     }
   }
-  // Size 8 on Letter: 9 pages, not the 12 of the padded layout
-  assert.equal(tilePlan(patternBounds(buildOps(compute({ ...DEFAULTS }))), 'letter').tiles, 9);
+  // Size 8 on Letter, 3" gap included: 12 pages
+  assert.equal(tilePlan(patternBounds(buildOps(compute({ ...DEFAULTS }))), 'letter').tiles, 12);
 });
 
 test('scaled-to-fit page: larger-scale orientation, labels at least 6 pt', () => {
@@ -394,4 +394,27 @@ test('back shoulder landing left of BC is not reported as within the 2" line', (
   const l = val(c, '16', 'BSL line');
   assert.ok(l.value < 0);
   assert.match(l.extra, /left of BC/);
+});
+
+test('patterns 1 and 2, 3" gap, darts below the waist', () => {
+  for (const pattern of [1, 2]) {
+    const c = compute({ ...DEFAULTS }, { pattern });
+    assert.equal(c.pattern, pattern);
+    assert.equal(!!c.darts.front2, pattern === 1, 'pattern 1 = 2 front darts, pattern 2 = 1');
+    near(c.pts.sideHipF.x - c.pts.sideHip.x, 3, 'gap at side hip');
+    near(c.pts.sideHipF.y, c.pts.sideHip.y, 'side hips level');
+    assert.ok(c.pts.FSS.x - c.pts.BSS.x > 3 - 1e-9 || c.pts.FSS.x > c.pts.BSS.x, 'side seams apart at waist');
+    near(c.darts.back.below.y, -5, 'back dart 5" below waist');
+    near(c.darts.back.below.x, c.darts.back.x, 'back dart straight down');
+    for (const d of [c.darts.front1, c.darts.front2].filter(Boolean)) {
+      near(d.below.y, -3.5, 'front dart 3 4/8 below waist');
+      near(d.below.x, d.x, 'front dart straight down');
+    }
+    assert.ok(['21', '22'].every((n) => c.steps.some((s) => s.n === n)));
+  }
+  // short waist-hip level: tips stay 1" above hip
+  const s = compute({ ...DEFAULTS, waistHipLevel: 4 }, { pattern: 2 });
+  near(s.darts.back.below.y, -3, 'clamped back');
+  near(s.darts.front1.below.y, -3, 'clamped front');
+  assert.equal(compute({ ...DEFAULTS }, { removeSecondDart: true }).pattern, 2, 'legacy flag');
 });

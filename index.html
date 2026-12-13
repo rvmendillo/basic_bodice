@@ -80,11 +80,12 @@
           <span class="cell-label">Round to</span>
           <div class="segmented" id="seg-den"><button data-v="8" class="on">1/8"</button><button data-v="16">1/16"</button></div>
         </div>
-        <label class="cell">
-          <span class="cell-label">Remove 2nd front dart</span>
-          <input type="checkbox" class="switch" id="opt-remove">
-        </label>
+        <div class="cell">
+          <span class="cell-label">Pattern</span>
+          <div class="segmented" id="seg-pattern" aria-label="Pattern"><button data-v="1">1 · 2 darts</button><button data-v="2" class="on">2 · 1 dart</button></div>
+        </div>
       </div>
+      <p class="footnote" id="pattern-note">Pattern 1: two front darts, for a large bust. Pattern 2: one front dart, for a normal bust (most used). Both have a 3" gap between front and back.</p>
       <div class="group">
         <button class="cell cell-button destructive" id="btn-reset">Reset to Size 8</button>
       </div>
@@ -204,7 +205,7 @@
   <div class="sheet-head"><h2 id="ttl-about">About</h2><button class="nav-text" data-close>Done</button></div>
   <div class="about-hero"><span class="brand-logo" data-size="72"></span><div class="brand-name">Basic Bodice Block</div><div class="brand-tag">Draft your block, step by step.</div><div class="muted small" id="about-version"></div></div>
   <div class="group about-text">
-    <p>Works through the Basic Bodice Block class notes (steps 1 to 20 and removing the second front dart) with your measurements, then draws the pattern to scale for printing.</p>
+    <p>Works through the Basic Bodice Block class notes (steps 1 to 20, removing the second front dart, darts below the waist, and a 3" gap between front and back) with your measurements, then draws the pattern to scale for printing.</p>
     <p><b>Private:</b> measurements stay on this device. Nothing is uploaded and there is no tracking.</p>
     <p id="about-storage" hidden><b>Note:</b> this browser does not allow saving, so changes last until the page is closed.</p>
   </div>

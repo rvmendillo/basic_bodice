@@ -63,14 +63,14 @@ try {
   await pg.click('.tab[data-view=view-steps]');
   ok('hash follows tab', (await pg.evaluate(() => location.hash)) === '#steps');
   await pg.click('.step-check[data-step="1"]'); await pg.click('.step-check[data-step="2"]');
-  ok('progress counts ticks', (await pg.textContent('.progress-label')).startsWith('2 of 22'));
+  ok('progress counts ticks', (await pg.textContent('.progress-label')).startsWith('2 of 25'));
   ok('progress bar width set without inline style markup', (await pg.$eval('.progress .bar span', (e) => e.style.width)) !== '');
   await pg.focus('.step-check[data-step="5"]'); await pg.keyboard.press('Space');
   ok('keyboard tick keeps focus', (await pg.evaluate(() => document.activeElement?.dataset?.step)) === '5');
   await pg.keyboard.press('Space');
   await axe(pg, 'steps');
   await pg.reload(); await pg.waitForSelector('.progress');
-  ok('ticks persist', (await pg.textContent('.progress-label')).startsWith('2 of 22'));
+  ok('ticks persist', (await pg.textContent('.progress-label')).startsWith('2 of 25'));
   ok('install hint stays dismissed', !(await pg.isVisible('#install-hint')));
 
   // pattern: step through, labels, fit
@@ -87,7 +87,7 @@ try {
     if (await pg.$eval('#step-next', (e) => e.disabled)) break;
     await pg.click('#step-next');
   }
-  ok('next walks all 22 steps to finished', counts.length === 23, counts.length);
+  ok('next walks all 25 steps to finished', counts.length === 26, counts.length);
   ok('no label overlaps at any step', problems.length === 0 && seen > 100, problems.join(' | ') || seen);
   await pg.screenshot({ path: `${OUT}/m-pattern.png` });
   await axe(pg, 'pattern');
@@ -142,12 +142,12 @@ try {
   ok('duplicate becomes current', (await pg.inputValue('#profile-name')) === 'Ana copy' && (await pg.textContent('#profile-count')) === '2');
   await pg.fill('#f-bust', '40');
   await pg.click('.tab[data-view=view-steps]');
-  ok('new profile keeps checkmarks of its source', (await pg.textContent('.progress-label')).startsWith('0 of 22') || (await pg.textContent('.progress-label')).startsWith('2 of 22'));
+  ok('new profile keeps checkmarks of its source', (await pg.textContent('.progress-label')).startsWith('0 of 25') || (await pg.textContent('.progress-label')).startsWith('2 of 25'));
   await pg.click('.tab[data-view=view-measure]');
   await pg.click('#btn-profiles'); await pg.click('.profile-row >> nth=0');
   ok('switch back to Ana restores her values', (await pg.inputValue('#profile-name')) === 'Ana' && (await pg.evaluate(() => window.__bodice.state.m.bust)) === 35.5);
   await pg.click('.tab[data-view=view-steps]');
-  ok('each profile has its own checkmarks', (await pg.textContent('.progress-label')).startsWith('2 of 22'));
+  ok('each profile has its own checkmarks', (await pg.textContent('.progress-label')).startsWith('2 of 25'));
   await pg.click('.tab[data-view=view-measure]');
   await pg.click('#btn-profiles'); await pg.click('#btn-del');
   ok('delete shows Undo', (await pg.textContent('#toast')).includes('Undo') && (await pg.textContent('#profile-count')) === '1');
@@ -180,7 +180,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.1.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.2.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -239,8 +239,14 @@ try {
   ok('Install calls the browser prompt', await p2.evaluate(() => window.__prompted === true));
   await p2.click('.tab[data-view=view-pattern]');
   await p2.keyboard.press('ArrowLeft');
-  ok('ArrowLeft steps back', (await p2.$eval('#step-select', (e) => e.value)) === '20');
+  ok('ArrowLeft steps back', (await p2.$eval('#step-select', (e) => e.value)) === '22');
   await p2.keyboard.press('ArrowRight');
+  await p2.click('.tab[data-view=view-measure]');
+  await p2.click('#seg-pattern button[data-v="1"]');
+  ok('pattern 1 has two front darts', await p2.evaluate(() => !!window.__bodice.state.result.darts.front2 && window.__bodice.state.result.steps.length === 24));
+  ok('3" gap between front and back', await p2.evaluate(() => { const p = window.__bodice.state.result.pts; return Math.abs(p.sideHipF.x - p.sideHip.x - 3) < 1e-9; }));
+  await p2.click('#seg-pattern button[data-v="2"]');
+  ok('pattern 2 has one front dart', await p2.evaluate(() => window.__bodice.state.result.darts.front2 === null));
   await p2.click('.tab[data-view=view-export]');
   const files = {};
   for (const id of ['ex-png', 'ex-svg', 'ex-pdf-fit', 'ex-pdf-tiled', 'ex-pdf-steps', 'ex-pdf-all']) {
@@ -276,7 +282,7 @@ try {
   });
   await p3.goto(URL0); await p3.click('.tab[data-view=view-export]');
   await p3.click('#ex-pdf-tiled'); await p3.waitForFunction(() => window.__saved.length === 1);
-  ok('artifact: saves through the downloads capability', (await p3.evaluate(() => window.__saved[0][0])).startsWith('bodice-1to1-letter-size-8-class-sample-'));
+  ok('artifact: saves through the downloads capability', (await p3.evaluate(() => window.__saved[0][0])).startsWith('bodice-1to1-letter-pattern2-size-8-class-sample-'));
   await p3.click('.tab[data-view=view-measure]');
   await p3.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('no')) }, configurable: true }); document.execCommand = () => false; });
   await p3.click('#btn-share-m');

@@ -126,13 +126,14 @@ export function buildOps(c, opts = {}) {
   // 1. Waist-Hip square and hip marks
   poly([p.CBH, p.CFH, p.CFW, p.CBW, p.CBH], guide, '1');
   line(p.CBH, p.sideHip, back, '1');
-  line(p.sideHip, p.CFH, front, '1');
+  line(p.sideHipF, p.CFH, front, '1');
   line(p.CFH, p.CFW, front, '1');
   point(p.CBW, 'CB-Waist', 'l', '1'); point(p.CFW, 'CF-Waist', 'r', '1');
   point(p.CBH, 'CB-Hip', 'l', '1'); point(p.CFH, 'CF-Hip', 'r', '1');
   point(p.sideHip, 'Side Hip', 'b', '1');
+  point(p.sideHipF, 'Side Hip', 'b', '1');
   label({ x: p.sideHip.x / 2, y: c.bottom / 2 }, 'BACK', 'a', '1', null, BACK, true, true);
-  label({ x: (p.sideHip.x + p.CFW.x) / 2, y: c.bottom / 2 }, 'FRONT', 'a', '1', null, FRONT, true, true);
+  label({ x: (p.sideHipF.x + p.CFW.x) / 2, y: c.bottom / 2 }, 'FRONT', 'a', '1', null, FRONT, true, true);
 
   // 2. New center back
   curve(p.NCB, hipCurve(p.NCB, p.CBH), back, '2');
@@ -146,7 +147,7 @@ export function buildOps(c, opts = {}) {
 
   // 4. Front side seam and front darts (first depth)
   line(st.FSS0, p.CFW, front, '4', R);
-  curve(st.FSS0, hipCurve(st.FSS0, p.sideHip), front, '4', R);
+  curve(st.FSS0, hipCurve(st.FSS0, p.sideHipF), front, '4', R);
   point(st.FSS0, 'FSS', 'br', '4', R);
   poly(dartV(st.front1_4a), frontDart, '4a', '17');
   poly(dartV(st.front2_4b), frontDart, '4b', '17');
@@ -227,7 +228,7 @@ export function buildOps(c, opts = {}) {
   if (R) {
     const fss = p.FSS, u = st.frontUSL;
     line(fss, p.CFW, front, 'R');
-    curve(fss, hipCurve(fss, p.sideHip), front, 'R');
+    curve(fss, hipCurve(fss, p.sideHipF), front, 'R');
     point(fss, 'FSS', 'br', 'R');
     line(fss, u.top, front, 'R');
     line(u.top, u.guide, guide, 'R');
@@ -236,6 +237,15 @@ export function buildOps(c, opts = {}) {
     poly([st.front1_R.l, st.front1_R.base, st.front1_R.r], guide, 'R');
     poly(dartV(st.front1_R), frontDart, 'R');
   }
+
+  // 21. Darts below the waistline
+  poly([darts.back.l, darts.back.below, darts.back.r], backDart, '21');
+  for (const d of [darts.front1, darts.front2]) if (d) poly([d.l, d.below, d.r], frontDart, '21');
+
+  // 22. Gap between front and back
+  const gy = c.bottom / 2 - 0.6;
+  line({ x: p.sideHip.x, y: gy }, { x: p.sideHipF.x, y: gy }, guide, '22');
+  label({ x: (p.sideHip.x + p.sideHipF.x) / 2, y: gy }, `${c.gap}" gap`, 'a', '22', null, INK, false, true);
   return ops;
 }
 
@@ -246,7 +256,7 @@ export function buildOps(c, opts = {}) {
 const GUIDE_LABELS = new Set(['FSL', 'BSL', 'CB-Chest', 'CF-Chest', 'CB-Bust', 'CF-Bust']);
 const PRIORITY = ['CB-Waist', 'CF-Waist', 'CB-Hip', 'CF-Hip', 'Side Hip', 'NCB', 'BSS', 'FSS', 'FWL', 'BWL', 'FNW', 'FNH',
   'BNW', 'BNH', 'Bust Point', 'FC', 'BC', 'Front USL', 'Back USL', 'Front Bust', 'Back Bust', 'FSL', 'BSL', 'Shoulder',
-  'CB-Chest', 'CF-Chest', 'CB-Bust', 'CF-Bust', 'BACK', 'FRONT'];
+  'CB-Chest', 'CF-Chest', 'CB-Bust', 'CF-Bust', 'BACK', 'FRONT', '3" gap'];
 const NEAR = ['r', 'l', 'a', 'b', 'ar', 'al', 'br', 'bl'];
 const FAR = NEAR.map((p) => `${p}2`);
 export const labelKey = (op) => `${op.text}|${op.x.toFixed(4)}|${op.y.toFixed(4)}`;

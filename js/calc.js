@@ -110,15 +110,24 @@ function perpDown(v) {
 }
 
 // ---------- main computation ----------
+/** Gap between the front and back pieces, inches. */
+export const GAP = 3;
+const BELOW_BACK = 5, BELOW_FRONT = 3.5;
+const FRONT_PTS = ['CFW', 'CFH', 'sideHipF', 'FSS', 'FSSorig', 'FWL', 'FNW', 'FNH', 'frontNeckMark', 'FSP',
+  'frontShoulderGuide', 'dart1Top', 'BustPt', 'CFChest', 'CFBust', 'frontBustMark', 'FC',
+  'dart1Apex', 'dart2Apex', 'dart1Base', 'frontUSLTop', 'frontUSLGuide', 'fslLeft', 'fslRight'];
+
 /**
  * @param {object} m measurements (inches)
- * @param {object} opt { den: 8|16, removeSecondDart: boolean }
+ * @param {object} opt { den: 8|16, pattern: 1|2 } (legacy removeSecondDart: true = pattern 2)
  */
 export function compute(m, opt = {}) {
   const den = opt.den || 8;
   const r = (v) => roundTo(v, den);
   const f = (v) => fmt(v, den);
-  const removeSecondDart = !!opt.removeSecondDart;
+  // Pattern 1 = two front darts (large bust); Pattern 2 = one front dart (normal, default).
+  const pattern = opt.pattern === 1 || opt.pattern === 2 ? opt.pattern : (opt.removeSecondDart ? 2 : 1);
+  const removeSecondDart = pattern === 2;
 
   for (const [k, label] of FIELDS) {
     if (!(Number.isFinite(m[k]) && m[k] > 0)) throw new Error(`${label} must be a positive number.`);
@@ -404,6 +413,23 @@ export function compute(m, opt = {}) {
       ]);
   }
 
+  // ---- 21. Darts below the waistline ----
+  // The notes give no lengths, so the standard ones are used: back 5", front 3 4/8"
+  // below the waist, same opening as at the waist, tip on the dart centre line.
+  const room = whl - 1; // keep every tip at least 1" above the hip line
+  const backBelow = Math.min(BELOW_BACK, room), frontBelow = Math.min(BELOW_FRONT, room);
+  step('21', 'Darts Below the Waistline',
+    'Extend every waist dart down from the waistline. Mark the dart length down along the dart centre line and connect to both sides of the waist dart opening.',
+    [
+      line('Back dart below waist', 'standard 5', backBelow),
+      line(removeSecondDart ? 'Front dart below waist' : 'Front darts below waist', 'standard 3 4/8', frontBelow),
+    ]);
+
+  // ---- 22. Gap between front and back ----
+  step('22', 'Separate Front and Back',
+    `Move the whole front piece ${f(GAP)} to the right of the back, so front and back do not overlap at the side seam (needed for a large bust and belly).`,
+    [line('Gap between front and back', `${f(GAP)}`, GAP)]);
+
   // ---- assemble pattern geometry ----
   const pts = {
     CBW, CFW, CBH, CFH, sideHip, NCB, BSS, FSS: FSSfinal, FSSorig: FSS,
@@ -419,9 +445,9 @@ export function compute(m, opt = {}) {
     bslLeft: P(BC.x, bslY), bslRight: P(Math.max(BC.x + 2, BSP.x + 0.5), bslY),
   };
   const darts = {
-    back: { l: backDartL, r: backDartR, apex: backDartApex, x: backDartX },
-    front1: { l: P(dart1X - dart1Open, 0), r: P(dart1X + dart1Open, 0), apex: dart1Apex, x: dart1X, base: dart1Base },
-    front2: removeSecondDart ? null : { l: P(dart2X - 3 / 8, 0), r: P(dart2X + 3 / 8, 0), apex: dart2Apex, x: dart2X },
+    back: { l: backDartL, r: backDartR, apex: backDartApex, x: backDartX, below: P(backDartX, -backBelow) },
+    front1: { l: P(dart1X - dart1Open, 0), r: P(dart1X + dart1Open, 0), apex: dart1Apex, x: dart1X, base: dart1Base, below: P(dart1X, -frontBelow) },
+    front2: removeSecondDart ? null : { l: P(dart2X - 3 / 8, 0), r: P(dart2X + 3 / 8, 0), apex: dart2Apex, x: dart2X, below: P(dart2X, -frontBelow) },
   };
 
   // Geometry as it stands at earlier steps (superseded later), for the step-by-step view.
@@ -435,12 +461,29 @@ export function compute(m, opt = {}) {
     FSS0: FSS, frontUSL0, frontUSL,
   };
 
+  // Shift every front point right by the gap (drafting values in the steps are unchanged).
+  pts.sideHipF = sideHip;
+  const sh = (q) => (q ? P(q.x + GAP, q.y) : q);
+  for (const k of FRONT_PTS) pts[k] = sh(pts[k]);
+  for (const d of [darts.front1, darts.front2]) {
+    if (!d) continue;
+    for (const k of ['l', 'r', 'apex', 'base', 'below']) d[k] = sh(d[k]);
+    d.x += GAP;
+  }
+  for (const k of ['front1_4a', 'front2_4b', 'front1_17', 'front2_17', 'front1_R']) {
+    const d = stages[k];
+    if (d) for (const j of ['l', 'r', 'apex', 'base']) d[j] = sh(d[j]);
+  }
+  stages.FSS0 = sh(stages.FSS0);
+  for (const u of new Set([stages.frontUSL0, stages.frontUSL])) { u.top = sh(u.top); u.guide = sh(u.guide); }
+
   const summary = {
     halfHip, backHip, frontHip, backWaist, frontWaist, bssDist, fssDist: removeSecondDart ? fssDist - 0.5 : fssDist,
     fnw, fnh, fsl, bnw, bnh, bsl, fcDist, bcDist, frontBust, backBust, usl, bustY, chestY,
+    gap: GAP, backBelow, frontBelow,
   };
 
-  return { table, steps, pts, darts, stages, summary, den, removeSecondDart, width: halfHip, top: Math.max(FNH.y, BNH.y), bottom: -whl };
+  return { table, steps, pts, darts, stages, summary, den, pattern, removeSecondDart, gap: GAP, width: halfHip + GAP, top: Math.max(FNH.y, BNH.y), bottom: -whl };
 }
 
 export const _test = { atY, atX, landOnLevel, perpDown };

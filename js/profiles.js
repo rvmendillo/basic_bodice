@@ -26,7 +26,7 @@ export function makeProfile(name, m = DEFAULTS, opts = {}) {
   const now = Date.now();
   return {
     id: newId(), name: cleanName(name), m: { ...DEFAULTS, ...m },
-    den: opts.den === 16 ? 16 : 8, removeSecondDart: !!opts.removeSecondDart,
+    den: opts.den === 16 ? 16 : 8, removeSecondDart: opts.removeSecondDart !== false,
     done: Array.isArray(opts.done) ? opts.done.map(String) : [], created: now, updated: now,
   };
 }
@@ -52,7 +52,7 @@ function cleanProfile(p, used) {
   used.add(id);
   const ts = (t) => (Number.isFinite(t) ? t : Date.now());
   return {
-    id, name: cleanName(p.name), m, den: p.den === 16 ? 16 : 8, removeSecondDart: p.removeSecondDart === true,
+    id, name: cleanName(p.name), m, den: p.den === 16 ? 16 : 8, removeSecondDart: typeof p.removeSecondDart === 'boolean' ? p.removeSecondDart : true,
     done: Array.isArray(p.done) ? [...new Set(p.done.filter((d) => typeof d === 'string' && d.length <= 4))] : [],
     created: ts(p.created), updated: ts(p.updated),
   };

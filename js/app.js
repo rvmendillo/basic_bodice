@@ -22,7 +22,7 @@ const viewFromHash = () => {
 const state = {
   m: { ...DEFAULTS },
   den: 8,
-  removeSecondDart: false,
+  removeSecondDart: true,
   labels: true,
   grid: true,
   guides: true,
@@ -326,10 +326,10 @@ function renderTileInfo() {
 /** The finished pattern as every export draws it (Labels and Guides switches applied). */
 const patternOps = () => buildOps(state.result, { labels: state.labels, guides: state.guides });
 function title() {
-  return `Basic Bodice Block${state.removeSecondDart ? ' (one front dart)' : ''} - ${current().name} - Bust ${fmt(state.m.bust, 16)}, Waist ${fmt(state.m.waist, 16)}, Hip ${fmt(state.m.hip, 16)}`;
+  return `Basic Bodice Block - Pattern ${state.removeSecondDart ? '2 (1 front dart)' : '1 (2 front darts)'} - ${current().name} - Bust ${fmt(state.m.bust, 16)}, Waist ${fmt(state.m.waist, 16)}, Hip ${fmt(state.m.hip, 16)}`;
 }
 /** File-name part from the profile name: "Ana's dress" -> "ana-s-dress". */
-const slug = () => current().name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'profile';
+const slug = () => `pattern${state.removeSecondDart ? 2 : 1}-` + (current().name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'profile');
 function stamp() {
   const d = new Date(); // local date, not UTC
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -544,6 +544,7 @@ function closeSheet(id) { const d = $(id); if (d.open) (d.close ? d.close() : d.
 
 // ---------- profiles ----------
 let syncDen = () => {};
+let syncPattern = () => {};
 const summaryOf = (m) => `Bust ${fmt(m.bust, 16)} · Waist ${fmt(m.waist, 16)} · Hip ${fmt(m.hip, 16)}`;
 
 function renderProfileHeader() {
@@ -572,7 +573,7 @@ function switchProfile(id) {
   applyProfile();
   buildFields();
   syncDen();
-  $('#opt-remove').checked = state.removeSecondDart;
+  syncPattern();
   update();
   renderProfileHeader();
   if ($('#sheet-profiles').open) renderProfileSheet();
@@ -649,7 +650,7 @@ function openSharedLink() {
   $('#share-values').innerHTML = FIELDS.map(([k, label]) =>
     `<div class="cell"><span class="cell-label">${esc(label)}</span><span class="v">${esc(fmt(sp.m[k], 16))}"</span></div>`).join('')
     + `<div class="cell"><span class="cell-label">Round to</span><span class="v">1/${sp.den}"</span></div>`
-    + `<div class="cell"><span class="cell-label">Front darts</span><span class="v">${sp.removeSecondDart ? 'One (2nd removed)' : 'Two'}</span></div>`;
+    + `<div class="cell"><span class="cell-label">Front darts</span><span class="v">${sp.removeSecondDart ? 'Pattern 2 · one' : 'Pattern 1 · two'}</span></div>`;
   $('#btn-share-add').onclick = () => {
     closeSheet('#sheet-share');
     const p = addProfile(sp.name, sp.m, { den: sp.den, removeSecondDart: sp.removeSecondDart });
@@ -731,11 +732,10 @@ function init() {
   window.addEventListener('scroll', onScroll, { passive: true });
   syncDen = segmented('#seg-den', () => state.den, (v) => { state.den = +v; });
   segmented('#seg-paper', () => state.paper, (v) => { state.paper = v; });
-  const rm = $('#opt-remove'); rm.checked = state.removeSecondDart;
+  syncPattern = segmented('#seg-pattern', () => (state.removeSecondDart ? 2 : 1), (v) => { state.removeSecondDart = v === '2'; });
   $('#opt-labels').checked = state.labels; $('#opt-grid').checked = state.grid; $('#opt-guides').checked = state.guides;
   $('#opt-guides').addEventListener('change', (e) => { state.guides = e.target.checked; save(); syncLegend(); renderPattern(); renderTileInfo(); });
   syncLegend();
-  rm.addEventListener('change', () => { state.removeSecondDart = rm.checked; update(); });
   $('#opt-labels').addEventListener('change', (e) => { state.labels = e.target.checked; save(); renderPattern(); renderTileInfo(); });
   $('#opt-grid').addEventListener('change', (e) => { state.grid = e.target.checked; save(); renderPattern(); });
   $('#zoom-in').onclick = () => setZoom(state.zoom * 1.25);
