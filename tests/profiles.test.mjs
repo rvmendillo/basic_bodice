@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DEFAULTS, FIELDS, parseInches, compute } from '../js/calc.js';
+import { buildOps } from '../js/draw.js';
+import { pdfText, fitPage, assemble } from '../js/pdf.js';
+import { VERSION } from '../js/version.js';
+import {
+  sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement, SAMPLE_NAME, NAME_MAX,
+} from '../js/profiles.js';
+
+test('version is the same in the app, the service worker and package.json', () => {
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.match(sw, new RegExp(`const VERSION = '${VERSION.replace(/\./g, '\\.')}'`));
+  assert.equal(pkg.version, VERSION);
+});
+
+test('every module the app loads is cached for offline use', () => {
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  for (const f of ['app', 'calc', 'draw', 'pdf', 'png', 'version', 'store', 'profiles', 'brand']) assert.ok(sw.includes(`./js/${f}.js`), f);
+});
+
+test('defaults: one Size 8 profile', () => {
+  const d = defaultData();
+  assert.equal(d.profiles.length, 1);
+  assert.equal(d.profiles[0].name, SAMPLE_NAME);
+  assert.deepEqual(d.profiles[0].m, { ...DEFAULTS });
+  assert.equal(d.current, d.profiles[0].id);
+});
+
+test('sanitize: corrupt values fall back one by one, never throws', () => {
+  for (const junk of [null, 1, 'x', [], {}, { profiles: 'no' }, { profiles: [] }, { profiles: [null, 3] }]) {
+    const d = sanitize(junk);
+    assert.equal(d.profiles.length, 1);
+  }
+  const d = sanitize({
+    current: 'missing',
+    profiles: [{ id: 'a', name: '  Ana\n ', m: { ...DEFAULTS, bust: 'x', waist: -2, hip: 999 }, den: 16, removeSecondDart: 'yes', done: ['1', 2, '3'] },
+      { id: 'a', name: '', m: {} }],
+    prefs: { paper: 'a4', labels: false, grid: 'no', guides: false },
+  });
+  const [a, b] = d.profiles;
+  assert.equal(a.name, 'Ana');
+  assert.equal(a.m.bust, DEFAULTS.bust); assert.equal(a.m.waist, DEFAULTS.waist); assert.equal(a.m.hip, DEFAULTS.hip);
+  assert.equal(a.m.neckline, DEFAULTS.neckline);
+  assert.equal(a.den, 16); assert.equal(a.removeSecondDart, false); assert.deepEqual(a.done, ['1', '3']);
+  assert.notEqual(b.id, a.id, 'duplicate ids are made unique');
+  assert.equal(b.name, 'Untitled');
+  assert.equal(d.current, a.id);
+  assert.deepEqual(d.prefs, { paper: 'a4', labels: false, grid: true, guides: false, installHint: true });
+});
+
+test('v1 data migrates into one profile with its checkmarks', () => {
+  const d = migrateV1({ m: { ...DEFAULTS, bust: 36 }, den: 16, removeSecondDart: true, paper: 'a4' }, ['1', '4a']);
+  assert.equal(d.profiles.length, 1);
+  const p = d.profiles[0];
+  assert.equal(p.name, 'My measurements');
+  assert.equal(p.m.bust, 36); assert.equal(p.den, 16); assert.equal(p.removeSecondDart, true);
+  assert.deepEqual(p.done, ['1', '4a']);
+  assert.equal(d.prefs.paper, 'a4');
+  assert.equal(migrateV1({ m: { ...DEFAULTS } }, null).profiles[0].name, SAMPLE_NAME);
+  assert.equal(migrateV1(null, null), null);
+});
+
+test('names: cleaned, limited, unique', () => {
+  assert.equal(cleanName('  a\tb  '), 'a b');
+  assert.equal(cleanName('x'.repeat(99)).length, NAME_MAX);
+  const ps = [makeProfile('Ana'), makeProfile('Ana (2)')];
+  assert.equal(uniqueName('ana', ps), 'ana (3)');
+  assert.equal(uniqueName('Bea', ps), 'Bea');
+  assert.ok(uniqueName('y'.repeat(60), [makeProfile('y'.repeat(60))]).length <= NAME_MAX);
+});
+
+test('share links round-trip and reject damaged input', () => {
+  const p = makeProfile('Ana & <b>', { ...DEFAULTS, bust: 34.4375, waistHipLevel: 35.43307086614173 }, { den: 16, removeSecondDart: true });
+  const d = decodeShare(encodeShare(p));
+  assert.ok(d.ok);
+  assert.equal(d.profile.name, 'Ana & <b>');
+  assert.equal(d.profile.m.bust, 34.4375);
+  assert.ok(Math.abs(d.profile.m.waistHipLevel - 35.43307) < 1e-4);
+  assert.equal(d.profile.den, 16); assert.equal(d.profile.removeSecondDart, true);
+  assert.equal(decodeShare('?x=1'), null);
+  const q = new URLSearchParams(encodeShare(p));
+  for (const bad of ['', 'abc', '-3', '1e3', '0.5', '500', 'Infinity', '35 4/8']) {
+    q.set('bust', bad);
+    const r = decodeShare(q.toString());
+    assert.equal(r.ok, false, bad);
+    assert.match(r.error, /Bust/);
+  }
+  q.delete('hip'); q.set('bust', '35');
+  assert.match(decodeShare(q.toString()).error, /Hip/);
+});
+
+test('measurement limits', () => {
+  assert.ok(validMeasurement(1) && validMeasurement(120) && validMeasurement(35.5));
+  for (const v of [0.99, 120.01, NaN, Infinity, '35', null]) assert.equal(validMeasurement(v), false, String(v));
+});
+
+test('centimetres, millimetres and inch marks', () => {
+  assert.equal(parseInches('90 cm'), 90 / 2.54);
+  assert.equal(parseInches('90cm'), 90 / 2.54);
+  assert.equal(parseInches('90,5 CM'), 90.5 / 2.54);
+  assert.equal(parseInches('900 mm'), 900 / 25.4);
+  assert.equal(parseInches('35.5 in'), 35.5);
+  assert.equal(parseInches('35 4/8"'), 35.5);
+  assert.equal(parseInches('35 4/8 inches'), 35.5);
+  for (const bad of ['cm', '90 km', '9 0 cm', '90 cm 2']) assert.ok(Number.isNaN(parseInches(bad)), bad);
+});
+
+test('outline view drops guides and the labels that name them, nothing else', () => {
+  const c = compute({ ...DEFAULTS });
+  const full = buildOps(c), out = buildOps(c, { guides: false });
+  assert.ok(full.some((o) => o.dash));
+  assert.ok(!out.some((o) => o.dash));
+  const names = (ops) => ops.filter((o) => o.t === 'text').map((o) => o.text);
+  for (const g of ['FSL', 'BSL', 'CB-Chest', 'CF-Bust']) { assert.ok(names(full).includes(g)); assert.ok(!names(out).includes(g)); }
+  for (const k of ['Bust Point', 'FC', 'BC', 'Front USL', 'NCB']) assert.ok(names(out).includes(k), k);
+  assert.equal(out.filter((o) => !o.dash && o.t === 'path').length, full.filter((o) => !o.dash && o.t === 'path').length);
+});
+
+test('brand mark and version on PDF pages', () => {
+  const pdf = pdfText([{ text: 'hello' }]);
+  assert.ok(pdf.includes(`(Basic Bodice Block ${VERSION})`));
+  assert.ok(pdf.includes('(Basic Bodice Block)'));
+  const c = compute({ ...DEFAULTS });
+  const fit = assemble([fitPage(buildOps(c), 'T', 'letter', [])]);
+  assert.ok(fit.includes(`Basic Bodice Block ${VERSION}`));
+  void FIELDS;
+});

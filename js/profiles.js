@@ -1,0 +1,124 @@
+// Saved data (schema v2): measurement profiles and preferences. Pure functions, no DOM.
+import { DEFAULTS, FIELDS } from './calc.js';
+
+export const DATA_KEY = 'bodice.v2';
+export const LEGACY_KEY = 'bodice.v1';
+export const LEGACY_DONE_KEY = 'bodice.done.v1';
+export const NAME_MAX = 40;
+export const MIN_IN = 1;
+export const MAX_IN = 120;
+export const SAMPLE_NAME = 'Size 8 (class sample)';
+export const DEFAULT_PREFS = Object.freeze({ paper: 'letter', labels: true, grid: true, guides: true, installHint: true });
+
+export const validMeasurement = (v) => typeof v === 'number' && Number.isFinite(v) && v >= MIN_IN && v <= MAX_IN;
+
+let seq = 0;
+export const newId = () => `p${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/** Profile name: plain text, no control characters, trimmed, at most NAME_MAX characters. */
+export function cleanName(s, fallback = 'Untitled') {
+  // eslint-disable-next-line no-control-regex -- stripping control characters is the point
+  const t = String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX).trim();
+  return t || fallback;
+}
+
+export function makeProfile(name, m = DEFAULTS, opts = {}) {
+  const now = Date.now();
+  return {
+    id: newId(), name: cleanName(name), m: { ...DEFAULTS, ...m },
+    den: opts.den === 16 ? 16 : 8, removeSecondDart: !!opts.removeSecondDart,
+    done: Array.isArray(opts.done) ? opts.done.map(String) : [], created: now, updated: now,
+  };
+}
+
+/** "Ana" -> "Ana (2)" when a profile is already called "Ana". */
+export function uniqueName(name, profiles) {
+  const base = cleanName(name);
+  const taken = new Set(profiles.map((p) => p.name.toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let i = 2; ; i++) {
+    const suffix = ` (${i})`;
+    const cand = base.slice(0, NAME_MAX - suffix.length).trim() + suffix;
+    if (!taken.has(cand.toLowerCase())) return cand;
+  }
+}
+
+function cleanProfile(p, used) {
+  if (!p || typeof p !== 'object') return null;
+  const m = {};
+  for (const [k] of FIELDS) m[k] = validMeasurement(p.m?.[k]) ? p.m[k] : DEFAULTS[k];
+  let id = typeof p.id === 'string' && /^[\w-]{1,40}$/.test(p.id) ? p.id : newId();
+  if (used.has(id)) id = newId();
+  used.add(id);
+  const ts = (t) => (Number.isFinite(t) ? t : Date.now());
+  return {
+    id, name: cleanName(p.name), m, den: p.den === 16 ? 16 : 8, removeSecondDart: p.removeSecondDart === true,
+    done: Array.isArray(p.done) ? [...new Set(p.done.filter((d) => typeof d === 'string' && d.length <= 4))] : [],
+    created: ts(p.created), updated: ts(p.updated),
+  };
+}
+
+export function defaultData() {
+  const p = makeProfile(SAMPLE_NAME);
+  return { v: 2, current: p.id, profiles: [p], prefs: { ...DEFAULT_PREFS } };
+}
+
+/** Any stored value -> valid v2 data. Bad fields fall back one by one; nothing throws. */
+export function sanitize(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.profiles)) return defaultData();
+  const used = new Set();
+  const profiles = raw.profiles.map((p) => cleanProfile(p, used)).filter(Boolean).slice(0, 200);
+  if (!profiles.length) return defaultData();
+  const current = profiles.some((p) => p.id === raw.current) ? raw.current : profiles[0].id;
+  const r = raw.prefs && typeof raw.prefs === 'object' ? raw.prefs : {};
+  const bool = (v, d) => (typeof v === 'boolean' ? v : d);
+  const prefs = {
+    paper: r.paper === 'a4' ? 'a4' : 'letter',
+    labels: bool(r.labels, true), grid: bool(r.grid, true), guides: bool(r.guides, true), installHint: bool(r.installHint, true),
+  };
+  return { v: 2, current, profiles, prefs };
+}
+
+/** v1.0 stored one measurement set and the checkmarks separately. */
+export function migrateV1(v1, doneV1) {
+  if (!v1 || typeof v1 !== 'object') return null;
+  const m = {};
+  let custom = false;
+  for (const [k] of FIELDS) {
+    m[k] = validMeasurement(v1.m?.[k]) ? v1.m[k] : DEFAULTS[k];
+    if (m[k] !== DEFAULTS[k]) custom = true;
+  }
+  const p = makeProfile(custom ? 'My measurements' : SAMPLE_NAME, m, {
+    den: v1.den, removeSecondDart: v1.removeSecondDart === true, done: Array.isArray(doneV1) ? doneV1 : [],
+  });
+  return sanitize({ v: 2, current: p.id, profiles: [p], prefs: { paper: v1.paper } });
+}
+
+// ---------- share links ----------
+const num = (v) => String(Math.round(v * 10000) / 10000);
+
+export function encodeShare(p) {
+  const q = new URLSearchParams({ share: '1', name: p.name });
+  for (const [k] of FIELDS) q.set(k, num(p.m[k]));
+  q.set('den', String(p.den));
+  q.set('dart', p.removeSecondDart ? '1' : '0');
+  return q.toString();
+}
+
+/** Query string -> { ok, profile } (not yet saved) or { ok: false, error }; null when it is not a share link. */
+export function decodeShare(search) {
+  const q = new URLSearchParams(search);
+  if (q.get('share') !== '1') return null;
+  const m = {};
+  const bad = [];
+  for (const [k, label] of FIELDS) {
+    const s = q.get(k);
+    const v = s != null && /^\d{1,3}(\.\d{1,6})?$/.test(s) ? Number(s) : NaN;
+    if (validMeasurement(v)) m[k] = v; else bad.push(label);
+  }
+  if (bad.length) return { ok: false, error: `This share link is incomplete or damaged (${bad.join(', ')}).` };
+  return {
+    ok: true,
+    profile: { name: cleanName(q.get('name'), 'Shared measurements'), m, den: q.get('den') === '16' ? 16 : 8, removeSecondDart: q.get('dart') === '1' },
+  };
+}

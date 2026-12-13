@@ -1,0 +1,18 @@
+project: basic-bodice
+story_location: docs/stories
+development_status:
+  epic-1: done
+  1-1-resilient-storage: done
+  1-2-version-update-errors: done
+  1-3-security-hardening: done
+  1-4-quality-gates: done
+  epic-2: done
+  2-1-profiles: done
+  2-2-share-link: done
+  2-3-metric-input: done
+  2-4-outline-view: done
+  2-5-install-help: done
+  epic-3: done
+  3-1-brand-assets: done
+  3-2-brand-in-app: done
+  3-3-branded-exports: done

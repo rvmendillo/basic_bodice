@@ -2,6 +2,8 @@
 // 72 pt = 1 inch, so 1:1 output is exact when printed at 100% / "Actual size".
 
 import { contentBounds, textWidth, toAscii, withLabelsPlaced } from './draw.js';
+import { BRAND, LOGO_BODY } from './brand.js';
+import { VERSION } from './version.js';
 
 export const PAGE = { letter: [612, 792], a4: [595.28, 841.89] };
 export const PDF_TEXT_IN = 0.18; // label height in pattern inches, in every PDF
@@ -18,6 +20,23 @@ const n = (v) => v.toFixed(2);
 function text(x, y, size, str, bold = false, color = '#000000') {
   return `BT ${rgb(color)} rg /${bold ? 'F2' : 'F1'} ${n(size)} Tf ${n(x)} ${n(y)} Td ${pdfStr(str)} Tj ET\n`;
 }
+/** Brand mark: blue rounded tile with the white bodice, `sz` points square, lower-left corner at (x, y). */
+export function logo(x, y, sz) {
+  const k = sz / 100, X = (v) => n(x + v * k), Y = (v) => n(y + sz - v * k);
+  const r = 22 * k, q = r * 0.4477; // rounded rectangle from four cubic corners
+  let c = `${rgb(BRAND.blue)} rg ${n(x + r)} ${n(y)} m ${n(x + sz - r)} ${n(y)} l ${n(x + sz - q)} ${n(y)} ${n(x + sz)} ${n(y + q)} ${n(x + sz)} ${n(y + r)} c `
+    + `${n(x + sz)} ${n(y + sz - r)} l ${n(x + sz)} ${n(y + sz - q)} ${n(x + sz - q)} ${n(y + sz)} ${n(x + sz - r)} ${n(y + sz)} c `
+    + `${n(x + r)} ${n(y + sz)} l ${n(x + q)} ${n(y + sz)} ${n(x)} ${n(y + sz - q)} ${n(x)} ${n(y + sz - r)} c `
+    + `${n(x)} ${n(y + r)} l ${n(x)} ${n(y + q)} ${n(x + q)} ${n(y)} ${n(x + r)} ${n(y)} c f\n1 1 1 rg `;
+  for (const [cmd, ...v] of LOGO_BODY) {
+    if (cmd === 'Z') c += 'h ';
+    else if (cmd === 'C') c += `${X(v[0])} ${Y(v[1])} ${X(v[2])} ${Y(v[3])} ${X(v[4])} ${Y(v[5])} c `;
+    else c += `${X(v[0])} ${Y(v[1])} ${cmd === 'M' ? 'm' : 'l'} `;
+  }
+  return c + 'f\n';
+}
+const brandLine = () => `${BRAND.name} ${VERSION}`;
+
 /** Font size that fits `str` in `maxW` points, at most `size`. */
 const fitSize = (str, size, maxW, bold) => Math.min(size, maxW / textWidth(str, 1, bold));
 
@@ -110,7 +129,9 @@ export function fitPage(ops, title, size = 'letter', summaryLines = []) {
   const oy = m + foot + ((H - 2 * m - head - foot) - bh * s) / 2;
   const map = (x, y) => [ox + (x - b.minX) * s, oy + (y - b.minY) * s];
   let c = opsToStream(placed, map, s, textIn);
-  c += text(m, H - m - 14, fitSize(title, 14, W - 2 * m, true), title, true);
+  c += logo(m, H - m - 20, 20);
+  c += text(m + 28, H - m - 14, fitSize(title, 14, W - 2 * m - 28, true), title, true);
+  c += text(W - m - textWidth(brandLine(), 7), m - 18, 7, brandLine(), false, '#8e8e93');
   c += text(m, H - m - 28, 8, `Scaled to fit: ${(s / 72 * 100).toFixed(1)}% of full size. For a full-size pattern use the 1:1 tiled PDF.`);
   const colW = (W - 2 * m) / cols;
   summaryLines.forEach((l, i) => {
@@ -153,6 +174,10 @@ export function tiledPages(rawOps, title, size = 'letter') {
   const m = 48;
   let y = CH - m;
   let c = '';
+  c += logo(m, y - 30, 30);
+  c += text(m + 40, y - 13, 12, BRAND.name, true, BRAND.blue);
+  c += text(m + 40, y - 27, 9, BRAND.tagline, false, '#8e8e93');
+  y -= 44;
   const fs = fitSize(title, 16, CW - 2 * m, true);
   c += text(m, (y -= fs), fs, title, true);
   const info = `Full-size pattern: ${plan.w.toFixed(1)} x ${plan.h.toFixed(1)} in on ${plan.tiles} ${plan.orientation} pages (${rows} rows x ${cols} columns), plus this cover.`;
@@ -255,17 +280,19 @@ export function textPages(items, size = 'letter') {
   const [W, H] = PAGE[size];
   const m = 50;
   const pages = [];
-  let cur = '', y = H - m;
+  // First page carries the brand mark; every page a small footer.
+  let cur = logo(m, H - m - 24, 24) + text(m + 32, H - m - 16, 11, BRAND.name, true, BRAND.blue), y = H - m - 36;
+  const footer = () => text(W - m - textWidth(brandLine(), 7), m - 22, 7, brandLine(), false, '#8e8e93');
   for (const it of items) {
     const fs = it.size || 10, ind = it.indent || 0;
     if (it.gap) y -= it.gap;
     for (const ln of wrapText(it.text, fs, W - 2 * m - ind, it.bold)) {
-      if (y - fs * 1.35 < m) { pages.push({ size: [W, H], content: cur }); cur = ''; y = H - m; }
+      if (y - fs * 1.35 < m) { pages.push({ size: [W, H], content: cur + footer() }); cur = ''; y = H - m; }
       y -= fs * 1.35;
       cur += text(m + ind, y, fs, ln, it.bold, it.color || '#000000');
     }
   }
-  pages.push({ size: [W, H], content: cur });
+  pages.push({ size: [W, H], content: cur + footer() });
   return pages;
 }
 

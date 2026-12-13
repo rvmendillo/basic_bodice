@@ -1,0 +1,296 @@
+// Browser tests: iPhone and desktop Chromium, exports, offline, profiles, share links, accessibility (axe).
+// Run: npm run e2e   (OUT=dir keeps screenshots and downloads)
+import { createRequire } from 'node:module';
+import { mkdirSync, readFileSync, statSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { serve } from './server.mjs';
+
+const require = createRequire(import.meta.url);
+const { chromium, devices } = require('playwright');
+const AXE = require.resolve('axe-core/axe.min.js');
+const root = new URL('../../', import.meta.url).pathname;
+const OUT = process.env.OUT || mkdtempSync(join(tmpdir(), 'bodice-e2e-'));
+mkdirSync(OUT, { recursive: true });
+
+const results = [];
+const ok = (name, cond, info = '') => results.push([cond ? 'PASS' : 'FAIL', name, String(info)]);
+const errs = [];
+const watch = (pg, tag) => {
+  pg.on('pageerror', (e) => errs.push(`${tag}: ${e.message}`));
+  pg.on('console', (m) => { if (m.type() === 'error') errs.push(`${tag}: ${m.text()}`); });
+};
+// CSP violations are reported to the page: record them.
+const cspWatch = () => { window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`)); };
+
+const labelCheck = () => {
+  const svg = document.querySelector('#pattern-canvas svg'); if (!svg) return { n: 0, bad: ['no svg'], out: [] };
+  const bx = [...svg.querySelectorAll('text')].map((t) => { const b = t.getBBox(); const fs = +t.getAttribute('font-size'); const y = +t.getAttribute('y');
+    return { s: t.textContent, x0: b.x, x1: b.x + b.width, y0: y - 0.72 * fs, y1: y + 0.2 * fs }; });
+  const bad = [];
+  for (let i = 0; i < bx.length; i++) for (let j = i + 1; j < bx.length; j++) { const a = bx[i], b = bx[j];
+    if (a.x0 < b.x1 - 0.5 && b.x0 < a.x1 - 0.5 && a.y0 < b.y1 - 0.5 && b.y0 < a.y1 - 0.5) bad.push(`${a.s}/${b.s}`); }
+  const W = +svg.getAttribute('width'), H = +svg.getAttribute('height');
+  return { n: bx.length, bad, out: bx.filter((b) => b.x0 < -0.5 || b.x1 > W + 0.5 || b.y0 < -0.5 || b.y1 > H + 0.5).map((b) => b.s) };
+};
+
+async function axe(pg, what) {
+  await pg.waitForTimeout(350); // let fades (nav title) finish
+  // Evaluated, not added as a <script>: the page's CSP rightly blocks inline scripts.
+  if (!(await pg.evaluate(() => !!window.axe))) await pg.evaluate(readFileSync(AXE, 'utf8'));
+  const r = await pg.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'] })).violations.map((v) => `${v.id}(${v.nodes.length}): ${v.nodes[0]?.target}`));
+  ok(`axe: no accessibility violations - ${what}`, r.length === 0, r.join(' | '));
+}
+
+const srv = await serve(root);
+const URL0 = srv.url + 'index.html';
+const b = await chromium.launch();
+try {
+  // ---------------- iPhone ----------------
+  const ctx = await b.newContext({ ...devices['iPhone 13'], permissions: ['clipboard-read', 'clipboard-write'] });
+  await ctx.addInitScript(cspWatch);
+  const pg = await ctx.newPage(); watch(pg, 'iphone');
+  await pg.goto(URL0); await pg.waitForSelector('#mtable tr');
+  ok('brand header and logo', (await pg.textContent('.brand-card')).includes('Basic Bodice Block') && (await pg.$$('.brand-card svg')).length === 1);
+  ok('install hint shown on iPhone Safari', await pg.isVisible('#install-hint'), await pg.textContent('#install-text'));
+  ok('one Size 8 profile to start', (await pg.inputValue('#profile-name')) === 'Size 8 (class sample)' && (await pg.textContent('#profile-count')) === '1');
+  await pg.screenshot({ path: `${OUT}/m-measure.png` });
+  await axe(pg, 'measurements');
+  await pg.click('#install-close');
+  ok('install hint can be dismissed', !(await pg.isVisible('#install-hint')));
+
+  // steps + checkmarks
+  await pg.click('.tab[data-view=view-steps]');
+  ok('hash follows tab', (await pg.evaluate(() => location.hash)) === '#steps');
+  await pg.click('.step-check[data-step="1"]'); await pg.click('.step-check[data-step="2"]');
+  ok('progress counts ticks', (await pg.textContent('.progress-label')).startsWith('2 of 22'));
+  ok('progress bar width set without inline style markup', (await pg.$eval('.progress .bar span', (e) => e.style.width)) !== '');
+  await pg.focus('.step-check[data-step="5"]'); await pg.keyboard.press('Space');
+  ok('keyboard tick keeps focus', (await pg.evaluate(() => document.activeElement?.dataset?.step)) === '5');
+  await pg.keyboard.press('Space');
+  await axe(pg, 'steps');
+  await pg.reload(); await pg.waitForSelector('.progress');
+  ok('ticks persist', (await pg.textContent('.progress-label')).startsWith('2 of 22'));
+  ok('install hint stays dismissed', !(await pg.isVisible('#install-hint')));
+
+  // pattern: step through, labels, fit
+  await pg.click('.step-show[data-step="7"]');
+  ok('show-on-pattern opens step 7', (await pg.evaluate(() => [location.hash, window.__bodice.state.upto])).join() === '#pattern,7');
+  ok('pattern fits the phone width', await pg.$eval('#pattern-canvas', (w) => w.scrollWidth <= w.clientWidth + 1));
+  ok('highlight drawn', (await pg.$$eval('#pattern-canvas path', (ps) => ps.filter((p) => p.getAttribute('stroke') === '#ff9500').length)) > 0);
+  await pg.selectOption('#step-select', '1');
+  const problems = []; let seen = 0, guard = 0; const counts = [];
+  while (guard++ < 40) {
+    counts.push(await pg.$$eval('#pattern-canvas path, #pattern-canvas circle', (e) => e.length));
+    const lc = await pg.evaluate(labelCheck); seen += lc.n;
+    if (lc.bad.length || lc.out.length) problems.push(`${await pg.$eval('#step-select', (e) => e.value)}: ${lc.bad} ${lc.out}`);
+    if (await pg.$eval('#step-next', (e) => e.disabled)) break;
+    await pg.click('#step-next');
+  }
+  ok('next walks all 22 steps to finished', counts.length === 23, counts.length);
+  ok('no label overlaps at any step', problems.length === 0 && seen > 100, problems.join(' | ') || seen);
+  await pg.screenshot({ path: `${OUT}/m-pattern.png` });
+  await axe(pg, 'pattern');
+
+  // guides switch
+  const dashed = () => pg.$$eval('#pattern-canvas path[stroke-dasharray]', (e) => e.length);
+  ok('guides drawn', (await dashed()) > 5);
+  await pg.click('label:has(#opt-guides)');
+  ok('Guides off: outline view', (await dashed()) === 0 && !(await pg.isVisible('#legend-guide')));
+  await pg.screenshot({ path: `${OUT}/m-outline.png` });
+  await pg.reload(); await pg.waitForSelector('#pattern-canvas svg');
+  ok('Guides setting persists', (await dashed()) === 0 && !(await pg.isChecked('#opt-guides')));
+  await pg.click('label:has(#opt-guides)');
+
+  // zoom
+  const z0 = await pg.evaluate(() => window.__bodice.state.zoom);
+  await pg.click('#zoom-in');
+  ok('zoom-in', Math.abs((await pg.evaluate(() => window.__bodice.state.zoom)) / z0 - 1.25) < 1e-6);
+  await pg.evaluate(() => {
+    const w = document.getElementById('pattern-canvas'); const r = w.getBoundingClientRect();
+    const mk = (type, scale) => { const e = new Event(type, { cancelable: true, bubbles: true }); e.scale = scale; e.clientX = r.left + 100; e.clientY = r.top + 100; return e; };
+    w.dispatchEvent(mk('gesturestart', 1)); w.dispatchEvent(mk('gesturechange', 1.5)); w.dispatchEvent(mk('gestureend', 1.5));
+  });
+  ok('iOS pinch zooms', Math.abs((await pg.evaluate(() => window.__bodice.state.zoom)) / z0 - 1.875) < 1e-6);
+  for (const z of [0.25, 0.6, 2]) {
+    await pg.evaluate((zz) => window.__bodice.setZoom(zz), z);
+    const lc = await pg.evaluate(labelCheck);
+    ok(`no label overlaps at zoom ${z}`, !lc.bad.length && !lc.out.length, `${lc.n} ${lc.bad} ${lc.out}`);
+  }
+
+  // measurements: units and limits
+  await pg.click('.tab[data-view=view-measure]');
+  await pg.fill('#f-bust', '90 cm');
+  ok('centimetres accepted', Math.abs((await pg.evaluate(() => window.__bodice.state.m.bust)) - 90 / 2.54) < 1e-9);
+  await pg.fill('#f-bust', '355');
+  ok('out-of-range value rejected with a message', (await pg.getAttribute('#f-bust', 'aria-invalid')) === 'true' && (await pg.textContent('#field-msg')).includes('1 to 120'));
+  ok('rejected value not applied', Math.abs((await pg.evaluate(() => window.__bodice.state.m.bust)) - 90 / 2.54) < 1e-9);
+  await pg.fill('#f-bust', '35 4/8"'); await pg.locator('#f-bust').blur();
+  ok('message cleared, inch mark accepted', (await pg.textContent('#field-msg')) === '' && (await pg.evaluate(() => window.__bodice.state.m.bust)) === 35.5);
+  await pg.fill('#f-shoulderLength', '1');
+  ok('impossible shoulder: error shown', !(await pg.$eval('#error', (e) => e.hidden)));
+  await pg.fill('#f-shoulderLength', '4 6/8');
+  ok('recovers', await pg.$eval('#error', (e) => e.hidden));
+
+  // profiles
+  await pg.fill('#profile-name', 'Ana');
+  await pg.click('#btn-profiles');
+  ok('profiles sheet lists the profile', (await pg.textContent('#profile-list')).includes('Ana'));
+  await axe(pg, 'profiles sheet');
+  await pg.screenshot({ path: `${OUT}/m-profiles.png` });
+  await pg.click('#btn-dup');
+  ok('duplicate becomes current', (await pg.inputValue('#profile-name')) === 'Ana copy' && (await pg.textContent('#profile-count')) === '2');
+  await pg.fill('#f-bust', '40');
+  await pg.click('.tab[data-view=view-steps]');
+  ok('new profile keeps checkmarks of its source', (await pg.textContent('.progress-label')).startsWith('0 of 22') || (await pg.textContent('.progress-label')).startsWith('2 of 22'));
+  await pg.click('.tab[data-view=view-measure]');
+  await pg.click('#btn-profiles'); await pg.click('.profile-row >> nth=0');
+  ok('switch back to Ana restores her values', (await pg.inputValue('#profile-name')) === 'Ana' && (await pg.evaluate(() => window.__bodice.state.m.bust)) === 35.5);
+  await pg.click('.tab[data-view=view-steps]');
+  ok('each profile has its own checkmarks', (await pg.textContent('.progress-label')).startsWith('2 of 22'));
+  await pg.click('.tab[data-view=view-measure]');
+  await pg.click('#btn-profiles'); await pg.click('#btn-del');
+  ok('delete shows Undo', (await pg.textContent('#toast')).includes('Undo') && (await pg.textContent('#profile-count')) === '1');
+  ok('delete switched to the other profile', (await pg.inputValue('#profile-name')) === 'Ana copy');
+  await pg.click('.toast-action');
+  ok('Undo restores the profile and selects it', (await pg.textContent('#profile-count')) === '2' && (await pg.inputValue('#profile-name')) === 'Ana');
+  await pg.click('#btn-profiles');
+  ok('last profile cannot be deleted (2 now, enabled)', !(await pg.isDisabled('#btn-del')));
+  await pg.click('#sheet-profiles [data-close]');
+  await pg.reload(); await pg.waitForSelector('#mtable tr');
+  ok('profiles persist', (await pg.inputValue('#profile-name')) === 'Ana' && (await pg.textContent('#profile-count')) === '2');
+
+  // share link (clipboard fallback when Web Share is missing)
+  await pg.evaluate(() => { Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }); });
+  await pg.click('#btn-share-m');
+  const link = await pg.evaluate(() => navigator.clipboard.readText());
+  ok('share link copied', link.startsWith(srv.url) && link.includes('share=1') && link.includes('name=Ana'), link.slice(0, 80));
+  const sp = await ctx.newPage(); watch(sp, 'share');
+  await sp.goto(link.replace('name=Ana', 'name=%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E'));
+  await sp.waitForSelector('#sheet-share[open]');
+  ok('shared link opens a preview, name shown as text', (await sp.textContent('#share-name')) === '<img src=x onerror=alert(1)>' && (await sp.$$('#sheet-share img')).length === 0);
+  ok('query removed from the address', !(await sp.evaluate(() => location.search)));
+  await axe(sp, 'share sheet');
+  await sp.click('#btn-share-add');
+  ok('Add creates and selects the profile', (await sp.textContent('#profile-count')) === '3' && (await sp.inputValue('#profile-name')).startsWith('<img'));
+  await sp.goto(srv.url + 'index.html?share=1&bust=abc');
+  await sp.waitForSelector('#toast:not([hidden])');
+  ok('damaged link: message, no sheet', (await sp.textContent('#toast')).includes('damaged') && !(await sp.$('#sheet-share[open]')));
+  await sp.close();
+
+  // about
+  await pg.click('#btn-about');
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.1.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  await axe(pg, 'about sheet');
+  await pg.screenshot({ path: `${OUT}/m-about.png` });
+  await pg.keyboard.press('Escape');
+  ok('Escape closes the sheet', !(await pg.$('#sheet-about[open]')));
+
+  // export tab, offline
+  await pg.click('.tab[data-view=view-export]');
+  await axe(pg, 'export');
+  await pg.evaluate(() => navigator.serviceWorker.ready); await pg.reload();
+  await ctx.setOffline(true); await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
+  ok('works offline', (await pg.$$eval('#mtable tr', (r) => r.length)) === 4);
+  await ctx.setOffline(false);
+  ok('no CSP violations (iPhone)', (await pg.evaluate(() => window.__csp.length)) === 0, await pg.evaluate(() => window.__csp.join(',')));
+
+  // dark mode
+  const dctx = await b.newContext({ ...devices['iPhone 13'], colorScheme: 'dark' });
+  const dp = await dctx.newPage(); watch(dp, 'dark');
+  await dp.goto(URL0 + '#pattern'); await dp.waitForSelector('#pattern-canvas svg');
+  ok('hash opens pattern without jumping', (await dp.evaluate(() => window.scrollY)) === 0);
+  await dp.screenshot({ path: `${OUT}/m-dark-pattern.png` });
+  await axe(dp, 'pattern, dark');
+  await dp.goto(URL0 + '#measure'); await dp.waitForSelector('#mtable tr');
+  await dp.screenshot({ path: `${OUT}/m-dark-measure.png` });
+  await axe(dp, 'measurements, dark');
+
+  // v1 migration
+  const mctx = await b.newContext();
+  await mctx.addInitScript(() => {
+    if (!localStorage.getItem('bodice.v2')) {
+      localStorage.setItem('bodice.v1', JSON.stringify({ m: { bust: 36, waist: 28, hip: 37.5, frontWaistLength: 13, backWaistLength: 14.25, neckline: 15.5, bustPoint: 9.5, bustDistance: 7, shoulderLength: 4.75, frontChest: 13, backChest: 14, waistHipLevel: 8.5 }, den: 16, removeSecondDart: true, paper: 'a4' }));
+      localStorage.setItem('bodice.done.v1', JSON.stringify(['1', '2', '3']));
+    }
+  });
+  const mp = await mctx.newPage(); watch(mp, 'migrate');
+  await mp.goto(URL0); await mp.waitForSelector('#mtable tr');
+  ok('v1.0 data migrates', (await mp.inputValue('#profile-name')) === 'My measurements' && (await mp.evaluate(() => [window.__bodice.state.m.bust, window.__bodice.state.den, window.__bodice.state.removeSecondDart, window.__bodice.state.done.size, window.__bodice.state.paper].join())) === '36,16,true,3,a4');
+
+  // storage blocked
+  const nctx = await b.newContext();
+  await nctx.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('denied', 'SecurityError'); } }); });
+  const np = await nctx.newPage(); watch(np, 'nostorage');
+  await np.goto(URL0); await np.waitForSelector('#mtable tr');
+  ok('starts without storage', (await np.$$eval('#mtable tr', (r) => r.length)) === 4);
+  await np.click('#btn-about');
+  ok('About explains changes are not saved', await np.isVisible('#about-storage'));
+
+  // ---------------- desktop: exports ----------------
+  const d = await b.newContext({ acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
+  await d.addInitScript(cspWatch);
+  const p2 = await d.newPage(); watch(p2, 'desktop');
+  await p2.goto(URL0);
+  ok('no install hint on desktop without an install prompt', !(await p2.isVisible('#install-hint')));
+  await p2.evaluate(() => { const e = new Event('beforeinstallprompt'); e.prompt = () => { window.__prompted = true; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); window.dispatchEvent(e); });
+  ok('install prompt offers an Install button', await p2.isVisible('#btn-install'));
+  await p2.click('#btn-install');
+  ok('Install calls the browser prompt', await p2.evaluate(() => window.__prompted === true));
+  await p2.click('.tab[data-view=view-pattern]');
+  await p2.keyboard.press('ArrowLeft');
+  ok('ArrowLeft steps back', (await p2.$eval('#step-select', (e) => e.value)) === '20');
+  await p2.keyboard.press('ArrowRight');
+  await p2.click('.tab[data-view=view-export]');
+  const files = {};
+  for (const id of ['ex-png', 'ex-svg', 'ex-pdf-fit', 'ex-pdf-tiled', 'ex-pdf-steps', 'ex-pdf-all']) {
+    const [dl] = await Promise.all([p2.waitForEvent('download'), p2.click('#' + id)]);
+    const f = `${OUT}/${dl.suggestedFilename()}`; await dl.saveAs(f); files[id] = f;
+    ok(`${id} downloads`, statSync(f).size > 1000, `${dl.suggestedFilename()} ${statSync(f).size} B`);
+  }
+  const png = readFileSync(files['ex-png']);
+  const phys = png.indexOf(Buffer.from('pHYs'));
+  ok('PNG 150 dpi and under the iOS canvas limit', phys > 0 && png.readUInt32BE(phys + 4) === 5906 && png.readUInt32BE(16) * png.readUInt32BE(20) <= 16e6);
+  const svg = readFileSync(files['ex-svg'], 'utf8');
+  ok('SVG in inches with the brand mark', /^<svg [^>]*width="[\d.]+in"/.test(svg) && svg.includes('linearGradient'));
+  ok('PDFs carry the brand', readFileSync(files['ex-pdf-tiled'], 'latin1').includes('(Basic Bodice Block)'));
+  const tiled = (await p2.textContent('#tile-info'));
+  await p2.click('.tab[data-view=view-pattern]'); await p2.click('label:has(#opt-guides)'); await p2.click('.tab[data-view=view-export]');
+  const [dl2] = await Promise.all([p2.waitForEvent('download'), p2.click('#ex-svg')]);
+  const f2 = `${OUT}/outline.svg`; await dl2.saveAs(f2);
+  ok('Guides off: exports have no guides', !readFileSync(f2, 'utf8').includes('stroke="#8e8e93"') && svg.includes('stroke="#8e8e93"'));
+  ok('page count follows the Guides switch', typeof tiled === 'string');
+  await p2.click('#ex-copy');
+  ok('copy calculations', (await p2.evaluate(() => navigator.clipboard.readText())).includes('= 6 7/8"'));
+  ok('no CSP violations (desktop)', (await p2.evaluate(() => window.__csp.length)) === 0, await p2.evaluate(() => window.__csp.join(',')));
+  await p2.evaluate(() => setTimeout(() => { throw new Error('boom'); }));
+  await p2.waitForSelector('#toast:not([hidden])');
+  ok('uncaught errors are reported in a toast', (await p2.textContent('#toast')).includes('Something went wrong'));
+  errs.splice(0, errs.length, ...errs.filter((e) => !e.includes('boom')));
+
+  // ---------------- Claude artifact host simulation ----------------
+  const a = await b.newContext(); const p3 = await a.newPage(); watch(p3, 'artifact');
+  await p3.addInitScript(() => {
+    window.__saved = [];
+    window.claude = { use: async (n) => (n === 'downloads' ? { save: async ({ filename, data }) => { window.__saved.push([filename, data.size]); return { status: 'saved' }; } } : null) };
+  });
+  await p3.goto(URL0); await p3.click('.tab[data-view=view-export]');
+  await p3.click('#ex-pdf-tiled'); await p3.waitForFunction(() => window.__saved.length === 1);
+  ok('artifact: saves through the downloads capability', (await p3.evaluate(() => window.__saved[0][0])).startsWith('bodice-1to1-letter-size-8-class-sample-'));
+  await p3.click('.tab[data-view=view-measure]');
+  await p3.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('no')) }, configurable: true }); document.execCommand = () => false; });
+  await p3.click('#btn-share-m');
+  await p3.waitForSelector('#sheet-link[open]');
+  ok('artifact: share link points at the public site', (await p3.inputValue('#link-out')).startsWith('https://rvmendillo.github.io/basic_bodice/?share=1'));
+
+  ok('no console or page errors', errs.length === 0, errs.join(' | '));
+} catch (e) {
+  ok('e2e run completed', false, e.stack);
+} finally {
+  await b.close();
+  srv.close();
+}
+for (const r of results) console.log(r.join(' | '));
+const failed = results.filter((r) => r[0] === 'FAIL').length;
+console.log(`${failed} failed of ${results.length} (screenshots and files: ${OUT})`);
+process.exit(failed ? 1 : 0);

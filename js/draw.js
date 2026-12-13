@@ -74,6 +74,7 @@ const POS = {
  * @param opts {
  *   labels: boolean (default true)
  *   upto: step key, or null for the finished pattern
+ *   guides: construction guides and the labels that name them (default true); false = outline view
  *   all: every mark any step ever draws (including ones later steps replace), no highlight;
  *        used to lay labels out once so they stay put while stepping through the draft
  * }
@@ -85,9 +86,11 @@ export function buildOps(c, opts = {}) {
   const stepping = !opts.all && opts.upto != null && idx(opts.upto) >= 0;
   const lim = stepping ? idx(opts.upto) : order.length - 1;
   const labels = opts.labels !== false;
+  const guides = opts.guides !== false;
   const ops = [];
 
   const push = (op, s, u) => {
+    if (!guides && (op.dash || GUIDE_LABELS.has(op.text))) return;
     const si = idx(s);
     if (si < 0) throw new Error(`unknown step ${s}`);
     const ui = opts.all || u == null || idx(u) < 0 ? Infinity : idx(u);
@@ -239,6 +242,8 @@ export function buildOps(c, opts = {}) {
 // ---------------- label layout ----------------
 // Labels are placed in priority order; each tries its preferred side first, then the others,
 // and takes the side that crosses the fewest lines and no other label.
+// Labels that name a guide line rather than a point: hidden with the guides.
+const GUIDE_LABELS = new Set(['FSL', 'BSL', 'CB-Chest', 'CF-Chest', 'CB-Bust', 'CF-Bust']);
 const PRIORITY = ['CB-Waist', 'CF-Waist', 'CB-Hip', 'CF-Hip', 'Side Hip', 'NCB', 'BSS', 'FSS', 'FWL', 'BWL', 'FNW', 'FNH',
   'BNW', 'BNH', 'Bust Point', 'FC', 'BC', 'Front USL', 'Back USL', 'Front Bust', 'Back Bust', 'FSL', 'BSL', 'Shoulder',
   'CB-Chest', 'CF-Chest', 'CB-Bust', 'CF-Bust', 'BACK', 'FRONT'];
@@ -462,7 +467,11 @@ export function toSVG(ops, bounds, o = {}) {
       out.push(`<text x="${X(x)}" y="${Y(y)}" fill="${op.color}" font-size="${fs.toFixed(1)}" text-anchor="${op.anchor}"${op.bold ? ' font-weight="700"' : ''}>${esc(op.text)}</text>`);
     }
   }
-  if (o.title) out.push(`<text x="${(S * 0.3).toFixed(1)}" y="${(S * 0.55).toFixed(1)}" font-size="${(S * 0.3).toFixed(1)}" font-weight="600" fill="#1c1c1e">${esc(o.title)}</text>`);
+  if (o.title && o.logo) {
+    const ls = S * 0.5;
+    out.push(`<g transform="translate(${(S * 0.3).toFixed(1)} ${(S * 0.2).toFixed(1)}) scale(${(ls / 100).toFixed(4)})">${o.logo}</g>`);
+  }
+  if (o.title) out.push(`<text x="${(S * (o.logo ? 0.95 : 0.3)).toFixed(1)}" y="${(S * 0.55).toFixed(1)}" font-size="${(S * 0.3).toFixed(1)}" font-weight="600" fill="#1c1c1e">${esc(o.title)}</text>`);
   if (o.testSquare) {
     const x0 = S * 0.3, y0 = head + PH + S * 0.35;
     out.push(`<rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${S}" height="${S}" fill="none" stroke="#000" stroke-width="${Math.max(1, sw).toFixed(2)}"/>`);

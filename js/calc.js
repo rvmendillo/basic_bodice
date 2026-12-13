@@ -33,7 +33,6 @@ export const FIELDS = [
 ];
 
 // ---------- fractions ----------
-function gcd(a, b) { return b ? gcd(b, a % b) : a; }
 
 /** Round to the nearest 1/den (den = 8 or 16). */
 export function roundTo(v, den = 8) {
@@ -48,7 +47,7 @@ export function roundTo(v, den = 8) {
 export function fmt(v, den = 8) {
   const n = Math.round(Math.abs(v) * den);
   const neg = v < 0 && n > 0; // a tiny negative that rounds to 0 prints "0", not "-0"
-  let whole = Math.floor(n / den);
+  const whole = Math.floor(n / den);
   let num = n % den;
   let d = den;
   if (den === 16 && num % 2 === 0) { num /= 2; d = 8; }
@@ -56,10 +55,15 @@ export function fmt(v, den = 8) {
   return (neg ? '-' : '') + s;
 }
 
-/** Parse "35 4/8", "35-4/8", "4/8", "35.5", "35,5", "35½" into a number. NaN if invalid. */
+/**
+ * Parse "35 4/8", "35-4/8", "4/8", "35.5", "35,5", "35½", optionally with an inch mark ("35.5 in", '35 4/8"'),
+ * or centimetres / millimetres ("90 cm", "900 mm"), into inches. NaN if invalid.
+ */
 export function parseInches(str) {
   if (typeof str === 'number') return str;
-  let s = String(str).trim().replace(/["″]/g, '').replace(/½/g, ' 1/2').replace(/¼/g, ' 1/4').replace(/¾/g, ' 3/4');
+  const metric = String(str).trim().toLowerCase().replace(/(\d),(\d)/g, '$1.$2').match(/^(\d+(?:\.\d+)?)\s*(cm|mm)$/);
+  if (metric) return parseFloat(metric[1]) / (metric[2] === 'cm' ? 2.54 : 25.4);
+  let s = String(str).trim().replace(/\s*(inches|inch|in)\.?$/i, '').replace(/["″]/g, '').replace(/½/g, ' 1/2').replace(/¼/g, ' 1/4').replace(/¾/g, ' 3/4');
   s = s.replace(/(\d),(\d)/g, '$1.$2'); // decimal comma (keyboards in comma-decimal locales)
   s = s.replace(/(\d)\s*-\s*(\d+\/)/, '$1 $2').trim();
   if (s === '') return NaN;

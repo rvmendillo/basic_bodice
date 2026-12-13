@@ -2,11 +2,16 @@ import { DEFAULTS, FIELDS, compute, fmt, parseInches } from './calc.js';
 import { buildOps, toSVG, contentBounds, placeLabels, applyPlacement, withLabelsPlaced, helveticaEm, FONT_STACK } from './draw.js';
 import { assemble, fitPage, tiledPages, textPages, tilePlan, patternBounds } from './pdf.js';
 import { pngWithDpi } from './png.js';
+import { VERSION } from './version.js';
+import { BRAND, logoSVG } from './brand.js';
+import { readJSON, writeJSON, storageAvailable } from './store.js';
+import {
+  DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
+  sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement,
+} from './profiles.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-const KEY = 'bodice.v1';
-const DONE_KEY = 'bodice.done.v1';
 const VIEWS = { measure: 'view-measure', steps: 'view-steps', pattern: 'view-pattern', export: 'view-export' };
 /** View id named by the URL hash (#pattern), or null. Own keys only: "#constructor" must not match Object.prototype. */
 const viewFromHash = () => {
@@ -20,6 +25,7 @@ const state = {
   removeSecondDart: false,
   labels: true,
   grid: true,
+  guides: true,
   zoom: 1,
   paper: 'letter',
   upto: null, // step shown on the Pattern tab; null = finished pattern
@@ -28,28 +34,34 @@ const state = {
   view: null, // { bounds, S } of the pattern on screen
 };
 
-// ---------- persistence ----------
+// ---------- persistence: profiles (schema v2) ----------
+let data = null; // { v, current, profiles, prefs }, see profiles.js
+const current = () => data.profiles.find((p) => p.id === data.current);
+
 function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (s) {
-      for (const [k] of FIELDS) if (Number.isFinite(s.m?.[k]) && s.m[k] > 0) state.m[k] = s.m[k];
-      if (s.den === 16) state.den = 16;
-      state.removeSecondDart = !!s.removeSecondDart;
-      if (s.paper === 'a4') state.paper = 'a4';
-    }
-    const d = JSON.parse(localStorage.getItem(DONE_KEY) || '[]');
-    if (Array.isArray(d)) state.done = new Set(d.map(String));
-  } catch { /* storage unavailable or corrupt: start from defaults */ }
+  const raw = readJSON(DATA_KEY);
+  data = raw ? sanitize(raw) : (migrateV1(readJSON(LEGACY_KEY), readJSON(LEGACY_DONE_KEY)) || defaultData());
+  const pr = data.prefs;
+  Object.assign(state, { paper: pr.paper, labels: pr.labels, grid: pr.grid, guides: pr.guides });
+  applyProfile();
+  if (!raw) save(); // first run of v1.1: keep the migrated data
+}
+/** Copy the current profile into the working state. */
+function applyProfile() {
+  const p = current();
+  state.m = { ...p.m };
+  state.den = p.den;
+  state.removeSecondDart = p.removeSecondDart;
+  state.done = new Set(p.done);
+  state.upto = null;
 }
 function save() {
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ m: state.m, den: state.den, removeSecondDart: state.removeSecondDart, paper: state.paper }));
-  } catch { /* ignore */ }
+  const p = current();
+  Object.assign(p, { m: { ...state.m }, den: state.den, removeSecondDart: state.removeSecondDart, done: [...state.done], updated: Date.now() });
+  data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides };
+  writeJSON(DATA_KEY, data);
 }
-function saveDone() {
-  try { localStorage.setItem(DONE_KEY, JSON.stringify([...state.done])); } catch { /* ignore */ }
-}
+const saveDone = save;
 
 // ---------- measurements view ----------
 function buildFields() {
@@ -63,14 +75,20 @@ function buildFields() {
     g.appendChild(cell);
     const inp = cell.querySelector('input');
     inp.value = fmt(state.m[k], 16);
+    inp.setAttribute('aria-describedby', 'field-msg');
     inp.addEventListener('input', () => {
       const v = parseInches(inp.value);
-      const ok = Number.isFinite(v) && v > 0;
+      const ok = validMeasurement(v);
       inp.classList.toggle('invalid', !ok);
       inp.setAttribute('aria-invalid', String(!ok));
+      $('#field-msg').textContent = ok || !inp.value.trim() ? ''
+        : `${label}: enter ${MIN_IN} to ${MAX_IN} inches, like 35 4/8, 35.5 or 90 cm.`;
       if (ok) { state.m[k] = v; update(); }
     });
-    inp.addEventListener('blur', () => { inp.value = fmt(state.m[k], 16); inp.classList.remove('invalid'); inp.removeAttribute('aria-invalid'); });
+    inp.addEventListener('blur', () => {
+      inp.value = fmt(state.m[k], 16); inp.classList.remove('invalid'); inp.removeAttribute('aria-invalid');
+      $('#field-msg').textContent = '';
+    });
     inp.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
       e.preventDefault();
@@ -85,7 +103,7 @@ function renderTable(t) {
   const f = (v) => fmt(v, state.den);
   const sign = (v, s) => (s > 0 ? '+' : '−') + f(v);
   const rows = [['Bust', t.bust, +1], ['Waist', t.waist, +1], ['Hip (H2)', t.hip, -1]];
-  $('#mtable').innerHTML = '<tr><th></th><th>Exact</th><th>+1</th><th>½</th><th>¼</th><th>F (2/8)</th><th>B (2/8)</th></tr>' +
+  $('#mtable').innerHTML = '<tr><th><span class="sr-only">Measurement</span></th><th>Exact</th><th>+1</th><th>½</th><th>¼</th><th>F (2/8)</th><th>B (2/8)</th></tr>' +
     rows.map(([n, r, s]) => `<tr><td>${n}</td><td>${f(r.exact)}</td><td>${f(r.plus1)}</td><td>${f(r.half)}</td><td>${f(r.quarter)}</td><td>${sign(r.F, s)}</td><td>${sign(r.B, -s)}</td></tr>`).join('');
 }
 
@@ -97,7 +115,7 @@ function renderSteps(c) {
   const keys = c.steps.map((s) => s.n);
   const doneCount = keys.filter((k) => state.done.has(k)).length;
   $('#steps-list').innerHTML = `
-    <div class="progress" role="status"><div class="bar"><span style="width:${(100 * doneCount / keys.length).toFixed(1)}%"></span></div>
+    <div class="progress" role="status"><div class="bar"><span></span></div>
       <span class="progress-label">${doneCount} of ${keys.length} steps drafted</span></div>` +
     c.steps.map((s) => {
       const done = state.done.has(s.n);
@@ -113,6 +131,7 @@ function renderSteps(c) {
     </div>`;
     }).join('') +
     `<div class="group"><button class="cell cell-button destructive" id="btn-clear-done"${doneCount ? '' : ' disabled'}>Clear checkmarks</button></div>`;
+  $('#steps-list .progress .bar span').style.width = `${(100 * doneCount / keys.length).toFixed(1)}%`;
 }
 
 // ---------- pattern view ----------
@@ -144,9 +163,9 @@ const exportEm = (text, bold) => Math.max(screenEm(text, bold), helveticaEm(text
 let layoutCache = null;
 function screenLayout(c, S) {
   const textIn = screenText(S);
-  const key = `${S.toFixed(4)}|${state.labels}`;
+  const key = `${S.toFixed(4)}|${state.labels}|${state.guides}`;
   if (layoutCache && layoutCache.c === c && layoutCache.key === key) return layoutCache;
-  const all = buildOps(c, { labels: state.labels, all: true });
+  const all = buildOps(c, { labels: state.labels, guides: state.guides, all: true });
   const placement = placeLabels(all, textIn, { drop: true, measure: screenEm });
   const bounds = contentBounds(applyPlacement(all, placement), textIn, 0.3, screenEm);
   layoutCache = { c, key, textIn, placement, bounds };
@@ -164,7 +183,7 @@ function renderPattern() {
   }
   const S = 40 * state.zoom;
   const { textIn, placement, bounds } = screenLayout(c, S);
-  const ops = applyPlacement(buildOps(c, { labels: state.labels, upto: state.upto }), placement);
+  const ops = applyPlacement(buildOps(c, { labels: state.labels, guides: state.guides, upto: state.upto }), placement);
   wrap.innerHTML = toSVG(ops, bounds, { pxPerIn: S, textIn, strokeScale: Math.max(S / 40, 0.9), grid: state.grid });
   const svg = wrap.querySelector('svg');
   svg.setAttribute('role', 'img');
@@ -299,14 +318,18 @@ function update() {
 /** Page count of the 1:1 tiled PDF, laid out exactly as the export lays it out (labels follow the Labels switch). */
 function renderTileInfo() {
   if (!state.result) { $('#tile-info').textContent = ''; return; }
-  const t = tilePlan(patternBounds(buildOps(state.result, { labels: state.labels })), state.paper);
+  const t = tilePlan(patternBounds(patternOps()), state.paper);
   $('#tile-info').textContent = `Full-size pattern: ${t.w.toFixed(1)}" × ${t.h.toFixed(1)}" on ${t.tiles} ${state.paper === 'a4' ? 'A4' : 'Letter'} pages, ${t.orientation} (${t.rows} rows × ${t.cols} columns), plus a cover page with the assembly map and a 1" test square.`;
 }
 
 // ---------- export ----------
+/** The finished pattern as every export draws it (Labels and Guides switches applied). */
+const patternOps = () => buildOps(state.result, { labels: state.labels, guides: state.guides });
 function title() {
-  return `Basic Bodice Block${state.removeSecondDart ? ' (one front dart)' : ''} - Bust ${fmt(state.m.bust, 16)}, Waist ${fmt(state.m.waist, 16)}, Hip ${fmt(state.m.hip, 16)}`;
+  return `Basic Bodice Block${state.removeSecondDart ? ' (one front dart)' : ''} - ${current().name} - Bust ${fmt(state.m.bust, 16)}, Waist ${fmt(state.m.waist, 16)}, Hip ${fmt(state.m.hip, 16)}`;
 }
+/** File-name part from the profile name: "Ana's dress" -> "ana-s-dress". */
+const slug = () => current().name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'profile';
 function stamp() {
   const d = new Date(); // local date, not UTC
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -344,9 +367,9 @@ const EXPORT_TEXT_IN = 0.2; // label height on exported images, in inches at ful
 
 /** Exported pattern as SVG markup at `S` units per inch (strokes match the PDF at any S). */
 function exportSVG(S, physical) {
-  const ops = withLabelsPlaced(buildOps(state.result, { labels: state.labels }), EXPORT_TEXT_IN, exportEm);
+  const ops = withLabelsPlaced(patternOps(), EXPORT_TEXT_IN, exportEm);
   const bounds = contentBounds(ops, EXPORT_TEXT_IN, 0.3, exportEm);
-  return { svg: toSVG(ops, bounds, { pxPerIn: S, textIn: EXPORT_TEXT_IN, strokeScale: 0.9 * S / 72, grid: state.grid, title: title(), testSquare: true, physical }), bounds };
+  return { svg: toSVG(ops, bounds, { pxPerIn: S, textIn: EXPORT_TEXT_IN, strokeScale: 0.9 * S / 72, grid: state.grid, title: title(), testSquare: true, physical, logo: logoSVG({ id: 'bbx' }) }), bounds };
 }
 
 function svgBlob() {
@@ -439,7 +462,7 @@ async function copyText(text) {
     const ta = document.createElement('textarea');
     ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
     document.body.appendChild(ta); ta.select();
-    let ok = false;
+    let ok;
     try { ok = document.execCommand('copy'); } catch { ok = false; }
     ta.remove();
     return ok;
@@ -451,17 +474,17 @@ function bindExports() {
     if (!state.result) { status(`Fix the measurements first: ${$('#error').textContent}`); return; }
     try { await fn(); } catch (e) { status('Export failed: ' + e.message); }
   };
-  const ops = () => buildOps(state.result, { labels: state.labels });
-  $('#ex-png').onclick = guard(async () => deliver(await pngBlob(), `bodice-${stamp()}.png`));
-  $('#ex-svg').onclick = guard(async () => deliver(svgBlob(), `bodice-${stamp()}.svg`));
+  const ops = patternOps;
+  $('#ex-png').onclick = guard(async () => deliver(await pngBlob(), `bodice-${slug()}-${stamp()}.png`));
+  $('#ex-svg').onclick = guard(async () => deliver(svgBlob(), `bodice-${slug()}-${stamp()}.svg`));
   $('#ex-pdf-fit').onclick = guard(async () =>
-    deliver(pdfBlob(assemble([fitPage(ops(), title(), state.paper, summaryLines())])), `bodice-fit-${stamp()}.pdf`));
+    deliver(pdfBlob(assemble([fitPage(ops(), title(), state.paper, summaryLines())])), `bodice-fit-${slug()}-${stamp()}.pdf`));
   $('#ex-pdf-tiled').onclick = guard(async () =>
-    deliver(pdfBlob(assemble(tiledPages(ops(), title(), state.paper).pages)), `bodice-1to1-${state.paper}-${stamp()}.pdf`));
-  $('#ex-pdf-steps').onclick = guard(async () => deliver(pdfBlob(stepsPdf()), `bodice-steps-${stamp()}.pdf`));
+    deliver(pdfBlob(assemble(tiledPages(ops(), title(), state.paper).pages)), `bodice-1to1-${state.paper}-${slug()}-${stamp()}.pdf`));
+  $('#ex-pdf-steps').onclick = guard(async () => deliver(pdfBlob(stepsPdf()), `bodice-steps-${slug()}-${stamp()}.pdf`));
   $('#ex-pdf-all').onclick = guard(async () => {
     const pages = [...textPages(stepsItems(), state.paper), fitPage(ops(), title(), state.paper, summaryLines()), ...tiledPages(ops(), title(), state.paper).pages];
-    await deliver(pdfBlob(assemble(pages)), `bodice-complete-${state.paper}-${stamp()}.pdf`);
+    await deliver(pdfBlob(assemble(pages)), `bodice-complete-${state.paper}-${slug()}-${stamp()}.pdf`);
   });
   $('#ex-copy').onclick = guard(async () => status(await copyText(calculationsText()) ? 'Calculations copied' : 'Could not copy'));
   $('#btn-share-top').onclick = () => showView('view-export');
@@ -485,6 +508,7 @@ function onScroll() {
   $$('.view.active .nav').forEach((n) => n.classList.toggle('scrolled', y > 30));
 }
 
+/** Wire an iOS segmented control; returns its sync function (call after the value changes elsewhere). */
 function segmented(sel, get, set) {
   const el = $(sel);
   const sync = () => el.querySelectorAll('button').forEach((b) => {
@@ -494,6 +518,210 @@ function segmented(sel, get, set) {
   });
   el.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; set(b.dataset.v); sync(); update(); });
   sync();
+  return sync;
+}
+
+// ---------- toast ----------
+let toastTimer = 0;
+/** Short message above the tab bar, with an optional action (Undo, Reload). ms = 0 keeps it until used or closed. */
+function toast(msg, action = null, onAction = null, ms = 5000) {
+  const t = $('#toast');
+  clearTimeout(toastTimer);
+  t.innerHTML = `<span class="toast-msg">${esc(msg)}</span>${action ? `<button class="toast-action">${esc(action)}</button>` : ''}<button class="toast-close" aria-label="Dismiss">×</button>`;
+  t.hidden = false;
+  const hide = () => { t.hidden = true; t.innerHTML = ''; };
+  t.querySelector('.toast-close').onclick = hide;
+  if (action) t.querySelector('.toast-action').onclick = () => { hide(); onAction(); };
+  if (ms) toastTimer = setTimeout(hide, action ? Math.max(ms, 8000) : ms);
+}
+
+// ---------- sheets (dialogs) ----------
+function openSheet(id) {
+  const d = $(id);
+  if (!d.open) (d.showModal ? d.showModal() : d.setAttribute('open', ''));
+}
+function closeSheet(id) { const d = $(id); if (d.open) (d.close ? d.close() : d.removeAttribute('open')); }
+
+// ---------- profiles ----------
+let syncDen = () => {};
+const summaryOf = (m) => `Bust ${fmt(m.bust, 16)} · Waist ${fmt(m.waist, 16)} · Hip ${fmt(m.hip, 16)}`;
+
+function renderProfileHeader() {
+  const p = current();
+  const inp = $('#profile-name');
+  if (document.activeElement !== inp) inp.value = p.name;
+  $('#profile-count').textContent = String(data.profiles.length);
+}
+
+function renderProfileSheet() {
+  const p = current();
+  $('#profile-list').innerHTML = data.profiles.map((q) => `
+    <button class="cell cell-button profile-row" data-id="${esc(q.id)}" aria-current="${q.id === p.id}">
+      <span class="profile-text"><span class="profile-name">${esc(q.name)}</span><span class="profile-sum">${esc(summaryOf(q.m))}</span></span>
+      <span class="check" aria-hidden="true">${q.id === p.id ? '✓' : ''}</span>
+    </button>`).join('');
+  $('#btn-dup').textContent = `Duplicate “${p.name}”`;
+  $('#btn-del').textContent = `Delete “${p.name}”`;
+  $('#btn-del').disabled = data.profiles.length < 2;
+}
+
+/** Make `id` the current profile and redraw everything from it. */
+function switchProfile(id) {
+  if (current()) save(); // the current profile may just have been deleted
+  data.current = id;
+  applyProfile();
+  buildFields();
+  syncDen();
+  $('#opt-remove').checked = state.removeSecondDart;
+  update();
+  renderProfileHeader();
+  if ($('#sheet-profiles').open) renderProfileSheet();
+}
+
+function addProfile(name, m, opts) {
+  const p = makeProfile(uniqueName(name, data.profiles), m, opts);
+  data.profiles.push(p);
+  switchProfile(p.id);
+  return p;
+}
+
+function bindProfiles() {
+  const inp = $('#profile-name');
+  inp.addEventListener('input', () => { current().name = cleanName(inp.value, current().name); save(); $('#profile-count').textContent = String(data.profiles.length); });
+  inp.addEventListener('blur', () => { inp.value = current().name; });
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
+  $('#btn-profiles').onclick = () => { renderProfileSheet(); openSheet('#sheet-profiles'); };
+  $('#profile-list').addEventListener('click', (e) => {
+    const row = e.target.closest('.profile-row');
+    if (!row) return;
+    if (row.dataset.id !== data.current) switchProfile(row.dataset.id);
+    closeSheet('#sheet-profiles');
+  });
+  $('#btn-new').onclick = () => { const p = addProfile('New profile', DEFAULTS); closeSheet('#sheet-profiles'); toast(`Added “${p.name}” with the Size 8 values`); $('#profile-name').focus(); };
+  $('#btn-dup').onclick = () => {
+    const c = current();
+    const p = addProfile(`${c.name} copy`, state.m, { den: state.den, removeSecondDart: state.removeSecondDart });
+    closeSheet('#sheet-profiles'); toast(`Added “${p.name}”`);
+  };
+  $('#btn-del').onclick = () => {
+    if (data.profiles.length < 2) return;
+    save();
+    const i = data.profiles.findIndex((q) => q.id === data.current);
+    const [gone] = data.profiles.splice(i, 1);
+    switchProfile(data.profiles[Math.min(i, data.profiles.length - 1)].id);
+    closeSheet('#sheet-profiles');
+    toast(`Deleted “${gone.name}”`, 'Undo', () => {
+      data.profiles.splice(Math.min(i, data.profiles.length), 0, gone);
+      switchProfile(gone.id);
+    });
+  };
+  $('#btn-share-m').onclick = () => shareProfile();
+}
+
+// ---------- share link ----------
+const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
+function shareURL() {
+  const base = framed || claudeDl ? BRAND.url : location.origin + location.pathname;
+  const p = { ...current(), m: state.m, den: state.den, removeSecondDart: state.removeSecondDart };
+  return `${base}?${encodeShare(p)}`;
+}
+async function shareProfile() {
+  const url = shareURL();
+  const name = current().name;
+  if (navigator.share && !framed) {
+    try { await navigator.share({ title: `${BRAND.name}: ${name}`, text: `Bodice measurements for ${name}`, url }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  if (await copyText(url)) { toast('Link copied. Anyone who opens it can add these measurements.'); return; }
+  $('#link-out').value = url;
+  openSheet('#sheet-link');
+  $('#link-out').select();
+}
+
+/** A ?share=1 link: preview it, add it only when asked. */
+function openSharedLink() {
+  const d = decodeShare(location.search);
+  if (!d) return;
+  try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* sandboxed */ }
+  if (!d.ok) { toast(d.error, null, null, 8000); return; }
+  const { profile: sp } = d;
+  $('#share-name').textContent = sp.name;
+  $('#share-values').innerHTML = FIELDS.map(([k, label]) =>
+    `<div class="cell"><span class="cell-label">${esc(label)}</span><span class="v">${esc(fmt(sp.m[k], 16))}"</span></div>`).join('')
+    + `<div class="cell"><span class="cell-label">Round to</span><span class="v">1/${sp.den}"</span></div>`
+    + `<div class="cell"><span class="cell-label">Front darts</span><span class="v">${sp.removeSecondDart ? 'One (2nd removed)' : 'Two'}</span></div>`;
+  $('#btn-share-add').onclick = () => {
+    closeSheet('#sheet-share');
+    const p = addProfile(sp.name, sp.m, { den: sp.den, removeSecondDart: sp.removeSecondDart });
+    showView('view-measure');
+    toast(`Added “${p.name}”`);
+  };
+  openSheet('#sheet-share');
+}
+
+// ---------- chrome: brand, about, install, updates, errors ----------
+let installEvent = null;
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
+function syncLegend() { $('#legend-guide').hidden = !state.guides; }
+
+function renderInstall() {
+  const ios = isIOS && !standalone() && !framed && data.prefs.installHint;
+  const card = $('#install-hint');
+  card.hidden = !(ios || (installEvent && data.prefs.installHint));
+  $('#install-text').textContent = installEvent
+    ? 'Install the app for quick, offline access.'
+    : 'Install on your iPhone: tap Share, then “Add to Home Screen”. It then works offline.';
+  $('#btn-install').hidden = !installEvent;
+  $('#btn-install-about').hidden = !installEvent;
+}
+async function promptInstall() {
+  if (!installEvent) return;
+  const e = installEvent;
+  installEvent = null;
+  e.prompt();
+  try { await e.userChoice; } catch { /* ignored */ }
+  renderInstall();
+}
+
+function bindChrome() {
+  $$('.brand-logo').forEach((el) => { el.innerHTML = logoSVG({ size: el.dataset.size || 44, id: `lg${el.dataset.size || 44}` }); });
+  $('#about-version').textContent = `Version ${VERSION}`;
+  $('#about-storage').hidden = storageAvailable();
+  $('#btn-about').onclick = () => openSheet('#sheet-about');
+  $$('dialog').forEach((d) => {
+    d.addEventListener('click', (e) => { if (e.target === d) closeSheet(`#${d.id}`); }); // tap on the dimmed backdrop
+    d.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => closeSheet(`#${d.id}`); });
+  });
+  $('#btn-link-copy').onclick = async () => { $('#link-out').select(); toast(await copyText($('#link-out').value) ? 'Link copied' : 'Select the link and copy it'); };
+  $('#install-close').onclick = () => { data.prefs.installHint = false; save(); renderInstall(); };
+  $('#btn-install').onclick = promptInstall;
+  $('#btn-install-about').onclick = promptInstall;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; renderInstall(); });
+  window.addEventListener('appinstalled', () => { installEvent = null; renderInstall(); });
+  renderInstall();
+  let lastErr = 0;
+  const report = (msg) => {
+    if (Date.now() - lastErr < 5000) return;
+    lastErr = Date.now();
+    toast(`Something went wrong (${String(msg).slice(0, 80)}). Your measurements are saved.`, null, null, 8000);
+  };
+  window.addEventListener('error', (e) => report(e.message || 'error'));
+  window.addEventListener('unhandledrejection', (e) => report(e.reason?.message || e.reason || 'error'));
+}
+
+function registerWorker() {
+  if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+  const sw = navigator.serviceWorker;
+  const hadController = !!sw.controller; // the first install also fires controllerchange: that is not an update
+  sw.addEventListener('controllerchange', () => {
+    if (hadController) toast('A new version is ready.', 'Reload', () => location.reload(), 0);
+  });
+  sw.register('sw.js').then((reg) => {
+    // Installed apps stay open for days: look for updates whenever the app comes back to the front.
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
 }
 
 function init() {
@@ -501,12 +729,15 @@ function init() {
   buildFields();
   $$('.tab').forEach((t) => t.addEventListener('click', () => showView(t.dataset.view)));
   window.addEventListener('scroll', onScroll, { passive: true });
-  segmented('#seg-den', () => state.den, (v) => { state.den = +v; });
+  syncDen = segmented('#seg-den', () => state.den, (v) => { state.den = +v; });
   segmented('#seg-paper', () => state.paper, (v) => { state.paper = v; });
   const rm = $('#opt-remove'); rm.checked = state.removeSecondDart;
+  $('#opt-labels').checked = state.labels; $('#opt-grid').checked = state.grid; $('#opt-guides').checked = state.guides;
+  $('#opt-guides').addEventListener('change', (e) => { state.guides = e.target.checked; save(); syncLegend(); renderPattern(); renderTileInfo(); });
+  syncLegend();
   rm.addEventListener('change', () => { state.removeSecondDart = rm.checked; update(); });
-  $('#opt-labels').addEventListener('change', (e) => { state.labels = e.target.checked; renderPattern(); renderTileInfo(); });
-  $('#opt-grid').addEventListener('change', (e) => { state.grid = e.target.checked; renderPattern(); });
+  $('#opt-labels').addEventListener('change', (e) => { state.labels = e.target.checked; save(); renderPattern(); renderTileInfo(); });
+  $('#opt-grid').addEventListener('change', (e) => { state.grid = e.target.checked; save(); renderPattern(); });
   $('#zoom-in').onclick = () => setZoom(state.zoom * 1.25);
   $('#zoom-out').onclick = () => setZoom(state.zoom / 1.25);
   $('#step-prev').onclick = () => stepBy(-1);
@@ -552,6 +783,8 @@ function init() {
     state.m = { ...DEFAULTS }; buildFields(); update();
   };
   bindExports();
+  bindProfiles();
+  bindChrome();
   bindPinch();
   try {
     // Largest zoom (up to 100%) whose drawing fits the screen width. Labels keep a readable pixel size,
@@ -566,14 +799,16 @@ function init() {
     layoutCache = null;
   } catch { /* invalid saved data: error shown by update() */ }
   update();
+  renderProfileHeader();
+  openSharedLink();
   const start = viewFromHash();
   if (start) showView(start, { scroll: false });
   window.addEventListener('hashchange', () => {
     const v = viewFromHash();
     if (v && !document.getElementById(v).classList.contains('active')) showView(v);
   });
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  registerWorker();
 }
 
-window.__bodice = { state, compute, pngBlob, stepsPdf, calculationsText, setZoom, setStep };
+window.__bodice = { state, compute, pngBlob, stepsPdf, calculationsText, setZoom, setStep, data: () => data, toast, VERSION };
 init();

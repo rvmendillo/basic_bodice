@@ -10,4 +10,4 @@ It shows every calculation and draws the pattern to scale.
 
 Run: serve the folder over HTTPS (for example with GitHub Pages). On iPhone, open it in Safari and tap Share → Add to Home Screen. It works offline after the first visit.
 
-Test: `npm test` (Node 18 or later).
+Develop: `npm install`, then `npm run check` (lint, unit tests, browser tests with accessibility checks). `npm run brand` regenerates icons and splash screens from the logo. Planning docs (BMAD): `docs/`.
