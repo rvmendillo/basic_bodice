@@ -1,6 +1,6 @@
 {
   "name": "basic-bodice",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "description": "Basic Bodice Block: pattern-drafting PWA",
   "type": "module",
@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "e2e": "node tests/e2e/run.mjs",
     "check": "npm run lint && npm test && npm run e2e",
+    "store": "node scripts/store-assets.mjs",
     "brand": "node scripts/brand-assets.mjs"
   },
   "engines": {

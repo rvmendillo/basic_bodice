@@ -151,13 +151,37 @@ function armholeMark(chest, uslGuide, d) {
   return { corner, mark: P(corner.x + Math.sign(dx) * t, corner.y + Math.sign(dy) * t), used: Math.min(d, max) };
 }
 
+// ---------- Waist Dart Intake Chart (hip − waist) ----------
+/** Rows by difference: front darts [{ intake, leg }], back { intake, leg, tip }, two = 2 front darts. */
+export const DART_CHART = [
+  { max: 2, label: '1" - 2"', front: [{ intake: 0.5, leg: 2.5 }], back: { intake: 0, leg: 0, tip: 0 } },
+  { max: 4, label: '3" - 4"', front: [{ intake: 0.75, leg: 3.5 }], back: { intake: 0.25, leg: 1.5, tip: 5.5 } },
+  { max: 6, label: '5" - 6"', front: [{ intake: 1, leg: 4.5 }], back: { intake: 0.5, leg: 2.5, tip: 6 } },
+  { max: 8, label: '7" - 8"', front: [{ intake: 1.25, leg: 5.5 }], back: { intake: 0.75, leg: 3.5, tip: 6.5 } },
+  { max: 10, label: '9" - 10"', front: [{ intake: 1.5, leg: 6.5 }], back: { intake: 1, leg: 4.5, tip: 7 } },
+  { max: 12, label: '11" - 12"', two: true, front: [{ intake: 1.25, leg: 5.5 }, { intake: 0.5, leg: 2.5 }], back: { intake: 0.75, leg: 3.5, tip: 6.5 } },
+];
+/** Difference -> chart row: rounded to the nearest inch; under 1" no dart; over 12" the last row with a note. */
+export function dartChartRow(diff) {
+  const d = Math.round(diff);
+  if (d < 1) return { label: 'under 1"', front: [], back: { intake: 0, leg: 0, tip: 0 }, warn: 'difference under 1": no darts below the waist' };
+  const row = DART_CHART.find((r) => d <= r.max);
+  if (row) return { ...row, two: !!row.two };
+  const last = DART_CHART[DART_CHART.length - 1];
+  return { ...last, two: true, warn: 'difference over 12": chart ends at 11" - 12", that row is used' };
+}
+/** Dart below the waist: intake centred on x at the waist, full width down to `leg`, point at `len`. Points, y-up. */
+function lowerDart(x, intake, leg, len) {
+  const h = intake / 2;
+  return leg > 0 ? [P(x - h, 0), P(x - h, -leg), P(x, -len), P(x + h, -leg), P(x + h, 0)] : [P(x - h, 0), P(x, -len), P(x + h, 0)];
+}
+
 // ---------- main computation ----------
 /** Gap between the front and back pieces, inches. */
 export const GAP = 3;
 /** Seam allowance choices, inches (0 = net pattern). 5/8 is the commercial standard. */
 export const SEAMS = [0, 0.375, 0.5, 0.625];
-const BELOW_BACK = 5, BELOW_FRONT = 3.5;
-const FRONT_PTS = ['CFW', 'CFH', 'sideHipF', 'FSS', 'FSSorig', 'FWL', 'FNW', 'FNH', 'frontNeckMark', 'FSP',
+const FRONT_PTS = ['CFW', 'CFH', 'sideHipF', 'FSSlow', 'FSSlow0', 'FSS', 'FSSorig', 'FWL', 'FNW', 'FNH', 'frontNeckMark', 'FSP',
   'frontShoulderGuide', 'dart1Top', 'BustPt', 'CFChest', 'CFBust', 'frontBustMark', 'FC',
   'dart1Apex', 'dart2Apex', 'dart1Base', 'frontUSLTop', 'frontUSLGuide', 'fslLeft', 'fslRight'];
 
@@ -471,17 +495,37 @@ export function compute(m, opt = {}) {
       ]);
   }
 
-  // ---- 21. Darts below the waistline ----
-  // The notes give no lengths, so the standard ones are used: back 5", front 3 4/8"
-  // below the waist, same opening as at the waist, tip on the dart centre line.
+  // ---- 21. Darts below the waistline (Waist Dart Intake Chart, by hip − waist) ----
+  const diff = m.hip - m.waist;
+  const dRow = dartChartRow(diff);
   const room = whl - 1; // keep every tip at least 1" above the hip line
-  const backBelow = Math.min(BELOW_BACK, room), frontBelow = Math.min(BELOW_FRONT, room);
+  const cap = (v) => Math.min(v, room);
+  const twoBelow = dRow.two && !removeSecondDart;
+  const fr1 = dRow.front[0], fr2 = twoBelow ? dRow.front[1] : null;
+  const bk = dRow.back;
+  // The notes' openings stay above the waist; below it the chart intake is used. The side seam below the
+  // waist starts in by the difference, so the lower waist matches the upper one.
+  const backAbove = backDartOpening, backBelowIntake = bk.intake;
+  const frontAbove = 2 * dart1Open + (removeSecondDart ? 0 : 2 * (3 / 8));
+  const frontBelowIntake = (fr1 ? fr1.intake : 0) + (fr2 ? fr2.intake : 0);
+  const backShift = backAbove - backBelowIntake, frontShift = frontAbove - frontBelowIntake;
+  const frontAbove0 = 4 * (3 / 8), frontShift0 = frontAbove0 - ((dRow.front[0]?.intake || 0) + (dRow.two ? dRow.front[1].intake : 0));
+  const fx = (v) => (v ? f(v) : '0');
   step('21', 'Darts Below the Waistline',
-    'Extend every waist dart down from the waistline. Mark the dart length down along the dart centre line and connect to both sides of the waist dart opening.',
+    `Waist Dart Intake Chart: Hip − Waist = Difference. Use the chart row for the difference. Draw each dart below the waist with the chart intake at the waist and its length down the dart centre line; the back dart stays full width for the leg, then narrows to the tip. Move the side seam below the waist in by (opening above − intake below) so the lower waist matches.`,
     [
-      line('Back dart below waist', 'standard 5', backBelow),
-      line(removeSecondDart ? 'Front dart below waist' : 'Front darts below waist', 'standard 3 4/8', frontBelow),
+      line('Difference', `${f(m.hip)} − ${f(m.waist)}`, diff, dRow.label),
+      line('Back dart intake / leg / tip', `${fx(bk.intake)} / ${fx(bk.leg)} / ${fx(bk.tip)}`, bk.intake ? cap(bk.tip) : 0,
+        bk.intake ? 'length below waist (tip)' : 'no back dart below the waist'),
+      line(twoBelow ? '1st front dart intake / leg' : 'Front dart intake / leg', fr1 ? `${fx(fr1.intake)} / ${fx(fr1.leg)}` : 'none', fr1 ? cap(fr1.leg) : 0),
+      ...(fr2 ? [line('2nd front dart intake / leg', `${fx(fr2.intake)} / ${fx(fr2.leg)}`, cap(fr2.leg))] : []),
+      line('Back side seam below waist moves in', `${f(backAbove)} − ${fx(backBelowIntake)}`, backShift),
+      line('Front side seam below waist moves in', `${f(frontAbove)} − ${fx(frontBelowIntake)}`, frontShift),
+      ...(dRow.two !== !removeSecondDart ? [line('Chart suggests', dRow.two ? 'Pattern 1 (2 darts)' : 'Pattern 2 (1 dart)', null,
+        `the chart has ${dRow.two ? 'two' : 'one'} front dart${dRow.two ? 's' : ''} for this difference`)] : []),
+      ...(dRow.warn ? [line('Note', dRow.warn, null)] : []),
     ]);
+  const backBelow = bk.intake ? cap(bk.tip) : 0, frontBelow = fr1 ? cap(fr1.leg) : 0;
 
   // ---- 22. Gap between front and back ----
   // A waist or bust much larger than the hip can still bring the side seams together: say so.
@@ -517,9 +561,12 @@ export function compute(m, opt = {}) {
     bslLeft: P(BC.x, bslY), bslRight: P(Math.max(BC.x + 2, BSP.x + 0.5), bslY),
   };
   const darts = {
-    back: { l: backDartL, r: backDartR, apex: backDartApex, x: backDartX, below: P(backDartX, -backBelow) },
-    front1: { l: P(dart1X - dart1Open, 0), r: P(dart1X + dart1Open, 0), apex: dart1Apex, x: dart1X, base: dart1Base, below: P(dart1X, -frontBelow) },
-    front2: removeSecondDart ? null : { l: P(dart2X - 3 / 8, 0), r: P(dart2X + 3 / 8, 0), apex: dart2Apex, x: dart2X, below: P(dart2X, -frontBelow) },
+    back: { l: backDartL, r: backDartR, apex: backDartApex, x: backDartX,
+      lower: bk.intake ? lowerDart(backDartX, bk.intake, cap(Math.min(bk.leg, bk.tip)), cap(bk.tip)) : null },
+    front1: { l: P(dart1X - dart1Open, 0), r: P(dart1X + dart1Open, 0), apex: dart1Apex, x: dart1X, base: dart1Base,
+      lower: fr1 ? lowerDart(dart1X, fr1.intake, 0, cap(fr1.leg)) : null },
+    front2: removeSecondDart ? null : { l: P(dart2X - 3 / 8, 0), r: P(dart2X + 3 / 8, 0), apex: dart2Apex, x: dart2X,
+      lower: fr2 ? lowerDart(dart2X, fr2.intake, 0, cap(fr2.leg)) : null },
   };
 
   // Geometry as it stands at earlier steps (superseded later), for the step-by-step view.
@@ -535,11 +582,15 @@ export function compute(m, opt = {}) {
 
   // Shift every front point right by the gap (drafting values in the steps are unchanged).
   pts.sideHipF = sideHip;
+  pts.BSSlow = P(BSS.x - backShift, 0);
+  pts.FSSlow = P(FSSfinal.x + frontShift, 0);
+  pts.FSSlow0 = P(FSS.x + frontShift0, 0);
   const sh = (q) => (q ? P(q.x + GAP, q.y) : q);
   for (const k of FRONT_PTS) pts[k] = sh(pts[k]);
   for (const d of [darts.front1, darts.front2]) {
     if (!d) continue;
-    for (const k of ['l', 'r', 'apex', 'base', 'below']) d[k] = sh(d[k]);
+    for (const k of ['l', 'r', 'apex', 'base']) d[k] = sh(d[k]);
+    if (d.lower) d.lower = d.lower.map(sh);
     d.x += GAP;
   }
   for (const k of ['front1_4a', 'front2_4b', 'front1_17', 'front2_17', 'front1_R']) {
@@ -554,7 +605,7 @@ export function compute(m, opt = {}) {
   const summary = {
     halfHip, backHip, frontHip, backWaist, frontWaist, bssDist, fssDist: removeSecondDart ? fssDist - 0.5 : fssDist,
     fnw, fnh, fsl, bnw, bnh, bsl, fcDist, bcDist, frontBust, backBust, usl, bustY, chestY,
-    gap: GAP, backBelow, frontBelow, curves,
+    gap: GAP, backBelow, frontBelow, curves, dartRow: dRow, diff, backShift, frontShift,
   };
 
   return { table, steps, pts, darts, stages, summary, den, pattern, removeSecondDart, curves, seam, gap: GAP, width: halfHip + GAP, top: Math.max(FNH.y, BNH.y), bottom: -whl };

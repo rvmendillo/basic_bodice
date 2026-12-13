@@ -1,0 +1,12 @@
+# Story 4.4: Darts below the waist from the Waist Dart Intake Chart
+
+Status: done
+
+Source: class book p.43 "Hip to Waist Ratio" + "Waist Dart Intake Chart" (photos from the user).
+
+## Acceptance Criteria
+1. Difference = Hip − Waist, rounded to the nearest inch; under 1" no darts below the waist; over 12" uses the 11"-12" row with a note.
+2. Below the waist only: front dart = chart intake at the waist, point at "leg" below; back dart = chart intake, full width down to "leg", point at "tip".
+3. Above the waist the notes' openings stay; the side seam below the waist moves in by (opening above − intake below) so the lower waist matches.
+4. Pattern 1 / Pattern 2 stays the user's choice; step 21 says when the chart suggests the other one. 11"-12" with Pattern 1: both front darts continue below the waist (1st 1 1/4 / 5 1/2, 2nd 1/2 / 2 1/2).
+5. Tips stay at least 1" above the hip line.

@@ -140,10 +140,12 @@ export function buildOps(c, opts = {}) {
   point(p.CBH, 'CB-Hip', 'l', '1'); point(p.CFH, 'CF-Hip', 'r', '1');
   point(p.sideHip, 'Side Hip', 'b', '1');
   point(p.sideHipF, 'Side Hip', 'b', '1');
-  // Between the tips of the darts below the waist (step 21) and the hip line, so no dart line crosses them.
-  const pieceY = (c.bottom - c.summary.backBelow) / 2;
-  label({ x: p.sideHip.x / 2, y: pieceY }, 'BACK', 'a', '1', null, BACK, true, true);
-  label({ x: (p.sideHipF.x + p.CFW.x) / 2, y: pieceY }, 'FRONT', 'a', '1', null, FRONT, true, true);
+  // Below the waist, between the side seam and the dart nearest to it, so no dart line crosses them.
+  const pieceY = Math.max(c.bottom + 1.6, -2);
+  const backX = (darts.back.r.x + Math.min(p.BSS.x, p.BSSlow.x)) / 2;
+  const frontX = (Math.max(p.FSS.x, p.FSSlow.x) + (darts.front2 ?? darts.front1).l.x) / 2;
+  label({ x: backX, y: pieceY }, 'BACK', 'a', '1', null, BACK, true, true);
+  label({ x: frontX, y: pieceY }, 'FRONT', 'a', '1', null, FRONT, true, true);
 
   // 2. New center back
   curve(p.NCB, hipCurve(p.NCB, p.CBH, cv.hip), back, '2');
@@ -151,13 +153,13 @@ export function buildOps(c, opts = {}) {
 
   // 3. Back side seam and back dart (first depth)
   line(p.NCB, p.BSS, back, '3');
-  curve(p.BSS, hipCurve(p.BSS, p.sideHip, cv.hip), back, '3');
+  curve(p.BSS, hipCurve(p.BSS, p.sideHip, cv.hip), back, '3', '21');
   point(p.BSS, 'BSS', 'bl', '3');
   poly(dartV(st.backDart3), backDart, '3', '17');
 
   // 4. Front side seam and front darts (first depth)
   line(st.FSS0, p.CFW, front, '4', R);
-  curve(st.FSS0, hipCurve(st.FSS0, p.sideHipF, cv.hip), front, '4', R);
+  curve(st.FSS0, hipCurve(st.FSS0, p.sideHipF, cv.hip), front, '4', R || '21');
   point(st.FSS0, 'FSS', 'br', '4', R);
   poly(dartV(st.front1_4a), frontDart, '4a', '17');
   poly(dartV(st.front2_4b), frontDart, '4b', '17');
@@ -240,7 +242,7 @@ export function buildOps(c, opts = {}) {
   if (R) {
     const fss = p.FSS, u = st.frontUSL;
     line(fss, p.CFW, front, 'R');
-    curve(fss, hipCurve(fss, p.sideHipF, cv.hip), front, 'R');
+    curve(fss, hipCurve(fss, p.sideHipF, cv.hip), front, 'R', '21');
     point(fss, 'FSS', 'br', 'R');
     line(fss, u.top, front, 'R');
     line(u.top, u.guide, guide, 'R');
@@ -252,8 +254,13 @@ export function buildOps(c, opts = {}) {
   }
 
   // 21. Darts below the waistline
-  poly([darts.back.l, darts.back.below, darts.back.r], backDart, '21');
-  for (const d of [darts.front1, darts.front2]) if (d) poly([d.l, d.below, d.r], frontDart, '21');
+  if (darts.back.lower) poly(darts.back.lower, backDart, '21');
+  for (const d of [darts.front1, darts.front2]) if (d?.lower) poly(d.lower, frontDart, '21');
+  // side seam below the waist starts at the moved point
+  line(p.BSS, p.BSSlow, back, '21');
+  curve(p.BSSlow, hipCurve(p.BSSlow, p.sideHip, cv.hip), back, '21');
+  line(p.FSS, p.FSSlow, front, '21');
+  curve(p.FSSlow, hipCurve(p.FSSlow, p.sideHipF, cv.hip), front, '21');
 
   // 22. Gap between front and back
   const gy = c.bottom / 2 - 0.6;
@@ -275,8 +282,8 @@ export function buildOps(c, opts = {}) {
   grain((p.NCB.x + darts.back.l.x) / 2);
   grain((darts.front1.r.x + p.CFW.x) / 2);
   const cutY = pieceY - 0.9;
-  label({ x: p.sideHip.x / 2, y: cutY }, 'Cut 2', 'a', 'C', null, BACK, false, true);
-  label({ x: (p.sideHipF.x + p.CFW.x) / 2, y: cutY }, 'Cut 1 on fold', 'a', 'C', null, FRONT, false, true);
+  label({ x: backX, y: cutY }, 'Cut 2', 'a', 'C', null, BACK, false, true);
+  label({ x: frontX, y: cutY }, 'Cut 1 on fold', 'a', 'C', null, FRONT, false, true);
   return ops;
 }
 
@@ -335,7 +342,7 @@ export function pieceOutlines(c) {
   const S = c.seam;
   const back = edges([
     [[{ M: p.CBH }, { L: p.sideHip }], S],
-    [reversePath([{ M: p.BSS }, { C: hipCurve(p.BSS, p.sideHip, cv.hip) }]), S],
+    [reversePath([{ M: p.BSS }, { L: p.BSSlow }, { C: hipCurve(p.BSSlow, p.sideHip, cv.hip) }]), S],
     [[{ M: p.BSS }, { L: p.backUSLTop }], S],
     [reversePath(armholePath(p.BSP, p.backShoulderGuide, p.BC, p.backArmMark, p.backUSLGuide, p.backUSLTop, cv.armTension)), S],
     [[{ M: p.BSP }, { L: p.BNH }], S],
@@ -349,7 +356,7 @@ export function pieceOutlines(c) {
     [[{ M: p.FNH }, { L: p.FSP }], S],
     [armholePath(p.FSP, p.frontShoulderGuide, p.FC, u.arm.mark, u.guide, u.top, cv.armTension), S],
     [[{ M: u.top }, { L: p.FSS }], S],
-    [[{ M: p.FSS }, { C: hipCurve(p.FSS, p.sideHipF, cv.hip) }], S],
+    [[{ M: p.FSS }, { L: p.FSSlow }, { C: hipCurve(p.FSSlow, p.sideHipF, cv.hip) }], S],
     [[{ M: p.sideHipF }, { L: p.CFH }], S],
   ]);
   return [back, front];
@@ -380,6 +387,29 @@ export function offsetOutline({ pts, sa }) {
       if (Math.hypot(cand.x - pts[i].x, cand.y - pts[i].y) <= lim) q = cand;
     }
     out.push(q);
+  }
+  return removeLoops(out);
+}
+/** Cut out small self-intersection loops (inner corners, short steps) from a closed offset outline. */
+function removeLoops(pts) {
+  const n = pts.length, W = 60;
+  const hit = (a, b, c, d) => {
+    const r = { x: b.x - a.x, y: b.y - a.y }, q = { x: d.x - c.x, y: d.y - c.y };
+    const den = r.x * q.y - r.y * q.x;
+    if (Math.abs(den) < 1e-12) return null;
+    const t = ((c.x - a.x) * q.y - (c.y - a.y) * q.x) / den, u = ((c.x - a.x) * r.y - (c.y - a.y) * r.x) / den;
+    return t > 1e-9 && t < 1 - 1e-9 && u > 1e-9 && u < 1 - 1e-9 ? { x: a.x + r.x * t, y: a.y + r.y * t } : null;
+  };
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    out.push(pts[i]);
+    const a = pts[i], b = pts[(i + 1) % n];
+    for (let k = Math.min(W, n - 3); k >= 2; k--) {
+      const j = i + k;
+      if (j + 1 > n) continue;
+      const x = hit(a, b, pts[j % n], pts[(j + 1) % n]);
+      if (x) { out.push(x); i = j; break; }
+    }
   }
   out.push(out[0]);
   return out;

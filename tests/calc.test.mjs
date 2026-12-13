@@ -425,18 +425,19 @@ test('patterns 1 and 2, 3" gap, darts below the waist', () => {
     near(c.pts.sideHipF.x - c.pts.sideHip.x, 3, 'gap at side hip');
     near(c.pts.sideHipF.y, c.pts.sideHip.y, 'side hips level');
     assert.ok(c.pts.FSS.x - c.pts.BSS.x > 3, 'side seams more than 3" apart at waist');
-    near(c.darts.back.below.y, -5, 'back dart 5" below waist');
-    near(c.darts.back.below.x, c.darts.back.x, 'back dart straight down');
-    for (const d of [c.darts.front1, c.darts.front2].filter(Boolean)) {
-      near(d.below.y, -3.5, 'front dart 3 4/8 below waist');
-      near(d.below.x, d.x, 'front dart straight down');
-    }
+    // Size 8: hip 37 4/8 − waist 28 = 9 4/8 -> row 9"-10": back tip 7 (leg 4 1/2, intake 1), front leg 6 1/2 (intake 1 1/2)
+    const bl = c.darts.back.lower;
+    near(bl[2].y, -7, 'back tip 7'); near(bl[1].y, -4.5, 'back leg 4 1/2'); near(bl[4].x - bl[0].x, 1, 'back intake 1');
+    near(bl[2].x, c.darts.back.x, 'back point on centre line');
+    const fl = c.darts.front1.lower;
+    near(fl[1].y, -6.5, 'front leg 6 1/2'); near(fl[2].x - fl[0].x, 1.5, 'front intake 1 1/2');
+    assert.equal(c.darts.front2 ? c.darts.front2.lower : null, null, 'chart row has one front dart');
     assert.ok(['21', '22'].every((n) => c.steps.some((s) => s.n === n)));
   }
   // short waist-hip level: tips stay 1" above hip
   const s = compute({ ...DEFAULTS, waistHipLevel: 4 }, { pattern: 2 });
-  near(s.darts.back.below.y, -3, 'clamped back');
-  near(s.darts.front1.below.y, -3, 'clamped front');
+  near(s.darts.back.lower[2].y, -3, 'clamped back');
+  near(s.darts.front1.lower[1].y, -3, 'clamped front');
   assert.equal(compute({ ...DEFAULTS }, { removeSecondDart: true }).pattern, 2, 'legacy flag');
 });
 
@@ -464,4 +465,19 @@ test('cutting layout: seam allowance outside every edge except the front fold', 
     assert.ok(Math.max(...offF.map((q) => q.x)) <= c.pts.CFW.x + 1e-6, 'nothing beyond the fold');
   }
   assert.equal(compute({ ...DEFAULTS }, { seam: 0.7 }).seam, 0, 'unknown allowance -> none');
+});
+
+test('waist dart intake chart rows', async () => {
+  const { dartChartRow } = await import('../js/calc.js');
+  assert.equal(dartChartRow(0.4).front.length, 0);
+  assert.equal(dartChartRow(1.6).label, '1" - 2"');
+  assert.equal(dartChartRow(2.5).label, '3" - 4"', 'rounds to nearest inch');
+  assert.equal(dartChartRow(10).back.tip, 7);
+  const r = dartChartRow(11.5); assert.ok(r.two); assert.deepEqual(r.front.map((d) => d.intake), [1.25, 0.5]);
+  assert.ok(dartChartRow(14).warn);
+  // Pattern 1 with an 11-12 difference: both front darts continue below the waist
+  const c = compute({ ...DEFAULTS, hip: 40, waist: 28.5 }, { pattern: 1 });
+  near(c.darts.front2.lower[1].y, -2.5, '2nd dart leg 2 1/2');
+  // side seams below the waist keep the lower waist equal to the upper one
+  near(c.pts.BSS.x - c.pts.BSSlow.x, 1.25 - 0.75, 'back moves in by opening − intake');
 });
