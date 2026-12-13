@@ -172,12 +172,13 @@ if (PIPER && PIPER_VOICE) {
     voice.push({ file, dur });
   }
 }
-// One narrated take at a css viewport; the video is recorded at VW*scale x VH*scale, edge to edge.
+// One narrated take at a css viewport, recorded edge to edge and upscaled to the output size.
 async function record(name, VW, VH, scale) {
   const timeline = [];
   const tRec = Date.now();
   const land = VW > VH;
-  const { ctx, p } = await appPage(VW, VH, scale, false, { dir: tmp, size: { width: VW * scale, height: VH * scale } });
+  // Playwright records CSS pixels (deviceScaleFactor is ignored): record at the viewport size, ffmpeg upscales.
+  const { ctx, p } = await appPage(VW, VH, scale, false, { dir: tmp, size: { width: VW, height: VH } });
   // Caption bar and full-screen cards, built with the DOM (the app's CSP allows no inline style text).
   const hideCard = () => p.evaluate(() => document.getElementById('ad-card')?.remove());
   const showCard = async (title, sub) => {
@@ -268,8 +269,8 @@ async function record(name, VW, VH, scale) {
 }
 const takes = {
   preview: await record('preview', 443, 960, 2), // App Store preview 886x1920
-  portrait: await record('portrait', 360, 640, 3), // 1080x1920, full frame
-  landscape: await record('landscape', 640, 360, 3), // 1920x1080, full frame
+  portrait: await record('portrait', 540, 960, 2), // 1080x1920, full frame
+  landscape: await record('landscape', 960, 540, 2), // 1920x1080, full frame
 };
 await browser.close();
 srv.close();
