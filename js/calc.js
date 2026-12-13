@@ -184,7 +184,7 @@ export function dartChartRow(diff) {
 /** Dart leg below the waist: intake centred on x, point `len` down; legs straight or curved inward. Path ops, y-up. */
 function lowerDart(x, intake, len, inward) {
   const h = intake / 2, l = P(x - h, 0), r = P(x + h, 0), tip = P(x, -len);
-  // inward: the legs bow toward the centre line (by 1/4 of the half intake at mid-length), for the abdomen
+  // inward: the legs bow toward the centre line (control points pulled in by 35% of the half intake), for the abdomen
   const k = inward ? 0.35 : 0;
   const ctl = (side, t) => P(x + side * h * (1 - t) * (1 - k), -len * t);
   const d = inward
@@ -198,7 +198,7 @@ function lowerDart(x, intake, len, inward) {
 export const GAP = 3;
 /** Seam allowance choices, inches (0 = net pattern). 5/8 is the commercial standard. */
 export const SEAMS = [0, 0.375, 0.5, 0.625];
-const FRONT_PTS = ['CFW', 'CFH', 'sideHipF', 'FSSlow', 'FSSlow0', 'FSS', 'FSSorig', 'FWL', 'FNW', 'FNH', 'frontNeckMark', 'FSP',
+const FRONT_PTS = ['CFW', 'CFH', 'sideHipF', 'FSSlow', 'FSS', 'FSSorig', 'FWL', 'FNW', 'FNH', 'frontNeckMark', 'FSP',
   'frontShoulderGuide', 'dart1Top', 'BustPt', 'CFChest', 'CFBust', 'frontBustMark', 'FC',
   'dart1Apex', 'dart2Apex', 'dart1Base', 'frontUSLTop', 'frontUSLGuide', 'fslLeft', 'fslRight'];
 
@@ -526,7 +526,6 @@ export function compute(m, opt = {}) {
   const frontAbove = 2 * dart1Open + (removeSecondDart ? 0 : 2 * (3 / 8));
   const frontBelowIntake = (fr1 ? fr1.intake : 0) + (fr2 ? fr2.intake : 0);
   const backShift = backAbove - backBelowIntake, frontShift = frontAbove - frontBelowIntake;
-  const frontAbove0 = 4 * (3 / 8), frontShift0 = frontAbove0 - ((dRow.front[0]?.intake || 0) + (dRow.two ? dRow.front[1].intake : 0));
   const fx = (v) => (v ? f(v) : '0');
   const bkLine = (n, d) => line(`${n}back dart intake / tip above / leg below`, `${fx(d.intake)} / ${fx(d.tip)} / ${fx(d.leg)}`, cap(d.leg), 'length below the waist (leg)');
   step('21', 'Darts Below the Waistline',
@@ -538,15 +537,16 @@ export function compute(m, opt = {}) {
       line(twoBelow ? '1st front dart intake / leg' : 'Front dart intake / leg', fr1 ? `${fx(fr1.intake)} / ${fx(fr1.leg)}` : 'none', fr1 ? cap(fr1.leg) : 0,
         fr1 ? (dRow.inward ? 'leg curved inward' : 'leg straight') : undefined),
       ...(fr2 ? [line('2nd front dart intake / leg', `${fx(fr2.intake)} / ${fx(fr2.leg)}`, cap(fr2.leg))] : []),
-      line('Back side seam below waist moves in', `${f(backAbove)} − ${fx(backBelowIntake)}`, backShift),
-      line('Front side seam below waist moves in', `${f(frontAbove)} − ${fx(frontBelowIntake)}`, frontShift),
+      line('Back side seam below waist moves in (− = out)', `${f(backAbove)} − ${fx(backBelowIntake)}`, backShift),
+      line('Front side seam below waist moves in (− = out)', `${f(frontAbove)} − ${fx(frontBelowIntake)}`, frontShift),
       ...(dRow.two !== !removeSecondDart ? [line('Chart suggests', dRow.two ? 'Pattern 1 (2 darts)' : 'Pattern 2 (1 dart)', null,
         `the chart has ${dRow.two ? 'two' : 'one'} front dart${dRow.two ? 's' : ''} for this difference`)] : []),
       ...(dRow.warn ? [line('Note', dRow.warn, null)] : []),
     ]);
   const backBelow = bk1 ? cap(bk1.leg) : 0, frontBelow = fr1 ? cap(fr1.leg) : 0;
   // 2nd back dart: toward CB, 1 1/4" from the 1st
-  const back2X = bk2 ? backDartX - bk1.intake / 2 - DART_SPACE - bk2.intake / 2 : null;
+  // never past CB: keep the 2nd dart's leg inside the back piece
+  const back2X = bk2 ? Math.max(bk2.intake / 2, backDartX - bk1.intake / 2 - DART_SPACE - bk2.intake / 2) : null;
 
   // ---- 22. Gap between front and back ----
   // A waist or bust much larger than the hip can still bring the side seams together: say so.
@@ -606,7 +606,6 @@ export function compute(m, opt = {}) {
   pts.sideHipF = sideHip;
   pts.BSSlow = P(BSS.x - backShift, 0);
   pts.FSSlow = P(FSSfinal.x + frontShift, 0);
-  pts.FSSlow0 = P(FSS.x + frontShift0, 0);
   const sh = (q) => (q ? P(q.x + GAP, q.y) : q);
   for (const k of FRONT_PTS) pts[k] = sh(pts[k]);
   for (const d of [darts.front1, darts.front2]) {

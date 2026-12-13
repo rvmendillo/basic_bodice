@@ -490,3 +490,24 @@ test('waist dart intake chart rows', async () => {
   // side seams below the waist keep the lower waist equal to the upper one
   near(c.pts.BSS.x - c.pts.BSSlow.x, 1.25 - (0.75 + 0.5), 'back moves in by opening − intakes');
 });
+
+test('side seam shift below waist, chart suggestion, cutting labels, lengths', () => {
+  for (const removeSecondDart of [true, false]) {
+    const c = compute(DEFAULTS, { removeSecondDart, seam: 0.5 });
+    const { backShift, frontShift } = c.summary;
+    assert.ok(Math.abs(backShift) > 1e-6);
+    assert.equal(frontShift, removeSecondDart ? -0.5 : 0);
+    assert.ok(Math.abs(c.pts.BSS.x - c.pts.BSSlow.x - backShift) < 1e-9);
+    assert.ok(Math.abs(c.pts.FSSlow.x - c.pts.FSS.x - frontShift) < 1e-9);
+    const s21 = c.steps.find(s => s.n === '21').lines.map(l => l.label);
+    // size 8 difference is a one-dart row: Pattern 1 gets the suggestion, Pattern 2 does not
+    assert.equal(s21.includes('Chart suggests'), !removeSecondDart);
+    const ops = buildOps(c, { lengths: true });
+    const texts = ops.filter(o => o.t === 'text' && o.s === 'C').map(o => o.text);
+    assert.ok(texts.includes('Cut 2') && texts.includes('Cut 1 on fold'));
+    const lens = ops.filter(o => o.len);
+    assert.ok(lens.length > 10);
+  }
+  const n = compute(DEFAULTS, { seam: 0 });
+  assert.equal(buildOps(n, {}).filter(o => o.len).length, 0);
+});

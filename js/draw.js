@@ -300,8 +300,12 @@ export function buildOps(c, opts = {}) {
       if (len < 0.4) continue;
       let acc = 0, mid = pts[0];
       if (dart) {
-        let far = pts[0], best = -1;
-        for (const q of pts) { const dd = Math.min(Math.hypot(q.x - pts[0].x, q.y - pts[0].y), Math.hypot(q.x - pts[pts.length - 1].x, q.y - pts[pts.length - 1].y)); if (dd > best) { best = dd; far = q; } }
+        let far = pts[0], best = -1, fi = 0;
+        pts.forEach((q, i) => { const dd = Math.min(Math.hypot(q.x - pts[0].x, q.y - pts[0].y), Math.hypot(q.x - pts[pts.length - 1].x, q.y - pts[pts.length - 1].y)); if (dd > best) { best = dd; far = q; fi = i; } });
+        // legs may differ: show the longer one, measured along the path
+        let a = 0;
+        for (let i = 1; i <= fi; i++) a += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+        len = Math.max(a, len * 2 - a);
         const [anchor, dx, dy] = POS.r;
         ops.push({ t: 'text', x: far.x, y: far.y, pos: 'r', dx, dy, text: `${fmt(len, c.den)}"`, anchor, color: LENGTH, bold: false, fixed: false, s: op.s, len: true });
         continue;

@@ -1,5 +1,5 @@
 // Saved data (schema v2): measurement profiles and preferences. Pure functions, no DOM.
-import { DEFAULTS, FIELDS, cleanCurves, CURVE_DEFAULTS, CURVE_FIELDS } from './calc.js';
+import { DEFAULTS, FIELDS, cleanCurves, CURVE_DEFAULTS, CURVE_FIELDS, SEAMS } from './calc.js';
 
 export const DATA_KEY = 'bodice.v2';
 export const LEGACY_KEY = 'bodice.v1';
@@ -76,7 +76,7 @@ export function sanitize(raw) {
   const prefs = {
     paper: r.paper === 'a4' ? 'a4' : 'letter',
     labels: bool(r.labels, true), grid: bool(r.grid, true), guides: bool(r.guides, true), installHint: bool(r.installHint, true),
-    seam: [0.375, 0.5, 0.625].includes(r.seam) ? r.seam : 0,
+    seam: SEAMS.includes(r.seam) ? r.seam : 0,
     lengths: bool(r.lengths, false),
   };
   return { v: 2, current, profiles, prefs };
