@@ -122,7 +122,18 @@ function title() {
 }
 function stamp() { return new Date().toISOString().slice(0, 10); }
 
+// Inside a Claude artifact the frame blocks normal downloads: use its downloads capability.
+let claudeDl = null;
+if (window.claude && typeof window.claude.use === 'function') {
+  window.claude.use('downloads').then((d) => { claudeDl = d; }).catch(() => {});
+}
+
 async function deliver(blob, filename) {
+  if (claudeDl) {
+    try { await claudeDl.save({ filename, data: blob }); status(`Saved ${filename}`); }
+    catch (e) { status(e && e.code === 'declined' ? 'Save cancelled' : `Could not save: ${e && (e.message || e.code)}`); }
+    return;
+  }
   const file = new File([blob], filename, { type: blob.type });
   if (navigator.canShare && navigator.canShare({ files: [file] }) && /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document) {
     try { await navigator.share({ files: [file], title: filename }); status(`Shared ${filename}`); return; }
@@ -248,7 +259,13 @@ function init() {
   $('#zoom-in').onclick = () => { state.zoom = Math.min(4, state.zoom * 1.25); renderPattern(state.result); };
   $('#zoom-out').onclick = () => { state.zoom = Math.max(0.25, state.zoom / 1.25); renderPattern(state.result); };
   $('#btn-reset').onclick = () => {
-    if (!confirm('Reset all measurements to the Size 8 defaults?')) return;
+    const b = $('#btn-reset');
+    if (!b.dataset.armed) {
+      b.dataset.armed = '1'; b.textContent = 'Tap again to reset all measurements';
+      setTimeout(() => { delete b.dataset.armed; b.textContent = 'Reset to Size 8'; }, 3000);
+      return;
+    }
+    delete b.dataset.armed; b.textContent = 'Reset to Size 8';
     state.m = { ...DEFAULTS }; buildFields(); update();
   };
   bindExports();
