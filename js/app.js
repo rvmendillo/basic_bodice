@@ -105,25 +105,28 @@ function buildFields() {
 function buildCurves() {
   const g = $('#curves');
   g.innerHTML = '';
+  $('#curve-msg').textContent = ''; // rebuilt from new values (reset, other profile): an old message no longer applies
   for (const [k, label, lo, hi, unitTxt] of CURVE_FIELDS) {
     const cell = document.createElement('label');
     cell.className = 'cell';
-    const step = unitTxt ? 0.125 : 0.01;
-    cell.innerHTML = `<span class="cell-label">${label}${unitTxt ? ' (in)' : ''}</span><input type="number" inputmode="decimal" min="${lo}" max="${hi}" step="${step}" id="c-${k}">`;
+    // Text, not type="number": a number field drops a decimal comma ("0,3" becomes 3) and is not styled like the other cells.
+    cell.innerHTML = `<span class="cell-label">${label}${unitTxt ? ' (in)' : ''}</span><input type="text" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="c-${k}">`;
     g.appendChild(cell);
     const inp = cell.querySelector('input');
-    const show = () => { inp.value = String(Math.round(state.curves[k] * 1000) / 1000); };
+    const shown = () => String(Math.round(state.curves[k] * 1000) / 1000);
+    const show = () => { inp.value = shown(); };
     show();
     inp.addEventListener('input', () => {
-      const v = Number(inp.value);
-      const ok = inp.value.trim() !== '' && Number.isFinite(v) && v >= lo && v <= hi;
+      const s = inp.value.trim().replace(',', '.'); // decimal comma (keyboards in comma-decimal locales)
+      const v = Number(s);
+      const ok = s !== '' && Number.isFinite(v) && v >= lo && v <= hi;
       inp.classList.toggle('invalid', !ok);
       inp.setAttribute('aria-invalid', String(!ok));
       $('#curve-msg').textContent = ok ? '' : `${label}: enter ${lo} to ${hi}.`;
       if (ok) { state.curves = { ...state.curves, [k]: v }; update(); }
     });
     inp.addEventListener('blur', () => {
-      if (inp.classList.contains('invalid')) $('#curve-msg').textContent = `${label}: not changed, kept ${state.curves[k]}. Enter ${lo} to ${hi}.`;
+      if (inp.classList.contains('invalid')) $('#curve-msg').textContent = `${label}: not changed, kept ${shown()}. Enter ${lo} to ${hi}.`;
       show(); inp.classList.remove('invalid'); inp.removeAttribute('aria-invalid');
     });
   }

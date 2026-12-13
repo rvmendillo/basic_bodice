@@ -236,9 +236,15 @@ test('armhole runs through the 3/8 markings and the chest point, square to shoul
 test('curve settings: standard defaults, clean out-of-range values, change the drawing', () => {
   assert.deepEqual(cleanCurves(null), { ...CURVE_DEFAULTS });
   assert.deepEqual(cleanCurves({ armBack: 99, neck: 'x', hip: 0.6 }), { ...CURVE_DEFAULTS, hip: 0.6 });
-  const a = compute({ ...DEFAULTS }), b = compute({ ...DEFAULTS }, { curves: { armBack: 2 } });
-  assert.ok(Math.hypot(b.pts.backArmMark.x - b.pts.backArmCorner.x, b.pts.backArmMark.y - b.pts.backArmCorner.y) > 1.9);
+  const a = compute({ ...DEFAULTS }), b = compute({ ...DEFAULTS }, { curves: { armBack: 1.375 } });
+  near(Math.hypot(b.pts.backArmMark.x - b.pts.backArmCorner.x, b.pts.backArmMark.y - b.pts.backArmCorner.y), 1.375, 'set 45° distance');
   assert.notDeepEqual(a.pts.backArmMark, b.pts.backArmMark);
+  // a mark near or past the straight chest-USL line would give an S-shaped or bulging armhole: limited and flagged
+  const deep = compute({ ...DEFAULTS }, { curves: { armBack: 2 } });
+  assert.equal(deep.steps.find((x) => x.n === '20').lines[0].extra, 'limited by the armhole size');
+  const { BC, backUSLGuide: G, backArmCorner: K, backArmMark: M } = deep.pts;
+  const side = (q) => (G.x - BC.x) * (q.y - BC.y) - (G.y - BC.y) * (q.x - BC.x);
+  assert.ok(side(M) * side(K) > 0, 'mark stays on the corner side of the chest-USL line');
   assert.equal(compute({ ...DEFAULTS }, { curves: { armFront: 0.5 } }).summary.curves.armFront, 0.5);
   const big = compute({ ...DEFAULTS }, { curves: { armBack: 3 } });
   assert.ok(big.steps.find((x) => x.n === '20').lines[0].extra === 'limited by the armhole size' || Math.hypot(big.pts.backArmMark.x - big.pts.backArmCorner.x, big.pts.backArmMark.y - big.pts.backArmCorner.y) > 2.99);
@@ -349,6 +355,7 @@ test('label widths use the Helvetica metrics the PDF prints with', () => {
   assert.equal(textWidth('ii', 10), 4.44);
   // non-ASCII is measured as the PDF prints it
   assert.equal(toAscii('½ “x” — é'), '1/2 "x" - ?');
+  assert.equal(toAscii('a 45° line'), 'a 45 deg line', 'step 20 text prints without "?"');
   assert.equal(helveticaEm('½'), helveticaEm('1/2'));
 });
 

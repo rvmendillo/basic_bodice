@@ -140,8 +140,10 @@ export function buildOps(c, opts = {}) {
   point(p.CBH, 'CB-Hip', 'l', '1'); point(p.CFH, 'CF-Hip', 'r', '1');
   point(p.sideHip, 'Side Hip', 'b', '1');
   point(p.sideHipF, 'Side Hip', 'b', '1');
-  label({ x: p.sideHip.x / 2, y: c.bottom / 2 }, 'BACK', 'a', '1', null, BACK, true, true);
-  label({ x: (p.sideHipF.x + p.CFW.x) / 2, y: c.bottom / 2 }, 'FRONT', 'a', '1', null, FRONT, true, true);
+  // Between the tips of the darts below the waist (step 21) and the hip line, so no dart line crosses them.
+  const pieceY = (c.bottom - c.summary.backBelow) / 2;
+  label({ x: p.sideHip.x / 2, y: pieceY }, 'BACK', 'a', '1', null, BACK, true, true);
+  label({ x: (p.sideHipF.x + p.CFW.x) / 2, y: pieceY }, 'FRONT', 'a', '1', null, FRONT, true, true);
 
   // 2. New center back
   curve(p.NCB, hipCurve(p.NCB, p.CBH, cv.hip), back, '2');
@@ -396,8 +398,8 @@ const HELV_BOLD = [
   611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584];
 
 // What the PDF writer prints for characters outside ASCII (anything else prints as '?').
-const ASCII_MAP = { '½': '1/2', '¼': '1/4', '¾': '3/4', '×': 'x', '−': '-', '—': '-', '–': '-', '→': '->', '“': '"', '”': '"', '″': '"', '’': "'", '‘': "'", '•': '-' };
-export const toAscii = (s) => String(s).replace(/[½¼¾×−—–→“”″’‘•]/g, (ch) => ASCII_MAP[ch]).replace(/[^\x20-\x7e]/g, '?');
+const ASCII_MAP = { '½': '1/2', '¼': '1/4', '¾': '3/4', '×': 'x', '−': '-', '—': '-', '–': '-', '→': '->', '“': '"', '”': '"', '″': '"', '’': "'", '‘': "'", '•': '-', '°': ' deg' };
+export const toAscii = (s) => String(s).replace(/[½¼¾×−—–→“”″’‘•°]/g, (ch) => ASCII_MAP[ch]).replace(/[^\x20-\x7e]/g, '?');
 
 /** Width of `text` in em, as Helvetica (Bold) prints it. */
 export function helveticaEm(text, bold = false) {

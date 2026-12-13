@@ -136,11 +136,17 @@ export function cleanCurves(v) {
   return out;
 }
 
-/** Point on the 45° line from the underarm corner, `d` inches out, kept inside the corner box. */
+/**
+ * Point on the 45° line from the underarm corner, `d` inches out, kept inside the corner box and at most
+ * 3/4 of the way to the straight line from the chest point to the USL marking: further out the lower
+ * armhole turns S-shaped, and past that line it bulges outward.
+ */
 function armholeMark(chest, uslGuide, d) {
   const corner = P(chest.x, uslGuide.y);
   const dx = uslGuide.x - corner.x, dy = chest.y - corner.y;
-  const max = 0.7 * Math.SQRT2 * Math.min(Math.abs(dx), Math.abs(dy));
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  const chord = ax + ay > 0 ? (ax * ay) / (ax + ay) : 0; // where the 45° line meets the chest-USL line (per axis)
+  const max = Math.SQRT2 * Math.min(0.7 * Math.min(ax, ay), 0.75 * chord);
   const t = Math.min(d, max) / Math.SQRT2;
   return { corner, mark: P(corner.x + Math.sign(dx) * t, corner.y + Math.sign(dy) * t), used: Math.min(d, max) };
 }
@@ -446,8 +452,8 @@ export function compute(m, opt = {}) {
     [
       line('Back armhole 45° mark from corner', `set ${f(curves.armBack)} (standard 1 2/8)`, backArm.used,
         backArm.used < curves.armBack ? 'limited by the armhole size' : undefined),
-      line('Front armhole 45° mark from corner', `set ${f(curves.armFront)} (standard 1)`, frontArm.used,
-        frontArm.used < curves.armFront ? 'limited by the armhole size' : undefined),
+      line('Front armhole 45° mark from corner', `set ${f(curves.armFront)} (standard 1)`, frontArm0.used,
+        frontArm0.used < curves.armFront ? 'limited by the armhole size' : undefined),
     ]);
 
   if (removeSecondDart) {
@@ -456,6 +462,8 @@ export function compute(m, opt = {}) {
       [
         line('1. New FSS from CF-Waist', `${f(fssDist)} − 4/8`, fssDist - 0.5, 'Re-draft front USL and side hip from the new FSS'),
         line('1. Re-drafted front USL', `${f(usl)} from new FSS through Front Bust marking`, usl),
+        line('1. Re-drafted front armhole 45° mark from corner', `set ${f(curves.armFront)} (standard 1)`, frontArm.used,
+          frontArm.used < curves.armFront ? 'limited by the armhole size' : undefined),
         line('2. 1st dart opening (each side)', '3/8 + 1/8', dart1Open),
         line('3. 1st dart tip above waist', `(Bust − 1) + 1`, dart1Apex.y),
       ]);
@@ -474,9 +482,13 @@ export function compute(m, opt = {}) {
     ]);
 
   // ---- 22. Gap between front and back ----
+  // A waist or bust much larger than the hip can still bring the side seams together: say so.
+  const sepWaist = FSSfinal.x + GAP - BSS.x, sepUSL = frontUSL.top.x + GAP - backUSL.top.x;
+  const sep = Math.min(sepWaist, sepUSL);
   step('22', 'Separate Front and Back',
-    `The whole front piece is drawn ${f(GAP)} to the right of the back (from step 1 on), so front and back do not overlap at the side seam (needed for a large bust and belly). Guide lines that cross the gap are ${f(GAP)} longer than the drafted block width.`,
-    [line('Gap between front and back', `${f(GAP)}`, GAP)]);
+    `The whole front piece is drawn ${f(GAP)} to the right of the back (from step 1 on), to keep front and back apart at the side seam (needed for a large bust and belly). Guide lines that cross the gap are ${f(GAP)} longer than the drafted block width.`,
+    [line('Gap between front and back', `${f(GAP)}`, GAP,
+      sep <= -1 / 16 ? `front and back still overlap by ${f(-sep)} at the ${sepWaist <= sepUSL ? 'waist' : 'underarm'}: trace them separately` : undefined)]);
 
   // ---- assemble pattern geometry ----
   const pts = {
