@@ -122,7 +122,7 @@ export function decodeShare(search) {
   if (bad.length) return { ok: false, error: `This share link is incomplete or damaged (${bad.join(', ')}).` };
   return {
     ok: true,
-    profile: { name: cleanName(q.get('name'), 'Shared measurements'), m, den: q.get('den') === '16' ? 16 : 8, removeSecondDart: q.get('dart') === '1',
+    profile: { name: cleanName(q.get('name'), 'Shared measurements'), m, den: q.get('den') === '16' ? 16 : 8, removeSecondDart: q.get('dart') !== '0',
       curves: cleanCurves(Object.fromEntries(CURVE_FIELDS.map(([k]) => [k, Number(q.get(`c_${k}`) ?? NaN)]))) },
   };
 }

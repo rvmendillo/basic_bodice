@@ -122,7 +122,10 @@ function buildCurves() {
       $('#curve-msg').textContent = ok ? '' : `${label}: enter ${lo} to ${hi}.`;
       if (ok) { state.curves = { ...state.curves, [k]: v }; update(); }
     });
-    inp.addEventListener('blur', () => { show(); inp.classList.remove('invalid'); inp.removeAttribute('aria-invalid'); $('#curve-msg').textContent = ''; });
+    inp.addEventListener('blur', () => {
+      if (inp.classList.contains('invalid')) $('#curve-msg').textContent = `${label}: not changed, kept ${state.curves[k]}. Enter ${lo} to ${hi}.`;
+      show(); inp.classList.remove('invalid'); inp.removeAttribute('aria-invalid');
+    });
   }
 }
 

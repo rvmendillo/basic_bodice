@@ -240,6 +240,8 @@ test('curve settings: standard defaults, clean out-of-range values, change the d
   assert.ok(Math.hypot(b.pts.backArmMark.x - b.pts.backArmCorner.x, b.pts.backArmMark.y - b.pts.backArmCorner.y) > 1.9);
   assert.notDeepEqual(a.pts.backArmMark, b.pts.backArmMark);
   assert.equal(compute({ ...DEFAULTS }, { curves: { armFront: 0.5 } }).summary.curves.armFront, 0.5);
+  const big = compute({ ...DEFAULTS }, { curves: { armBack: 3 } });
+  assert.ok(big.steps.find((x) => x.n === '20').lines[0].extra === 'limited by the armhole size' || Math.hypot(big.pts.backArmMark.x - big.pts.backArmCorner.x, big.pts.backArmMark.y - big.pts.backArmCorner.y) > 2.99);
 });
 
 test('step-by-step view: each step adds its own highlighted work; later steps replace earlier marks', () => {
@@ -415,7 +417,7 @@ test('patterns 1 and 2, 3" gap, darts below the waist', () => {
     assert.equal(!!c.darts.front2, pattern === 1, 'pattern 1 = 2 front darts, pattern 2 = 1');
     near(c.pts.sideHipF.x - c.pts.sideHip.x, 3, 'gap at side hip');
     near(c.pts.sideHipF.y, c.pts.sideHip.y, 'side hips level');
-    assert.ok(c.pts.FSS.x - c.pts.BSS.x > 3 - 1e-9 || c.pts.FSS.x > c.pts.BSS.x, 'side seams apart at waist');
+    assert.ok(c.pts.FSS.x - c.pts.BSS.x > 3, 'side seams more than 3" apart at waist');
     near(c.darts.back.below.y, -5, 'back dart 5" below waist');
     near(c.darts.back.below.x, c.darts.back.x, 'back dart straight down');
     for (const d of [c.darts.front1, c.darts.front2].filter(Boolean)) {

@@ -164,7 +164,7 @@ a.cell-button { text-decoration: none; justify-content: space-between; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .noscript { padding: 40px 20px; text-align: center; }
 
-.sheet { border: 0; padding: 0 16px calc(16px + env(safe-area-inset-bottom)); background: var(--bg); color: var(--label);
+.sheet { border: 0; padding: 0 calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); background: var(--bg); color: var(--label);
   width: 100%; max-width: 560px; max-height: 88vh; margin: auto auto 0; border-radius: 14px 14px 0 0; overflow-y: auto; }
 @media (min-width: 700px) { .sheet { margin: auto; border-radius: 14px; } }
 .sheet::backdrop { background: rgba(0,0,0,.35); }

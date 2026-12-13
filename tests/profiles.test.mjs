@@ -128,3 +128,11 @@ test('brand mark and version on PDF pages', () => {
   assert.ok(fit.includes(`Basic Bodice Block ${VERSION}`));
   void FIELDS;
 });
+
+test('share link without a pattern opens Pattern 2; curves round-trip', async () => {
+  const { decodeShare, encodeShare, makeProfile } = await import('../js/profiles.js');
+  const q = new URLSearchParams(encodeShare(makeProfile('A', undefined, { curves: { armBack: 2 } })));
+  assert.equal(decodeShare(q.toString()).profile.curves.armBack, 2);
+  q.delete('dart');
+  assert.equal(decodeShare(q.toString()).profile.removeSecondDart, true);
+});

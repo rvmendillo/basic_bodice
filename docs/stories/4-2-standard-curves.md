@@ -1,6 +1,6 @@
 # Story 4.2: Standard curve formulas with editable settings
 
-Status: review
+Status: done
 
 ## Story
 As a sewist, I want the armhole, neckline and hip curves drawn by a standard drafting rule,
@@ -15,3 +15,7 @@ with settings I can change, so the curves match what pattern books and pattern s
 
 ## Verification
 Unit: armhole 45° tests, curve settings test. E2E: setting changes mark, out-of-range refused, reset.
+
+## Review (bmad-code-review, quick)
+- Fixed: clamped 45° distance now flagged in step 20; share link without `dart` opens Pattern 2; sheets respect side safe areas; refused curve value message stays after blur; weak gap assertion tightened; step 22 text explains the gap is drawn from step 1.
+- Deferred: landscape splash not precached by the service worker (fetched online once); existing v1.1 profiles keep their saved Pattern 1 (user choice preserved); tab bar height in landscape not covered by e2e.

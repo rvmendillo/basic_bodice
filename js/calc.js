@@ -444,8 +444,10 @@ export function compute(m, opt = {}) {
   step('20', 'Armhole',
     'Connect 3/8 marking at shoulder, chest (FC and BC), and 3/8 marking at USL by curve. Standard curve check: from the underarm corner (chest vertical meets USL marking level) draw a 45° line and pass the curve through the mark on it.',
     [
-      line('Back armhole 45° mark from corner', 'standard 1 2/8', backArm.used),
-      line('Front armhole 45° mark from corner', 'standard 1', frontArm.used),
+      line('Back armhole 45° mark from corner', `set ${f(curves.armBack)} (standard 1 2/8)`, backArm.used,
+        backArm.used < curves.armBack ? 'limited by the armhole size' : undefined),
+      line('Front armhole 45° mark from corner', `set ${f(curves.armFront)} (standard 1)`, frontArm.used,
+        frontArm.used < curves.armFront ? 'limited by the armhole size' : undefined),
     ]);
 
   if (removeSecondDart) {
@@ -473,7 +475,7 @@ export function compute(m, opt = {}) {
 
   // ---- 22. Gap between front and back ----
   step('22', 'Separate Front and Back',
-    `Move the whole front piece ${f(GAP)} to the right of the back, so front and back do not overlap at the side seam (needed for a large bust and belly).`,
+    `The whole front piece is drawn ${f(GAP)} to the right of the back (from step 1 on), so front and back do not overlap at the side seam (needed for a large bust and belly). Guide lines that cross the gap are ${f(GAP)} longer than the drafted block width.`,
     [line('Gap between front and back', `${f(GAP)}`, GAP)]);
 
   // ---- assemble pattern geometry ----
