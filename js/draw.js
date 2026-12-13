@@ -133,6 +133,12 @@ export function buildOps(c, opts = {}) {
     dot(mark, s, u);
   };
 
+  if (c.garment === 'skirt') {
+    skirtOps(c, { path, line, poly, curve, dot, label, point, guide, back, front, backDart, frontDart, dartV });
+    if (opts.lengths) addLengths(ops, c);
+    return ops;
+  }
+
   // 1. Waist-Hip square and hip marks
   poly([p.CBH, p.CFH, p.CFW, p.CBW, p.CBH], guide, '1');
   line(p.CBH, p.sideHip, back, '1');
@@ -287,39 +293,182 @@ export function buildOps(c, opts = {}) {
   label({ x: backX, y: cutY }, 'Cut 2', 'a', 'C', null, BACK, false, true);
   label({ x: frontX, y: cutY }, 'Cut 1 on fold', 'a', 'C', null, FRONT, false, true);
 
-  // Line lengths: every pattern line (outline and darts, not guides), labelled at its middle.
-  if (opts.lengths) {
-    for (const op of ops.slice()) {
-      if (op.t !== 'path' || op.dash || op.width < 1) continue;
-      const pts = flatten(op.d);
-      let len = 0;
-      for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-      // darts (thin lines) are two legs of equal length: show one leg, at the dart point
-      const dart = !!op.dart;
-      if (dart) len /= 2;
-      if (len < 0.4) continue;
-      let acc = 0, mid = pts[0];
-      if (dart) {
-        let far = pts[0], best = -1, fi = 0;
-        pts.forEach((q, i) => { const dd = Math.min(Math.hypot(q.x - pts[0].x, q.y - pts[0].y), Math.hypot(q.x - pts[pts.length - 1].x, q.y - pts[pts.length - 1].y)); if (dd > best) { best = dd; far = q; fi = i; } });
-        // legs may differ: show the longer one, measured along the path
-        let a = 0;
-        for (let i = 1; i <= fi; i++) a += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-        len = Math.max(a, len * 2 - a);
-        const [anchor, dx, dy] = POS.r;
-        ops.push({ t: 'text', x: far.x, y: far.y, pos: 'r', dx, dy, text: `${fmt(len, c.den)}"`, anchor, color: LENGTH, bold: false, fixed: false, s: op.s, len: true });
-        continue;
-      }
-      for (let i = 1; i < pts.length; i++) {
-        const l = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-        if (acc + l >= len / 2) { const t = (len / 2 - acc) / (l || 1); mid = { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t }; break; }
-        acc += l;
-      }
-      const [anchor, dx, dy] = POS.r;
-      ops.push({ t: 'text', x: mid.x, y: mid.y, pos: 'r', dx, dy, text: `${fmt(len, c.den)}"`, anchor, color: LENGTH, bold: false, fixed: false, s: op.s, len: true });
-    }
-  }
+  if (opts.lengths) addLengths(ops, c);
   return ops;
+}
+
+/** Skirt waist curve from `a` to `b`, leaving `a` square (horizontal). Returns [c1, c2, b]. */
+function waistCurve(a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  return [{ x: a.x + dx / 3, y: a.y }, { x: a.x + dx * 2 / 3, y: a.y + dy * 2 / 3 }, b];
+}
+/** Finished skirt waist paths: back from raised BSS to lowered NCB, front from raised FSS to CF. */
+function skirtWaists(c) {
+  const { pts: p, darts: d } = c;
+  const backW = [{ M: p.BSSr }, { C: waistCurve(p.BSSr, d.back.r) }, { L: d.back.l }, { C: reverseCurve(p.NCBl, waistCurve(p.NCBl, d.back.l)) }];
+  const first = d.front2 ?? d.front1;
+  const frontW = [{ M: p.FSSr }, { C: waistCurve(p.FSSr, first.l) }, { L: first.r },
+    ...(d.front2 ? [{ L: d.front1.l }, { L: d.front1.r }] : []), { L: p.CFW }];
+  return { backW, frontW };
+}
+
+/** Skirt block and waist band, steps 1-12, WB1-WB3 and C (helpers from buildOps). */
+function skirtOps(c, h) {
+  const { path, line, poly, curve, dot, label, point, guide, back, front, backDart, frontDart, dartV } = h;
+  const { pts: p, darts: d, band: b, curves: cv } = c;
+  const R = c.removeSecondDart;
+  const pieceY = (p.CBH.y + p.CBHem.y) / 2;
+  const backX = p.sideHip.x / 2, frontX = (p.sideHipF.x + p.CFW.x) / 2;
+
+  // 1. Square
+  poly([p.CBHem, p.CFHem, p.CFW, p.CBW, p.CBHem], guide, '1');
+  line(p.CBW, p.CBHem, back, '1', '10');
+  line(p.CFW, p.CFHem, front, '1');
+  point(p.CBW, 'CB-Waist', 'l', '1'); point(p.CFW, 'CF-Waist', 'r', '1');
+  point(p.CBHem, 'CB-Hem', 'l', '1', '10'); point(p.CFHem, 'CF-Hem', 'r', '1');
+  label({ x: p.CFW.x, y: (p.CFW.y + p.CFHem.y) / 2 }, 'CF (fold)', 'r', '1');
+  label({ x: backX, y: pieceY }, 'BACK', 'a', '1', null, back.stroke, true, true);
+  label({ x: frontX, y: pieceY }, 'FRONT', 'a', '1', null, front.stroke, true, true);
+
+  // 2. Hip line
+  line(p.CBH, p.CFH, guide, '2');
+  point(p.CBH, 'CB-Hip', 'l', '2', '10'); point(p.CFH, 'CF-Hip', 'r', '2');
+
+  // 3. Side seam (back and its copy on the front piece)
+  line(p.sideHip, p.sideHem, back, '3');
+  line(p.sideHipF0, p.sideHemF0, front, '3', '9');
+  point(p.sideHip, 'Side Hip', 'b', '3');
+
+  // 4. NCB
+  point(p.NCB, 'NCB', 'br', '4', '10');
+
+  // 5. Back side seam
+  dot(p.BSS, '5');
+  line(p.BSS, p.BSSr, guide, '5');
+  curve(p.BSSr, hipCurve(p.BSSr, p.sideHip, cv.hip), back, '5');
+  point(p.BSSr, 'BSS', 'bl', '5');
+
+  // 6. Back dart (on the straight waist)
+  poly(dartV(d.back0), backDart, '6', '12');
+
+  // 7. Front side seam
+  point(p.FSS, 'FSS', 'b', '7', '9');
+
+  // 8. Front darts (on the straight waist)
+  poly(dartV(d.front1_0), frontDart, '8', '11');
+  if (!R) poly(dartV(d.front2_0), frontDart, '8', '11');
+
+  // 9. Front side seam 2/8 toward CF, rising 2/8 at FSS
+  dot(p.FSS, '9');
+  line(p.FSS, p.FSSr, guide, '9');
+  line(p.sideHipF, p.sideHemF, front, '9');
+  curve(p.FSSr, hipCurve(p.FSSr, p.sideHipF, cv.hip), front, '9');
+  line(p.sideHemF, p.CFHem, front, '9');
+  point(p.FSSr, 'FSS', 'br', '9');
+  point(p.sideHipF, 'Side Hip', 'b', '9');
+
+  // 10. Back CB 2/8 out, NCB lowered 2/8
+  line(p.CBHn, p.CBHemN, back, '10');
+  curve(p.NCBl, hipCurve(p.NCBl, p.CBHn, cv.hip), back, '10');
+  line(p.CBHemN, p.sideHem, back, '10');
+  point(p.NCBl, 'NCB', 'br', '10');
+  point(p.CBHn, 'CB-Hip', 'l', '10');
+  point(p.CBHemN, 'CB-Hem', 'l', '10');
+
+  // 11-12. Waist curves and the darts on them
+  const { backW, frontW } = skirtWaists(c);
+  path(frontW, front, '11');
+  poly(dartV(d.front1), frontDart, '11');
+  if (d.front2) poly(dartV(d.front2), frontDart, '11');
+  path(backW, back, '12');
+  poly(dartV(d.back), backDart, '12');
+
+  // WB1-WB3. Waist band, below the hem
+  const band = { stroke: INK, width: 1.4 };
+  line(p.bandTL, p.bandTR, band, 'WB1');
+  label({ x: b.len / 2, y: p.bandTL.y - b.w / 2 }, 'WAIST BAND', 'a', 'WB1', null, INK, true, true);
+  line(p.bandTR, p.bandBR, band, 'WB2'); line(p.bandBR, p.bandBL, band, 'WB2'); line(p.bandBL, p.bandTL, band, 'WB2');
+  const yIn = (dy) => [{ x: 0, y: p.bandTL.y - dy }, { x: b.len, y: p.bandTL.y - dy }];
+  line(...yIn(0.25), guide, 'WB3');
+  line(...yIn(b.w - 0.25), guide, 'WB3');
+  line(...yIn(b.w / 2), guide, 'WB3');
+  const notch = { stroke: INK, width: 0.9 };
+  for (const x of b.notches) {
+    line({ x, y: p.bandTL.y + 0.2 }, { x, y: p.bandTL.y - 0.25 }, notch, 'WB3');
+    line({ x, y: p.bandBL.y - 0.2 }, { x, y: p.bandBL.y + 0.25 }, notch, 'WB3');
+  }
+
+  // C. Cutting: seam allowance, grainlines, cut counts
+  const cut = { stroke: INK, width: 0.9 };
+  for (const piece of pieceOutlines(c)) if (c.seam && piece.sa.some((a) => a > 0)) poly(offsetOutline(piece, c.seam), cut, 'C');
+  const arrow = (a, z) => {
+    const ux = Math.sign(z.x - a.x), uy = Math.sign(z.y - a.y), hh = 0.35;
+    line(a, z, cut, 'C');
+    for (const [e, s] of [[z, 1], [a, -1]]) {
+      const bx = e.x - s * ux * hh, by = e.y - s * uy * hh;
+      poly([{ x: bx - uy * hh * 0.5, y: by - ux * hh * 0.5 }, e, { x: bx + uy * hh * 0.5, y: by + ux * hh * 0.5 }], cut, 'C');
+    }
+  };
+  const gy0 = p.CBHem.y + 1.2, gy1 = p.CBH.y + 2;
+  arrow({ x: (p.NCB.x + d.back.l.x) / 2, y: gy0 }, { x: (p.NCB.x + d.back.l.x) / 2, y: gy1 });
+  arrow({ x: (d.front1.r.x + p.CFW.x) / 2, y: gy0 }, { x: (d.front1.r.x + p.CFW.x) / 2, y: gy1 });
+  const by = p.bandTL.y - b.w * 0.75;
+  arrow({ x: b.len * 0.6, y: by }, { x: b.len * 0.9, y: by });
+  label({ x: backX, y: pieceY - 0.9 }, 'Cut 2', 'a', 'C', null, back.stroke, false, true);
+  label({ x: frontX, y: pieceY - 0.9 }, 'Cut 1 on fold', 'a', 'C', null, front.stroke, false, true);
+  label({ x: b.len / 2, y: p.bandTL.y - b.w / 2 - 0.9 }, 'Cut 1', 'a', 'C', null, INK, false, true);
+}
+
+/** Line lengths: every pattern line (outline and darts, not guides), labelled at its middle. */
+/**
+ * "For sale" print: only the lines (outline, darts, seam allowance, grainlines) and one size line,
+ * e.g. "Size 8, B-35.5 W-26 H-38", centred under the pattern.
+ */
+export function saleOps(c, sizeText) {
+  const ops = buildOps(c, { labels: false, guides: false, lengths: false }).filter((o) => o.t === 'path');
+  let minX = Infinity, maxX = -Infinity, minY = Infinity;
+  for (const o of ops) for (const q of flatten(o.d)) { minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); minY = Math.min(minY, q.y); }
+  const [anchor, dx, dy] = POS.a;
+  ops.push({ t: 'text', x: (minX + maxX) / 2, y: minY - 0.8, pos: 'a', dx, dy, text: sizeText, anchor, color: INK, bold: true, fixed: true, s: c.steps[c.steps.length - 1].n });
+  return ops;
+}
+/** "Size 8, B-35.5 W-26 H-38" (skirt: no B): decimal inches, no trailing zeros. */
+export function saleSizeLine(size, m, garment = 'bodice') {
+  const d = (v) => String(Math.round(v * 100) / 100);
+  const bust = garment === 'skirt' ? '' : `B-${d(m.bust)} `; // the skirt has no bust measurement
+  return `${String(size || '').trim() || 'Size'}, ${bust}W-${d(m.waist)} H-${d(m.hip)}`;
+}
+
+function addLengths(ops, c) {
+  for (const op of ops.slice()) {
+    if (op.t !== 'path' || op.dash || op.width < 1) continue;
+    const pts = flatten(op.d);
+    let len = 0;
+    for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    // darts (thin lines) are two legs of equal length: show one leg, at the dart point
+    const dart = !!op.dart;
+    if (dart) len /= 2;
+    if (len < 0.4) continue;
+    let acc = 0, mid = pts[0];
+    if (dart) {
+      let far = pts[0], best = -1, fi = 0;
+      pts.forEach((q, i) => { const dd = Math.min(Math.hypot(q.x - pts[0].x, q.y - pts[0].y), Math.hypot(q.x - pts[pts.length - 1].x, q.y - pts[pts.length - 1].y)); if (dd > best) { best = dd; far = q; fi = i; } });
+      // legs may differ: show the longer one, measured along the path
+      let a = 0;
+      for (let i = 1; i <= fi; i++) a += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      len = Math.max(a, len * 2 - a);
+      const [anchor, dx, dy] = POS.r;
+      ops.push({ t: 'text', x: far.x, y: far.y, pos: 'r', dx, dy, text: `${fmt(len, c.den)}"`, anchor, color: LENGTH, bold: false, fixed: false, s: op.s, len: true });
+      continue;
+    }
+    for (let i = 1; i < pts.length; i++) {
+      const l = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      if (acc + l >= len / 2) { const t = (len / 2 - acc) / (l || 1); mid = { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t }; break; }
+      acc += l;
+    }
+    const [anchor, dx, dy] = POS.r;
+    ops.push({ t: 'text', x: mid.x, y: mid.y, pos: 'r', dx, dy, text: `${fmt(len, c.den)}"`, anchor, color: LENGTH, bold: false, fixed: false, s: op.s, len: true });
+  }
 }
 
 // ---------------- pieces and seam allowance ----------------
@@ -361,6 +510,7 @@ const reversePath = (d) => {
  * (0 on the front fold at CF). Back: hip line, side seam, armhole, shoulder, neck, CB. Front likewise, CF on fold.
  */
 export function pieceOutlines(c) {
+  if (c.garment === 'skirt') return skirtOutlines(c);
   const { pts: p, curves: cv } = c;
   const u = c.stages.frontUSL;
   const edges = (list) => {
@@ -395,6 +545,39 @@ export function pieceOutlines(c) {
     [[{ M: p.sideHipF }, { L: p.CFH }], S],
   ]);
   return [back, front];
+}
+/** Skirt pieces: back (all edges seamed), front (CF on fold), waist band (its 2/8 lines are already in its width). */
+function skirtOutlines(c) {
+  const { pts: p, curves: cv } = c;
+  const S = c.seam;
+  const { backW, frontW } = skirtWaists(c);
+  const edges = (list) => {
+    const pts = [], sa = [];
+    for (const [d, a] of list) {
+      const f = flatten(d);
+      const start = pts.length ? 1 : 0;
+      if (start) sa[sa.length - 1] = a;
+      for (let i = start; i < f.length; i++) { pts.push(f[i]); sa.push(a); }
+    }
+    pts.pop(); sa.pop();
+    return { pts, sa };
+  };
+  const back = edges([
+    [[{ M: p.CBHemN }, { L: p.sideHem }], S],
+    [[{ M: p.sideHem }, { L: p.sideHip }], S],
+    [reversePath([{ M: p.BSSr }, { C: hipCurve(p.BSSr, p.sideHip, cv.hip) }]), S],
+    [backW, S],
+    [[{ M: p.NCBl }, { C: hipCurve(p.NCBl, p.CBHn, cv.hip) }, { L: p.CBHemN }], S],
+  ]);
+  const front = edges([
+    [[{ M: p.CFW }, { L: p.CFHem }], 0],
+    [[{ M: p.CFHem }, { L: p.sideHemF }], S],
+    [[{ M: p.sideHemF }, { L: p.sideHipF }], S],
+    [reversePath([{ M: p.FSSr }, { C: hipCurve(p.FSSr, p.sideHipF, cv.hip) }]), S],
+    [frontW, S],
+  ]);
+  const band = { pts: [p.bandTL, p.bandTR, p.bandBR, p.bandBL], sa: [0, 0, 0, 0] };
+  return [back, front, band];
 }
 /** Offset a closed outline outward, each edge by its own allowance; corners mitred (limited to 3x). */
 export function offsetOutline({ pts, sa }) {
@@ -457,7 +640,8 @@ function removeLoops(pts) {
 const GUIDE_LABELS = new Set(['FSL', 'BSL', 'CB-Chest', 'CF-Chest', 'CB-Bust', 'CF-Bust']);
 const PRIORITY = ['CB-Waist', 'CF-Waist', 'CB-Hip', 'CF-Hip', 'Side Hip', 'NCB', 'BSS', 'FSS', 'FWL', 'BWL', 'FNW', 'FNH',
   'BNW', 'BNH', 'Bust Point', 'FC', 'BC', 'Front USL', 'Back USL', 'Front Bust', 'Back Bust', 'FSL', 'BSL', 'Shoulder',
-  'CB-Chest', 'CF-Chest', 'CB-Bust', 'CF-Bust', 'BACK', 'FRONT', '3" gap', 'Cut 2', 'Cut 1 on fold'];
+  'CB-Chest', 'CF-Chest', 'CB-Bust', 'CF-Bust', 'BACK', 'FRONT', '3" gap', 'Cut 2', 'Cut 1 on fold',
+  'CB-Hem', 'CF-Hem', 'CF (fold)', 'WAIST BAND', 'Cut 1'];
 const NEAR = ['r', 'l', 'a', 'b', 'ar', 'al', 'br', 'bl'];
 const FAR = NEAR.map((p) => `${p}2`);
 export const labelKey = (op) => `${op.text}|${op.x.toFixed(4)}|${op.y.toFixed(4)}`;

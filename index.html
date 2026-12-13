@@ -84,6 +84,13 @@
         <button class="pill" id="btn-install" hidden>Install</button>
         <button class="install-close" id="install-close" aria-label="Hide install tip">×</button>
       </div>
+      <div class="group-title">Garment</div>
+      <div class="group">
+        <div class="cell">
+          <span class="cell-label">Draft</span>
+          <div class="segmented" id="seg-garment" aria-label="Garment"><button data-v="bodice" class="on">Bodice</button><button data-v="skirt">Skirt</button></div>
+        </div>
+      </div>
       <div class="group-title">Profile</div>
       <div class="group">
         <label class="cell"><span class="cell-label">Name</span><input type="text" id="profile-name" maxlength="40" autocomplete="off" enterkeyhint="done"></label>
@@ -114,13 +121,13 @@
       <div class="group" id="curves" role="group" aria-labelledby="curves-title"></div>
       <div class="group"><button class="cell cell-button" id="btn-curves-reset">Use standard curves</button></div>
       <p class="footnote" id="curve-msg" role="status" aria-live="polite"></p>
-      <p class="footnote">Standard: armhole passes 1 2/8" (back) and 1" (front) out along a 45° line from the underarm corner; roundness 0.33 (armhole), 0.55 (neckline, quarter ellipse); hip curve 0.45.</p>
+      <p class="footnote" id="curves-note">Standard: armhole passes 1 2/8" (back) and 1" (front) out along a 45° line from the underarm corner; roundness 0.33 (armhole), 0.55 (neckline, quarter ellipse); hip curve 0.45.</p>
       <div class="group">
         <button class="cell cell-button destructive" id="btn-reset">Reset to Size 8</button>
       </div>
       <div class="group-title">Measurement table</div>
       <div class="group table-wrap" tabindex="0" role="region" aria-label="Measurement table"><table class="mtable" id="mtable"></table></div>
-      <p class="footnote">F = ¼ + 2/8 and B = ¼ − 2/8 for bust and waist; hip is reversed (F −2/8, B +2/8), as on the sheet.</p>
+      <p class="footnote" id="table-note">F = ¼ + 2/8 and B = ¼ − 2/8 for bust and waist; hip is reversed (F −2/8, B +2/8), as on the sheet.</p>
       <div id="error" class="error" role="alert" hidden></div>
     </div>
   </section>
@@ -172,6 +179,14 @@
   <section class="view" role="tabpanel" id="view-export" data-title="Export">
     <header class="nav"><div class="nav-bar"><span class="nav-small">Export</span></div></header><h1 class="large-title">Export</h1>
     <div class="content">
+      <div class="group-title">For sale</div>
+      <div class="group">
+        <label class="cell"><span class="cell-label">For sale<span class="hint block">Lines and size only, no labels or calculations</span></span>
+          <input type="checkbox" class="switch" id="opt-sale"></label>
+        <label class="cell" id="sale-size-cell" hidden><span class="cell-label">Size</span>
+          <input type="text" id="sale-size" maxlength="40" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <p class="footnote" id="sale-preview" aria-live="polite"></p>
       <div class="group-title">Image</div>
       <div class="group">
         <button class="cell cell-button" id="ex-png">Pattern as PNG <span class="chev">›</span></button>

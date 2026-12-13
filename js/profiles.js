@@ -8,7 +8,7 @@ export const NAME_MAX = 40;
 export const MIN_IN = 1;
 export const MAX_IN = 120;
 export const SAMPLE_NAME = 'Size 8 (class sample)';
-export const DEFAULT_PREFS = Object.freeze({ paper: 'letter', labels: true, grid: true, guides: true, installHint: true, seam: 0, lengths: false });
+export const DEFAULT_PREFS = Object.freeze({ paper: 'letter', labels: true, grid: true, guides: true, installHint: true, seam: 0, lengths: false, forSale: false, saleSize: '' });
 
 export const validMeasurement = (v) => typeof v === 'number' && Number.isFinite(v) && v >= MIN_IN && v <= MAX_IN;
 
@@ -22,11 +22,15 @@ export function cleanName(s, fallback = 'Untitled') {
   return t || fallback;
 }
 
+/** Garment of a profile: 'skirt' or 'bodice' (anything else, e.g. an older profile without one). */
+export const cleanGarment = (g) => (g === 'skirt' ? 'skirt' : 'bodice');
+
 export function makeProfile(name, m = DEFAULTS, opts = {}) {
   const now = Date.now();
   return {
     id: newId(), name: cleanName(name), m: { ...DEFAULTS, ...m },
     den: opts.den === 16 ? 16 : 8, removeSecondDart: opts.removeSecondDart !== false, curves: cleanCurves(opts.curves),
+    garment: cleanGarment(opts.garment),
     done: Array.isArray(opts.done) ? opts.done.map(String) : [], created: now, updated: now,
   };
 }
@@ -53,7 +57,7 @@ function cleanProfile(p, used) {
   const ts = (t) => (Number.isFinite(t) ? t : Date.now());
   return {
     id, name: cleanName(p.name), m, den: p.den === 16 ? 16 : 8, removeSecondDart: typeof p.removeSecondDart === 'boolean' ? p.removeSecondDart : true,
-    curves: cleanCurves(p.curves),
+    curves: cleanCurves(p.curves), garment: cleanGarment(p.garment),
     done: Array.isArray(p.done) ? [...new Set(p.done.filter((d) => typeof d === 'string' && d.length <= 4))] : [],
     created: ts(p.created), updated: ts(p.updated),
   };
@@ -78,6 +82,8 @@ export function sanitize(raw) {
     labels: bool(r.labels, true), grid: bool(r.grid, true), guides: bool(r.guides, true), installHint: bool(r.installHint, true),
     seam: SEAMS.includes(r.seam) ? r.seam : 0,
     lengths: bool(r.lengths, false),
+    forSale: bool(r.forSale, false),
+    saleSize: typeof r.saleSize === 'string' ? r.saleSize.slice(0, 40) : '',
   };
   return { v: 2, current, profiles, prefs };
 }
@@ -105,6 +111,7 @@ export function encodeShare(p) {
   for (const [k] of FIELDS) q.set(k, num(p.m[k]));
   q.set('den', String(p.den));
   q.set('dart', p.removeSecondDart ? '1' : '0');
+  if (cleanGarment(p.garment) === 'skirt') q.set('g', 'skirt');
   const cv = cleanCurves(p.curves);
   for (const [k] of CURVE_FIELDS) if (cv[k] !== CURVE_DEFAULTS[k]) q.set(`c_${k}`, num(cv[k]));
   return q.toString();
@@ -118,13 +125,14 @@ export function decodeShare(search) {
   const bad = [];
   for (const [k, label] of FIELDS) {
     const s = q.get(k);
+    if (s == null && k === 'skirtLength') { m[k] = DEFAULTS[k]; continue; } // links made before the skirt
     const v = s != null && /^\d{1,3}(\.\d{1,6})?$/.test(s) ? Number(s) : NaN;
     if (validMeasurement(v)) m[k] = v; else bad.push(label);
   }
   if (bad.length) return { ok: false, error: `This share link is incomplete or damaged (${bad.join(', ')}).` };
   return {
     ok: true,
-    profile: { name: cleanName(q.get('name'), 'Shared measurements'), m, den: q.get('den') === '16' ? 16 : 8, removeSecondDart: q.get('dart') !== '0',
+    profile: { name: cleanName(q.get('name'), 'Shared measurements'), m, den: q.get('den') === '16' ? 16 : 8, removeSecondDart: q.get('dart') !== '0', garment: cleanGarment(q.get('g')),
       curves: cleanCurves(Object.fromEntries(CURVE_FIELDS.map(([k]) => [k, Number(q.get(`c_${k}`) ?? NaN)]))) },
   };
 }

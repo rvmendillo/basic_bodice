@@ -1,6 +1,6 @@
 # Story 4.7: "For sale" print
 
-Status: ready-for-dev
+Status: done
 
 ## Acceptance Criteria
 1. Export switch "For sale" (saved pref) and a "Size" text field (default: profile name).

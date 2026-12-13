@@ -3,12 +3,12 @@ title: 'Basic Skirt Block and Waist Band'
 type: feature
 ticket: '4-6-skirt-block'
 created: '2026-12-13'
-status: in-progress
+status: done
 baseline_revision: 'e711f7ce19479e68d9263f5b1019a2600d3e1a7e'
 route: full
 route_source: auto
 risk: medium
-review: ''
+review: quick
 review_source: ''
 lenses_ran: []
 review_loop_iteration: 0
@@ -56,17 +56,23 @@ Success signal: for Size 8 the steps show ½ hip 19 2/8, ¼ hip 9 5/8, BSS 8 2/8
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `js/calc.js` -- skirtLength field + exports -- shared fields
-- [ ] `js/skirt.js` -- computeSkirt with steps 1-12, WB1-WB3, C -- the math
-- [ ] `js/draw.js` -- skirt ops + outlines -- drawing/exports
-- [ ] `js/app.js`, `js/profiles.js`, `index.html` -- garment selector, persistence, field visibility -- UI
-- [ ] `tests/*` -- unit for matrix rows, e2e skirt flow -- proof
+- [x] `js/calc.js` -- skirtLength field + exports -- shared fields
+- [x] `js/skirt.js` -- computeSkirt with steps 1-12, WB1-WB3, C -- the math
+- [x] `js/draw.js` -- skirt ops + outlines -- drawing/exports
+- [x] `js/app.js`, `js/profiles.js`, `index.html` -- garment selector, persistence, field visibility -- UI
+- [x] `tests/*` -- unit for matrix rows, e2e skirt flow -- proof
 
 **Acceptance Criteria:**
 - AC1: WHEN the user picks Skirt, the system shall show only skirt fields and save the choice in the profile and share link.
 - AC5: WHEN Skirt is chosen, the Pattern view and all exports shall show back (Cut 2), front (Cut 1 on fold) and waist band (Cut 1) with seam allowance when set.
 
 ## Implementation Notes
+
+- `compute()` validates `BODICE_FIELDS` (FIELDS minus skirtLength), so bodice output is unchanged (sha256 of compute + buildOps per step + SVG identical to baseline for patterns 1/2, seam 0 and 5/8).
+- `buildOps`: skirt branch returns early via `skirtOps()`; the line-lengths block moved into `addLengths()` (same code), bodice body not re-indented.
+- Waist band outline has no added seam allowance: its 2/8 lines are already in the 3" width (notes). Back/front get the allowance; front CF fold gets none.
+- Share links: `g=skirt` only for skirt; links without `skirtLength` still decode (default 22). `sw.js` precaches `js/skirt.js`.
+- Export file names: `skirt-...` prefix for the skirt; bodice names unchanged.
 
 ## Plan Change Log
 

@@ -1,8 +1,8 @@
-const VERSION = '1.6.1'; // keep in step with js/version.js and package.json
+const VERSION = '1.7.0'; // keep in step with js/version.js and package.json
 const CACHE = `bodice-${VERSION}`;
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
-  './js/app.js', './js/calc.js', './js/draw.js', './js/pdf.js', './js/png.js', './js/version.js', './js/store.js', './js/profiles.js', './js/brand.js',
+  './js/app.js', './js/calc.js', './js/skirt.js', './js/draw.js', './js/pdf.js', './js/png.js', './js/version.js', './js/store.js', './js/profiles.js', './js/brand.js',
   './icons/favicon.svg',
   './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png',
 ];

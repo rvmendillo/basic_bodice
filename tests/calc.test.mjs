@@ -511,3 +511,89 @@ test('side seam shift below waist, chart suggestion, cutting labels, lengths', (
   const n = compute(DEFAULTS, { seam: 0 });
   assert.equal(buildOps(n, {}).filter(o => o.len).length, 0);
 });
+
+// ---------------- skirt (story 4-6) ----------------
+const { computeSkirt } = await import('../js/skirt.js');
+const { fieldsFor } = await import('../js/calc.js');
+const skv = (c, n, label) => c.steps.find((s) => s.n === n).lines.find((l) => l.label === label).display;
+
+test('skirt: Size 8 values follow the notes (pattern 1, two front darts)', () => {
+  const c = computeSkirt(DEFAULTS, { pattern: 1 });
+  assert.equal(c.garment, 'skirt');
+  assert.deepEqual(c.steps.map((s) => s.n), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', 'WB1', 'WB2', 'WB3', 'C']);
+  assert.equal(fmt(c.table.hip.half), '19 2/8');
+  assert.equal(fmt(c.table.hip.quarter), '9 5/8');
+  assert.equal(skv(c, '5', 'BSS from NCB'), '8 2/8');
+  assert.equal(skv(c, '7', 'FSS from CF-Waist'), '8 4/8');
+  assert.equal(skv(c, '8', '1st front dart from CF-Waist'), '3 4/8');
+  assert.equal(skv(c, '6', 'Depth'), '5 6/8');
+  assert.equal(skv(c, 'WB1', 'Waist band length'), '29 6/8');
+  assert.equal(skv(c, 'WB2', 'Waist band width'), '3');
+  assert.deepEqual(c.band.notches.map((v) => fmt(v)), ['4/8', '1 2/8', '29 2/8']);
+  const p = c.pts;
+  assert.equal(p.CBHn.x, -0.25); // CB-Hip out 2/8
+  assert.equal(p.sideHipF.x - c.gap, 9.625 + 0.25); // front side seam in 2/8
+  assert.equal(p.BSSr.y, 0.25); assert.equal(p.FSSr.y, 0.25); assert.equal(p.NCBl.y, -0.25);
+  assert.equal(p.CBHem.y, -22);
+  assert.ok(c.darts.front2);
+  assert.equal(c.darts.front1.x - c.gap, 19.25 - 3.5);
+});
+
+test('skirt: pattern 2 has one front dart at ½ bust distance, FSS = ¼ waist + 6/8', () => {
+  const c = computeSkirt(DEFAULTS, { pattern: 2 });
+  assert.equal(skv(c, '7', 'FSS from CF-Waist'), '7 6/8');
+  assert.equal(c.darts.front2, null);
+  assert.equal(c.darts.front1.x - c.gap, 19.25 - 3.5);
+});
+
+test('skirt: bad input rejected; skirt fields only', () => {
+  assert.throws(() => computeSkirt({ ...DEFAULTS, skirtLength: 0 }), /Skirt Length/);
+  assert.throws(() => computeSkirt({ ...DEFAULTS, skirtLength: 8 }), /Waist-Hip Level/);
+  assert.deepEqual(fieldsFor('skirt').map(([k]) => k), ['waist', 'hip', 'bustDistance', 'waistHipLevel', 'skirtLength']);
+  assert.ok(!fieldsFor('bodice').some(([k]) => k === 'skirtLength'));
+  // the bodice ignores the skirt length
+  assert.doesNotThrow(() => compute({ ...DEFAULTS, skirtLength: undefined }));
+});
+
+test('skirt: drawing, step-by-step, pieces with seam allowance, exports', () => {
+  for (const pattern of [1, 2]) {
+    const c = computeSkirt(DEFAULTS, { pattern, seam: 0.625 });
+    for (const s of c.steps) assert.ok(buildOps(c, { upto: s.n }).some((o) => o.hl), `step ${s.n} highlights`);
+    const ops = buildOps(c, { lengths: true });
+    const texts = ops.filter((o) => o.t === 'text').map((o) => o.text);
+    for (const t of ['BACK', 'FRONT', 'WAIST BAND', 'Cut 2', 'Cut 1 on fold', 'Cut 1']) assert.ok(texts.includes(t), t);
+    assert.ok(texts.includes('29 6/8"'));
+    const pcs = pieceOutlines(c);
+    assert.equal(pcs.length, 3);
+    assert.ok(pcs[1].sa.includes(0) && pcs[1].sa.includes(0.625)); // front fold at CF
+    // seam allowance drawn for back and front only (the band's 2/8 lines are in its width)
+    assert.equal(ops.filter((o) => o.s === 'C' && o.t === 'path' && o.d.length > 20).length, 2);
+    const placed = withLabelsPlaced(ops, 0.2);
+    const svg = toSVG(placed, contentBounds(placed, 0.2));
+    assert.ok(svg.startsWith('<svg') && svg.endsWith('</svg>'));
+    assert.ok(pdfFit(ops, 'Skirt', 'letter').startsWith('%PDF'));
+    const t = pdfTiled(ops, 'Skirt', 'letter');
+    assert.ok(t.pdf.startsWith('%PDF') && !/NaN|undefined/.test(t.pdf) && t.pages > 1);
+    assert.ok(!/NaN|undefined/.test(svg));
+  }
+});
+
+test('for sale: lines and one size line only', async () => {
+  const { saleOps, saleSizeLine } = await import('../js/draw.js');
+  const { computeSkirt } = await import('../js/skirt.js');
+  assert.equal(saleSizeLine('Size 8', { bust: 35.5, waist: 26, hip: 38 }), 'Size 8, B-35.5 W-26 H-38');
+  for (const c of [compute(DEFAULTS, { seam: 0.5 }), computeSkirt(DEFAULTS, { seam: 0.5 })]) {
+    const ops = saleOps(c, 'Size 8, B-35.5 W-28 H-37.5');
+    const texts = ops.filter((o) => o.t !== 'path');
+    assert.equal(texts.length, 1);
+    assert.equal(texts[0].text, 'Size 8, B-35.5 W-28 H-37.5');
+    assert.ok(!ops.some((o) => o.dash));
+    const svg = toSVG(ops, contentBounds(ops, 0.2), { pxPerIn: 10, textIn: 0.2 });
+    assert.equal((svg.match(/<text/g) || []).length, 1);
+  }
+});
+
+test('for sale size line: skirt has no bust', async () => {
+  const { saleSizeLine } = await import('../js/draw.js');
+  assert.equal(saleSizeLine('Size 8', { bust: 35.5, waist: 26, hip: 38 }, 'skirt'), 'Size 8, W-26 H-38');
+});

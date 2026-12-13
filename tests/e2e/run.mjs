@@ -180,7 +180,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.6.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.7.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -280,6 +280,14 @@ try {
   const f2 = `${OUT}/outline.svg`; await dl2.saveAs(f2);
   ok('Guides off: exports have no guides', !readFileSync(f2, 'utf8').includes('stroke="#8e8e93"') && svg.includes('stroke="#8e8e93"'));
   ok('page count follows the Guides switch', typeof tiled === 'string');
+  await p2.click('label:has(#opt-sale)');
+  await p2.fill('#sale-size', 'Size 8');
+  const [dl3] = await Promise.all([p2.waitForEvent('download'), p2.click('#ex-svg')]);
+  const f3 = `${OUT}/sale.svg`; await dl3.saveAs(f3);
+  const sale = readFileSync(f3, 'utf8');
+  ok('For sale: only lines and the size line', (sale.match(/<text/g) || []).length === 1 && sale.includes('Size 8, B-35.5 W-28 H-37.5'), sale.match(/<text[^>]*>[^<]*/g)?.join(' | '));
+  ok('For sale: calculations disabled, pref saved', await p2.isDisabled('#ex-pdf-steps') && await p2.evaluate(() => window.__bodice.data().prefs.forSale === true));
+  await p2.click('label:has(#opt-sale)');
   await p2.click('#ex-copy');
   ok('copy calculations', (await p2.evaluate(() => navigator.clipboard.readText())).includes('= 6 7/8"'));
   ok('no CSP violations (desktop)', (await p2.evaluate(() => window.__csp.length)) === 0, await p2.evaluate(() => window.__csp.join(',')));
@@ -287,6 +295,50 @@ try {
   await p2.waitForSelector('#toast:not([hidden])');
   ok('uncaught errors are reported in a toast', (await p2.textContent('#toast')).includes('Something went wrong'));
   errs.splice(0, errs.length, ...errs.filter((e) => !e.includes('boom')));
+
+  // ---------------- skirt (story 4-6) ----------------
+  await p2.click('.tab[data-view=view-measure]');
+  await p2.click('#seg-garment button[data-v="skirt"]');
+  const skFields = await p2.$$eval('#fields input', (e) => e.map((i) => i.dataset.k).join());
+  ok('skirt: only skirt fields', skFields === 'waist,hip,bustDistance,waistHipLevel,skirtLength', skFields);
+  ok('skirt: armhole and neckline curves hidden', (await p2.$$('#curves input')).length === 1 && !!(await p2.$('#c-hip')));
+  ok('skirt: table shows ½ hip 19 2/8 and ¼ hip 9 5/8', /19 2\/8.*9 5\/8/.test(await p2.textContent('#mtable')));
+  await p2.click('#seg-pattern button[data-v="1"]');
+  await p2.click('.tab[data-view=view-steps]');
+  const skSteps = await p2.textContent('#steps-list');
+  ok('skirt: steps show BSS 8 2/8, FSS 8 4/8, 1st front dart 3 4/8, band 29 6/8 x 3', ['8 2/8"', '8 4/8"', '3 4/8"', '29 6/8"', '3"'].every((v) => skSteps.includes(v)) && skSteps.includes('Waist Band'));
+  ok('skirt: 16 steps', (await p2.textContent('.progress-label')).includes('of 16'));
+  await p2.click('.tab[data-view=view-pattern]');
+  const skTexts = await p2.$$eval('#pattern-canvas text', (t) => t.map((x) => x.textContent));
+  ok('skirt: pattern draws back, front and waist band with cut counts', ['BACK', 'FRONT', 'WAIST BAND', 'Cut 2', 'Cut 1 on fold', 'Cut 1'].every((x) => skTexts.includes(x)), skTexts.join(','));
+  const skLc = await p2.evaluate(labelCheck);
+  ok('skirt: no label overlaps', !skLc.bad.length && !skLc.out.length, `${skLc.bad} ${skLc.out}`);
+  await p2.click('.tab[data-view=view-measure]');
+  await p2.fill('#f-skirtLength', '0');
+  ok('skirt: skirt length 0 refused', (await p2.getAttribute('#f-skirtLength', 'aria-invalid')) === 'true');
+  await p2.evaluate(() => { window.__bodice.state.m.skirtLength = 0; });
+  await p2.fill('#f-waist', '28');
+  ok('skirt: bad skirt length shows the error, no result', !(await p2.$eval('#error', (e) => e.hidden)) && await p2.evaluate(() => window.__bodice.state.result === null));
+  await p2.fill('#f-skirtLength', '22');
+  ok('skirt: recovers', await p2.$eval('#error', (e) => e.hidden));
+  await p2.click('#seg-seam button[data-v="0.625"]');
+  await p2.click('.tab[data-view=view-export]');
+  for (const id of ['ex-png', 'ex-svg', 'ex-pdf-tiled', 'ex-pdf-all']) {
+    const [dl] = await Promise.all([p2.waitForEvent('download'), p2.click('#' + id)]);
+    const f = `${OUT}/${dl.suggestedFilename()}`; await dl.saveAs(f);
+    ok(`skirt: ${id} downloads`, dl.suggestedFilename().startsWith('skirt-') && statSync(f).size > 1000, dl.suggestedFilename());
+  }
+  await p2.click('#seg-seam button[data-v="0"]').catch(() => {});
+  ok('skirt: saved in the profile', await p2.evaluate(() => window.__bodice.data().profiles.find((q) => q.id === window.__bodice.data().current).garment === 'skirt'));
+  await p2.click('.tab[data-view=view-measure]');
+  await p2.click('#btn-share-m');
+  const skLink = await p2.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+  ok('skirt: share link carries g=skirt', skLink.includes('g=skirt') && skLink.includes('skirtLength=22'), skLink.slice(0, 120));
+  await p2.reload(); await p2.waitForSelector('#mtable tr');
+  ok('skirt: choice persists after reload', await p2.evaluate(() => window.__bodice.state.garment === 'skirt') && (await p2.getAttribute('#seg-garment button[data-v="skirt"]', 'aria-pressed')) === 'true');
+  await axe(p2, 'skirt measurements');
+  await p2.click('#seg-garment button[data-v="bodice"]');
+  ok('bodice again: all bodice fields', (await p2.$$('#fields input')).length === 12);
 
   // ---------------- Claude artifact host simulation ----------------
   const a = await b.newContext(); const p3 = await a.newPage(); watch(p3, 'artifact');

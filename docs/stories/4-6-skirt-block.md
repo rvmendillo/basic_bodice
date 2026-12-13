@@ -1,6 +1,6 @@
 # Story 4.6: Basic Skirt Block and Waist Band
 
-Status: ready-for-dev
+Status: done
 
 Source: class notes "Basic Skirt Block" (Size 8) and "Waist Band" (photos from the user).
 

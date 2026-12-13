@@ -48,7 +48,7 @@ test('sanitize: corrupt values fall back one by one, never throws', () => {
   assert.notEqual(b.id, a.id, 'duplicate ids are made unique');
   assert.equal(b.name, 'Untitled');
   assert.equal(d.current, a.id);
-  assert.deepEqual(d.prefs, { paper: 'a4', labels: false, grid: true, guides: false, installHint: true, seam: 0, lengths: false });
+  assert.deepEqual(d.prefs, { paper: 'a4', labels: false, grid: true, guides: false, installHint: true, seam: 0, lengths: false, forSale: false, saleSize: '' });
 });
 
 test('v1 data migrates into one profile with its checkmarks', () => {
@@ -135,4 +135,25 @@ test('share link without a pattern opens Pattern 2; curves round-trip', async ()
   assert.equal(decodeShare(q.toString()).profile.curves.armBack, 2);
   q.delete('dart');
   assert.equal(decodeShare(q.toString()).profile.removeSecondDart, true);
+});
+
+test('garment: old profiles stay bodice; skirt saved and shared as g=skirt', () => {
+  const d = sanitize({ v: 2, profiles: [{ id: 'a', name: 'Old', m: { ...DEFAULTS, skirtLength: undefined } }] });
+  assert.equal(d.profiles[0].garment, 'bodice');
+  assert.equal(d.profiles[0].m.skirtLength, 22);
+  assert.equal(sanitize({ v: 2, profiles: [{ id: 'a', name: 'S', garment: 'skirt' }] }).profiles[0].garment, 'skirt');
+  assert.equal(sanitize({ v: 2, profiles: [{ id: 'a', name: 'S', garment: 'dress' }] }).profiles[0].garment, 'bodice');
+  const p = makeProfile('Skirt', { ...DEFAULTS, skirtLength: 24 }, { garment: 'skirt' });
+  const q = new URLSearchParams(encodeShare(p));
+  assert.equal(q.get('g'), 'skirt');
+  const back = decodeShare(q.toString());
+  assert.equal(back.profile.garment, 'skirt');
+  assert.equal(back.profile.m.skirtLength, 24);
+  assert.equal(new URLSearchParams(encodeShare(makeProfile('B'))).get('g'), null);
+  // a link made before the skirt (no skirtLength, no g) still opens, as a bodice
+  q.delete('skirtLength'); q.delete('g');
+  const old = decodeShare(q.toString());
+  assert.ok(old.ok);
+  assert.equal(old.profile.garment, 'bodice');
+  assert.equal(old.profile.m.skirtLength, 22);
 });

@@ -1,5 +1,6 @@
-import { DEFAULTS, FIELDS, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
-import { buildOps, toSVG, contentBounds, placeLabels, applyPlacement, withLabelsPlaced, helveticaEm, FONT_STACK } from './draw.js';
+import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
+import { computeSkirt } from './skirt.js';
+import { buildOps, saleOps, saleSizeLine, toSVG, contentBounds, placeLabels, applyPlacement, withLabelsPlaced, helveticaEm, FONT_STACK } from './draw.js';
 import { assemble, fitPage, tiledPages, textPages, tilePlan, patternBounds } from './pdf.js';
 import { pngWithDpi } from './png.js';
 import { VERSION } from './version.js';
@@ -23,12 +24,15 @@ const state = {
   m: { ...DEFAULTS },
   den: 8,
   removeSecondDart: true,
+  garment: 'bodice', // 'bodice' or 'skirt'
   curves: { ...CURVE_DEFAULTS },
   seam: 0,
   labels: true,
   grid: true,
   guides: true,
   lengths: false,
+  forSale: false,
+  saleSize: '',
   zoom: 1,
   paper: 'letter',
   upto: null, // step shown on the Pattern tab; null = finished pattern
@@ -45,7 +49,7 @@ function load() {
   const raw = readJSON(DATA_KEY);
   data = raw ? sanitize(raw) : (migrateV1(readJSON(LEGACY_KEY), readJSON(LEGACY_DONE_KEY)) || defaultData());
   const pr = data.prefs;
-  Object.assign(state, { paper: pr.paper, labels: pr.labels, grid: pr.grid, guides: pr.guides, seam: pr.seam, lengths: pr.lengths });
+  Object.assign(state, { paper: pr.paper, labels: pr.labels, grid: pr.grid, guides: pr.guides, seam: pr.seam, lengths: pr.lengths, forSale: pr.forSale, saleSize: pr.saleSize });
   applyProfile();
   if (!raw) save(); // first run of v1.1: keep the migrated data
 }
@@ -55,14 +59,15 @@ function applyProfile() {
   state.m = { ...p.m };
   state.den = p.den;
   state.removeSecondDart = p.removeSecondDart;
+  state.garment = p.garment === 'skirt' ? 'skirt' : 'bodice';
   state.curves = cleanCurves(p.curves);
   state.done = new Set(p.done);
   state.upto = null;
 }
 function save() {
   const p = current();
-  Object.assign(p, { m: { ...state.m }, den: state.den, removeSecondDart: state.removeSecondDart, curves: { ...state.curves }, done: [...state.done], updated: Date.now() });
-  data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides, seam: state.seam, lengths: state.lengths };
+  Object.assign(p, { m: { ...state.m }, den: state.den, removeSecondDart: state.removeSecondDart, garment: state.garment, curves: { ...state.curves }, done: [...state.done], updated: Date.now() });
+  data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides, seam: state.seam, lengths: state.lengths, forSale: state.forSale, saleSize: state.saleSize };
   writeJSON(DATA_KEY, data);
 }
 const saveDone = save;
@@ -71,7 +76,7 @@ const saveDone = save;
 function buildFields() {
   const g = $('#fields');
   g.innerHTML = '';
-  for (const [k, label] of FIELDS) {
+  for (const [k, label] of fieldsFor(state.garment)) {
     const cell = document.createElement('label');
     cell.className = 'cell';
     // No inputmode="decimal": the iPhone decimal pad has no space or "/", so fractions like "35 4/8" could not be typed.
@@ -108,7 +113,10 @@ function buildCurves() {
   const g = $('#curves');
   g.innerHTML = '';
   $('#curve-msg').textContent = ''; // rebuilt from new values (reset, other profile): an old message no longer applies
+  const skirt = state.garment === 'skirt';
+  $('#curves-note').hidden = skirt;
   for (const [k, label, lo, hi, unitTxt] of CURVE_FIELDS) {
+    if (skirt && k !== 'hip') continue; // the skirt has no armhole or neckline
     const cell = document.createElement('label');
     cell.className = 'cell';
     // Text, not type="number": a number field drops a decimal comma ("0,3" becomes 3) and is not styled like the other cells.
@@ -136,11 +144,25 @@ function buildCurves() {
 
 function renderTable(t) {
   const f = (v) => fmt(v, state.den);
+  $('#table-note').hidden = t.garment === 'skirt';
+  if (t.garment === 'skirt') {
+    $('#mtable').innerHTML = '<tr><th><span class="sr-only">Measurement</span></th><th>Exact</th><th>+1</th><th>½</th><th>¼</th></tr>' +
+      skirtTableRows(t).map((r) => `<tr>${r.map((v, i) => (i === 0 ? `<td>${v}</td>` : `<td>${v == null ? '' : f(v)}</td>`)).join('')}</tr>`).join('');
+    return;
+  }
   const sign = (v, s) => (s > 0 ? '+' : '−') + f(v);
   const rows = [['Bust', t.bust, +1], ['Waist', t.waist, +1], ['Hip (H2)', t.hip, -1]];
   $('#mtable').innerHTML = '<tr><th><span class="sr-only">Measurement</span></th><th>Exact</th><th>+1</th><th>½</th><th>¼</th><th>F (2/8)</th><th>B (2/8)</th></tr>' +
     rows.map(([n, r, s]) => `<tr><td>${n}</td><td>${f(r.exact)}</td><td>${f(r.plus1)}</td><td>${f(r.half)}</td><td>${f(r.quarter)}</td><td>${sign(r.F, s)}</td><td>${sign(r.B, -s)}</td></tr>`).join('');
 }
+
+/** Skirt table rows: [name, exact, +1, ½, ¼] (null = not used). */
+const skirtTableRows = (t) => [
+  ['Waist', t.waist.exact, null, t.waist.half, t.waist.quarter],
+  ['Hip', t.hip.exact, t.hip.plus1, t.hip.half, t.hip.quarter],
+  ['Bust Distance', t.bustDistance.exact, null, t.bustDistance.half, null],
+  ['Skirt Length', t.skirtLength, null, null, null],
+];
 
 // ---------- steps view ----------
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -222,7 +244,7 @@ function renderPattern() {
   wrap.innerHTML = toSVG(ops, bounds, { pxPerIn: S, textIn, strokeScale: Math.max(S / 40, 0.9), grid: state.grid });
   const svg = wrap.querySelector('svg');
   svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', state.upto ? `Pattern after step ${state.upto}` : 'Finished bodice block pattern');
+  svg.setAttribute('aria-label', state.upto ? `Pattern after step ${state.upto}` : `Finished ${state.garment} block pattern`);
   state.view = { bounds, S };
   $('#zoom-v').textContent = Math.round(state.zoom * 100) + '%';
 }
@@ -327,11 +349,16 @@ function bindPinch() {
 }
 
 // ---------- main update ----------
+/** Draft the current garment from the working state (throws on bad measurements). */
+function draft() {
+  const o = { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves, seam: state.seam };
+  return state.garment === 'skirt' ? computeSkirt(state.m, o) : compute(state.m, o);
+}
 function update() {
   save();
   const err = $('#error');
   try {
-    state.result = compute(state.m, { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves, seam: state.seam });
+    state.result = draft();
     err.hidden = true;
   } catch (e) {
     // Drop the previous result: it no longer matches the measurements, so it must not be shown or exported.
@@ -345,6 +372,7 @@ function update() {
     return;
   }
   renderTable(state.result.table);
+  syncSale();
   renderSteps(state.result);
   renderPattern();
   renderTileInfo();
@@ -359,12 +387,19 @@ function renderTileInfo() {
 
 // ---------- export ----------
 /** The finished pattern as every export draws it (Labels and Guides switches applied). */
-const patternOps = () => buildOps(state.result, { labels: state.labels, guides: state.guides, lengths: state.lengths });
+let syncSale = () => {};
+const sizeLine = () => saleSizeLine(state.saleSize || current().name, state.m, state.garment);
+const patternOps = () => (state.forSale ? saleOps(state.result, sizeLine())
+  : buildOps(state.result, { labels: state.labels, guides: state.guides, lengths: state.lengths }));
 function title() {
+  if (state.forSale) return ''; // the size line is drawn on the pattern itself
+  if (state.garment === 'skirt') {
+    return `Basic Skirt Block - Pattern ${state.removeSecondDart ? '2 (1 front dart)' : '1 (2 front darts)'} - ${current().name} - Waist ${fmt(state.m.waist, 16)}, Hip ${fmt(state.m.hip, 16)}, Length ${fmt(state.m.skirtLength, 16)}`;
+  }
   return `Basic Bodice Block - Pattern ${state.removeSecondDart ? '2 (1 front dart)' : '1 (2 front darts)'} - ${current().name} - Bust ${fmt(state.m.bust, 16)}, Waist ${fmt(state.m.waist, 16)}, Hip ${fmt(state.m.hip, 16)}`;
 }
 /** File-name part from the profile name: "Ana's dress" -> "ana-s-dress". */
-const slug = () => `pattern${state.removeSecondDart ? 2 : 1}-` + (current().name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'profile');
+const slug = () => (state.garment === 'skirt' ? 'skirt-' : '') + `pattern${state.removeSecondDart ? 2 : 1}-` + (current().name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'profile');
 function stamp() {
   const d = new Date(); // local date, not UTC
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -404,7 +439,7 @@ const EXPORT_TEXT_IN = 0.2; // label height on exported images, in inches at ful
 function exportSVG(S, physical) {
   const ops = withLabelsPlaced(patternOps(), EXPORT_TEXT_IN, exportEm);
   const bounds = contentBounds(ops, EXPORT_TEXT_IN, 0.3, exportEm);
-  return { svg: toSVG(ops, bounds, { pxPerIn: S, textIn: EXPORT_TEXT_IN, strokeScale: 0.9 * S / 72, grid: state.grid, title: title(), testSquare: true, physical, logo: logoSVG({ id: 'bbx' }) }), bounds };
+  return { svg: toSVG(ops, bounds, { pxPerIn: S, textIn: EXPORT_TEXT_IN, strokeScale: 0.9 * S / 72, grid: state.grid, title: title(), testSquare: !state.forSale, physical, logo: state.forSale ? null : logoSVG({ id: 'bbx' }) }), bounds };
 }
 
 function svgBlob() {
@@ -448,7 +483,15 @@ const pdfBlob = (s) => {
 };
 
 function summaryLines() {
+  if (state.forSale) return [];
   const s = state.result.summary, f = (v) => fmt(v, state.den);
+  if (state.result.garment === 'skirt') {
+    return [
+      `1/2 Hip: ${f(s.halfHip)}`, `1/4 Hip: ${f(s.qHip)}`, `1/4 Waist: ${f(s.qWaist)}`,
+      `BSS from NCB: ${f(s.bssDist)}`, `FSS from CF: ${f(s.fssDist)}`, `1st front dart from CF: ${f(s.dart1Loc)}`,
+      `Waist band: ${f(s.bandLen)} x ${f(s.bandW)}`,
+    ];
+  }
   return [
     `1/2 Hip: ${f(s.halfHip)}`, `Back Hip: ${f(s.backHip)}`, `Front Hip: ${f(s.frontHip)}`,
     `BSS from NCB: ${f(s.bssDist)}`, `FSS from CF: ${f(s.fssDist)}`, `FNW: ${f(s.fnw)}  FNH: ${f(s.fnh)}  FSL: ${f(s.fsl)}`,
@@ -461,10 +504,17 @@ function stepsItems() {
   const c = state.result;
   const items = [{ text: title(), size: 15, bold: true }, { text: `Generated ${stamp()} - all values in inches, rounded to 1/${state.den}".`, size: 9, color: '#666666' }];
   items.push({ text: 'Measurements', size: 12, bold: true, gap: 10 });
-  for (const [k, label] of FIELDS) items.push({ text: `${label}: ${fmt(state.m[k], 16)}`, size: 10, indent: 10 });
-  items.push({ text: 'Measurement table (Exact / +1 / 1/2 / 1/4 / F / B)', size: 12, bold: true, gap: 10 });
-  for (const [n, r] of [['Bust', c.table.bust], ['Waist', c.table.waist], ['Hip (H2)', c.table.hip]]) {
-    items.push({ text: `${n}: ${[r.exact, r.plus1, r.half, r.quarter, r.F, r.B].map((v) => fmt(v, state.den)).join('  /  ')}`, size: 10, indent: 10 });
+  for (const [k, label] of fieldsFor(state.garment)) items.push({ text: `${label}: ${fmt(state.m[k], 16)}`, size: 10, indent: 10 });
+  if (c.garment === 'skirt') {
+    items.push({ text: 'Measurement table (Exact / +1 / 1/2 / 1/4)', size: 12, bold: true, gap: 10 });
+    for (const [n, ...vs] of skirtTableRows(c.table)) {
+      items.push({ text: `${n}: ${vs.map((v) => (v == null ? '-' : fmt(v, state.den))).join('  /  ')}`, size: 10, indent: 10 });
+    }
+  } else {
+    items.push({ text: 'Measurement table (Exact / +1 / 1/2 / 1/4 / F / B)', size: 12, bold: true, gap: 10 });
+    for (const [n, r] of [['Bust', c.table.bust], ['Waist', c.table.waist], ['Hip (H2)', c.table.hip]]) {
+      items.push({ text: `${n}: ${[r.exact, r.plus1, r.half, r.quarter, r.F, r.B].map((v) => fmt(v, state.den)).join('  /  ')}`, size: 10, indent: 10 });
+    }
   }
   items.push({ text: 'Procedure', size: 12, bold: true, gap: 10 });
   for (const s of c.steps) {
@@ -480,7 +530,7 @@ export const stepsPdf = () => assemble(textPages(stepsItems(), state.paper));
 export function calculationsText() {
   const c = state.result;
   const out = [title(), `Inches, rounded to 1/${state.den}".`, '', 'MEASUREMENTS'];
-  for (const [k, label] of FIELDS) out.push(`${label}: ${fmt(state.m[k], 16)}`);
+  for (const [k, label] of fieldsFor(state.garment)) out.push(`${label}: ${fmt(state.m[k], 16)}`);
   for (const s of c.steps) {
     out.push('', `${s.n}. ${s.title.toUpperCase()}`);
     for (const l of s.lines) out.push(`  ${l.label}: ${l.formula}${l.display ? ` = ${l.display}"` : ''}${l.extra ? ` (${l.extra})` : ''}`);
@@ -510,16 +560,16 @@ function bindExports() {
     try { await fn(); } catch (e) { status('Export failed: ' + e.message); }
   };
   const ops = patternOps;
-  $('#ex-png').onclick = guard(async () => deliver(await pngBlob(), `bodice-${slug()}-${stamp()}.png`));
-  $('#ex-svg').onclick = guard(async () => deliver(svgBlob(), `bodice-${slug()}-${stamp()}.svg`));
+  $('#ex-png').onclick = guard(async () => deliver(await pngBlob(), `${state.garment}-${slug()}-${stamp()}.png`));
+  $('#ex-svg').onclick = guard(async () => deliver(svgBlob(), `${state.garment}-${slug()}-${stamp()}.svg`));
   $('#ex-pdf-fit').onclick = guard(async () =>
-    deliver(pdfBlob(assemble([fitPage(ops(), title(), state.paper, summaryLines())])), `bodice-fit-${slug()}-${stamp()}.pdf`));
+    deliver(pdfBlob(assemble([fitPage(ops(), title(), state.paper, summaryLines())])), `${state.garment}-fit-${slug()}-${stamp()}.pdf`));
   $('#ex-pdf-tiled').onclick = guard(async () =>
-    deliver(pdfBlob(assemble(tiledPages(ops(), title(), state.paper).pages)), `bodice-1to1-${state.paper}-${slug()}-${stamp()}.pdf`));
-  $('#ex-pdf-steps').onclick = guard(async () => deliver(pdfBlob(stepsPdf()), `bodice-steps-${slug()}-${stamp()}.pdf`));
+    deliver(pdfBlob(assemble(tiledPages(ops(), title(), state.paper).pages)), `${state.garment}-1to1-${state.paper}-${slug()}-${stamp()}.pdf`));
+  $('#ex-pdf-steps').onclick = guard(async () => deliver(pdfBlob(stepsPdf()), `${state.garment}-steps-${slug()}-${stamp()}.pdf`));
   $('#ex-pdf-all').onclick = guard(async () => {
     const pages = [...textPages(stepsItems(), state.paper), fitPage(ops(), title(), state.paper, summaryLines()), ...tiledPages(ops(), title(), state.paper).pages];
-    await deliver(pdfBlob(assemble(pages)), `bodice-complete-${state.paper}-${slug()}-${stamp()}.pdf`);
+    await deliver(pdfBlob(assemble(pages)), `${state.garment}-complete-${state.paper}-${slug()}-${stamp()}.pdf`);
   });
   $('#ex-copy').onclick = guard(async () => status(await copyText(calculationsText()) ? 'Calculations copied' : 'Could not copy'));
   $('#btn-share-top').onclick = () => showView('view-export');
@@ -580,6 +630,7 @@ function closeSheet(id) { const d = $(id); if (d.open) (d.close ? d.close() : d.
 // ---------- profiles ----------
 let syncDen = () => {};
 let syncPattern = () => {};
+let syncGarment = () => {};
 const summaryOf = (m) => `Bust ${fmt(m.bust, 16)} · Waist ${fmt(m.waist, 16)} · Hip ${fmt(m.hip, 16)}`;
 
 function renderProfileHeader() {
@@ -609,6 +660,7 @@ function switchProfile(id) {
   buildFields();
   syncDen();
   syncPattern();
+  syncGarment();
   buildCurves();
   update();
   renderProfileHeader();
@@ -637,7 +689,7 @@ function bindProfiles() {
   $('#btn-new').onclick = () => { const p = addProfile('New profile', DEFAULTS); closeSheet('#sheet-profiles'); toast(`Added “${p.name}” with the Size 8 values`); $('#profile-name').focus(); };
   $('#btn-dup').onclick = () => {
     const c = current();
-    const p = addProfile(`${c.name} copy`, state.m, { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves });
+    const p = addProfile(`${c.name} copy`, state.m, { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves, garment: state.garment });
     closeSheet('#sheet-profiles'); toast(`Added “${p.name}”`);
   };
   $('#btn-del').onclick = () => {
@@ -659,7 +711,7 @@ function bindProfiles() {
 const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
 function shareURL() {
   const base = framed || claudeDl ? BRAND.url : location.origin + location.pathname;
-  const p = { ...current(), m: state.m, den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves };
+  const p = { ...current(), m: state.m, den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves, garment: state.garment };
   return `${base}?${encodeShare(p)}`;
 }
 async function shareProfile() {
@@ -683,13 +735,14 @@ function openSharedLink() {
   if (!d.ok) { toast(d.error, null, null, 8000); return; }
   const { profile: sp } = d;
   $('#share-name').textContent = sp.name;
-  $('#share-values').innerHTML = FIELDS.map(([k, label]) =>
+  $('#share-values').innerHTML = `<div class="cell"><span class="cell-label">Garment</span><span class="v">${sp.garment === 'skirt' ? 'Skirt' : 'Bodice'}</span></div>`
+    + fieldsFor(sp.garment).map(([k, label]) =>
     `<div class="cell"><span class="cell-label">${esc(label)}</span><span class="v">${esc(fmt(sp.m[k], 16))}"</span></div>`).join('')
     + `<div class="cell"><span class="cell-label">Round to</span><span class="v">1/${sp.den}"</span></div>`
     + `<div class="cell"><span class="cell-label">Front darts</span><span class="v">${sp.removeSecondDart ? 'Pattern 2 · one' : 'Pattern 1 · two'}</span></div>`;
   $('#btn-share-add').onclick = () => {
     closeSheet('#sheet-share');
-    const p = addProfile(sp.name, sp.m, { den: sp.den, removeSecondDart: sp.removeSecondDart, curves: sp.curves });
+    const p = addProfile(sp.name, sp.m, { den: sp.den, removeSecondDart: sp.removeSecondDart, curves: sp.curves, garment: sp.garment });
     showView('view-measure');
     toast(`Added “${p.name}”`);
   };
@@ -771,9 +824,25 @@ function init() {
   segmented('#seg-paper', () => state.paper, (v) => { state.paper = v; });
   $('#btn-curves-reset').addEventListener('click', () => { state.curves = { ...CURVE_DEFAULTS }; buildCurves(); update(); toast('Curves set back to the standard'); });
   segmented('#seg-seam', () => state.seam, (v) => { state.seam = Number(v); });
+  syncGarment = segmented('#seg-garment', () => state.garment, (v) => {
+    state.garment = v === 'skirt' ? 'skirt' : 'bodice';
+    state.upto = null;
+    buildFields(); buildCurves();
+  });
   syncPattern = segmented('#seg-pattern', () => (state.removeSecondDart ? 2 : 1), (v) => { state.removeSecondDart = v === '2'; });
   $('#opt-labels').checked = state.labels; $('#opt-grid').checked = state.grid; $('#opt-guides').checked = state.guides;
   $('#opt-lengths').checked = state.lengths;
+  $('#opt-sale').checked = state.forSale;
+  $('#sale-size').value = state.saleSize;
+  syncSale = () => {
+    $('#sale-size-cell').hidden = !state.forSale;
+    $('#sale-size').placeholder = current().name;
+    for (const id of ['#ex-pdf-steps', '#ex-pdf-all', '#ex-copy']) $(id).disabled = state.forSale;
+    $('#sale-preview').textContent = state.forSale ? `Prints only the lines and: ${sizeLine()}` : '';
+  };
+  syncSale();
+  $('#opt-sale').addEventListener('change', (e) => { state.forSale = e.target.checked; save(); syncSale(); renderTileInfo(); });
+  $('#sale-size').addEventListener('input', (e) => { state.saleSize = e.target.value.slice(0, 40); save(); syncSale(); });
   $('#opt-lengths').addEventListener('change', (e) => { state.lengths = e.target.checked; save(); renderPattern(); renderTileInfo(); });
   $('#opt-guides').addEventListener('change', (e) => { state.guides = e.target.checked; save(); syncLegend(); renderPattern(); renderTileInfo(); });
   syncLegend();
@@ -830,7 +899,7 @@ function init() {
   try {
     // Largest zoom (up to 100%) whose drawing fits the screen width. Labels keep a readable pixel size,
     // so they take more pattern-inches when zoomed out: search rather than divide.
-    const c = compute(state.m, { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves, seam: state.seam });
+    const c = draft();
     const fit = Math.min(window.innerWidth, 900) - 32 - 4;
     const widthPx = (z) => { const b = screenLayout(c, 40 * z).bounds; return (b.maxX - b.minX) * 40 * z; };
     let lo = 0.25, hi = 1;
@@ -851,5 +920,5 @@ function init() {
   registerWorker();
 }
 
-window.__bodice = { state, compute, pngBlob, stepsPdf, calculationsText, setZoom, setStep, data: () => data, toast, VERSION };
+window.__bodice = { state, compute, computeSkirt, pngBlob, stepsPdf, calculationsText, setZoom, setStep, data: () => data, toast, VERSION };
 init();

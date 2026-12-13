@@ -15,6 +15,7 @@ export const DEFAULTS = Object.freeze({
   frontChest: 13,
   backChest: 14,
   waistHipLevel: 8.5,
+  skirtLength: 22,
 });
 
 export const FIELDS = [
@@ -30,7 +31,14 @@ export const FIELDS = [
   ['frontChest', 'Front Chest'],
   ['backChest', 'Back Chest'],
   ['waistHipLevel', 'Waist-Hip Level'],
+  ['skirtLength', 'Skirt Length'],
 ];
+/** Measurements each garment uses (the skirt needs no bodice lengths, the bodice no skirt length). */
+export const SKIRT_KEYS = ['waist', 'hip', 'bustDistance', 'waistHipLevel', 'skirtLength'];
+export const BODICE_FIELDS = FIELDS.filter(([k]) => k !== 'skirtLength');
+export const SKIRT_FIELDS = FIELDS.filter(([k]) => SKIRT_KEYS.includes(k));
+/** Fields shown and exported for a garment ('bodice' or 'skirt'). */
+export const fieldsFor = (garment) => (garment === 'skirt' ? SKIRT_FIELDS : BODICE_FIELDS);
 
 // ---------- fractions ----------
 
@@ -75,7 +83,7 @@ export function parseInches(str) {
 }
 
 // ---------- geometry helpers ----------
-const P = (x, y) => ({ x, y });
+export const P = (x, y) => ({ x, y });
 const add = (a, b) => P(a.x + b.x, a.y + b.y);
 const sub = (a, b) => P(a.x - b.x, a.y - b.y);
 const mul = (a, k) => P(a.x * k, a.y * k);
@@ -214,7 +222,7 @@ export function compute(m, opt = {}) {
   const pattern = opt.pattern === 1 || opt.pattern === 2 ? opt.pattern : (opt.removeSecondDart ? 2 : 1);
   const removeSecondDart = pattern === 2;
 
-  for (const [k, label] of FIELDS) {
+  for (const [k, label] of BODICE_FIELDS) {
     if (!(Number.isFinite(m[k]) && m[k] > 0)) throw new Error(`${label} must be a positive number.`);
   }
 
