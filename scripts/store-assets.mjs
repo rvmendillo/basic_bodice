@@ -192,7 +192,7 @@ async function record(name, VW, VH, scale) {
       d.append(img, h, s); document.body.append(d);
     }, [logoSVG({ size: 128, id: 'v' }), title, sub]);
   };
-  const caption = (text) => p.evaluate((text) => {
+  const caption = (text) => p.evaluate(([text, land]) => {
     let d = document.getElementById('ad-cap');
     if (!d) {
       d = document.createElement('div'); d.id = 'ad-cap';
@@ -201,7 +201,7 @@ async function record(name, VW, VH, scale) {
       document.body.append(d);
     }
     d.textContent = text;
-  }, text);
+  }, [text, land]);
 
   // Scenes: [voiceover line, action]. Each scene lasts at least as long as its line.
   const scenes = [
