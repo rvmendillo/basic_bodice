@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compute, DEFAULTS, fmt, parseInches, roundTo } from '../js/calc.js';
+import { compute, DEFAULTS, fmt, parseInches, roundTo, cleanCurves, CURVE_DEFAULTS } from '../js/calc.js';
 import { buildOps, toSVG, contentBounds, textWidth, armholePath, withLabelsPlaced, labelBoxes, placeLabels, applyPlacement, helveticaEm, toAscii } from '../js/draw.js';
 import { pdfFit, pdfTiled, pdfText, tiledPages, fitPage, tilePlan, tileName, patternBounds, PAGE } from '../js/pdf.js';
 import { pngWithDpi, crc32 } from '../js/png.js';
@@ -215,19 +215,31 @@ test('neckline marks: 3/8 in from FWL and BWL along the neckline-width lines', (
 test('armhole runs through the 3/8 markings and the chest point, square to shoulder and side seam', () => {
   const c = compute({ ...DEFAULTS });
   const p = c.pts;
-  for (const [tip, g, chest, ug, top] of [
-    [p.FSP, p.frontShoulderGuide, p.FC, p.frontUSLGuide, p.frontUSLTop],
-    [p.BSP, p.backShoulderGuide, p.BC, p.backUSLGuide, p.backUSLTop],
+  for (const [tip, g, chest, mk, ug, top, corner, dist] of [
+    [p.FSP, p.frontShoulderGuide, p.FC, c.stages.frontUSL.arm.mark, p.frontUSLGuide, p.frontUSLTop, c.stages.frontUSL.arm.corner, 1],
+    [p.BSP, p.backShoulderGuide, p.BC, p.backArmMark, p.backUSLGuide, p.backUSLTop, p.backArmCorner, 1.25],
   ]) {
-    const d = armholePath(tip, g, chest, ug, top);
-    assert.deepEqual([d[0].M, d[1].L, d[2].C[2], d[3].C[2], d[4].L], [tip, g, chest, ug, top]);
-    // leaves the shoulder marking along the 3/8 guide, arrives at the USL marking along its guide
+    const d = armholePath(tip, g, chest, mk, ug, top);
+    assert.deepEqual([d[0].M, d[1].L, d[2].C[2], d[3].C[2], d[4].C[2], d[5].L], [tip, g, chest, mk, ug, top]);
+    // 45° mark: standard distance from the underarm corner, on the diagonal
+    near(Math.hypot(mk.x - corner.x, mk.y - corner.y), dist, '45° distance');
+    near(Math.abs(mk.x - corner.x), Math.abs(mk.y - corner.y), '45° angle');
+    near(corner.x, chest.x, 'corner under chest point'); near(corner.y, ug.y, 'corner at USL marking level');
     const cross = (a, b, q) => (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x);
     near(cross(tip, g, d[2].C[0]), 0, 'start tangent on shoulder guide');
-    near(cross(ug, top, d[3].C[1]), 0, 'end tangent on USL guide');
-    // tangent continuity at the chest point
+    near(cross(ug, top, d[4].C[1]), 0, 'end tangent on USL guide');
     near(cross(d[2].C[1], chest, d[3].C[0]), 0, 'smooth at chest');
+    near(cross(d[3].C[1], mk, d[4].C[0]), 0, 'smooth at 45° mark');
   }
+});
+
+test('curve settings: standard defaults, clean out-of-range values, change the drawing', () => {
+  assert.deepEqual(cleanCurves(null), { ...CURVE_DEFAULTS });
+  assert.deepEqual(cleanCurves({ armBack: 99, neck: 'x', hip: 0.6 }), { ...CURVE_DEFAULTS, hip: 0.6 });
+  const a = compute({ ...DEFAULTS }), b = compute({ ...DEFAULTS }, { curves: { armBack: 2 } });
+  assert.ok(Math.hypot(b.pts.backArmMark.x - b.pts.backArmCorner.x, b.pts.backArmMark.y - b.pts.backArmCorner.y) > 1.9);
+  assert.notDeepEqual(a.pts.backArmMark, b.pts.backArmMark);
+  assert.equal(compute({ ...DEFAULTS }, { curves: { armFront: 0.5 } }).summary.curves.armFront, 0.5);
 });
 
 test('step-by-step view: each step adds its own highlighted work; later steps replace earlier marks', () => {

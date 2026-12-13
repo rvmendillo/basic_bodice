@@ -109,6 +109,42 @@ function perpDown(v) {
   return p1.y <= 0 ? p1 : mul(p1, -1);
 }
 
+// ---------- curve settings ----------
+/**
+ * Standard curve rules (the notes say only "connect by curve"):
+ * - Armhole: passes a set distance along a 45° line from the underarm corner (the corner where
+ *   the chest-point vertical meets the USL-marking level): back 1 1/4", front 1" (block drafting standard).
+ * - Handles: armhole Catmull-Rom tension 1/3 of each chord; neckline 0.552 (quarter ellipse,
+ *   also the "Kolson" 0.55 rule); hip curve keeps vertical for 0.45 of the waist-hip depth.
+ */
+export const CURVE_DEFAULTS = Object.freeze({ armBack: 1.25, armFront: 1, armTension: 1 / 3, neck: 0.552, hip: 0.45 });
+export const CURVE_FIELDS = [
+  ['armBack', 'Back armhole 45° depth', 0.25, 3, 'in'],
+  ['armFront', 'Front armhole 45° depth', 0.25, 3, 'in'],
+  ['armTension', 'Armhole roundness', 0.15, 0.6, ''],
+  ['neck', 'Neckline roundness', 0.3, 0.9, ''],
+  ['hip', 'Hip curve fullness', 0.2, 0.8, ''],
+];
+/** Any value -> valid curve settings, out-of-range or missing keys fall back to the standard. */
+export function cleanCurves(v) {
+  const out = { ...CURVE_DEFAULTS };
+  if (v && typeof v === 'object') {
+    for (const [k, , lo, hi] of CURVE_FIELDS) {
+      if (typeof v[k] === 'number' && Number.isFinite(v[k]) && v[k] >= lo && v[k] <= hi) out[k] = v[k];
+    }
+  }
+  return out;
+}
+
+/** Point on the 45° line from the underarm corner, `d` inches out, kept inside the corner box. */
+function armholeMark(chest, uslGuide, d) {
+  const corner = P(chest.x, uslGuide.y);
+  const dx = uslGuide.x - corner.x, dy = chest.y - corner.y;
+  const max = 0.7 * Math.SQRT2 * Math.min(Math.abs(dx), Math.abs(dy));
+  const t = Math.min(d, max) / Math.SQRT2;
+  return { corner, mark: P(corner.x + Math.sign(dx) * t, corner.y + Math.sign(dy) * t), used: Math.min(d, max) };
+}
+
 // ---------- main computation ----------
 /** Gap between the front and back pieces, inches. */
 export const GAP = 3;
@@ -400,7 +436,17 @@ export function compute(m, opt = {}) {
     'a. Front USL — square up from FSS passing through Front Bust marking. Square right 3/8 perpendicular to USL. b. Back USL — square up from BSS passing through Back Bust marking. Square left 3/8 perpendicular to USL.',
     [line('USL', `(${f(m.frontWaistLength)} + ${f(m.backWaistLength)}) / 4 = ${uslExact.toFixed(4)}`, usl)]);
 
-  step('20', 'Armhole', 'Connect 3/8 marking at shoulder, chest (FC and BC), and 3/8 marking at USL by curve.', []);
+  const curves = cleanCurves(opt.curves);
+  const backArm = armholeMark(BC, backUSL.guide, curves.armBack);
+  const frontArm0 = armholeMark(FC, frontUSL0.guide, curves.armFront);
+  const frontArm = removeSecondDart ? armholeMark(FC, frontUSL.guide, curves.armFront) : frontArm0;
+  backUSL.arm = backArm; frontUSL0.arm = frontArm0; frontUSL.arm = frontArm;
+  step('20', 'Armhole',
+    'Connect 3/8 marking at shoulder, chest (FC and BC), and 3/8 marking at USL by curve. Standard curve check: from the underarm corner (chest vertical meets USL marking level) draw a 45° line and pass the curve through the mark on it.',
+    [
+      line('Back armhole 45° mark from corner', 'standard 1 2/8', backArm.used),
+      line('Front armhole 45° mark from corner', 'standard 1', frontArm.used),
+    ]);
 
   if (removeSecondDart) {
     step('R', 'How to Remove the Second Front Dart',
@@ -440,7 +486,7 @@ export function compute(m, opt = {}) {
     backShoulderMid, backDartLoc, backDartApex, backDartL, backDartR, backDartInitialApex,
     dart1Apex, dart2Apex, dart1Base,
     frontUSLTop: frontUSL.top, frontUSLGuide: frontUSL.guide,
-    backUSLTop: backUSL.top, backUSLGuide: backUSL.guide,
+    backUSLTop: backUSL.top, backUSLGuide: backUSL.guide, backArmMark: backArm.mark, backArmCorner: backArm.corner,
     fslLeft: P(FSP.x - 0.5, fslY), fslRight: P(FNW.x, fslY),
     bslLeft: P(BC.x, bslY), bslRight: P(Math.max(BC.x + 2, BSP.x + 0.5), bslY),
   };
@@ -475,15 +521,17 @@ export function compute(m, opt = {}) {
     if (d) for (const j of ['l', 'r', 'apex', 'base']) d[j] = sh(d[j]);
   }
   stages.FSS0 = sh(stages.FSS0);
-  for (const u of new Set([stages.frontUSL0, stages.frontUSL])) { u.top = sh(u.top); u.guide = sh(u.guide); }
+  for (const u of new Set([stages.frontUSL0, stages.frontUSL])) {
+    u.top = sh(u.top); u.guide = sh(u.guide); u.arm = { ...u.arm, corner: sh(u.arm.corner), mark: sh(u.arm.mark) };
+  }
 
   const summary = {
     halfHip, backHip, frontHip, backWaist, frontWaist, bssDist, fssDist: removeSecondDart ? fssDist - 0.5 : fssDist,
     fnw, fnh, fsl, bnw, bnh, bsl, fcDist, bcDist, frontBust, backBust, usl, bustY, chestY,
-    gap: GAP, backBelow, frontBelow,
+    gap: GAP, backBelow, frontBelow, curves,
   };
 
-  return { table, steps, pts, darts, stages, summary, den, pattern, removeSecondDart, gap: GAP, width: halfHip + GAP, top: Math.max(FNH.y, BNH.y), bottom: -whl };
+  return { table, steps, pts, darts, stages, summary, den, pattern, removeSecondDart, curves, gap: GAP, width: halfHip + GAP, top: Math.max(FNH.y, BNH.y), bottom: -whl };
 }
 
 export const _test = { atY, atX, landOnLevel, perpDown };

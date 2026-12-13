@@ -247,6 +247,12 @@ try {
   ok('3" gap between front and back', await p2.evaluate(() => { const p = window.__bodice.state.result.pts; return Math.abs(p.sideHipF.x - p.sideHip.x - 3) < 1e-9; }));
   await p2.click('#seg-pattern button[data-v="2"]');
   ok('pattern 2 has one front dart', await p2.evaluate(() => window.__bodice.state.result.darts.front2 === null));
+  await p2.fill('#c-armBack', '2');
+  ok('curve setting changes the 45° armhole mark', await p2.evaluate(() => { const p = window.__bodice.state.result.pts; return Math.abs(Math.hypot(p.backArmMark.x - p.backArmCorner.x, p.backArmMark.y - p.backArmCorner.y) - 2) < 1e-9; }));
+  await p2.fill('#c-neck', '5');
+  ok('out-of-range curve value is refused', (await p2.getAttribute('#c-neck', 'aria-invalid')) === 'true' && await p2.evaluate(() => window.__bodice.state.curves.neck === 0.552));
+  await p2.click('#btn-curves-reset');
+  ok('standard curves restored', await p2.evaluate(() => window.__bodice.state.curves.armBack === 1.25) && (await p2.inputValue('#c-armBack')) === '1.25');
   await p2.click('.tab[data-view=view-export]');
   const files = {};
   for (const id of ['ex-png', 'ex-svg', 'ex-pdf-fit', 'ex-pdf-tiled', 'ex-pdf-steps', 'ex-pdf-all']) {

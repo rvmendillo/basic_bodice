@@ -14,9 +14,8 @@ const unit = (a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx
 
 /** Neckline from the neck-height point to the 3/8 marking, arriving square (horizontal) to CF/CB:
  *  a quarter-ellipse inside the box whose corner is the neckline-width point. Returns [c1, c2, to]. */
-function neckCurve(from, to) {
+function neckCurve(from, to, k = 0.552) {
   const corner = { x: from.x, y: to.y };
-  const k = 0.552;
   return [
     { x: from.x + (corner.x - from.x) * k, y: from.y + (corner.y - from.y) * k },
     { x: to.x + (corner.x - to.x) * k, y: to.y + (corner.y - to.y) * k },
@@ -30,11 +29,11 @@ function reverseCurve(start, seg) {
 }
 
 /** Waist-to-hip curve that arrives vertically at the hip. Returns [c1, c2, hipPt]. */
-function hipCurve(waistPt, hipPt) {
+function hipCurve(waistPt, hipPt, h = 0.45) {
   const L = waistPt.y - hipPt.y;
   return [
     { x: waistPt.x + (hipPt.x - waistPt.x) * 0.7, y: waistPt.y - L * 0.3 },
-    { x: hipPt.x, y: hipPt.y + L * 0.45 },
+    { x: hipPt.x, y: hipPt.y + L * h },
     hipPt,
   ];
 }
@@ -42,18 +41,20 @@ function hipCurve(waistPt, hipPt) {
 /**
  * Armhole (step 20): "Connect 3/8 marking at shoulder, chest (FC/BC), and 3/8 marking at USL by curve."
  * Path: shoulder point -> its 3/8 perpendicular marking (straight) -> curve through the chest point
- * -> the USL 3/8 marking -> straight back to the top of the USL. The curve leaves and arrives along
+ * and the 45° armhole mark -> the USL 3/8 marking -> straight back to the top of the USL. The curve leaves and arrives along
  * the 3/8 guides, so the armhole meets the shoulder and the side seam square.
  */
-export function armholePath(tip, tipGuide, chest, uslGuide, uslTop) {
+export function armholePath(tip, tipGuide, chest, mark, uslGuide, uslTop, k = 1 / 3) {
   const t0 = unit(tip, tipGuide);
-  const t1 = unit(tipGuide, uslGuide);
+  const tc = unit(tipGuide, mark);
+  const tm = unit(chest, uslGuide);
   const t2 = unit(uslGuide, uslTop);
   const seg = (a, ta, b, tb) => {
-    const k = Math.hypot(b.x - a.x, b.y - a.y) * 0.4;
-    return [{ x: a.x + ta.x * k, y: a.y + ta.y * k }, { x: b.x - tb.x * k, y: b.y - tb.y * k }, b];
+    const h = Math.hypot(b.x - a.x, b.y - a.y) * k;
+    return [{ x: a.x + ta.x * h, y: a.y + ta.y * h }, { x: b.x - tb.x * h, y: b.y - tb.y * h }, b];
   };
-  return [{ M: tip }, { L: tipGuide }, { C: seg(tipGuide, t0, chest, t1) }, { C: seg(chest, t1, uslGuide, t2) }, { L: uslTop }];
+  return [{ M: tip }, { L: tipGuide }, { C: seg(tipGuide, t0, chest, tc) }, { C: seg(chest, tc, mark, tm) },
+    { C: seg(mark, tm, uslGuide, t2) }, { L: uslTop }];
 }
 
 // Label placement: [text-anchor, dx, dy], offsets in em (multiples of the label text height).
@@ -122,6 +123,13 @@ export function buildOps(c, opts = {}) {
   const frontDart = { stroke: FRONT, width: 1 };
   const R = c.removeSecondDart ? 'R' : null; // the step that replaces the two-dart front, if any
   const dartV = (d) => [d.l, d.apex, d.r];
+  const cv = c.curves;
+  // 45° armhole guide: corner square (chest vertical, USL level) and the diagonal to the mark
+  const arm45 = (chest, corner, mark, uslGuide, s, u) => {
+    poly([chest, corner, uslGuide], guide, s, u);
+    line(corner, mark, guide, s, u);
+    dot(mark, s, u);
+  };
 
   // 1. Waist-Hip square and hip marks
   poly([p.CBH, p.CFH, p.CFW, p.CBW, p.CBH], guide, '1');
@@ -136,18 +144,18 @@ export function buildOps(c, opts = {}) {
   label({ x: (p.sideHipF.x + p.CFW.x) / 2, y: c.bottom / 2 }, 'FRONT', 'a', '1', null, FRONT, true, true);
 
   // 2. New center back
-  curve(p.NCB, hipCurve(p.NCB, p.CBH), back, '2');
+  curve(p.NCB, hipCurve(p.NCB, p.CBH, cv.hip), back, '2');
   point(p.NCB, 'NCB', 'br', '2');
 
   // 3. Back side seam and back dart (first depth)
   line(p.NCB, p.BSS, back, '3');
-  curve(p.BSS, hipCurve(p.BSS, p.sideHip), back, '3');
+  curve(p.BSS, hipCurve(p.BSS, p.sideHip, cv.hip), back, '3');
   point(p.BSS, 'BSS', 'bl', '3');
   poly(dartV(st.backDart3), backDart, '3', '17');
 
   // 4. Front side seam and front darts (first depth)
   line(st.FSS0, p.CFW, front, '4', R);
-  curve(st.FSS0, hipCurve(st.FSS0, p.sideHipF), front, '4', R);
+  curve(st.FSS0, hipCurve(st.FSS0, p.sideHipF, cv.hip), front, '4', R);
   point(st.FSS0, 'FSS', 'br', '4', R);
   poly(dartV(st.front1_4a), frontDart, '4a', '17');
   poly(dartV(st.front2_4b), frontDart, '4b', '17');
@@ -159,7 +167,7 @@ export function buildOps(c, opts = {}) {
   point(p.FNW, 'FNW', 'br', '6');
   dot(p.frontNeckMark, '6');
   line(p.FNW, p.FNH, guide, '7');
-  path([{ M: p.FWL }, { L: p.frontNeckMark }, { C: reverseCurve(p.FNH, neckCurve(p.FNH, p.frontNeckMark)) }], front, '7');
+  path([{ M: p.FWL }, { L: p.frontNeckMark }, { C: reverseCurve(p.FNH, neckCurve(p.FNH, p.frontNeckMark, cv.neck)) }], front, '7');
   point(p.FNH, 'FNH', 'a', '7');
   line(p.fslLeft, p.fslRight, guide, '8');
   label(p.fslLeft, 'FSL', 'l', '8');
@@ -180,7 +188,7 @@ export function buildOps(c, opts = {}) {
   point(p.BNW, 'BNW', 'br', '12');
   dot(p.backNeckMark, '12');
   line(p.BNW, p.BNH, guide, '13');
-  path([{ M: p.BWL }, { L: p.backNeckMark }, { C: reverseCurve(p.BNH, neckCurve(p.BNH, p.backNeckMark)) }], back, '13');
+  path([{ M: p.BWL }, { L: p.backNeckMark }, { C: reverseCurve(p.BNH, neckCurve(p.BNH, p.backNeckMark, cv.neck)) }], back, '13');
   point(p.BNH, 'BNH', 'a', '13');
 
   // 14. Chest level
@@ -221,19 +229,22 @@ export function buildOps(c, opts = {}) {
   point(st.frontUSL0.top, 'Front USL', 'ar', '19', R);
 
   // 20. Armholes
-  path(armholePath(p.BSP, p.backShoulderGuide, p.BC, p.backUSLGuide, p.backUSLTop), back, '20');
-  path(armholePath(p.FSP, p.frontShoulderGuide, p.FC, st.frontUSL0.guide, st.frontUSL0.top), front, '20', R);
+  arm45(p.BC, p.backArmCorner, p.backArmMark, p.backUSLGuide, '20');
+  path(armholePath(p.BSP, p.backShoulderGuide, p.BC, p.backArmMark, p.backUSLGuide, p.backUSLTop, cv.armTension), back, '20');
+  arm45(p.FC, st.frontUSL0.arm.corner, st.frontUSL0.arm.mark, st.frontUSL0.guide, '20', R);
+  path(armholePath(p.FSP, p.frontShoulderGuide, p.FC, st.frontUSL0.arm.mark, st.frontUSL0.guide, st.frontUSL0.top, cv.armTension), front, '20', R);
 
   // R. Remove the second front dart
   if (R) {
     const fss = p.FSS, u = st.frontUSL;
     line(fss, p.CFW, front, 'R');
-    curve(fss, hipCurve(fss, p.sideHipF), front, 'R');
+    curve(fss, hipCurve(fss, p.sideHipF, cv.hip), front, 'R');
     point(fss, 'FSS', 'br', 'R');
     line(fss, u.top, front, 'R');
     line(u.top, u.guide, guide, 'R');
     point(u.top, 'Front USL', 'ar', 'R');
-    path(armholePath(p.FSP, p.frontShoulderGuide, p.FC, u.guide, u.top), front, 'R');
+    arm45(p.FC, u.arm.corner, u.arm.mark, u.guide, 'R');
+    path(armholePath(p.FSP, p.frontShoulderGuide, p.FC, u.arm.mark, u.guide, u.top, cv.armTension), front, 'R');
     poly([st.front1_R.l, st.front1_R.base, st.front1_R.r], guide, 'R');
     poly(dartV(st.front1_R), frontDart, 'R');
   }

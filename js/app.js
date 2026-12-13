@@ -1,4 +1,4 @@
-import { DEFAULTS, FIELDS, compute, fmt, parseInches } from './calc.js';
+import { DEFAULTS, FIELDS, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
 import { buildOps, toSVG, contentBounds, placeLabels, applyPlacement, withLabelsPlaced, helveticaEm, FONT_STACK } from './draw.js';
 import { assemble, fitPage, tiledPages, textPages, tilePlan, patternBounds } from './pdf.js';
 import { pngWithDpi } from './png.js';
@@ -23,6 +23,7 @@ const state = {
   m: { ...DEFAULTS },
   den: 8,
   removeSecondDart: true,
+  curves: { ...CURVE_DEFAULTS },
   labels: true,
   grid: true,
   guides: true,
@@ -52,12 +53,13 @@ function applyProfile() {
   state.m = { ...p.m };
   state.den = p.den;
   state.removeSecondDart = p.removeSecondDart;
+  state.curves = cleanCurves(p.curves);
   state.done = new Set(p.done);
   state.upto = null;
 }
 function save() {
   const p = current();
-  Object.assign(p, { m: { ...state.m }, den: state.den, removeSecondDart: state.removeSecondDart, done: [...state.done], updated: Date.now() });
+  Object.assign(p, { m: { ...state.m }, den: state.den, removeSecondDart: state.removeSecondDart, curves: { ...state.curves }, done: [...state.done], updated: Date.now() });
   data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides };
   writeJSON(DATA_KEY, data);
 }
@@ -96,6 +98,31 @@ function buildFields() {
       const next = all[all.indexOf(inp) + 1];
       if (next) next.focus(); else inp.blur();
     });
+  }
+}
+
+/** Curve settings: standard values, editable per profile. */
+function buildCurves() {
+  const g = $('#curves');
+  g.innerHTML = '';
+  for (const [k, label, lo, hi, unitTxt] of CURVE_FIELDS) {
+    const cell = document.createElement('label');
+    cell.className = 'cell';
+    const step = unitTxt ? 0.125 : 0.01;
+    cell.innerHTML = `<span class="cell-label">${label}${unitTxt ? ' (in)' : ''}</span><input type="number" inputmode="decimal" min="${lo}" max="${hi}" step="${step}" id="c-${k}">`;
+    g.appendChild(cell);
+    const inp = cell.querySelector('input');
+    const show = () => { inp.value = String(Math.round(state.curves[k] * 1000) / 1000); };
+    show();
+    inp.addEventListener('input', () => {
+      const v = Number(inp.value);
+      const ok = inp.value.trim() !== '' && Number.isFinite(v) && v >= lo && v <= hi;
+      inp.classList.toggle('invalid', !ok);
+      inp.setAttribute('aria-invalid', String(!ok));
+      $('#curve-msg').textContent = ok ? '' : `${label}: enter ${lo} to ${hi}.`;
+      if (ok) { state.curves = { ...state.curves, [k]: v }; update(); }
+    });
+    inp.addEventListener('blur', () => { show(); inp.classList.remove('invalid'); inp.removeAttribute('aria-invalid'); $('#curve-msg').textContent = ''; });
   }
 }
 
@@ -296,7 +323,7 @@ function update() {
   save();
   const err = $('#error');
   try {
-    state.result = compute(state.m, { den: state.den, removeSecondDart: state.removeSecondDart });
+    state.result = compute(state.m, { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves });
     err.hidden = true;
   } catch (e) {
     // Drop the previous result: it no longer matches the measurements, so it must not be shown or exported.
@@ -574,6 +601,7 @@ function switchProfile(id) {
   buildFields();
   syncDen();
   syncPattern();
+  buildCurves();
   update();
   renderProfileHeader();
   if ($('#sheet-profiles').open) renderProfileSheet();
@@ -601,7 +629,7 @@ function bindProfiles() {
   $('#btn-new').onclick = () => { const p = addProfile('New profile', DEFAULTS); closeSheet('#sheet-profiles'); toast(`Added “${p.name}” with the Size 8 values`); $('#profile-name').focus(); };
   $('#btn-dup').onclick = () => {
     const c = current();
-    const p = addProfile(`${c.name} copy`, state.m, { den: state.den, removeSecondDart: state.removeSecondDart });
+    const p = addProfile(`${c.name} copy`, state.m, { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves });
     closeSheet('#sheet-profiles'); toast(`Added “${p.name}”`);
   };
   $('#btn-del').onclick = () => {
@@ -623,7 +651,7 @@ function bindProfiles() {
 const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
 function shareURL() {
   const base = framed || claudeDl ? BRAND.url : location.origin + location.pathname;
-  const p = { ...current(), m: state.m, den: state.den, removeSecondDart: state.removeSecondDart };
+  const p = { ...current(), m: state.m, den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves };
   return `${base}?${encodeShare(p)}`;
 }
 async function shareProfile() {
@@ -653,7 +681,7 @@ function openSharedLink() {
     + `<div class="cell"><span class="cell-label">Front darts</span><span class="v">${sp.removeSecondDart ? 'Pattern 2 · one' : 'Pattern 1 · two'}</span></div>`;
   $('#btn-share-add').onclick = () => {
     closeSheet('#sheet-share');
-    const p = addProfile(sp.name, sp.m, { den: sp.den, removeSecondDart: sp.removeSecondDart });
+    const p = addProfile(sp.name, sp.m, { den: sp.den, removeSecondDart: sp.removeSecondDart, curves: sp.curves });
     showView('view-measure');
     toast(`Added “${p.name}”`);
   };
@@ -728,10 +756,12 @@ function registerWorker() {
 function init() {
   load();
   buildFields();
+  buildCurves();
   $$('.tab').forEach((t) => t.addEventListener('click', () => showView(t.dataset.view)));
   window.addEventListener('scroll', onScroll, { passive: true });
   syncDen = segmented('#seg-den', () => state.den, (v) => { state.den = +v; });
   segmented('#seg-paper', () => state.paper, (v) => { state.paper = v; });
+  $('#btn-curves-reset').addEventListener('click', () => { state.curves = { ...CURVE_DEFAULTS }; buildCurves(); update(); toast('Curves set back to the standard'); });
   syncPattern = segmented('#seg-pattern', () => (state.removeSecondDart ? 2 : 1), (v) => { state.removeSecondDart = v === '2'; });
   $('#opt-labels').checked = state.labels; $('#opt-grid').checked = state.grid; $('#opt-guides').checked = state.guides;
   $('#opt-guides').addEventListener('change', (e) => { state.guides = e.target.checked; save(); syncLegend(); renderPattern(); renderTileInfo(); });
@@ -789,7 +819,7 @@ function init() {
   try {
     // Largest zoom (up to 100%) whose drawing fits the screen width. Labels keep a readable pixel size,
     // so they take more pattern-inches when zoomed out: search rather than divide.
-    const c = compute(state.m, { den: state.den, removeSecondDart: state.removeSecondDart });
+    const c = compute(state.m, { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves });
     const fit = Math.min(window.innerWidth, 900) - 32 - 4;
     const widthPx = (z) => { const b = screenLayout(c, 40 * z).bounds; return (b.maxX - b.minX) * 40 * z; };
     let lo = 0.25, hi = 1;

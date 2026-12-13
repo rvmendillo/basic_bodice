@@ -1,5 +1,5 @@
 // Saved data (schema v2): measurement profiles and preferences. Pure functions, no DOM.
-import { DEFAULTS, FIELDS } from './calc.js';
+import { DEFAULTS, FIELDS, cleanCurves, CURVE_DEFAULTS, CURVE_FIELDS } from './calc.js';
 
 export const DATA_KEY = 'bodice.v2';
 export const LEGACY_KEY = 'bodice.v1';
@@ -26,7 +26,7 @@ export function makeProfile(name, m = DEFAULTS, opts = {}) {
   const now = Date.now();
   return {
     id: newId(), name: cleanName(name), m: { ...DEFAULTS, ...m },
-    den: opts.den === 16 ? 16 : 8, removeSecondDart: opts.removeSecondDart !== false,
+    den: opts.den === 16 ? 16 : 8, removeSecondDart: opts.removeSecondDart !== false, curves: cleanCurves(opts.curves),
     done: Array.isArray(opts.done) ? opts.done.map(String) : [], created: now, updated: now,
   };
 }
@@ -53,6 +53,7 @@ function cleanProfile(p, used) {
   const ts = (t) => (Number.isFinite(t) ? t : Date.now());
   return {
     id, name: cleanName(p.name), m, den: p.den === 16 ? 16 : 8, removeSecondDart: typeof p.removeSecondDart === 'boolean' ? p.removeSecondDart : true,
+    curves: cleanCurves(p.curves),
     done: Array.isArray(p.done) ? [...new Set(p.done.filter((d) => typeof d === 'string' && d.length <= 4))] : [],
     created: ts(p.created), updated: ts(p.updated),
   };
@@ -102,6 +103,8 @@ export function encodeShare(p) {
   for (const [k] of FIELDS) q.set(k, num(p.m[k]));
   q.set('den', String(p.den));
   q.set('dart', p.removeSecondDart ? '1' : '0');
+  const cv = cleanCurves(p.curves);
+  for (const [k] of CURVE_FIELDS) if (cv[k] !== CURVE_DEFAULTS[k]) q.set(`c_${k}`, num(cv[k]));
   return q.toString();
 }
 
@@ -119,6 +122,7 @@ export function decodeShare(search) {
   if (bad.length) return { ok: false, error: `This share link is incomplete or damaged (${bad.join(', ')}).` };
   return {
     ok: true,
-    profile: { name: cleanName(q.get('name'), 'Shared measurements'), m, den: q.get('den') === '16' ? 16 : 8, removeSecondDart: q.get('dart') === '1' },
+    profile: { name: cleanName(q.get('name'), 'Shared measurements'), m, den: q.get('den') === '16' ? 16 : 8, removeSecondDart: q.get('dart') === '1',
+      curves: cleanCurves(Object.fromEntries(CURVE_FIELDS.map(([k]) => [k, Number(q.get(`c_${k}`) ?? NaN)]))) },
   };
 }
