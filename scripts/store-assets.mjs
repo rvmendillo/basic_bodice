@@ -162,6 +162,7 @@ const LINES = [
   'Every step and every calculation is shown, just like your class notes.',
   'Then watch your pattern draft itself, line by line.',
   'Add seam allowance and grainlines. It is ready to cut.',
+  'Here is your finished pattern, exactly as you save it.',
   'Print it full size at home, or save it as a P D F.',
   'Basic Bodice Block. Free, and it works offline.',
 ];
@@ -214,8 +215,8 @@ async function record(name, VW, VH, scale) {
     }],
     ['Enter your measurements, in inches or centimeters.', async () => {
       await caption('Enter your measurements');
-      await p.fill('#f-bust', ''); await p.type('#f-bust', '36 4/8', { delay: 90 });
-      await p.fill('#f-waist', ''); await p.type('#f-waist', '29', { delay: 90 });
+      await p.focus('#f-bust'); await p.waitForTimeout(250); await p.fill('#f-bust', ''); await p.keyboard.type('35 4/8', { delay: 90 });
+      await p.focus('#f-waist'); await p.waitForTimeout(250); await p.fill('#f-waist', ''); await p.keyboard.type('28', { delay: 90 });
       await p.locator('#f-waist').blur();
     }],
     ['Choose pattern one, with two darts for a fuller bust, or pattern two, with one dart.', async () => {
@@ -249,9 +250,22 @@ async function record(name, VW, VH, scale) {
       await tab(p, 'view-pattern'); await p.selectOption('#step-select', '');
       await p.click('#btn-full');
     }],
+    ['Here is your finished pattern, exactly as you save it.', async () => {
+      await caption('Your pattern, ready to print');
+      await p.click('#fs-close');
+      // The same image the PNG export saves, shown edge to edge.
+      await p.evaluate(async () => {
+        const url = URL.createObjectURL(await window.__bodice.pngBlob());
+        const d = document.createElement('div'); d.id = 'ad-png';
+        Object.assign(d.style, { position: 'fixed', inset: '0', zIndex: '97', background: '#fff', display: 'flex', padding: '8px' });
+        const img = new Image(); img.src = url; Object.assign(img.style, { width: '100%', height: '100%', objectFit: 'contain' });
+        d.append(img); document.body.append(d);
+        await img.decode();
+      });
+    }],
     ['Print it full size at home, or save it as a P D F.', async () => {
       await caption('Print full size, at home');
-      await p.click('#fs-close');
+      await p.evaluate(() => document.getElementById('ad-png')?.remove());
       await tab(p, 'view-export');
     }],
     ['Basic Bodice Block. Free, and it works offline.', async () => {
