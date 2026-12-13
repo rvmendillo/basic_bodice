@@ -152,28 +152,45 @@ function armholeMark(chest, uslGuide, d) {
 }
 
 // ---------- Waist Dart Intake Chart (hip − waist) ----------
-/** Rows by difference: front darts [{ intake, leg }], back { intake, leg, tip }, two = 2 front darts. */
+// Class book p.43-46. Back dart is a straight diamond: "tip" = length above the waist, "leg" = below.
+// Front: "leg" = length below the waist; curved inward (abdomen) for differences up to 6", straight from 7".
+// 11"-12": two darts front and back, 1 1/4" apart. 1"-2": the lay-out keeps a small back dart (1/8, leg 1/2).
+/** Rows by difference: front [{ intake, leg }], back [{ intake, leg, tip }], two = two darts. */
 export const DART_CHART = [
-  { max: 2, label: '1" - 2"', front: [{ intake: 0.5, leg: 2.5 }], back: { intake: 0, leg: 0, tip: 0 } },
-  { max: 4, label: '3" - 4"', front: [{ intake: 0.75, leg: 3.5 }], back: { intake: 0.25, leg: 1.5, tip: 5.5 } },
-  { max: 6, label: '5" - 6"', front: [{ intake: 1, leg: 4.5 }], back: { intake: 0.5, leg: 2.5, tip: 6 } },
-  { max: 8, label: '7" - 8"', front: [{ intake: 1.25, leg: 5.5 }], back: { intake: 0.75, leg: 3.5, tip: 6.5 } },
-  { max: 10, label: '9" - 10"', front: [{ intake: 1.5, leg: 6.5 }], back: { intake: 1, leg: 4.5, tip: 7 } },
-  { max: 12, label: '11" - 12"', two: true, front: [{ intake: 1.25, leg: 5.5 }, { intake: 0.5, leg: 2.5 }], back: { intake: 0.75, leg: 3.5, tip: 6.5 } },
+  { max: 2, label: '1" - 2"', inward: true, front: [{ intake: 0.5, leg: 2.5 }], back: [{ intake: 0.125, leg: 0.5, tip: 5 }] },
+  { max: 4, label: '3" - 4"', inward: true, front: [{ intake: 0.75, leg: 3.5 }], back: [{ intake: 0.25, leg: 1.5, tip: 5.5 }] },
+  { max: 6, label: '5" - 6"', inward: true, front: [{ intake: 1, leg: 4.5 }], back: [{ intake: 0.5, leg: 2.5, tip: 6 }] },
+  { max: 8, label: '7" - 8"', front: [{ intake: 1.25, leg: 5.5 }], back: [{ intake: 0.75, leg: 3.5, tip: 6.5 }] },
+  { max: 10, label: '9" - 10"', front: [{ intake: 1.5, leg: 6.5 }], back: [{ intake: 1, leg: 4.5, tip: 7 }] },
+  { max: 12, label: '11" - 12"', two: true, front: [{ intake: 1.25, leg: 5.5 }, { intake: 0.5, leg: 2.5 }],
+    back: [{ intake: 0.75, leg: 3.5, tip: 6.5 }, { intake: 0.5, leg: 2.5, tip: 6 }] },
 ];
+function shiftDart(ld, sh) {
+  const mv = (q) => sh(q);
+  return { ...ld, l: mv(ld.l), r: mv(ld.r), tip: mv(ld.tip),
+    d: ld.d.map((s) => (s.M ? { M: mv(s.M) } : s.L ? { L: mv(s.L) } : { C: s.C.map(mv) })) };
+}
+/** Space between the two darts of the 11"-12" row. */
+export const DART_SPACE = 1.25;
 /** Difference -> chart row: rounded to the nearest inch; under 1" no dart; over 12" the last row with a note. */
 export function dartChartRow(diff) {
   const d = Math.round(diff);
-  if (d < 1) return { label: 'under 1"', front: [], back: { intake: 0, leg: 0, tip: 0 }, warn: 'difference under 1": no darts below the waist' };
+  if (d < 1) return { label: 'under 1"', front: [], back: [], two: false, inward: false, warn: 'difference under 1": no darts below the waist' };
   const row = DART_CHART.find((r) => d <= r.max);
-  if (row) return { ...row, two: !!row.two };
+  if (row) return { ...row, two: !!row.two, inward: !!row.inward };
   const last = DART_CHART[DART_CHART.length - 1];
-  return { ...last, two: true, warn: 'difference over 12": chart ends at 11" - 12", that row is used' };
+  return { ...last, two: true, inward: false, warn: 'difference over 12": chart ends at 11" - 12", that row is used' };
 }
-/** Dart below the waist: intake centred on x at the waist, full width down to `leg`, point at `len`. Points, y-up. */
-function lowerDart(x, intake, leg, len) {
-  const h = intake / 2;
-  return leg > 0 ? [P(x - h, 0), P(x - h, -leg), P(x, -len), P(x + h, -leg), P(x + h, 0)] : [P(x - h, 0), P(x, -len), P(x + h, 0)];
+/** Dart leg below the waist: intake centred on x, point `len` down; legs straight or curved inward. Path ops, y-up. */
+function lowerDart(x, intake, len, inward) {
+  const h = intake / 2, l = P(x - h, 0), r = P(x + h, 0), tip = P(x, -len);
+  // inward: the legs bow toward the centre line (by 1/4 of the half intake at mid-length), for the abdomen
+  const k = inward ? 0.35 : 0;
+  const ctl = (side, t) => P(x + side * h * (1 - t) * (1 - k), -len * t);
+  const d = inward
+    ? [{ M: l }, { C: [ctl(-1, 1 / 3), ctl(-1, 2 / 3), tip] }, { C: [ctl(1, 2 / 3), ctl(1, 1 / 3), r] }]
+    : [{ M: l }, { L: tip }, { L: r }];
+  return { d, l, r, tip, intake, len };
 }
 
 // ---------- main computation ----------
@@ -502,22 +519,24 @@ export function compute(m, opt = {}) {
   const cap = (v) => Math.min(v, room);
   const twoBelow = dRow.two && !removeSecondDart;
   const fr1 = dRow.front[0], fr2 = twoBelow ? dRow.front[1] : null;
-  const bk = dRow.back;
+  const bk1 = dRow.back[0], bk2 = dRow.back[1] || null;
   // The notes' openings stay above the waist; below it the chart intake is used. The side seam below the
   // waist starts in by the difference, so the lower waist matches the upper one.
-  const backAbove = backDartOpening, backBelowIntake = bk.intake;
+  const backAbove = backDartOpening, backBelowIntake = (bk1?.intake || 0) + (bk2?.intake || 0);
   const frontAbove = 2 * dart1Open + (removeSecondDart ? 0 : 2 * (3 / 8));
   const frontBelowIntake = (fr1 ? fr1.intake : 0) + (fr2 ? fr2.intake : 0);
   const backShift = backAbove - backBelowIntake, frontShift = frontAbove - frontBelowIntake;
   const frontAbove0 = 4 * (3 / 8), frontShift0 = frontAbove0 - ((dRow.front[0]?.intake || 0) + (dRow.two ? dRow.front[1].intake : 0));
   const fx = (v) => (v ? f(v) : '0');
+  const bkLine = (n, d) => line(`${n}back dart intake / tip above / leg below`, `${fx(d.intake)} / ${fx(d.tip)} / ${fx(d.leg)}`, cap(d.leg), 'length below the waist (leg)');
   step('21', 'Darts Below the Waistline',
-    `Waist Dart Intake Chart: Hip − Waist = Difference. Use the chart row for the difference. Draw each dart below the waist with the chart intake at the waist and its length down the dart centre line; the back dart stays full width for the leg, then narrows to the tip. Move the side seam below the waist in by (opening above − intake below) so the lower waist matches.`,
+    `Waist Dart Intake Chart: Hip − Waist = Difference; use the chart row for the difference. Below the waist each dart gets the chart intake at the waist and its leg length down the dart centre line. Back: straight (diamond dart). Front leg: ${dRow.inward ? 'curved inward to accommodate the abdomen' : 'straight'}.${dRow.two ? ` 11"-12": two darts, ${f(DART_SPACE)} apart.` : ''} Move the side seam below the waist in by (opening above − intake below) so the lower waist matches.`,
     [
       line('Difference', `${f(m.hip)} − ${f(m.waist)}`, diff, dRow.label),
-      line('Back dart intake / leg / tip', `${fx(bk.intake)} / ${fx(bk.leg)} / ${fx(bk.tip)}`, bk.intake ? cap(bk.tip) : 0,
-        bk.intake ? 'length below waist (tip)' : 'no back dart below the waist'),
-      line(twoBelow ? '1st front dart intake / leg' : 'Front dart intake / leg', fr1 ? `${fx(fr1.intake)} / ${fx(fr1.leg)}` : 'none', fr1 ? cap(fr1.leg) : 0),
+      ...(bk1 ? [bkLine(bk2 ? '1st ' : '', bk1)] : []),
+      ...(bk2 ? [bkLine('2nd ', bk2)] : []),
+      line(twoBelow ? '1st front dart intake / leg' : 'Front dart intake / leg', fr1 ? `${fx(fr1.intake)} / ${fx(fr1.leg)}` : 'none', fr1 ? cap(fr1.leg) : 0,
+        fr1 ? (dRow.inward ? 'leg curved inward' : 'leg straight') : undefined),
       ...(fr2 ? [line('2nd front dart intake / leg', `${fx(fr2.intake)} / ${fx(fr2.leg)}`, cap(fr2.leg))] : []),
       line('Back side seam below waist moves in', `${f(backAbove)} − ${fx(backBelowIntake)}`, backShift),
       line('Front side seam below waist moves in', `${f(frontAbove)} − ${fx(frontBelowIntake)}`, frontShift),
@@ -525,7 +544,9 @@ export function compute(m, opt = {}) {
         `the chart has ${dRow.two ? 'two' : 'one'} front dart${dRow.two ? 's' : ''} for this difference`)] : []),
       ...(dRow.warn ? [line('Note', dRow.warn, null)] : []),
     ]);
-  const backBelow = bk.intake ? cap(bk.tip) : 0, frontBelow = fr1 ? cap(fr1.leg) : 0;
+  const backBelow = bk1 ? cap(bk1.leg) : 0, frontBelow = fr1 ? cap(fr1.leg) : 0;
+  // 2nd back dart: toward CB, 1 1/4" from the 1st
+  const back2X = bk2 ? backDartX - bk1.intake / 2 - DART_SPACE - bk2.intake / 2 : null;
 
   // ---- 22. Gap between front and back ----
   // A waist or bust much larger than the hip can still bring the side seams together: say so.
@@ -562,11 +583,12 @@ export function compute(m, opt = {}) {
   };
   const darts = {
     back: { l: backDartL, r: backDartR, apex: backDartApex, x: backDartX,
-      lower: bk.intake ? lowerDart(backDartX, bk.intake, cap(Math.min(bk.leg, bk.tip)), cap(bk.tip)) : null },
+      lower: bk1 ? lowerDart(backDartX, bk1.intake, cap(bk1.leg), false) : null,
+      lower2: bk2 ? lowerDart(back2X, bk2.intake, cap(bk2.leg), false) : null },
     front1: { l: P(dart1X - dart1Open, 0), r: P(dart1X + dart1Open, 0), apex: dart1Apex, x: dart1X, base: dart1Base,
-      lower: fr1 ? lowerDart(dart1X, fr1.intake, 0, cap(fr1.leg)) : null },
+      lower: fr1 ? lowerDart(dart1X, fr1.intake, cap(fr1.leg), dRow.inward) : null },
     front2: removeSecondDart ? null : { l: P(dart2X - 3 / 8, 0), r: P(dart2X + 3 / 8, 0), apex: dart2Apex, x: dart2X,
-      lower: fr2 ? lowerDart(dart2X, fr2.intake, 0, cap(fr2.leg)) : null },
+      lower: fr2 ? lowerDart(dart2X, fr2.intake, cap(fr2.leg), dRow.inward) : null },
   };
 
   // Geometry as it stands at earlier steps (superseded later), for the step-by-step view.
@@ -590,7 +612,7 @@ export function compute(m, opt = {}) {
   for (const d of [darts.front1, darts.front2]) {
     if (!d) continue;
     for (const k of ['l', 'r', 'apex', 'base']) d[k] = sh(d[k]);
-    if (d.lower) d.lower = d.lower.map(sh);
+    if (d.lower) d.lower = shiftDart(d.lower, sh);
     d.x += GAP;
   }
   for (const k of ['front1_4a', 'front2_4b', 'front1_17', 'front2_17', 'front1_R']) {

@@ -5,8 +5,10 @@
 // replaces it, the step that removes it (`u`). buildOps(c, {upto}) therefore
 // shows the draft as it stands after any step, with that step highlighted.
 
-export const COLORS = { BACK: '#0a84ff', FRONT: '#ff375f', GUIDE: '#8e8e93', HIGHLIGHT: '#ff9500', INK: '#3a3a3c' };
-const { BACK, FRONT, GUIDE, HIGHLIGHT, INK } = COLORS;
+import { fmt } from './calc.js';
+
+export const COLORS = { BACK: '#0a84ff', FRONT: '#ff375f', GUIDE: '#8e8e93', HIGHLIGHT: '#ff9500', INK: '#3a3a3c', LENGTH: '#248a3d' };
+const { BACK, FRONT, GUIDE, HIGHLIGHT, INK, LENGTH } = COLORS;
 /** Font of every drawing; the app measures label widths in it on screen. */
 export const FONT_STACK = "-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif";
 
@@ -119,8 +121,8 @@ export function buildOps(c, opts = {}) {
   const guide = { stroke: GUIDE, width: 0.6, dash: true };
   const back = { stroke: BACK, width: 1.4 };
   const front = { stroke: FRONT, width: 1.4 };
-  const backDart = { stroke: BACK, width: 1 };
-  const frontDart = { stroke: FRONT, width: 1 };
+  const backDart = { stroke: BACK, width: 1, dart: true };
+  const frontDart = { stroke: FRONT, width: 1, dart: true };
   const R = c.removeSecondDart ? 'R' : null; // the step that replaces the two-dart front, if any
   const dartV = (d) => [d.l, d.apex, d.r];
   const cv = c.curves;
@@ -254,8 +256,8 @@ export function buildOps(c, opts = {}) {
   }
 
   // 21. Darts below the waistline
-  if (darts.back.lower) poly(darts.back.lower, backDart, '21');
-  for (const d of [darts.front1, darts.front2]) if (d?.lower) poly(d.lower, frontDart, '21');
+  for (const ld of [darts.back.lower, darts.back.lower2]) if (ld) path(ld.d, backDart, '21');
+  for (const d of [darts.front1, darts.front2]) if (d?.lower) path(d.lower.d, frontDart, '21');
   // side seam below the waist starts at the moved point
   line(p.BSS, p.BSSlow, back, '21');
   curve(p.BSSlow, hipCurve(p.BSSlow, p.sideHip, cv.hip), back, '21');
@@ -284,6 +286,35 @@ export function buildOps(c, opts = {}) {
   const cutY = pieceY - 0.9;
   label({ x: backX, y: cutY }, 'Cut 2', 'a', 'C', null, BACK, false, true);
   label({ x: frontX, y: cutY }, 'Cut 1 on fold', 'a', 'C', null, FRONT, false, true);
+
+  // Line lengths: every pattern line (outline and darts, not guides), labelled at its middle.
+  if (opts.lengths) {
+    for (const op of ops.slice()) {
+      if (op.t !== 'path' || op.dash || op.width < 1) continue;
+      const pts = flatten(op.d);
+      let len = 0;
+      for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      // darts (thin lines) are two legs of equal length: show one leg, at the dart point
+      const dart = !!op.dart;
+      if (dart) len /= 2;
+      if (len < 0.4) continue;
+      let acc = 0, mid = pts[0];
+      if (dart) {
+        let far = pts[0], best = -1;
+        for (const q of pts) { const dd = Math.min(Math.hypot(q.x - pts[0].x, q.y - pts[0].y), Math.hypot(q.x - pts[pts.length - 1].x, q.y - pts[pts.length - 1].y)); if (dd > best) { best = dd; far = q; } }
+        const [anchor, dx, dy] = POS.r;
+        ops.push({ t: 'text', x: far.x, y: far.y, pos: 'r', dx, dy, text: `${fmt(len, c.den)}"`, anchor, color: LENGTH, bold: false, fixed: false, s: op.s, len: true });
+        continue;
+      }
+      for (let i = 1; i < pts.length; i++) {
+        const l = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+        if (acc + l >= len / 2) { const t = (len / 2 - acc) / (l || 1); mid = { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t }; break; }
+        acc += l;
+      }
+      const [anchor, dx, dy] = POS.r;
+      ops.push({ t: 'text', x: mid.x, y: mid.y, pos: 'r', dx, dy, text: `${fmt(len, c.den)}"`, anchor, color: LENGTH, bold: false, fixed: false, s: op.s, len: true });
+    }
+  }
   return ops;
 }
 

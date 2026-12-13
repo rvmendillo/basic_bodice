@@ -180,7 +180,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.5.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.6.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -254,6 +254,11 @@ try {
   await p2.click('#seg-seam button[data-v="0.625"]');
   ok('seam allowance 5/8 drawn and remembered', await p2.evaluate(() => window.__bodice.state.result.seam === 0.625 && window.__bodice.data().prefs.seam === 0.625));
   await p2.click('#seg-seam button[data-v="0"]');
+  await p2.click('.tab[data-view=view-pattern]');
+  await p2.check('#opt-lengths');
+  ok('line lengths shown on the pattern', await p2.evaluate(() => [...document.querySelectorAll('#pattern-canvas text')].some((t) => /^\d.*"$/.test(t.textContent))) && await p2.evaluate(() => window.__bodice.data().prefs.lengths === true));
+  await p2.uncheck('#opt-lengths');
+  await p2.click('.tab[data-view=view-measure]');
   await p2.click('#btn-curves-reset');
   ok('standard curves restored', await p2.evaluate(() => window.__bodice.state.curves.armBack === 1.25) && (await p2.inputValue('#c-armBack')) === '1.25');
   await p2.click('.tab[data-view=view-export]');

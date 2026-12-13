@@ -28,6 +28,7 @@ const state = {
   labels: true,
   grid: true,
   guides: true,
+  lengths: false,
   zoom: 1,
   paper: 'letter',
   upto: null, // step shown on the Pattern tab; null = finished pattern
@@ -44,7 +45,7 @@ function load() {
   const raw = readJSON(DATA_KEY);
   data = raw ? sanitize(raw) : (migrateV1(readJSON(LEGACY_KEY), readJSON(LEGACY_DONE_KEY)) || defaultData());
   const pr = data.prefs;
-  Object.assign(state, { paper: pr.paper, labels: pr.labels, grid: pr.grid, guides: pr.guides, seam: pr.seam });
+  Object.assign(state, { paper: pr.paper, labels: pr.labels, grid: pr.grid, guides: pr.guides, seam: pr.seam, lengths: pr.lengths });
   applyProfile();
   if (!raw) save(); // first run of v1.1: keep the migrated data
 }
@@ -61,7 +62,7 @@ function applyProfile() {
 function save() {
   const p = current();
   Object.assign(p, { m: { ...state.m }, den: state.den, removeSecondDart: state.removeSecondDart, curves: { ...state.curves }, done: [...state.done], updated: Date.now() });
-  data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides, seam: state.seam };
+  data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides, seam: state.seam, lengths: state.lengths };
   writeJSON(DATA_KEY, data);
 }
 const saveDone = save;
@@ -197,9 +198,9 @@ const exportEm = (text, bold) => Math.max(screenEm(text, bold), helveticaEm(text
 let layoutCache = null;
 function screenLayout(c, S) {
   const textIn = screenText(S);
-  const key = `${S.toFixed(4)}|${state.labels}|${state.guides}`;
+  const key = `${S.toFixed(4)}|${state.labels}|${state.guides}|${state.lengths}`;
   if (layoutCache && layoutCache.c === c && layoutCache.key === key) return layoutCache;
-  const all = buildOps(c, { labels: state.labels, guides: state.guides, all: true });
+  const all = buildOps(c, { labels: state.labels, guides: state.guides, lengths: state.lengths, all: true });
   const placement = placeLabels(all, textIn, { drop: true, measure: screenEm });
   const bounds = contentBounds(applyPlacement(all, placement), textIn, 0.3, screenEm);
   layoutCache = { c, key, textIn, placement, bounds };
@@ -217,7 +218,7 @@ function renderPattern() {
   }
   const S = 40 * state.zoom;
   const { textIn, placement, bounds } = screenLayout(c, S);
-  const ops = applyPlacement(buildOps(c, { labels: state.labels, guides: state.guides, upto: state.upto }), placement);
+  const ops = applyPlacement(buildOps(c, { labels: state.labels, guides: state.guides, lengths: state.lengths, upto: state.upto }), placement);
   wrap.innerHTML = toSVG(ops, bounds, { pxPerIn: S, textIn, strokeScale: Math.max(S / 40, 0.9), grid: state.grid });
   const svg = wrap.querySelector('svg');
   svg.setAttribute('role', 'img');
@@ -358,7 +359,7 @@ function renderTileInfo() {
 
 // ---------- export ----------
 /** The finished pattern as every export draws it (Labels and Guides switches applied). */
-const patternOps = () => buildOps(state.result, { labels: state.labels, guides: state.guides });
+const patternOps = () => buildOps(state.result, { labels: state.labels, guides: state.guides, lengths: state.lengths });
 function title() {
   return `Basic Bodice Block - Pattern ${state.removeSecondDart ? '2 (1 front dart)' : '1 (2 front darts)'} - ${current().name} - Bust ${fmt(state.m.bust, 16)}, Waist ${fmt(state.m.waist, 16)}, Hip ${fmt(state.m.hip, 16)}`;
 }
@@ -772,6 +773,8 @@ function init() {
   segmented('#seg-seam', () => state.seam, (v) => { state.seam = Number(v); });
   syncPattern = segmented('#seg-pattern', () => (state.removeSecondDart ? 2 : 1), (v) => { state.removeSecondDart = v === '2'; });
   $('#opt-labels').checked = state.labels; $('#opt-grid').checked = state.grid; $('#opt-guides').checked = state.guides;
+  $('#opt-lengths').checked = state.lengths;
+  $('#opt-lengths').addEventListener('change', (e) => { state.lengths = e.target.checked; save(); renderPattern(); renderTileInfo(); });
   $('#opt-guides').addEventListener('change', (e) => { state.guides = e.target.checked; save(); syncLegend(); renderPattern(); renderTileInfo(); });
   syncLegend();
   $('#opt-labels').addEventListener('change', (e) => { state.labels = e.target.checked; save(); renderPattern(); renderTileInfo(); });

@@ -10,3 +10,12 @@ Source: class book p.43 "Hip to Waist Ratio" + "Waist Dart Intake Chart" (photos
 3. Above the waist the notes' openings stay; the side seam below the waist moves in by (opening above − intake below) so the lower waist matches.
 4. Pattern 1 / Pattern 2 stays the user's choice; step 21 says when the chart suggests the other one. 11"-12" with Pattern 1: both front darts continue below the waist (1st 1 1/4 / 5 1/2, 2nd 1/2 / 2 1/2).
 5. Tips stay at least 1" above the hip line.
+
+## Update (book p.45-46, Waist Dart Intake Lay-out)
+- Back dart is a straight diamond: "tip" = length above the waist, "leg" = below. Below the waist the back point is at "leg" (not "tip").
+- Front leg curved inward (abdomen) for differences up to 6", straight from 7".
+- 11"-12": two back and two front darts below the waist, 1 1/4" apart.
+- 1"-2": small back dart kept (1/8 intake, 1/2 leg), as the lay-out shows.
+
+# Story 4.5: Line lengths
+Switch "Line lengths" (Pattern view, saved): every outline and dart line labelled with its length; darts show one leg at the point. Also in exports.
