@@ -1,13 +1,14 @@
-// Class notes vault: photos and typed notes sealed with a passphrase (PBKDF2-SHA-256 key, AES-256-GCM) and kept as
+// Class notes vault: photos and typed notes sealed with AES-256-GCM and kept as
 // base64 text, so the public repository and site never hold a readable image, caption or note.
 // Web Crypto only: the same code runs in the browser and in Node 20+ (scripts/notes-vault.mjs, tests).
 //
-// Sealed text: {"v":2,"kdf":{"name":"Argon2id","m":KiB,"t":passes,"p":1,"salt":B64},"iv":B64,"data":B64}
-// The key: Argon2id (RFC 9106, 64 MiB, 3 passes; memory-hard, so guessing on graphics cards is slow), pure JS from
-// @noble/hashes (vendor/). Older files with {"name":"PBKDF2","hash":"SHA-256","iterations":N,"salt"} still open.
-// data (v2): AES-GCM over [4-byte header length, big-endian][UTF-8 JSON {"items":[{"name","caption","type","size"}]}][the files' bytes,
-// one after another]. Raw bytes, so base64 is applied once (v1 put base64 inside the JSON, then base64 again: about 1.78x the files).
-// v1 data: AES-GCM over the UTF-8 JSON {"items":[{"name","caption","type","data":B64}]}; still opened.
+// Sealed text, v3: {"v":3,"iv":B64,"data":B64,"recipients":[...]}. A random 32-byte data key encrypts the files; each
+// recipient wraps that key with AES-GCM: {"type":"passphrase"|"recovery","kdf":{"name":"Argon2id","m","t","p","salt"},"iv","wrapped"}
+// (a typed secret through Argon2id, RFC 9106: 64 MiB, 3 passes; pure JS from @noble/hashes in vendor/) or
+// {"type":"passkey","id","name","iv","wrapped"} (an approved device: its passkey's PRF secret, js/faceid.js).
+// data: AES-GCM over [4-byte header length, big-endian][header JSON {"items":[{"name","caption","type","size"}]}][the files'
+// raw bytes], so base64 is applied once. Older files still open: v2 (that data under a key straight from the passphrase,
+// {"kdf":{...,"salt"},"iv","data"}) and v1 (base64 inside a JSON bundle). PBKDF2-SHA-256 settings still open too.
 // An item is a photo (jpeg, png, webp) or typed notes (text/markdown: the UTF-8 text as base64).
 
 import { argon2idAsync } from '../vendor/noble-hashes/argon2.js';
@@ -54,27 +55,53 @@ async function rawKey(passphrase, salt, k) {
 }
 const aesKey = (raw, use) => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, [use]);
 
-/**
- * Seal photos and typed notes into vault text, with a fresh salt and IV every time.
- * @param {{name: string, caption: string, type: string, data: string}[]} items data: the file's bytes as base64
- */
-export async function sealNotes(items, passphrase, { iterations, argon2 = ARGON2 } = {}) { // iterations: PBKDF2 instead (older format)
-  if (!validItems(items)) throw new TypeError('Notes: give at least one { name, caption, type, data } item: a jpeg, png or webp photo or markdown text, as base64.');
-  if (typeof passphrase !== 'string' || !passphrase) throw new TypeError('Notes: a passphrase is required.');
-  const kdf = iterations === undefined ? { name: 'Argon2id', ...argon2 } : { name: 'PBKDF2', hash: 'SHA-256', iterations };
-  if (kdf.name === 'PBKDF2' && !validIterations(iterations)) throw new RangeError(`Notes: iterations must be a whole number from 1 to ${MAX_ITERATIONS}.`);
-  if (kdf.name === 'Argon2id' && !validArgon(kdf)) throw new RangeError('Notes: Argon2id needs whole m (KiB, 8·p to 262144), t (1-10) and p (1-4).');
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
+/** v2 and v3 plaintext: [4-byte header length, big-endian][header JSON {items:[{name, caption, type, size}]}][the files' raw bytes]. */
+function pack(items) {
   const files = items.map((it) => b64ToBytes(it.data));
   const head = new TextEncoder().encode(JSON.stringify({ items: items.map(({ name, caption, type }, i) => ({ name, caption, type, size: files[i].length })) }));
   const plain = new Uint8Array(4 + head.length + files.reduce((n, f) => n + f.length, 0));
   new DataView(plain.buffer).setUint32(0, head.length);
   plain.set(head, 4);
   files.reduce((at, f) => (plain.set(f, at), at + f.length), 4 + head.length);
-  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(await rawKey(passphrase, salt, kdf), 'encrypt'), plain));
-  return JSON.stringify({ v: 2, kdf: { ...kdf, salt: bytesToB64(salt) }, iv: bytesToB64(iv), data: bytesToB64(data) });
+  return plain;
 }
+const seal = async (raw, bytes) => {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  return { iv: bytesToB64(iv), data: bytesToB64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(raw, 'encrypt'), bytes))) };
+};
+const unseal = async (raw, iv, data) => new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(iv) }, await aesKey(raw, 'decrypt'), b64ToBytes(data)));
+
+/** Settings for a typed secret (passphrase or recovery code): Argon2id by default, PBKDF2 when `iterations` is given (older files, tests). */
+function kdfFor({ iterations, argon2 = ARGON2 } = {}) {
+  const kdf = iterations === undefined ? { name: 'Argon2id', ...argon2 } : { name: 'PBKDF2', hash: 'SHA-256', iterations };
+  if (kdf.name === 'PBKDF2' && !validIterations(iterations)) throw new RangeError(`Notes: iterations must be a whole number from 1 to ${MAX_ITERATIONS}.`);
+  if (kdf.name === 'Argon2id' && !validArgon(kdf)) throw new RangeError('Notes: Argon2id needs whole m (KiB, 8·p to 262144), t (1-10) and p (1-4).');
+  return kdf;
+}
+/** A recipient that opens the data key with a typed secret: { type: 'passphrase' | 'recovery', kdf, iv, wrapped }. */
+async function secretRecipient(type, secret, dataKey, opts) {
+  if (typeof secret !== 'string' || !secret) throw new TypeError(`Notes: a ${type} is required.`);
+  const kdf = kdfFor(opts), salt = crypto.getRandomValues(new Uint8Array(16));
+  const { iv, data } = await seal(await rawKey(secret, salt, kdf), dataKey);
+  return { type, kdf: { ...kdf, salt: bytesToB64(salt) }, iv, wrapped: data };
+}
+
+/**
+ * Seal photos and typed notes (vault v3). A random 32-byte data key encrypts the files; each recipient wraps that key:
+ * a passphrase, a recovery code (strict mode) or an approved device's passkey (js/faceid.js). Returns { text, key }.
+ * @param {{name: string, caption: string, type: string, data: string}[]} items data: the file's bytes as base64
+ */
+export async function sealVault(items, { passphrase, recovery, ...opts } = {}) {
+  if (!validItems(items)) throw new TypeError('Notes: give at least one { name, caption, type, data } item: a jpeg, png or webp photo or markdown text, as base64.');
+  if (!passphrase && !recovery) throw new TypeError('Notes: a passphrase is required.');
+  const key = crypto.getRandomValues(new Uint8Array(32));
+  const recipients = [];
+  if (passphrase !== undefined) recipients.push(await secretRecipient('passphrase', passphrase, key, opts));
+  if (recovery !== undefined) recipients.push(await secretRecipient('recovery', recovery, key, opts));
+  return { text: JSON.stringify({ v: 3, recipients, ...(await seal(key, pack(items))) }), key };
+}
+/** Seal with a passphrase: the vault text. */
+export const sealNotes = async (items, passphrase, opts = {}) => (await sealVault(items, { ...opts, passphrase })).text;
 
 const utf8 = (bytes) => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 /** v2 plaintext -> items with base64 data; the sizes must add up to exactly the bytes after the header. */
@@ -92,21 +119,37 @@ function unpack(plain) {
   return out;
 }
 
+const validRecipient = (r) => !!r && typeof r.iv === 'string' && typeof r.wrapped === 'string'
+  && (r.type === 'passkey' ? typeof r.id === 'string' && typeof r.name === 'string' : ['passphrase', 'recovery'].includes(r.type) && !!r.kdf && validKdf(r.kdf));
+function parse(text) {
+  const o = JSON.parse(text);
+  if (o.v === 3 && !(Array.isArray(o.recipients) && o.recipients.every(validRecipient))) throw new Error(NOTES_ERROR);
+  if (o.v !== 3 && !((o.v === 1 || o.v === 2) && validKdf(o.kdf))) throw new Error(NOTES_ERROR);
+  return o;
+}
+
 /**
- * Open vault text with the passphrase, or with the 32-byte key a passphrase made for it before (Face ID keeps that key
- * wrapped on the device). Returns { items, key }. Every failure (parse, version, decrypt, shape) is the same
- * Error(NOTES_ERROR): it tells nothing about the file.
+ * Open vault text with a typed secret (the passphrase, or in a v3 file also the recovery code), or with the 32-byte data
+ * key (Face ID unwraps it from a passkey recipient). Returns { items, key }. Every failure (parse, version, decrypt,
+ * shape) is the same Error(NOTES_ERROR): it tells nothing about the file.
  */
 export async function openVault(text, { passphrase, key } = {}) {
   try {
-    const o = JSON.parse(text);
-    const k = o.kdf;
-    if ((o.v !== 1 && o.v !== 2) || !validKdf(k)) throw new Error(NOTES_ERROR);
-    const salt = b64ToBytes(k.salt), iv = b64ToBytes(o.iv);
-    if (salt.length !== 16 || iv.length !== 12) throw new Error(NOTES_ERROR);
-    const raw = key ? new Uint8Array(key) : await rawKey(passphrase, salt, k);
-    if (raw.length !== 32) throw new Error(NOTES_ERROR);
-    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await aesKey(raw, 'decrypt'), b64ToBytes(o.data)));
+    const o = parse(text);
+    let raw = key && new Uint8Array(key);
+    if (!raw && o.v === 3) { // try each typed-secret recipient
+      for (const r of o.recipients.filter((x) => x.type !== 'passkey')) {
+        raw = await unseal(await rawKey(passphrase, b64ToBytes(r.kdf.salt), r.kdf), r.iv, r.wrapped).catch(() => null);
+        if (raw) break;
+      }
+    }
+    if (!raw) { // v1 and v2: the key comes straight from the passphrase
+      const salt = b64ToBytes(o.kdf.salt);
+      if (salt.length !== 16) throw new Error(NOTES_ERROR);
+      raw = await rawKey(passphrase, salt, o.kdf);
+    }
+    if (raw.length !== 32 || b64ToBytes(o.iv).length !== 12) throw new Error(NOTES_ERROR);
+    const plain = await unseal(raw, o.iv, o.data);
     const items = o.v === 1 ? JSON.parse(utf8(plain)).items : unpack(plain);
     if (!validItems(items)) throw new Error(NOTES_ERROR);
     return { items: items.map(pick), key: raw };
@@ -114,9 +157,43 @@ export async function openVault(text, { passphrase, key } = {}) {
     throw new Error(NOTES_ERROR);
   }
 }
-/** Open vault text with the passphrase: the items. */
+/** Open vault text with the passphrase (or recovery code): the items. */
 export const openNotes = async (text, passphrase) => (await openVault(text, { passphrase })).items;
-/** Which sealing this is (its salt): a key saved for an older vault no longer fits a re-sealed one. */
-export function vaultId(text) {
-  try { return String(JSON.parse(text).kdf.salt || ''); } catch { return ''; }
+
+/** The vault's recipients without their secrets: [{ type, name?, id? }]; [] for a v1 or v2 file, or text that is no vault. */
+export function vaultRecipients(text) {
+  try {
+    const o = parse(text);
+    return o.v === 3 ? o.recipients.map(({ type, name, id }) => ({ type, ...(name === undefined ? {} : { name, id }) })) : [];
+  } catch { return []; }
+}
+/** Passkey recipients in full ({ id, name, iv, wrapped }): Face ID unwraps the data key with one of them. */
+export const passkeyRecipients = (text) => (vaultRecipients(text).length ? parse(text).recipients.filter((r) => r.type === 'passkey') : []);
+
+/**
+ * A changed copy of a v3 vault, opened with `key`: the files stay as they are, only the recipients change.
+ * change: { addPasskey: recipient } | { remove: passkey id } | { passphrase: new passphrase } (adds or replaces it)
+ *       | { strict: recovery code } (drops the passphrase, adds or replaces the recovery code). Kdf options as sealVault.
+ * The last way in can never be removed: a file must keep a passphrase or a recovery code.
+ */
+export async function changeVault(text, key, change, opts = {}) {
+  const o = parse(text);
+  if (o.v !== 3) throw new Error('Notes: re-seal this file first (version 3 is needed).');
+  await openVault(text, { key }); // the key must open it
+  let list = o.recipients;
+  if (change.addPasskey) list = [...list.filter((r) => r.id !== change.addPasskey.id), { type: 'passkey', ...change.addPasskey }];
+  else if (change.remove) list = list.filter((r) => r.id !== change.remove);
+  else if (change.passphrase !== undefined) list = [...list.filter((r) => r.type !== 'passphrase'), await secretRecipient('passphrase', change.passphrase, key, opts)];
+  else if (change.strict !== undefined) list = [...list.filter((r) => r.type === 'passkey'), await secretRecipient('recovery', change.strict, key, opts)];
+  else throw new TypeError('Notes: nothing to change.');
+  return JSON.stringify({ ...o, recipients: list });
+}
+
+/** A new recovery code: 6 groups of 5 random lowercase letters (about 141 bits), easy to write down and type. */
+export function newRecoveryCode() {
+  const letters = [];
+  while (letters.length < 30) {
+    for (const b of crypto.getRandomValues(new Uint8Array(40))) if (b < 234 && letters.length < 30) letters.push(String.fromCharCode(97 + (b % 26))); // 234 = 9·26: no bias
+  }
+  return letters.join('').match(/.{5}/g).join(' ');
 }

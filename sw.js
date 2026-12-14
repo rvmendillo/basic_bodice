@@ -1,4 +1,4 @@
-const VERSION = '1.10.0'; // keep in step with js/version.js and package.json
+const VERSION = '1.11.0'; // keep in step with js/version.js and package.json
 const CACHE = `bodice-${VERSION}`;
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',

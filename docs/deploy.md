@@ -78,6 +78,16 @@ Icons, favicon, splash screens and the social image come from the logo in `js/br
 npm run brand
 ```
 
+## Publishing a vault change from the app
+
+Approving or removing a device, and turning the passphrase off or on, happen in the app. They produce a downloaded `notes.enc.json`. To publish one:
+1. Check it with `node scripts/notes-vault.mjs --recipients <file>`.
+2. Copy it over `notes/notes.enc.json`.
+3. Run `npm test`: the committed-vault test checks its structure.
+4. Commit and deploy.
+
+The file is encrypted, so it is safe to send.
+
 ## Class-notes vault
 
 `notes/notes.enc.json` holds the class notes, encrypted: the typed-out text (a `.md` file) and the photos.

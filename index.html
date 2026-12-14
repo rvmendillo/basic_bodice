@@ -285,13 +285,32 @@
   </div>
   <p class="footnote notes-msg" id="notes-msg" role="status"></p>
   <div id="faceid-manage" hidden>
-    <div class="group-title" id="faceid-title">Face ID on this device</div>
+    <div class="group-title" id="faceid-title">Approved devices</div>
     <div class="group" id="faceid-list" role="group" aria-labelledby="faceid-title"></div>
     <div class="group">
       <label class="cell"><span class="cell-label">Name</span><input type="text" id="faceid-name" maxlength="40" autocomplete="off" placeholder="e.g. Ana's iPhone"></label>
-      <button class="cell cell-button" id="faceid-add">Add Face ID <span class="chev">›</span></button>
+      <button class="cell cell-button" id="faceid-add">Approve this device <span class="chev">›</span></button>
     </div>
-    <p class="footnote">Each one is a passkey on this device. It opens the notes after a face check, without the passphrase. Add one per person or per device; keep the passphrase for new devices.</p>
+    <p class="footnote">An approved device unlocks with Face ID, without the passphrase. Its passkey is listed in the notes file itself, so a change only counts once the updated file is published.</p>
+    <div class="group-title">Passphrase</div>
+    <div class="group" id="strict-off"><button class="cell cell-button destructive" id="strict-start">Turn off the passphrase… <span class="chev">›</span></button></div>
+    <div id="strict-confirm" hidden>
+      <p class="footnote">Your recovery code. Write it down or copy it, and keep it offline: with the passphrase off it is the only way in if every approved device is lost.</p>
+      <div class="group">
+        <div class="cell"><code class="recovery" id="recovery-code"></code></div>
+        <button class="cell cell-button" id="recovery-copy">Copy the code</button>
+        <label class="cell"><span class="cell-label">I saved the recovery code</span><input type="checkbox" class="switch" id="recovery-saved"></label>
+        <button class="cell cell-button destructive" id="strict-apply" disabled>Turn off the passphrase</button>
+      </div>
+    </div>
+    <div class="group" id="strict-on" hidden>
+      <label class="cell"><span class="cell-label">New passphrase</span><input type="password" id="new-pass" autocomplete="new-password"></label>
+      <button class="cell cell-button" id="pass-apply">Turn the passphrase back on</button>
+    </div>
+    <div id="vault-pending" hidden>
+      <p class="footnote">Not published yet: the change is only in the updated file. Download it and send it to Claude to publish. Until then, every device uses the current version.</p>
+      <div class="group"><button class="cell cell-button" id="vault-download">Download updated vault <span class="chev">›</span></button></div>
+    </div>
   </div>
   <div class="notes-list" id="notes-list" role="region" aria-label="Unlocked notes" tabindex="-1"></div>
 </dialog>

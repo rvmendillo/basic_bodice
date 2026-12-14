@@ -122,17 +122,30 @@ Notes:
 - The first unlock needs internet. After that the encrypted file is kept for offline use, until the next app update. The first unlock after an update needs internet again.
 - [class-notes.md](class-notes.md) lists each step the app draws, without the notes' text.
 
-### Face ID
+### Approved devices and Face ID
 
-After you unlock with the passphrase, **Face ID on this device** appears at the top of the notes.
-1. Type a name if you want one (for example "Ana's iPhone"), then tap **Add Face ID** and look at the phone.
-2. Next time, tap **Unlock with Face ID**. No passphrase needed.
+After you unlock, **Approved devices** appears at the top of the notes.
+1. **Approve this device:** type a name (for example "Ana's iPhone"), tap **Approve this device**, and look at the phone.
+2. Tap **Download updated vault** and send the file to Claude. Approval counts once that file is published.
+3. From then on, tap **Unlock with Face ID** on that device. No passphrase needed.
+
+To take a device away, tap **Remove**, then download and send the file the same way.
 
 Things to know:
-- You can add several: one per person or per device. iPhone accepts any face that is set up in its own Face ID; the app cannot tell faces apart.
-- Each Face ID lives on that device only. On a new phone, unlock once with the passphrase and add it there.
-- **Remove** deletes one. When the notes are re-sealed (new photos or a new passphrase), older Face IDs stop working: unlock with the passphrase and add them again.
-- It needs iOS 18 or later. Inside the Claude artifact it may not work: use the website or the installed app.
+- The app cannot tell faces apart. A device opens the notes for any face set up in its own Face ID.
+- With iCloud Keychain, an approved passkey also works on your other Apple devices with the same Apple ID.
+- It needs iOS 18 or later. Inside the Claude artifact it may not work; use the website or the installed app.
+
+### Strict mode: approved devices only
+
+1. Under **Passphrase**, tap **Turn off the passphrase…**.
+2. A **recovery code** appears. Write it down or tap **Copy the code**, and keep it offline.
+3. Tick **I saved the recovery code**, then tap **Turn off the passphrase**.
+4. Download the updated vault and send it to Claude.
+
+Once that file is published, the passphrase no longer works. Approved devices open the notes with Face ID, and the recovery code works in the passphrase field. If every approved device is lost, only the recovery code gets you in: without it, the notes are gone for good.
+
+To undo it: **Turn the passphrase back on**, type a new passphrase, then download and send the file again.
 
 To change the passphrase, re-seal the notes; see [deploy](deploy.md#class-notes-vault).
 

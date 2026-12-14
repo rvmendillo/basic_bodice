@@ -12,7 +12,7 @@ A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` br
 | `js/store.js` | Storage that never throws, with a memory fallback. |
 | `js/profiles.js` | Data schema v2, cleaning, v1 migration, share-link encode and decode (pure). |
 | `js/vault.js` | Class-notes vault: `sealNotes` and `openNotes`. Argon2id key (vendor/noble-hashes), AES-256-GCM with Web Crypto, base64 text (browser and Node). |
-| `js/faceid.js` | Face ID: passkeys with the WebAuthn PRF extension. The PRF secret (HKDF-SHA-256) wraps the vault's 32-byte key with AES-GCM; entries `{ id, name, vault, iv, wrapped }` in localStorage `bodice.faceid.v1`. Several per device. |
+| `js/faceid.js` | Approved devices: passkeys with the WebAuthn PRF extension. The PRF secret (HKDF-SHA-256) wraps the vault's data key as a passkey recipient in the vault file. |
 | `js/md.js` | `parseMarkdown()`: the typed notes as a tree of blocks and inline runs (pure). The app builds the DOM from it with `textContent`, so no HTML is ever parsed. |
 | `js/brand.js` | Name, tagline, URLs, logo geometry (shared by SVG and PDF). |
 | `js/version.js` | `VERSION`. Must match `sw.js`, `package.json` and the e2e script (unit test). |
@@ -42,21 +42,25 @@ A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` br
 - Every measurement is required and must be 1–120 in. Only changed curve values are sent.
 
 ## Class-notes vault
-- `notes/notes.enc.json` is text:
+- `notes/notes.enc.json` (v3) is text:
 
   ```
-  {"v":2,"kdf":{"name":"Argon2id","m":65536,"t":3,"p":1,"salt":B64},"iv":B64,"data":B64}
+  {"v":3,"iv":B64,"data":B64,"recipients":[
+    {"type":"passphrase"|"recovery","kdf":{"name":"Argon2id","m":65536,"t":3,"p":1,"salt":B64},"iv":B64,"wrapped":B64},
+    {"type":"passkey","id":B64,"name":"Ana's iPhone","iv":B64,"wrapped":B64}]}
   ```
 
-- The key: Argon2id (RFC 9106: 64 MiB, 3 passes, 1 lane), from `vendor/noble-hashes` (`@noble/hashes` 2.5.0, MIT, pure JS). A damaged file cannot ask for more than 256 MiB, 10 passes or 4 lanes. Files sealed with PBKDF2-SHA-256 (`"name":"PBKDF2","hash","iterations"`) still open.
-  ```
-  ```
-
-- `data` (v2) is AES-256-GCM over `[4-byte header length][header JSON {items:[{name, caption, type, size}]}][the files' raw bytes]`, so the file itself shows no names, captions or count, and base64 is applied only once. Version 1 (base64 inside a JSON bundle) still opens.
-- Items are `image/jpeg`, `image/png` or `image/webp` photos, or `text/markdown` typed notes. `data` is base64 of the bytes, or of the UTF-8 text.
-- The app fetches the file only when the user unlocks. The service worker does not precache it.
-- Decrypted photos exist only as `blob:` URLs, which are revoked when the sheet closes. The typed notes are drawn first, from `parseMarkdown()`, and removed on close too.
-- `scripts/notes-vault.mjs` seals a folder of photos and `.md` notes with the passphrase in `NOTES_PASSPHRASE`. `--open` writes them back out, for re-keying.
+- A random 32-byte data key encrypts `data` with AES-256-GCM. The data is `[4-byte header length][header JSON {items:[{name, caption, type, size}]}][the files' raw bytes]`, so the file itself shows no names, captions or count.
+- Each recipient wraps the data key with AES-GCM:
+  - **passphrase** and **recovery:** a key from Argon2id (`vendor/noble-hashes`, `@noble/hashes` 2.5.0, MIT; RFC 9106: 64 MiB, 3 passes). A damaged file cannot ask for more than 256 MiB, 10 passes or 4 lanes.
+  - **passkey:** an approved device. The secret its passkey releases after a face check (WebAuthn PRF), through HKDF-SHA-256 (`js/faceid.js`).
+- Changing recipients (`changeVault`) leaves `data` as it is. Removing a passkey does not re-key; a full lock-out means re-sealing.
+- At least one passphrase or recovery recipient always stays.
+- The app works on its own copy, which the user downloads and sends in to be published (there is no token in the app).
+- v2 files (a key straight from the passphrase, `{"kdf","iv","data"}`) and v1 still open. So do PBKDF2-SHA-256 settings.
+- Items are photos (`image/jpeg`, `image/png`, `image/webp`) or `text/markdown` typed notes, drawn from `parseMarkdown()` (`js/md.js`) with `textContent` only.
+- The app fetches the file only on Unlock, and the service worker does not precache it. Decrypted photos exist only as `blob:` URLs, revoked when the sheet closes.
+- `scripts/notes-vault.mjs` seals a folder with the passphrase in `NOTES_PASSPHRASE`, `--open` writes the files back, and `--recipients` lists the ways in. `scripts/notes-compress.py` shrinks photos first.
 
 ## Security
 - CSP meta:

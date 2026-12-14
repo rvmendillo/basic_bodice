@@ -7,11 +7,12 @@
 // Open: NOTES_PASSPHRASE=… node scripts/notes-vault.mjs --open <vault> <out-dir>
 //   Writes every item back to <out-dir>/<name>, byte for byte, so the vault can be sealed again with a new passphrase
 //   without the original files. <out-dir> must be empty, and outside the repository or inside notes-private/.
+// Recipients: node scripts/notes-vault.mjs --recipients [vault]   lists the ways in (passphrase, recovery code, approved devices).
 // The passphrase is never stored or printed.
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sealNotes, openNotes, bytesToB64, b64ToBytes } from '../js/vault.js';
+import { sealNotes, openNotes, vaultRecipients, bytesToB64, b64ToBytes } from '../js/vault.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TYPES = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.md': 'text/markdown' };
@@ -80,6 +81,15 @@ async function open(vault, outDir) {
 }
 
 const args = process.argv.slice(2);
+if (args[0] === '--recipients') {
+  const file = args[1] || join(ROOT, 'notes', 'notes.enc.json');
+  let text = '';
+  try { text = readFileSync(file, 'utf8'); } catch (e) { fail(`Cannot read the vault ${file}: ${e.message}`); }
+  const list = vaultRecipients(text);
+  if (!list.length) fail('Not a version 3 vault: it has a passphrase only.');
+  for (const r of list) console.log(r.type === 'passkey' ? `device: ${r.name}` : r.type);
+  process.exit(0);
+}
 const opening = args[0] === '--open';
 if (opening ? args.length < 3 : !args.length) fail(USAGE);
 const passphrase = process.env.NOTES_PASSPHRASE;

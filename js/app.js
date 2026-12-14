@@ -6,8 +6,8 @@ import { pngWithDpi } from './png.js';
 import { VERSION } from './version.js';
 import { BRAND, logoSVG } from './brand.js';
 import { readJSON, writeJSON, storageAvailable } from './store.js';
-import { openVault, vaultId, b64ToBytes, NOTES_ERROR } from './vault.js';
-import { listFaceIds, removeFaceId, faceIdAvailable, addFaceId, unlockWithFaceId } from './faceid.js';
+import { openVault, changeVault, vaultRecipients, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
+import { faceIdAvailable, approveDevice, unlockWithFaceId } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import {
   DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
@@ -929,7 +929,8 @@ const MARKDOWN = 'text/markdown'; // typed notes; every other item is a photo
 let noteURLs = []; // blob: URLs of the photos on show
 let notesRun = 0; // bumped by every unlock and every close: an unlock that ends after the sheet closed is dropped
 let notesFetch = null; // the download in progress: closing the sheet aborts it
-let notesKey = null; // { vault, key } while unlocked, to add Face ID; dropped on close
+let notesKey = null, notesText = '', notesPending = false; // while unlocked: the data key and the vault as changed here; dropped on close
+let recoveryCode = ''; // shown while turning the passphrase off
 
 function notesBusy(on) {
   const b = $('#notes-unlock');
@@ -940,8 +941,11 @@ function notesBusy(on) {
 /** Back to locked: typed notes and photos removed, the photos' URLs revoked, passphrase cleared. */
 function lockNotes() {
   notesRun++;
-  notesKey = null;
+  notesKey = null; notesText = ''; notesPending = false; recoveryCode = '';
   $('#faceid-manage').hidden = true;
+  $('#strict-confirm').hidden = true;
+  $('#recovery-code').textContent = '';
+  $('#new-pass').value = '';
   notesFetch?.abort();
   for (const u of noteURLs) URL.revokeObjectURL(u);
   noteURLs = [];
@@ -1015,7 +1019,7 @@ async function unlockNotes(face = false) {
   let opened = null, error = got.error;
   if (got.text != null) {
     try {
-      opened = await openVault(got.text, face ? await unlockWithFaceId(vaultId(got.text)) : { passphrase: phrase });
+      opened = await openVault(got.text, face ? await unlockWithFaceId(got.text) : { passphrase: phrase });
     } catch (e) { error = face ? faceError(e) : NOTES_ERROR; }
   }
   if (run !== notesRun) return; // closed meanwhile
@@ -1025,7 +1029,7 @@ async function unlockNotes(face = false) {
     pass.focus(); pass.select();
     return;
   }
-  notesKey = { vault: vaultId(got.text), key: opened.key };
+  notesKey = opened.key; notesText = got.text;
   const items = opened.items;
   pass.value = '';
   const list = $('#notes-list');
@@ -1050,27 +1054,53 @@ async function unlockNotes(face = false) {
   list.focus({ preventScroll: true });
   syncFaceId();
 }
-/** Face ID: the unlock button when this device has passkeys, and the list and Add while unlocked. */
+/** Face ID unlock on devices that have it; while unlocked, the approved devices, the passphrase switch and the pending download. */
 async function syncFaceId() {
-  const ok = await faceIdAvailable(), saved = listFaceIds();
-  $('#notes-faceid-group').hidden = !ok || !saved.length;
-  $('#faceid-manage').hidden = !ok || !notesKey;
-  const rows = saved.map((e) => {
+  const ok = await faceIdAvailable();
+  $('#notes-faceid-group').hidden = !ok;
+  $('#faceid-manage').hidden = !notesKey;
+  const rs = vaultRecipients(notesText), v3 = rs.length > 0, devices = rs.filter((x) => x.type === 'passkey');
+  const rows = devices.map((d) => {
     const remove = elem('button', [txt('Remove')], 'nav-text faceid-remove');
-    remove.dataset.id = e.id;
-    remove.setAttribute('aria-label', `Remove Face ID ${e.name}`);
-    return elem('div', [elem('span', [txt(e.vault === notesKey?.vault ? e.name : `${e.name} (older notes)`)], 'cell-label'), remove], 'cell');
+    remove.dataset.id = d.id;
+    remove.setAttribute('aria-label', `Remove ${d.name}`);
+    return elem('div', [elem('span', [txt(d.name)], 'cell-label'), remove], 'cell');
   });
-  $('#faceid-list').replaceChildren(...(rows.length ? rows : [elem('div', [txt('None yet')], 'cell muted')]));
+  $('#faceid-list').replaceChildren(...(rows.length ? rows : [elem('div', [txt(v3 ? 'None yet' : 'Needs the notes sealed again (version 3)')], 'cell muted')]));
+  $('#faceid-add').disabled = !ok || !v3;
+  const hasPass = rs.some((x) => x.type === 'passphrase');
+  $('#strict-off').hidden = !v3 || !hasPass || !$('#strict-confirm').hidden;
+  $('#strict-on').hidden = !v3 || hasPass;
+  $('#vault-pending').hidden = !notesPending;
 }
-async function addFace() {
-  const name = $('#faceid-name').value.trim().slice(0, 40) || `Face ID ${listFaceIds().length + 1}`;
+/** Change the vault's recipients here; the result waits as a download until it is published. */
+async function changeNotes(make, done) {
+  let msg = done;
   try {
-    await addFaceId(name, notesKey.vault, notesKey.key);
-    $('#faceid-name').value = '';
-    $('#notes-msg').textContent = `Face ID added: ${name}.`;
-  } catch (e) { $('#notes-msg').textContent = faceError(e); }
-  syncFaceId();
+    notesText = await changeVault(notesText, notesKey, await make());
+    notesPending = true;
+  } catch (e) { msg = faceError(e); }
+  await syncFaceId(); // the list first, then the message: the message says the change is done
+  $('#notes-msg').textContent = msg;
+}
+const pendingNote = 'Download the updated vault below and send it to Claude to publish.';
+async function approveThisDevice() {
+  const name = $('#faceid-name').value.trim().slice(0, 40) || `Device ${vaultRecipients(notesText).filter((x) => x.type === 'passkey').length + 1}`;
+  await changeNotes(async () => ({ addPasskey: await approveDevice(name, notesKey) }), `Approved: ${name}. ${pendingNote}`);
+  $('#faceid-name').value = '';
+}
+async function startStrict() {
+  recoveryCode = newRecoveryCode();
+  $('#recovery-code').textContent = recoveryCode;
+  $('#recovery-saved').checked = false;
+  $('#strict-apply').disabled = true;
+  $('#strict-confirm').hidden = false;
+  await syncFaceId();
+}
+async function applyStrict() {
+  $('#strict-confirm').hidden = true;
+  await changeNotes(() => ({ strict: recoveryCode }), `The passphrase is off: approved devices and the recovery code still open the notes. ${pendingNote}`);
+  $('#recovery-code').textContent = '';
 }
 function bindNotes() {
   const open = () => { closeSheet('#sheet-about'); openSheet('#sheet-notes'); syncFaceId(); };
@@ -1078,14 +1108,17 @@ function bindNotes() {
   $('#btn-notes-about').onclick = open;
   $('#notes-unlock').onclick = () => unlockNotes();
   $('#notes-faceid').onclick = () => unlockNotes(true);
-  $('#faceid-add').onclick = addFace;
+  $('#faceid-add').onclick = approveThisDevice;
   $('#faceid-list').addEventListener('click', (e) => {
     const b = e.target.closest('.faceid-remove');
-    if (!b) return;
-    removeFaceId(b.dataset.id);
-    $('#notes-msg').textContent = 'Face ID removed.';
-    syncFaceId();
+    if (b) changeNotes(() => ({ remove: b.dataset.id }), `Removed. ${pendingNote}`);
   });
+  $('#strict-start').onclick = startStrict;
+  $('#recovery-saved').onchange = (e) => { $('#strict-apply').disabled = !e.target.checked; };
+  $('#recovery-copy').onclick = async () => { $('#notes-msg').textContent = (await copyText(recoveryCode)) ? 'Recovery code copied.' : 'Could not copy: write the code down.'; };
+  $('#strict-apply').onclick = applyStrict;
+  $('#pass-apply').onclick = () => changeNotes(() => ({ passphrase: $('#new-pass').value }), `The passphrase is back on. ${pendingNote}`).then(() => { $('#new-pass').value = ''; });
+  $('#vault-download').onclick = () => deliver(new Blob([notesText], { type: 'application/json' }), 'notes.enc.json');
   $('#notes-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); unlockNotes(); } });
   $('#sheet-notes').addEventListener('close', lockNotes); // Done, Esc or a tap on the backdrop
 }

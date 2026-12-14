@@ -2,6 +2,15 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.11.0 (14 Dec)
+- **Approved devices.** The notes file (vault v3) lists the devices allowed to unlock with Face ID.
+  - A random data key encrypts the notes. Each way in wraps that key: the passphrase, a recovery code, and one passkey per approved device.
+  - **Approve this device** and **Remove** change the file. The app offers **Download updated vault**, and the change counts once that file is published (send it to Claude).
+- **Strict mode.** **Turn off the passphrase** shows a new recovery code (6 groups of 5 letters, about 141 bits). Once you confirm it is saved, only approved devices and that code open the notes. **Turn the passphrase back on** sets a new one.
+- Removing a device drops its passkey from the file, but the notes are not encrypted again. To lock out a device that may have kept the key, the notes are re-sealed with a new passphrase.
+- Face ID now uses the passkeys in the file, so it works on every device that has them; with iCloud Keychain that is every device on the same Apple ID. The 1.10 per-device Face ID list is replaced.
+- `scripts/notes-vault.mjs --recipients` lists the ways in, never a secret. Version 1 and 2 files still open with the passphrase.
+
 ## 1.10.0 (14 Dec)
 - **Unlock the class notes with Face ID.** After one passphrase unlock, tap **Add Face ID**. Each one is a passkey on that device (WebAuthn with the PRF extension: iOS 18+ Safari, also Touch ID and Windows Hello).
   - The passkey's secret, released only after the face check, wraps the vault key saved on the device. The passphrase is never saved.

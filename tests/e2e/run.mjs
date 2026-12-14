@@ -368,7 +368,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.10.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.11.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -703,7 +703,7 @@ try {
     && document.getElementById('notes-msg').textContent === '', null, { timeout: 3000 }).then(() => true, () => false); // the dialog's close event comes a task later
   ok('after a wrong passphrase, Done clears the field', cleared, `${await vp.inputValue('#notes-pass')} | ${await vp.textContent('#notes-msg')}`);
   await vp.click('#btn-notes');
-  for (const [what, body] of [['bad JSON', '{"v":1,'], ['unknown version', JSON.stringify({ ...JSON.parse(NOTES), v: 3 })], ['a changed byte', changedByte(NOTES)]]) {
+  for (const [what, body] of [['bad JSON', '{"v":1,'], ['unknown version', JSON.stringify({ ...JSON.parse(NOTES), v: 4 })], ['a changed byte', changedByte(NOTES)]]) {
     notesReply = notesJSON(body);
     await vp.evaluate(() => { document.getElementById('notes-msg').textContent = ''; });
     st = await unlock('e2e-pass');
@@ -792,11 +792,11 @@ try {
     && !(await vp.evaluate(() => document.getElementById('notes-pass').readOnly)) && (await vp.inputValue('#notes-pass')) === '', JSON.stringify(st));
   ok('no CSP violations (class notes)', (await vp.evaluate(() => window.__csp.length)) === 0, await vp.evaluate(() => window.__csp.join(',')));
 
-  // ---------------- Face ID (passkeys with PRF), on a virtual authenticator ----------------
-  const fctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' });
+  // ---------------- Approved devices (passkeys with PRF, on a virtual authenticator) and strict mode ----------------
+  const fctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
   const fp = await newPage(fctx, 'faceid');
-  let fReply = notesJSON(NOTES);
-  await fp.route('**/notes/notes.enc.json', (r) => fReply(r));
+  let live = NOTES; // the published vault: a "publish" serves the downloaded file from then on
+  await fp.route('**/notes/notes.enc.json', (r) => notesJSON(live)(r));
   const cdp = await fctx.newCDPSession(fp);
   await cdp.send('WebAuthn.enable');
   const authOpts = { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true };
@@ -804,52 +804,69 @@ try {
   await fp.goto(URL0); await fp.waitForSelector('#mtable tr', { state: 'attached' });
   const fState = () => fp.evaluate(() => ({ msg: document.getElementById('notes-msg').textContent, imgs: document.querySelectorAll('#notes-list img').length,
     faceBtn: !document.getElementById('notes-faceid-group').hidden, manage: !document.getElementById('faceid-manage').hidden,
-    rows: [...document.querySelectorAll('#faceid-list .cell-label')].map((e) => e.textContent), none: document.getElementById('faceid-list').textContent.includes('None yet') }));
-  const fIdle = () => fp.waitForFunction(() => !document.querySelector('#notes-unlock.busy'));
-  await fp.click('#btn-notes'); await fp.waitForTimeout(200);
-  let fs = await fState();
-  ok('Face ID: no passkeys saved yet, no Face ID button', !fs.faceBtn && !fs.manage, JSON.stringify(fs));
-  await fp.fill('#notes-pass', 'e2e-pass'); await fp.click('#notes-unlock'); await fp.waitForSelector('#notes-list img');
-  await fp.waitForFunction(() => !document.getElementById('faceid-manage').hidden);
+    rows: [...document.querySelectorAll('#faceid-list .cell')].map((e) => e.firstChild.textContent), pending: !document.getElementById('vault-pending').hidden,
+    strictOff: !document.getElementById('strict-off').hidden, strictOn: !document.getElementById('strict-on').hidden }));
+  const fIdle = () => fp.waitForFunction(() => !document.querySelector('#notes-unlock.busy') && document.getElementById('notes-msg').textContent !== 'Unlocking…');
+  const msgStarts = (t) => fp.waitForFunction((x) => document.getElementById('notes-msg').textContent.startsWith(x), t);
+  const reopen = async () => { await fp.click('#sheet-notes [data-close]'); await fp.click('#btn-notes'); await fp.waitForFunction(() => !document.getElementById('notes-faceid-group').hidden); };
+  const byPass = async (p) => { await fp.fill('#notes-pass', p); await fp.click('#notes-unlock'); await fIdle(); return fState(); };
+  const byFace = async () => { await fp.click('#notes-faceid'); await fIdle(); return fState(); };
+  /** Download the updated vault and publish it (serve it as the live file). */
+  const publish = async () => { const [dl] = await Promise.all([fp.waitForEvent('download'), fp.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); return dl.suggestedFilename(); };
+  await fp.click('#btn-notes'); await fp.waitForFunction(() => !document.getElementById('notes-faceid-group').hidden);
+  let fs = await byFace();
+  ok('devices: Face ID before any device is approved says how to start', fs.msg === 'No device is approved yet. Unlock with the passphrase, then approve this device.' && fs.imgs === 0, JSON.stringify(fs));
+  fs = await byPass('e2e-pass');
+  ok('devices: after a passphrase unlock, the list (none yet), the passphrase switch, nothing pending', fs.manage && fs.rows.join() === 'None yet' && fs.strictOff && !fs.strictOn && !fs.pending, JSON.stringify(fs));
+  await fp.fill('#faceid-name', 'Ana'); await fp.click('#faceid-add'); await msgStarts('Approved: Ana.');
+  await fp.click('#faceid-add'); await msgStarts('Approved: Device 2.');
   fs = await fState();
-  ok('Face ID: after a passphrase unlock, Add Face ID shows, none saved yet', fs.manage && fs.none, JSON.stringify(fs));
-  await fp.fill('#faceid-name', 'Ana'); await fp.click('#faceid-add');
-  await fp.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('Face ID added'));
-  await fp.click('#faceid-add');
-  await fp.waitForFunction(() => document.querySelectorAll('#faceid-list .faceid-remove').length === 2);
+  ok('devices: two approved (a default name when empty); the change waits as a download', fs.rows.join() === 'Ana,Device 2' && fs.pending, JSON.stringify(fs));
+  ok('devices: tap targets >= 44px', (await fp.evaluate(smallTargets)).length === 0, (await fp.evaluate(smallTargets)).join(' '));
+  await axe(fp, 'class notes, approved devices');
+  const fname = await publish();
+  ok('devices: the download is the updated vault, named notes.enc.json, with both passkeys and no passphrase in it', fname === 'notes.enc.json'
+    && JSON.parse(live).recipients.filter((x) => x.type === 'passkey').map((x) => x.name).join() === 'Ana,Device 2' && !live.includes('e2e-pass'));
+  await reopen(); fs = await byFace();
+  ok('devices: an approved device unlocks with Face ID, no passphrase', fs.msg === 'Unlocked: typed notes and 2 photos.' && fs.imgs === 2 && fs.rows.join() === 'Ana,Device 2', JSON.stringify(fs));
+  await fp.click('#faceid-list .faceid-remove'); await msgStarts('Removed.');
+  ok('devices: one can be removed (pending until published)', (await fState()).rows.join() === 'Device 2' && (await fState()).pending);
+  await publish();
+  await fp.click('#strict-start'); await fp.waitForFunction(() => document.getElementById('strict-off').hidden);
+  const code = await fp.textContent('#recovery-code');
   fs = await fState();
-  ok('Face ID: two passkeys added, named (a default name when empty)', fs.rows.join() === 'Ana,Face ID 2' && fs.msg === 'Face ID added: Face ID 2.', JSON.stringify(fs));
-  ok('Face ID: the saved entries hold no passphrase, only a wrapped key', await fp.evaluate(() => !localStorage.getItem('bodice.faceid.v1').includes('e2e-pass')));
-  ok('Face ID: tap targets >= 44px', (await fp.evaluate(smallTargets)).length === 0, (await fp.evaluate(smallTargets)).join(' '));
-  await axe(fp, 'class notes, Face ID list');
-  await fp.click('#sheet-notes [data-close]'); await fp.click('#btn-notes');
-  await fp.waitForFunction(() => !document.getElementById('notes-faceid-group').hidden);
-  await fp.click('#notes-faceid'); await fp.waitForSelector('#notes-list img'); await fIdle();
+  ok('strict: a recovery code of 6 groups of 5 letters; Turn off waits for "I saved it"', /^([a-z]{5} ){5}[a-z]{5}$/.test(code) && await fp.isDisabled('#strict-apply') && !fs.strictOff, code);
+  await fp.click('#recovery-copy'); await msgStarts('Recovery code copied.');
+  ok('strict: Copy puts the recovery code on the clipboard', (await fp.evaluate(() => navigator.clipboard.readText())) === code);
+  await fp.click('label:has(#recovery-saved)');
+  ok('strict: ticking "I saved the recovery code" allows turning the passphrase off', !(await fp.isDisabled('#strict-apply')));
+  await axe(fp, 'class notes, recovery code');
+  await fp.click('#strict-apply'); await msgStarts('The passphrase is off');
   fs = await fState();
-  ok('Face ID: unlocks the notes without the passphrase', fs.msg === 'Unlocked: typed notes and 2 photos.' && fs.imgs === 2 && (await fp.inputValue('#notes-pass')) === '', JSON.stringify(fs));
-  await fp.click('#faceid-list .faceid-remove');
-  await fp.waitForFunction(() => document.querySelectorAll('#faceid-list .faceid-remove').length === 1);
-  fs = await fState();
-  ok('Face ID: one can be removed', fs.rows.join() === 'Face ID 2' && fs.msg === 'Face ID removed.', JSON.stringify(fs));
-  await fp.click('#sheet-notes [data-close]'); await fp.click('#btn-notes');
+  ok('strict: passphrase off; the switch now offers to turn it back on', fs.strictOn && !fs.strictOff && fs.pending && (await fp.textContent('#recovery-code')) === '', JSON.stringify(fs));
+  await publish();
+  await reopen();
+  fs = await byPass('e2e-pass');
+  ok('strict: the old passphrase no longer opens the notes', fs.msg === 'Wrong passphrase or damaged file' && fs.imgs === 0, JSON.stringify(fs));
+  fs = await byPass(code);
+  ok('strict: the recovery code opens them', fs.imgs === 2, JSON.stringify(fs));
+  await reopen(); fs = await byFace();
+  ok('strict: the approved device still opens them with Face ID', fs.imgs === 2, JSON.stringify(fs));
+  await fp.click('#pass-apply'); await msgStarts('Notes: a passphrase is required');
+  await fp.fill('#new-pass', 'second-pass'); await fp.click('#pass-apply'); await msgStarts('The passphrase is back on.');
+  ok('strict: the passphrase can be turned back on', (await fState()).strictOff && (await fp.inputValue('#new-pass')) === '');
+  await publish(); await reopen();
+  fs = await byPass('second-pass');
+  ok('strict: the new passphrase opens the published vault', fs.imgs === 2, JSON.stringify(fs));
+  await reopen();
   await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
-  await fp.waitForFunction(() => !document.getElementById('notes-faceid-group').hidden);
-  await fp.click('#notes-faceid'); await fIdle();
-  fs = await fState();
-  ok('Face ID: a failed or cancelled face check says so and stays locked', fs.msg === 'Face ID did not unlock the notes (cancelled or not recognised).' && fs.imgs === 0, JSON.stringify(fs));
-  await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: true });
-  fReply = notesJSON(NOTES_ONE); // re-sealed: another salt
-  await fp.click('#notes-faceid'); await fIdle();
-  fs = await fState();
-  ok('Face ID: a passkey for an older vault says to use the passphrase', fs.msg.startsWith('Face ID was set up for an older version of the notes') && fs.imgs === 0, JSON.stringify(fs));
-  await fp.fill('#notes-pass', 'e2e-pass'); await fp.click('#notes-unlock'); await fp.waitForSelector('#notes-list img');
-  await fp.waitForFunction(() => document.querySelector('#faceid-list .cell-label')?.textContent.includes('older notes'));
-  ok('Face ID: the list marks passkeys made for older notes', (await fState()).rows.join() === 'Face ID 2 (older notes)');
+  fs = await byFace();
+  ok('devices: a failed or cancelled face check says so and stays locked', fs.msg === 'Face ID did not unlock the notes (cancelled or not recognised).' && fs.imgs === 0, JSON.stringify(fs));
   await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
   ({ authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, hasPrf: false } }));
-  await fp.click('#faceid-add');
-  await fp.waitForFunction(() => document.getElementById('notes-msg').textContent.includes('iOS 18'));
-  ok('Face ID: a device without PRF cannot keep the key, and says so', (await fState()).msg === 'This device cannot keep a key with Face ID. It needs iOS 18 or later.' && (await fState()).rows.length === 1);
+  await byPass('second-pass');
+  await fp.click('#faceid-add'); await msgStarts('This device cannot keep a key');
+  ok('devices: a device without PRF cannot be approved, and says so', (await fState()).rows.join() === 'Device 2');
   await closeContext(fctx);
 
   // ---------------- Claude artifact host simulation ----------------
