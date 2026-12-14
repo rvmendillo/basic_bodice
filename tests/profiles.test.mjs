@@ -185,3 +185,47 @@ test('garment: old profiles stay bodice; skirt saved and shared as g=skirt', () 
   assert.equal(old.profile.garment, 'bodice');
   assert.equal(old.profile.m.skirtLength, 22);
 });
+
+// OWASP A08: the vendored libraries are exactly the reviewed copies. Update a hash only together with its library.
+const VENDOR = {
+  'vendor/noble-hashes/_blake.js': 'c96a6beb67b88468af0382109bad1bd81e1262a59d2bbbec389043c388d29f46',
+  'vendor/noble-hashes/_md.js': '42e514786ef8c7f68c07c9c421a3163541106fd1bec17b97ca3237335cce1807',
+  'vendor/noble-hashes/_u64.js': '7d77cd3ac53dff972d8b1287c179a704c073f1699c9b9ecb701bec6d37d29c04',
+  'vendor/noble-hashes/argon2.js': '571efbae4b89c5c5ce644fd5baa68e46e216bd072075febde2e5143fadbe0206',
+  'vendor/noble-hashes/blake2.js': 'a522dd81e452c1c69c589832fb5d59c15bf5139d6f006c85b92cc26dfee9ef39',
+  'vendor/noble-hashes/utils.js': '5b3845842f4fb7c85cf33eb1071ed1d8db73a7405a72e17223c1d74b6e78f212',
+  'vendor/qrcode/qrcode.js': 'ea91d7118a5395289170da848b7c6758b996163bfbccf312591ab65a4911b7c0',
+};
+test('vendored libraries match their pinned SHA-256', async () => {
+  const { createHash } = await import('node:crypto');
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const found = readdirSync(new URL('../vendor/', import.meta.url), { recursive: true }).filter((f) => f.endsWith('.js')).map((f) => `vendor/${f}`).sort();
+  assert.deepEqual(found, Object.keys(VENDOR).sort(), 'no vendored file added or removed without a pinned hash');
+  for (const [f, h] of Object.entries(VENDOR)) assert.equal(createHash('sha256').update(readFileSync(new URL(`../${f}`, import.meta.url))).digest('hex'), h, f);
+});
+
+test('CI pins actions to commit SHAs and fails on known-vulnerable dependencies', async () => {
+  const { readFileSync } = await import('node:fs');
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  for (const m of ci.matchAll(/uses: (\S+)/g)) assert.match(m[1], /@[0-9a-f]{40}$/, m[1]);
+  assert.match(ci, /npm audit --audit-level=moderate/);
+});
+
+test('supply chain: every locked package comes from the npm registry with an integrity hash', async () => {
+  const { readFileSync } = await import('node:fs');
+  const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
+  const pkgs = Object.entries(lock.packages).filter(([k]) => k);
+  assert.ok(pkgs.length > 0);
+  for (const [k, p] of pkgs) {
+    if (p.link) continue;
+    assert.match(p.resolved ?? '', /^https:\/\/registry\.npmjs\.org\//, k);
+    assert.match(p.integrity ?? '', /^sha512-/, k);
+  }
+});
+
+test('mobile: the installed app stays in its own scope', async () => {
+  const { readFileSync } = await import('node:fs');
+  const m = JSON.parse(readFileSync(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
+  assert.equal(m.scope, './');
+  assert.equal(m.start_url, './index.html');
+});

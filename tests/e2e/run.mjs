@@ -370,7 +370,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.13.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.14.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -820,9 +820,31 @@ try {
   ok('devices: Face ID before any device is approved says how to start', fs.msg === 'No device is approved yet. Unlock with the passphrase, then approve this device.' && fs.imgs === 0, JSON.stringify(fs));
   fs = await byPass('e2e-pass');
   ok('devices: after a passphrase unlock, the list (none yet), the passphrase switch, nothing pending', fs.manage && fs.rows.join() === 'None yet' && fs.strictOff && !fs.strictOn && !fs.pending, JSON.stringify(fs));
+  ok('owasp: no secret is kept in the browser\'s storage while unlocked', await fp.evaluate(async () => {
+    const all = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + document.cookie;
+    const dbs = (await indexedDB.databases?.()) ?? [];
+    return !/e2e-pass|wrapped|"key"/.test(all) && dbs.length === 0;
+  }));
+  ok('owasp: Trusted Types: the default policy is installed; a foreign script URL is refused', await fp.evaluate(() => {
+    if (!window.trustedTypes?.defaultPolicy) return false;
+    try { document.createElement('script').src = 'https://evil.example/x.js'; return false; } catch { return true; }
+  }));
+  // Background: veiled at once, locked after the delay (5 minutes in the app; shortened here).
+  await fp.evaluate(() => { window.__lockAfterMs = 200; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+  ok('owasp: in the background the notes are veiled', await fp.evaluate(() => document.getElementById('sheet-notes').classList.contains('veiled')
+    && getComputedStyle(document.getElementById('notes-list')).visibility === 'hidden'));
+  await fp.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await fp.waitForTimeout(400);
+  ok('owasp: back in front before the delay: unveiled, still unlocked', (await fState()).imgs === 2 && !(await fp.evaluate(() => document.getElementById('sheet-notes').classList.contains('veiled'))));
+  await fp.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await fp.waitForFunction(() => !document.querySelector('#sheet-notes[open]'));
+  ok('owasp: left in the background past the delay: locked and closed', (await fState()).imgs === 0);
+  await fp.evaluate(() => { delete window.__lockAfterMs; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await fp.click('#btn-notes'); fs = await byPass('e2e-pass');
   await fp.fill('#faceid-name', 'Ana'); await fp.click('#faceid-add'); await msgStarts('Approved: Ana.');
   await fp.click('#faceid-add'); await msgStarts('Approved: Device 2.');
   fs = await fState();
+  ok('code server: hidden until one is deployed', await fp.isHidden('#code-server-cell') && await fp.isHidden('#code-server-note'));
   ok('devices: two approved (a default name when empty); the change waits as a download', fs.rows.join() === 'Ana,Device 2' && fs.pending, JSON.stringify(fs));
   ok('devices: tap targets >= 44px', (await fp.evaluate(smallTargets)).length === 0, (await fp.evaluate(smallTargets)).join(' '));
   await axe(fp, 'class notes, approved devices');
@@ -835,20 +857,20 @@ try {
   ok('devices: one can be removed (pending until published)', (await fState()).rows.join() === 'Device 2' && (await fState()).pending);
   await publish();
   // Two factors: a device approved with a PIN needs Face ID and the PIN.
-  await fp.fill('#faceid-name', 'Pinned'); await fp.fill('#faceid-pin', '4321'); await fp.click('#faceid-add'); await msgStarts('Approved: Pinned (with PIN).');
+  await fp.fill('#faceid-name', 'Pinned'); await fp.fill('#faceid-pin', '432198'); await fp.click('#faceid-add'); await msgStarts('Approved: Pinned (with PIN).');
   fs = await fState();
   ok('pin: the list marks the PIN; the PIN field is cleared', fs.rows.join() === 'Device 2,Pinned' && (await fp.inputValue('#faceid-pin')) === ''
     && (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Face ID + PIN', JSON.stringify(fs));
   await publish();
-  ok('pin: the file stores Argon2id settings for the PIN, never the PIN', JSON.parse(live).recipients.find((r) => r.name === 'Pinned')?.pin?.name === 'Argon2id' && !live.includes('4321'));
+  ok('pin: the file stores Argon2id settings for the PIN, never the PIN', JSON.parse(live).recipients.find((r) => r.name === 'Pinned')?.pin?.name === 'Argon2id' && !live.includes('432198'));
   // The virtual authenticator holds both passkeys; keep only the pinned one so the face check picks it.
   const withPin = JSON.parse(live); const pinOnly = JSON.stringify({ ...withPin, recipients: withPin.recipients.filter((r) => r.type !== 'passkey' || r.pin) });
   const saved = live; live = pinOnly;
   await reopen(); fs = await byFace();
   ok('pin: Face ID alone is not enough', fs.msg === 'Pinned also needs its PIN: enter it, then try again.' && fs.imgs === 0, JSON.stringify(fs));
-  await fp.fill('#notes-pin', '0000'); fs = await byFace();
+  await fp.fill('#notes-pin', '000000'); fs = await byFace();
   ok('pin: a wrong PIN is refused', fs.msg === 'Wrong PIN for this device.' && fs.imgs === 0, JSON.stringify(fs));
-  await fp.fill('#notes-pin', '4321'); await fp.press('#notes-pin', 'Enter'); await fIdle(); fs = await fState();
+  await fp.fill('#notes-pin', '432198'); await fp.press('#notes-pin', 'Enter'); await fIdle(); fs = await fState();
   ok('pin: Face ID plus the right PIN opens the notes; the PIN field is cleared', fs.imgs === 2 && (await fp.inputValue('#notes-pin')) === '', JSON.stringify(fs));
   await axe(fp, 'class notes, PIN');
   // A security key (cross-platform authenticator) as another approved device.
@@ -887,8 +909,10 @@ try {
   const code = await fp.textContent('#recovery-code');
   fs = await fState();
   ok('strict: a recovery code of 6 groups of 5 letters; Turn off waits for "I saved it"', /^([a-z]{5} ){5}[a-z]{5}$/.test(code) && await fp.isDisabled('#strict-apply') && !fs.strictOff, code);
-  await fp.click('#recovery-copy'); await msgStarts('Recovery code copied.');
+  await fp.click('#recovery-copy'); await msgStarts('Recovery code copied');
   ok('strict: Copy puts the recovery code on the clipboard', (await fp.evaluate(() => navigator.clipboard.readText())) === code);
+  await fp.evaluate(() => { window.__clipboardMs = 50; }); await fp.click('#recovery-copy'); await fp.waitForTimeout(300);
+  ok('owasp: a copied secret is wiped from the clipboard after the delay', (await fp.evaluate(() => navigator.clipboard.readText())) === ' ');
   await fp.click('label:has(#recovery-saved)');
   ok('strict: ticking "I saved the recovery code" allows turning the passphrase off', !(await fp.isDisabled('#strict-apply')));
   await axe(fp, 'class notes, recovery code');
@@ -925,11 +949,12 @@ try {
   await closeContext(fctx);
   // ---------------- Authenticator codes through the code server (a mocked Worker running the real worker code) ----------------
   {
-    const sctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true });
+    const sctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
     const fp = await newPage(sctx, 'codeserver');
     provoked.add('codeserver: Failed to load resource: the server responded with a status of 403 (Forbidden) @ /enroll'); // the wrong setup token, on purpose
     provoked.add('codeserver: Failed to load resource: the server responded with a status of 401 (Unauthorized) @ /share'); // wrong codes, on purpose
     let live = NOTES;
+    await fp.addInitScript(() => { window.__codeServer = true; }); // the code server is hidden until one is deployed
     await fp.route('**/notes/notes.enc.json', (r) => notesJSON(live)(r));
     const cdp = await sctx.newCDPSession(fp);
     await cdp.send('WebAuthn.enable');
@@ -976,6 +1001,65 @@ try {
     ok('server: Face ID plus a live code opens the notes', fs.imgs === 2, JSON.stringify(fs));
     await fp.click('label:has(#code-server-on)'); await fp.click('label:has(#code-server-on)');
     ok('server: turning the switch off hides the fields', await fp.isHidden('#code-url'));
+    // ---- NFC tags: a link with the secret in the #fragment ----
+    await fp.fill('#faceid-name', 'Desk'); await fp.fill('#faceid-pin', '123'); await fp.click('#tag-add'); await msgStarts('Use a PIN of at least 6 characters');
+    await fp.fill('#faceid-pin', ''); await fp.click('#tag-add'); await msgStarts('Added: Desk.');
+    const tagUrl = await fp.inputValue('#tag-url');
+    ok('tag: adding shows the tag link; the list says NFC tag', /#tag=[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{43}$/.test(tagUrl) && (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'NFC tag'
+      && await fp.isHidden('#tag-write'), tagUrl);
+    await fp.click('#tag-copy'); await msgStarts('Tag link copied.');
+    ok('tag: Copy puts the link on the clipboard', (await fp.evaluate(() => navigator.clipboard.readText())) === tagUrl);
+    await axe(fp, 'class notes, NFC tag');
+    await fp.click('#tag-done');
+    ok('tag: Done clears the link from the page', await fp.isHidden('#tag-new') && (await fp.inputValue('#tag-url')) === '');
+    await publish();
+    ok('tag: the file holds the tag entry but never its secret', JSON.parse(live).recipients.some((r) => r.type === 'tag' && r.name === 'Desk') && !live.includes(tagUrl.split('.').at(-1)));
+    await fp.goto(tagUrl); await fp.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('Unlocked'));
+    fs = await fState();
+    ok('tag: opening the tag link unlocks the notes, and the secret leaves the address bar', fs.imgs === 2 && !(await fp.evaluate(() => location.href)).includes('#tag='), JSON.stringify(fs));
+    await fp.fill('#faceid-name', 'Safe'); await fp.fill('#faceid-pin', '135790'); await fp.click('#tag-add'); await msgStarts('Added: Safe (with PIN).');
+    const pinUrl = await fp.inputValue('#tag-url');
+    await publish();
+    await fp.evaluate((h) => { location.hash = h; }, new URL(pinUrl).hash); // a tag read while the app is open
+    await fp.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('Safe also needs its PIN'));
+    ok('tag: a PIN tag asks for its PIN; the button to try again shows', !(await fp.isHidden('#notes-tag')) && (await fState()).imgs === 0);
+    await fp.fill('#notes-pin', '000000'); await fp.click('#notes-tag'); await msgStarts('Wrong PIN');
+    await fp.fill('#notes-pin', '135790'); await fp.click('#notes-tag'); await msgStarts('Unlocked');
+    ok('tag: the tag plus its PIN opens the notes', (await fState()).imgs === 2);
+    live = JSON.stringify({ ...JSON.parse(live), recipients: JSON.parse(live).recipients.filter((r) => r.name !== 'Desk') });
+    await fp.click('#sheet-notes [data-close]');
+    await fp.goto(tagUrl); await fp.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('This NFC tag is not'));
+    ok('tag: a removed tag is refused', (await fState()).imgs === 0);
+    // ---- Android Chrome: Web NFC writes and reads the tag in the page (a stand-in NDEFReader) ----
+    await fp.addInitScript(() => {
+      window.NDEFReader = class {
+        async write(m) { if (window.__nfcFail) throw new Error('NFC is off'); window.__nfcWritten = m.records[0].data; }
+        async scan() { setTimeout(() => this.onreading({ message: { records: [{ recordType: 'url', data: new TextEncoder().encode(window.__nfcRead) }] } }), 50); }
+      };
+    });
+    await fp.goto(URL0); await fp.waitForSelector('#mtable tr', { state: 'attached' });
+    await fp.click('#btn-notes'); await fp.waitForFunction(() => !document.getElementById('notes-scan').hidden);
+    ok('nfc: with Web NFC, the lock screen offers Scan an NFC tag', !(await fp.isHidden('#notes-tag-group')));
+    await fp.fill('#notes-pass', 'e2e-pass'); await fp.click('#notes-unlock'); await fIdle();
+    await fp.fill('#faceid-name', 'Phone tag'); await fp.click('#tag-add'); await msgStarts('Added: Phone tag.');
+    const phoneUrl = await fp.inputValue('#tag-url');
+    await fp.click('#tag-write'); await msgStarts('Written to the tag.');
+    ok('nfc: Write to the tag now writes the link as a URL record', (await fp.evaluate(() => window.__nfcWritten)) === phoneUrl);
+    await fp.evaluate(() => { window.__nfcFail = true; }); await fp.click('#tag-write'); await msgStarts('Could not write the tag: NFC is off');
+    await publish();
+    await reopen();
+    await fp.evaluate((u) => { window.__nfcRead = u; }, 'https://x.example/#pattern'); await fp.click('#notes-scan'); await msgStarts('That NFC tag has no notes key');
+    await fp.evaluate((u) => { window.__nfcRead = u; }, phoneUrl); await fp.click('#notes-scan'); await msgStarts('Unlocked');
+    ok('nfc: scanning the tag unlocks the notes', (await fState()).imgs === 2);
+    // Clickjacking: inside a frame of another site, the notes refuse to unlock.
+    const framer = await newPage(sctx, 'framer');
+    provoked.add('framer: Blocked autofocusing on a <input> element in a cross-origin subframe. @ /index.html'); // Chromium, about the frame itself
+    await framer.setContent(`<iframe src="${URL0}" style="width:400px;height:800px"></iframe>`); // an opaque, foreign parent
+    const inner = await (await framer.waitForSelector('iframe')).contentFrame();
+    await inner.waitForSelector('#mtable tr', { state: 'attached' });
+    await inner.click('#btn-notes'); await inner.fill('#notes-pass', 'e2e-pass'); await inner.click('#notes-unlock');
+    ok('owasp: framed by another site, the notes do not unlock', (await inner.textContent('#notes-msg')).startsWith('For safety, the notes do not open inside another site'));
+    await saveCoverage(framer); await framer.close();
     await axe(fp, 'class notes, code server');
     await closeContext(sctx);
   }

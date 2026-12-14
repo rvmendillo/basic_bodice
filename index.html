@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://*.workers.dev; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://*.workers.dev; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; require-trusted-types-for 'script'; trusted-types default">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -280,6 +281,10 @@
       <label class="cell"><span class="cell-label">Device PIN</span><input type="password" id="notes-pin" inputmode="numeric" autocomplete="off" placeholder="If set"></label>
       <button class="cell cell-button" id="notes-faceid">Unlock with Face ID or key <span class="chev">›</span></button>
     </div>
+    <div class="group" id="notes-tag-group" hidden>
+      <button class="cell cell-button" id="notes-tag" hidden>Unlock with the NFC tag <span class="chev">›</span></button>
+      <button class="cell cell-button" id="notes-scan" hidden>Scan an NFC tag <span class="chev">›</span></button>
+    </div>
     <p class="footnote">The class notes, typed out and as photos, are encrypted. Enter the passphrase to open them on this device.</p>
     <div class="group">
       <label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="notes-pass" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" autofocus></label>
@@ -296,7 +301,7 @@
     <div class="group">
       <label class="cell"><span class="cell-label">Name</span><input type="text" id="faceid-name" maxlength="40" autocomplete="off" placeholder="e.g. Ana's iPhone"></label>
       <label class="cell"><span class="cell-label">PIN (optional)</span><input type="password" id="faceid-pin" inputmode="numeric" autocomplete="new-password" maxlength="64" placeholder="Also needed to unlock"></label>
-      <label class="cell"><span class="cell-label">Also need an authenticator code</span><input type="checkbox" class="switch" id="code-server-on"></label>
+      <label class="cell" id="code-server-cell" hidden><span class="cell-label">Also need an authenticator code</span><input type="checkbox" class="switch" id="code-server-on"></label>
       <div id="code-server" hidden>
         <label class="cell"><span class="cell-label">Code server</span><input type="url" id="code-url" autocomplete="off" placeholder="https://….workers.dev"></label>
         <label class="cell"><span class="cell-label">Setup token</span><input type="password" id="code-token" autocomplete="off"></label>
@@ -309,9 +314,19 @@
       </div>
       <button class="cell cell-button" id="faceid-add">Approve this device <span class="chev">›</span></button>
       <button class="cell cell-button" id="faceid-key">Approve a security key <span class="chev">›</span></button>
+      <button class="cell cell-button" id="tag-add">Add an NFC tag <span class="chev">›</span></button>
+    </div>
+    <div id="tag-new" hidden>
+      <p class="footnote">Write this link to the NFC tag. On iPhone, use an NFC writer app (for example NFC Tools: Write, Add a record, URL), then hold the phone to the tag to open the notes. Anyone who reads the tag can open the notes unless it has a PIN, so keep it safe.</p>
+      <div class="group">
+        <label class="cell"><span class="cell-label">Tag link</span><input type="text" id="tag-url" readonly autocomplete="off" spellcheck="false"></label>
+        <button class="cell cell-button" id="tag-copy">Copy the link</button>
+        <button class="cell cell-button" id="tag-write" hidden>Write to the tag now</button>
+        <button class="cell cell-button" id="tag-done">Done, clear the link</button>
+      </div>
     </div>
     <p class="footnote">An approved device unlocks with Face ID (or its passcode), without the passphrase. With a PIN, it needs Face ID and the PIN. A security key (such as a YubiKey) unlocks with a touch, on any device. Its passkey is listed in the notes file itself, so a change only counts once the updated file is published.</p>
-    <p class="footnote">With <b>Also need an authenticator code</b>, a code server (see worker/README.md) keeps part of the key and gives it only for a live code from Microsoft or Google Authenticator.</p>
+    <p class="footnote" id="code-server-note" hidden>With <b>Also need an authenticator code</b>, a code server (see worker/README.md) keeps part of the key and gives it only for a live code from Microsoft or Google Authenticator.</p>
     <div class="group-title">Code on open (in the app)</div>
     <div class="group" id="totp-off"><button class="cell cell-button" id="totp-start">Ask for an authenticator code… <span class="chev">›</span></button></div>
     <div id="totp-setup" hidden>

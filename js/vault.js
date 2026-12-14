@@ -8,6 +8,7 @@
 // {"type":"passkey","id","name","iv","wrapped"} (an approved device: its passkey's PRF secret, js/faceid.js), with
 // optional "kind":"key" (a security key such as a YubiKey), "pin":{Argon2id settings,"salt"} (then the PIN is needed too)
 // and "server":{"url","id"} (then a share from the code server, worker/notes-2fa.js, given for a live authenticator code).
+// {"type":"tag","id","name","iv","wrapped","pin"?} is an NFC tag: a random secret on the tag, through HKDF (js/tag.js).
 // Optional top-level "totp":{"iv","wrapped"}: an authenticator secret under the data key, checked in the app after
 // unlocking. That check is a speed bump only: whoever opens the data key can skip it.
 // data: AES-GCM over [4-byte header length, big-endian][header JSON {"items":[{"name","caption","type","size"}]}][the files'
@@ -126,8 +127,10 @@ function unpack(plain) {
 }
 
 const validServer = (v) => v === undefined || (!!v && typeof v.id === 'string' && typeof v.url === 'string' && v.url.startsWith('https://'));
+const validPin = (p) => p === undefined || (!!p && p.name === 'Argon2id' && validArgon(p));
 const validRecipient = (r) => !!r && typeof r.iv === 'string' && typeof r.wrapped === 'string'
-  && (r.type === 'passkey' ? typeof r.id === 'string' && typeof r.name === 'string' && (r.pin === undefined || (!!r.pin && r.pin.name === 'Argon2id' && validArgon(r.pin))) && validServer(r.server) : ['passphrase', 'recovery'].includes(r.type) && !!r.kdf && validKdf(r.kdf));
+  && (r.type === 'tag' ? typeof r.id === 'string' && typeof r.name === 'string' && validPin(r.pin)
+    : r.type === 'passkey' ? typeof r.id === 'string' && typeof r.name === 'string' && (r.pin === undefined || (!!r.pin && r.pin.name === 'Argon2id' && validArgon(r.pin))) && validServer(r.server) : ['passphrase', 'recovery'].includes(r.type) && !!r.kdf && validKdf(r.kdf));
 function parse(text) {
   const o = JSON.parse(text);
   if (o.v === 3 && !(Array.isArray(o.recipients) && o.recipients.every(validRecipient))) throw new Error(NOTES_ERROR);
@@ -146,7 +149,7 @@ export async function openVault(text, { passphrase, key } = {}) {
     const o = parse(text);
     let raw = key && new Uint8Array(key);
     if (!raw && o.v === 3) { // try each typed-secret recipient
-      for (const r of o.recipients.filter((x) => x.type !== 'passkey')) {
+      for (const r of o.recipients.filter((x) => x.kdf)) { // the passphrase and the recovery code
         raw = await unseal(await rawKey(passphrase, b64ToBytes(r.kdf.salt), r.kdf), r.iv, r.wrapped).catch(() => null);
         if (raw) break;
       }
@@ -186,10 +189,12 @@ export async function vaultTotp(text, key) {
 }
 /** Passkey recipients in full ({ id, name, iv, wrapped }): Face ID unwraps the data key with one of them. */
 export const passkeyRecipients = (text) => (vaultRecipients(text).length ? parse(text).recipients.filter((r) => r.type === 'passkey') : []);
+/** NFC tag recipients in full: a tag's secret unwraps the data key from one of them. */
+export const tagRecipients = (text) => (vaultRecipients(text).length ? parse(text).recipients.filter((r) => r.type === 'tag') : []);
 
 /**
  * A changed copy of a v3 vault, opened with `key`: the files stay as they are, only the recipients change.
- * change: { addPasskey: recipient } | { remove: passkey id } | { passphrase: new passphrase } (adds or replaces it)
+ * change: { addPasskey: recipient } | { addTag: recipient } | { remove: passkey or tag id } | { passphrase: new passphrase } (adds or replaces it)
  *       | { strict: recovery code } (drops the passphrase, adds or replaces the recovery code)
  *       | { totp: base32 secret | null } (sets or drops the in-app code check). Kdf options as sealVault.
  * The last way in can never be removed: a file must keep a passphrase or a recovery code.
@@ -206,9 +211,10 @@ export async function changeVault(text, key, change, opts = {}) {
   }
   let list = o.recipients;
   if (change.addPasskey) list = [...list.filter((r) => r.id !== change.addPasskey.id), { type: 'passkey', ...change.addPasskey }];
+  else if (change.addTag) list = [...list.filter((r) => r.id !== change.addTag.id), { ...change.addTag, type: 'tag' }];
   else if (change.remove) list = list.filter((r) => r.id !== change.remove);
   else if (change.passphrase !== undefined) list = [...list.filter((r) => r.type !== 'passphrase'), await secretRecipient('passphrase', change.passphrase, key, opts)];
-  else if (change.strict !== undefined) list = [...list.filter((r) => r.type === 'passkey'), await secretRecipient('recovery', change.strict, key, opts)];
+  else if (change.strict !== undefined) list = [...list.filter((r) => !r.kdf), await secretRecipient('recovery', change.strict, key, opts)];
   else throw new TypeError('Notes: nothing to change.');
   return JSON.stringify({ ...o, recipients: list });
 }

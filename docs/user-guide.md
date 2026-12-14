@@ -122,6 +122,12 @@ Notes:
 - The first unlock needs internet. After that the encrypted file is kept for offline use, until the next app update. The first unlock after an update needs internet again.
 - [class-notes.md](class-notes.md) lists each step the app draws, without the notes' text.
 
+### Privacy while the notes are open
+
+- When you switch away from the app, the notes are hidden at once, so the app switcher shows nothing. After 5 minutes away, they lock.
+- A copied recovery code or tag link is wiped from the clipboard after a minute.
+- The notes do not open inside another website's frame; open the app itself.
+
 ### Approved devices and Face ID
 
 After you unlock, **Approved devices** appears at the top of the notes.
@@ -134,9 +140,20 @@ Two factors and security keys:
 - **Approve a security key:** adds a hardware key (for example a YubiKey 5 with NFC or USB-C) as another way in. It needs a key that supports hmac-secret (PRF). It works with a PIN too.
 - The list shows how each entry unlocks: **Face ID**, **Security key**, **+ PIN** and **+ code**.
 
+### NFC tags
+
+1. After you unlock, type a name (and, recommended, a PIN of at least 6 characters), then tap **Add an NFC tag**.
+2. Write the tag link to an NFC tag (NTAG213/215/216 stickers or cards work):
+   - **iPhone:** tap **Copy the link**, then in an NFC writer app (for example NFC Tools: Write, Add a record, URL) paste it and hold the phone to the tag.
+   - **Android Chrome:** tap **Write to the tag now** and hold the tag to the phone.
+3. Tap **Done, clear the link**. Download the updated vault and send it to Claude to publish.
+4. To unlock: hold the phone to the tag. The notes open (after the PIN, if the tag has one: type it in **Device PIN** and tap **Unlock with the NFC tag**). On Android Chrome you can also tap **Scan an NFC tag**.
+
+Anyone who reads a tag without a PIN can open the notes, so keep it safe. If a tag is lost, tap **Remove** next to it and publish the file.
+
 ### Authenticator codes (Microsoft or Google Authenticator)
 
-**Code server (a real second factor).** It needs a small free Cloudflare Worker; see `worker/README.md` to set it up once.
+**Code server (a real second factor).** Hidden in the app for now: it shows once a free Cloudflare Worker is deployed (see `worker/README.md`).
 1. After you unlock, turn on **Also need an authenticator code**, and fill in the code server address and its setup token.
 2. Tap **Approve this device** (or **Approve a security key**). A QR code appears. On the same phone, tap **Add to the authenticator app**; on another phone, scan the QR code. You can also type the key.
 3. Type the code the app shows in **Code from the app**, and tap the approve button again. Then download the updated vault and send it to Claude.

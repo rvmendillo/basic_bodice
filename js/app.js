@@ -1,3 +1,4 @@
+import './tt.js'; // first: the Trusted Types policy must exist before any innerHTML
 import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
 import { computeSkirt } from './skirt.js';
 import { buildOps, saleOps, saleSizeLine, toSVG, contentBounds, placeLabels, applyPlacement, withLabelsPlaced, helveticaEm, FONT_STACK } from './draw.js';
@@ -6,9 +7,10 @@ import { pngWithDpi } from './png.js';
 import { VERSION } from './version.js';
 import { BRAND, logoSVG } from './brand.js';
 import { readJSON, writeJSON, storageAvailable } from './store.js';
-import { openVault, changeVault, vaultRecipients, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
+import { openVault, changeVault, vaultRecipients, tagRecipients, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
+import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag } from './tag.js';
 import qrcode from '../vendor/qrcode/qrcode.js';
 import { faceIdAvailable, approveDevice, unlockWithFaceId } from './faceid.js';
 import { parseMarkdown } from './md.js';
@@ -802,7 +804,12 @@ function openSheet(id) {
   const d = $(id);
   if (!d.open) (d.showModal ? d.showModal() : d.setAttribute('open', ''));
 }
-function closeSheet(id) { const d = $(id); if (d.open || d.hasAttribute('open')) (d.close ? d.close() : (d.removeAttribute('open'), d.dispatchEvent(new Event('close')))); } // without <dialog>: the attribute, and close fired by hand
+function closeSheet(id) {
+  const d = $(id);
+  if (!(d.open || d.hasAttribute('open'))) return;
+  if (d.close) d.close(); else { d.removeAttribute('open'); d.dispatchEvent(new Event('close')); } // without <dialog>: the attribute, and close fired by hand
+  if (id === '#sheet-notes') lockNotes(); // at once: "close" comes a moment later, after a new unlock may have started
+}
 
 // ---------- profiles ----------
 let syncDen, syncPattern, syncGarment; // segmented-control sync functions, set in init()
@@ -935,7 +942,38 @@ let notesFetch = null; // the download in progress: closing the sheet aborts it
 let notesKey = null, notesText = '', notesPending = false; // while unlocked: the data key and the vault as changed here; dropped on close
 let recoveryCode = ''; // shown while turning the passphrase off
 let enrolling = null; // { url, id } of a code-server entry waiting for its first code
+// The code server (worker/) is off until one is deployed; entries that already need it still unlock. Tests turn it on.
+const codeServer = () => window.__codeServer === true;
+// OWASP Mobile M6 / ASVS V14: notes on show are veiled while the app is in the background (the app switcher takes a
+// picture), and locked after 5 minutes there; a copied secret is wiped from the clipboard after 60 seconds.
+const LOCK_HIDDEN_MS = () => window.__lockAfterMs ?? 5 * 60 * 1000;
+const CLEAR_CLIPBOARD_MS = () => window.__clipboardMs ?? 60 * 1000;
+let hiddenTimer = 0, clipTimer = 0;
+function veilNotes() {
+  const sheet = $('#sheet-notes');
+  if (document.visibilityState === 'hidden') {
+    sheet.classList.add('veiled');
+    if (notesKey) hiddenTimer = setTimeout(() => closeSheet('#sheet-notes'), LOCK_HIDDEN_MS());
+  } else {
+    sheet.classList.remove('veiled');
+    clearTimeout(hiddenTimer);
+  }
+}
+/** ASVS V3 (clickjacking): the notes never unlock inside a frame of another site; the Claude artifact host is allowed. */
+const HOSTS = /(^|\.)(claude\.ai|claudeusercontent\.com)$/;
+function framedElsewhere() {
+  if (window.top === window.self || !location.ancestorOrigins) return false; // no frame, or a browser that cannot say
+  return [...location.ancestorOrigins].some((o) => { try { return !HOSTS.test(new URL(o).hostname); } catch { return true; } });
+}
+/** Copy a secret, then overwrite the clipboard a minute later. */
+async function copySecret(text) {
+  const ok = await copyText(text);
+  clearTimeout(clipTimer);
+  if (ok) clipTimer = setTimeout(() => navigator.clipboard?.writeText(' ').catch(() => {}), CLEAR_CLIPBOARD_MS());
+  return ok;
+}
 let totpSecret = ''; // the in-app code being set up
+let tagRead = null; // { id, secret } of an NFC tag just read, kept only while the notes sheet is open
 
 /** Draw `text` as a QR code on `canvas`; the link opens the authenticator app on this device; the key is for typing in. */
 function showCode(prefix, uri, secret) {
@@ -970,7 +1008,8 @@ function lockNotes() {
   $('#notes-list').replaceChildren();
   notesBusy(false);
   $('#notes-pass').value = ''; $('#notes-pin').value = ''; $('#faceid-pin').value = ''; $('#notes-code').value = '';
-  enrolling = null; totpSecret = '';
+  enrolling = null; totpSecret = ''; tagRead = null;
+  $('#notes-tag').hidden = true; $('#tag-new').hidden = true; $('#tag-url').value = '';
   for (const id of ['code-token', 'code-first', 'totp-first']) $(`#${id}`).value = '';
   $('#code-server-on').checked = false; $('#code-server').hidden = true; $('#code-enroll').hidden = true; $('#totp-setup').hidden = true;
   $('#notes-msg').textContent = '';
@@ -1026,12 +1065,15 @@ function typedNotes(it, n) {
 }
 /** Face ID's errors in words: a cancelled or failed check, or the device's own reason. */
 const faceError = (e) => (e.name === 'NotAllowedError' ? 'Face ID did not unlock the notes (cancelled or not recognised).' : e.message);
-async function unlockNotes(face = false) {
+/** Unlock with the passphrase (how = false), Face ID or a security key (true) or the NFC tag just read ('tag'). */
+async function unlockNotes(how = false) {
+  const face = how === true, tag = how === 'tag';
   if ($('#notes-unlock').classList.contains('busy')) return;
   const pass = $('#notes-pass');
   const phrase = pass.value;
-  const stop = !globalThis.crypto?.subtle ? 'Open the app over HTTPS to unlock the notes.' // Web Crypto needs a secure page
-    : !face && !phrase ? 'Enter the passphrase.' : ''; // nothing to try: no download
+  const stop = framedElsewhere() ? 'For safety, the notes do not open inside another site. Open the app itself.'
+    : !globalThis.crypto?.subtle ? 'Open the app over HTTPS to unlock the notes.' // Web Crypto needs a secure page
+    : !face && !tag && !phrase ? 'Enter the passphrase.' : ''; // nothing to try: no download
   if (stop) { $('#notes-msg').textContent = stop; pass.focus(); return; }
   const run = ++notesRun;
   notesBusy(true);
@@ -1042,8 +1084,9 @@ async function unlockNotes(face = false) {
   if (got.text != null) {
     try {
       const share = code ? (srv) => codeShare(srv.url, srv.id, code, notesFetch?.signal) : null;
-      opened = await openVault(got.text, face ? await unlockWithFaceId(got.text, $('#notes-pin').value, share) : { passphrase: phrase });
-    } catch (e) { error = face ? faceError(e) : NOTES_ERROR; }
+      opened = await openVault(got.text, tag ? await unlockWithTag(tagRecipients(got.text), tagRead, $('#notes-pin').value)
+        : face ? await unlockWithFaceId(got.text, $('#notes-pin').value, share) : { passphrase: phrase });
+    } catch (e) { error = tag ? e.message : face ? faceError(e) : NOTES_ERROR; }
   }
   if (opened && vaultHasTotp(got.text)) { // the in-app code check, after the key is open
     const ok = code && await checkCode(await vaultTotp(got.text, opened.key), code);
@@ -1086,17 +1129,21 @@ async function syncFaceId() {
   $('#faceid-manage').hidden = !notesKey;
   const ok = await faceIdAvailable(), keys = !!globalThis.PublicKeyCredential; // security keys need no built-in check
   $('#notes-faceid-group').hidden = !keys;
-  const rs = vaultRecipients(notesText), v3 = rs.length > 0, devices = rs.filter((x) => x.type === 'passkey');
+  $('#notes-scan').hidden = !webNfc();
+  $('#notes-tag-group').hidden = $('#notes-scan').hidden && $('#notes-tag').hidden;
+  const rs = vaultRecipients(notesText), v3 = rs.length > 0, devices = rs.filter((x) => x.type === 'passkey' || x.type === 'tag');
   const rows = devices.map((d) => {
     const remove = elem('button', [txt('Remove')], 'nav-text faceid-remove');
     remove.dataset.id = d.id;
     remove.setAttribute('aria-label', `Remove ${d.name}`);
-    const tags = [d.kind === 'key' ? 'Security key' : 'Face ID', ...(d.pin ? ['PIN'] : []), ...(d.server ? ['code'] : [])].join(' + ');
+    const tags = [d.type === 'tag' ? 'NFC tag' : d.kind === 'key' ? 'Security key' : 'Face ID', ...(d.pin ? ['PIN'] : []), ...(d.server ? ['code'] : [])].join(' + ');
     return elem('div', [elem('span', [txt(d.name)], 'cell-label'), elem('span', [txt(tags)], 'cell-value muted'), remove], 'cell');
   });
   $('#faceid-list').replaceChildren(...(rows.length ? rows : [elem('div', [txt(v3 ? 'None yet' : 'Needs the notes sealed again (version 3)')], 'cell muted')]));
   $('#faceid-add').disabled = !ok || !v3;
   $('#faceid-key').disabled = !keys || !v3;
+  $('#tag-add').disabled = !v3;
+  $('#code-server-cell').hidden = !codeServer(); $('#code-server-note').hidden = !codeServer();
   const hasPass = rs.some((x) => x.type === 'passphrase');
   $('#strict-off').hidden = !v3 || !hasPass || !$('#strict-confirm').hidden;
   $('#strict-on').hidden = !v3 || hasPass;
@@ -1147,6 +1194,34 @@ async function approveThisDevice(securityKey = false) {
   $('#faceid-name').value = ''; $('#faceid-pin').value = '';
   enrolling = null; $('#code-enroll').hidden = true; $('#code-server-on').checked = false; $('#code-server').hidden = true; $('#code-token').value = '';
 }
+async function addTag() {
+  const n = vaultRecipients(notesText).filter((x) => x.type === 'passkey' || x.type === 'tag').length + 1;
+  const name = $('#faceid-name').value.trim().slice(0, 40) || `NFC tag ${n}`;
+  const pin = $('#faceid-pin').value;
+  let url = '';
+  await changeNotes(async () => {
+    const t = await newTag(name, notesKey, location.origin + location.pathname, { pin });
+    url = t.url;
+    return { addTag: t.recipient };
+  }, `Added: ${name}${pin ? ' (with PIN)' : ''}. Write the link below to the tag. ${pendingNote}`);
+  if (!url) return;
+  $('#faceid-name').value = ''; $('#faceid-pin').value = '';
+  $('#tag-url').value = url;
+  $('#tag-write').hidden = !webNfc();
+  $('#tag-new').hidden = false;
+}
+/** A link from an NFC tag (#tag=…): take the secret out of the address at once, then open the notes with it. */
+function openTagLink() {
+  const t = readTagHash(location.hash);
+  if (!t) return;
+  try { history.replaceState(null, '', location.pathname + location.search); } catch { /* sandboxed */ }
+  closeSheet('#sheet-notes'); // locks any notes on show first
+  tagRead = t;
+  openSheet('#sheet-notes');
+  $('#notes-tag').hidden = false;
+  syncFaceId();
+  unlockNotes('tag');
+}
 function startTotp() {
   totpSecret = newTotpSecret();
   showCode('totp', otpauthURI('Class notes (app)', totpSecret), totpSecret);
@@ -1182,6 +1257,18 @@ function bindNotes() {
   $('#faceid-key').onclick = () => approveThisDevice(true);
   $('#code-server-on').onchange = (e) => { $('#code-server').hidden = !e.target.checked; if (!e.target.checked) { enrolling = null; $('#code-enroll').hidden = true; } };
   $('#totp-start').onclick = startTotp;
+  $('#tag-add').onclick = addTag;
+  $('#tag-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret($('#tag-url').value)) ? 'Tag link copied. Paste it into the NFC writer app (it is wiped from the clipboard in a minute).' : 'Could not copy: select the link and copy it.'; };
+  $('#tag-write').onclick = async () => {
+    $('#notes-msg').textContent = 'Hold the tag to the back of the phone…';
+    try { await writeTag($('#tag-url').value); $('#notes-msg').textContent = 'Written to the tag.'; } catch (e) { $('#notes-msg').textContent = `Could not write the tag: ${e.message}`; }
+  };
+  $('#tag-done').onclick = () => { $('#tag-url').value = ''; $('#tag-new').hidden = true; };
+  $('#notes-tag').onclick = () => unlockNotes('tag');
+  $('#notes-scan').onclick = async () => {
+    $('#notes-msg').textContent = 'Hold the NFC tag to the back of the phone…';
+    try { tagRead = await scanTag(); $('#notes-tag').hidden = false; syncFaceId(); unlockNotes('tag'); } catch (e) { $('#notes-msg').textContent = e.message; }
+  };
   $('#totp-apply').onclick = applyTotp;
   $('#totp-remove').onclick = () => changeNotes(() => ({ totp: null }), `The app no longer asks for a code. ${pendingNote}`);
   $('#faceid-list').addEventListener('click', (e) => {
@@ -1190,14 +1277,15 @@ function bindNotes() {
   });
   $('#strict-start').onclick = startStrict;
   $('#recovery-saved').onchange = (e) => { $('#strict-apply').disabled = !e.target.checked; };
-  $('#recovery-copy').onclick = async () => { $('#notes-msg').textContent = (await copyText(recoveryCode)) ? 'Recovery code copied.' : 'Could not copy: write the code down.'; };
+  $('#recovery-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret(recoveryCode)) ? 'Recovery code copied (it is wiped from the clipboard in a minute).' : 'Could not copy: write the code down.'; };
   $('#strict-apply').onclick = applyStrict;
   $('#pass-apply').onclick = () => changeNotes(() => ({ passphrase: $('#new-pass').value }), `The passphrase is back on. ${pendingNote}`).then(() => { $('#new-pass').value = ''; });
   $('#vault-download').onclick = () => deliver(new Blob([notesText], { type: 'application/json' }), 'notes.enc.json');
   $('#notes-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); unlockNotes(); } });
   $('#notes-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); unlockNotes(); } });
   $('#notes-pin').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); unlockNotes(true); } });
-  $('#sheet-notes').addEventListener('close', lockNotes); // Done, Esc or a tap on the backdrop
+  document.addEventListener('visibilitychange', veilNotes);
+  $('#sheet-notes').addEventListener('close', () => { if (!$('#sheet-notes').open) lockNotes(); }); // Esc or a tap on the backdrop; skipped if opened again since
 }
 
 // ---------- chrome: brand, about, install, updates, errors ----------
@@ -1264,7 +1352,7 @@ function registerWorker() {
   });
   sw.register('sw.js').then((reg) => {
     // Installed apps stay open for days: look for updates whenever the app comes back to the front.
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg?.update().catch(() => {}); });
   }).catch(() => {});
 }
 
@@ -1404,9 +1492,11 @@ function init() {
   update();
   renderProfileHeader();
   openSharedLink();
+  openTagLink();
   const start = viewFromHash();
   if (start) showView(start, { scroll: false });
   window.addEventListener('hashchange', () => {
+    if (location.hash.startsWith('#tag=')) { openTagLink(); return; } // a tag read while the app is open
     const v = viewFromHash();
     if (v && !document.getElementById(v).classList.contains('active')) showView(v);
   });

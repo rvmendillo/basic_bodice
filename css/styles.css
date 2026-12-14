@@ -285,3 +285,6 @@ html.fs-open { overflow: hidden; }
 
 .qr-cell { justify-content: center; }
 .qr { width: 232px; height: 232px; image-rendering: pixelated; background: #fff; }
+
+/* In the background, the notes are veiled (the app switcher shows no notes) */
+#sheet-notes.veiled .notes-list, #sheet-notes.veiled #faceid-manage, #sheet-notes.veiled #tag-new { visibility: hidden; }

@@ -1,0 +1,97 @@
+# Security: every OWASP list that applies
+
+How the app handles each risk in the OWASP lists that fit it:
+- the **Top 10 2025**, with the 2021 list mapped onto it;
+- the **Mobile Top 10 2024**, for the app installed on a phone;
+- the **Top 10 Client-Side Security Risks**;
+- **ASVS 5.0 Level 1**, chapter by chapter.
+
+An item that does not apply says why.
+
+**What the app is.**
+- A static PWA on GitHub Pages: no accounts, no cookies and no server of its own.
+- Its only secret is the class notes, kept as an encrypted file (`notes/notes.enc.json`).
+- The optional code server (a Cloudflare Worker in `worker/`) is **hidden in the app until one is deployed**. A file whose entries already need it still opens with it.
+
+**Ways in to the notes**, each one wrapping the same random 32-byte data key:
+- the passphrase or the recovery code: Argon2id;
+- approved devices and security keys: WebAuthn PRF;
+- NFC tags: a random secret on the tag;
+- each of these can also need a PIN (Argon2id) and, with the code server, an authenticator code.
+
+## OWASP Top 10 2025
+
+| Risk | What is done | Checked by |
+|---|---|---|
+| **A01 Broken Access Control** (includes 2021's SSRF) | The notes are encrypted, so reaching the file gives nothing. A file change takes the data key. Code server: the setup token gates new entries; CORS allows only the app's origin; entry ids are random UUIDs, format-checked; the Worker makes no outgoing requests (no SSRF). The page refuses to unlock inside another site's frame. | `tests/vault.test.mjs`, `tests/totp.test.mjs` (worker), e2e "framed by another site" |
+| **A02 Security Misconfiguration** | GitHub Pages cannot send headers, so the page carries a strict CSP in `<meta>`: `default-src 'self'`, no inline script, `object-src 'none'`, `base-uri 'self'`, `form-action 'none'`, Trusted Types. It also sets `referrer: no-referrer`. The Worker sends `nosniff`, `no-store`, `no-referrer`, and `default-src 'none'; frame-ancestors 'none'`. The service worker caches only same-origin GET responses. | e2e CSP violation listener, `tests/totp.test.mjs` |
+| **A03 Software Supply Chain Failures** | The app ships no npm code, only two vendored libraries pinned by SHA-256 (`@noble/hashes` 2.5.0, qrcode-generator 2.0.4). The lockfile is checked: every package comes from registry.npmjs.org with a sha512 hash. CI runs `npm ci --ignore-scripts` and `npm audit --audit-level=moderate`, with actions pinned to commit SHAs. Dependabot watches npm and Actions. | `tests/profiles.test.mjs`, CI |
+| **A04 Cryptographic Failures** | AES-256-GCM with random 12-byte IVs; a random data key; Argon2id (64 MiB, 3 passes, bounded so a damaged file cannot ask for absurd work); HKDF-SHA-256 for passkey, tag and code-server secrets. Base64 is used only on ciphertext. PINs need 6 or more characters. | `tests/vault.test.mjs` (structure, entropy, bounds), `tests/faceid.test.mjs` |
+| **A05 Injection** | Text from the user, a share link or the decrypted notes is escaped (`esc`) or set with `textContent`. Typed notes become DOM nodes (`js/md.js`), never HTML. Trusted Types: the only policy passes HTML (every builder escapes), allows only this site's script URLs and never script text. | e2e: `<img onerror>` share link, `<script>` in typed notes, Trusted Types check |
+| **A06 Insecure Design** | Each factor is described honestly: the in-app code is a speed bump; the code server is real; a tag without a PIN is a key anyone can read. Removing a device does not re-key; a full lock-out means re-sealing. Changes go out only as a downloaded file that the owner publishes. | `docs/decisions.md`, user guide |
+| **A07 Authentication Failures** | Argon2id slows every offline guess. Code server limits: 5 wrong codes per 15 minutes, each code works once, 10 wrong setup tokens per hour per address, constant-time token checks. Passkeys require user verification. | `tests/totp.test.mjs`, e2e |
+| **A08 Software or Data Integrity Failures** | AES-GCM rejects any change to the vault, and every recipient is validated before use. The vendored code is hash-pinned. Service worker updates come only from this site. | `tests/vault.test.mjs`, `tests/profiles.test.mjs` |
+| **A09 Logging and Alerting Failures** | The Worker logs `enrolled`, `enroll_denied`, `enroll_locked`, `share_given`, `share_denied`, `share_locked` and `share_replayed`, with the entry id only (never a code, token, secret or share). Workers observability is on. The app has no server to log to; errors show in the page, never with secrets. | `worker/notes-2fa.js` |
+| **A10 Mishandling of Exceptional Conditions** | Everything fails closed. Any error while opening the vault gives the same "Wrong passphrase or damaged file" and shows nothing. A failed Face ID, PIN, tag or code check leaves the notes locked. Closing the sheet, or 5 minutes in the background, locks: the key is dropped, photo URLs are revoked, and fields are cleared. Bad input to the Worker (size, JSON, id) gets a 4xx response. | e2e (wrong passphrase, failed face check, wrong PIN, wrong code, removed tag, background lock) |
+
+## OWASP Mobile Top 10 2024 (the installed app)
+
+| Risk | What is done |
+|---|---|
+| **M1 Improper Credential Usage** | Nothing secret is stored: no passphrase, key or PIN in `localStorage`, `sessionStorage`, cookies or IndexedDB (an e2e test checks this while unlocked). Passkeys live in the iOS Keychain. Copied secrets are wiped from the clipboard after 60 seconds. |
+| **M2 Inadequate Supply Chain Security** | As A03 above. |
+| **M3 Insecure Authentication/Authorization** | No client-side "is logged in" flag; only the decrypted key opens the notes. Passkeys require user verification; an optional PIN adds a second factor. |
+| **M4 Insufficient Input/Output Validation** | Measurements, share links, vault files, tag links (`#tag=` with exact lengths), authenticator codes and Worker bodies are all validated; output is escaped (A05). |
+| **M5 Insecure Communication** | HTTPS only (GitHub Pages and `*.workers.dev`). Web Crypto refuses to run on an insecure page and the app says so. |
+| **M6 Inadequate Privacy Controls** | No analytics or third parties. In the background the notes are veiled at once, so the app switcher shows nothing, and they lock after 5 minutes. Tag secrets are taken out of the address bar at once. |
+| **M7 Insufficient Binary Protections** | N/A for a web app. There is no binary to protect, and the code is public on purpose. The secrets are in the encryption, not in hidden code. |
+| **M8 Security Misconfiguration** | The manifest keeps the app in its own scope (`scope: ./`). Otherwise as A02. |
+| **M9 Insecure Data Storage** | The only stored data is measurements and settings. The notes are kept offline only as the encrypted file; decrypted photos exist only as `blob:` URLs while the sheet is open. |
+| **M10 Insufficient Cryptography** | As A04. |
+
+## OWASP Top 10 Client-Side Security Risks
+
+| Risk | What is done |
+|---|---|
+| **Broken client-side access control** | The notes cannot be opened by changing page state: access is the key, not a flag. |
+| **DOM-based XSS** | Trusted Types are enforced where supported, plus escaping, `textContent` and the CSP (A05). |
+| **Sensitive data leakage** | `referrer: no-referrer`. Tag secrets are in the `#fragment`, which is never sent and is removed at once. No third-party requests. |
+| **Vulnerable and outdated components** | Two vendored, hash-pinned libraries; `npm audit` in CI; Dependabot. |
+| **Lack of third-party origin tracking** | There are no third-party origins. The CSP allows only `'self'`, plus `https://*.workers.dev` for the optional code server. |
+| **JavaScript drift** | Scripts come only from this site and are precached by version; the vendored code is hash-pinned; the CSP blocks other sources. |
+| **Sensitive data stored client-side** | As M1 and M9. |
+| **Client-side security logging and monitoring** | CSP and Trusted Types violations fail the e2e run. Errors show as toasts without secrets. |
+| **Not using standard browser security controls** | Used: CSP, Trusted Types, Referrer-Policy, Web Crypto, WebAuthn and the secure-context requirement. Frame protection is done in script, because `frame-ancestors` cannot be set in `<meta>`. |
+| **Proprietary information on the client side** | The private class notes are only ever shipped encrypted, and no secrets are in the code. |
+
+## OWASP ASVS 5.0, Level 1 (by chapter)
+
+| Chapter | Status |
+|---|---|
+| V1 Encoding and Sanitization | Output escaping and `textContent`; no HTML parsing of untrusted text; Trusted Types. |
+| V2 Validation and Business Logic | Every input is validated (A04 and M4 above); bounds on Argon2id and on the Worker's body size. |
+| V3 Web Frontend Security | CSP, Trusted Types, no-referrer, the frame check, `autocomplete="off"` or `"new-password"` on secret fields, HTTPS only. |
+| V4 API and Web Service | Worker: POST only, JSON only, a 2 KB limit, CORS for one origin, security headers. |
+| V5 File Handling | Imported vault files are parsed as JSON and validated. Exports (PNG, PDF, SVG) are generated, never served from user input. |
+| V6 Authentication | Passphrase or recovery code (Argon2id); passkeys with user verification; a PIN of 6 or more characters; the code server's rate limits. The recovery code has about 141 bits. |
+| V7 Session Management | No sessions. "Unlocked" lasts only while the sheet is open; it locks on close and after 5 minutes in the background. |
+| V8 Authorization | Each way in is a recipient in the file. Removing one stops it once the file is published. |
+| V9 Self-contained Tokens | N/A: there are no tokens. |
+| V10 OAuth and OIDC | N/A. |
+| V11 Cryptography | AES-256-GCM, Argon2id, HKDF-SHA-256, HMAC-SHA-1 (TOTP, as RFC 6238 requires), all from Web Crypto or audited `@noble/hashes`. Random values come from `crypto.getRandomValues`. |
+| V12 Secure Communication | HTTPS only. |
+| V13 Configuration | No secrets in the repository, CI or artifact (tests check the git hygiene). The Worker's setup token is a Cloudflare secret. |
+| V14 Data Protection | Secrets are never stored; the clipboard is wiped; the notes are veiled in the background; everything is cleared on lock. |
+| V15 Secure Coding and Architecture | A small, dependency-free app with every `js/` file at 100% line and function coverage. |
+| V16 Security Logging and Error Handling | Fails closed with generic vault errors; Worker event logs contain no secrets. |
+| V17 WebRTC | N/A. |
+
+## NFC tags
+
+A tag holds a link with a random 32-byte secret in the `#fragment`. Browsers never send the fragment to a server, and
+the app removes it from the address bar as soon as it is read. Anyone who can read a tag without a PIN can open the
+notes. If a tag is lost, tap **Remove** next to it and publish the file; for a full lock-out, re-seal.
+
+## Reporting
+
+Report a security problem privately to the repository owner, not in a public issue.

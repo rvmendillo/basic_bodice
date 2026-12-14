@@ -63,7 +63,7 @@ Set `OUT=dir` to keep screenshots and downloads.
 
 ## Coverage (100% of `js/`)
 
-`npm run coverage` uses [c8](https://github.com/bcoe/c8), pinned at 10.1.3. It runs on every Node version the project supports (`engines`: `^20.19.0 || ^22.13.0 || >=24`).
+`npm run coverage` uses [c8](https://github.com/bcoe/c8), pinned at 12.0.0 (with `overrides` for glob 15.0.5 and minimatch 11.0.13, so `npm audit` is clean). It runs on every Node version the project supports (`engines`: `^20.19.0 || ^22.13.0 || >=24`).
 
 1. The unit tests run under c8. Node writes V8 coverage for every test process into `coverage/tmp/`.
 2. The browser tests run with `COV_DIR=coverage/tmp`. Each page records Chromium's V8 coverage, with `page.coverage.startJSCoverage`. The script URLs are mapped back to the files in the repo, and the result is written to the same folder before the page closes.

@@ -44,6 +44,8 @@ It does every calculation the notes ask for, shows each one, and draws the patte
 | Product requirements, architecture, epics, stories (BMAD) | [docs/prd.md](docs/prd.md), [docs/architecture.md](docs/architecture.md), [docs/epics.md](docs/epics.md), [docs/stories/](docs/stories/) |
 | Tests and the 100% coverage gate | [docs/testing.md](docs/testing.md) |
 | Deploying: GitHub Pages, Claude artifact, store assets, class-notes vault | [docs/deploy.md](docs/deploy.md) |
+| Security: every OWASP list (Top 10 2025, Mobile, Client-Side, ASVS L1) and how each item is handled; NFC tags | [docs/security.md](docs/security.md) |
+| The optional code server for authenticator codes | [worker/README.md](worker/README.md) |
 
 ## Develop
 

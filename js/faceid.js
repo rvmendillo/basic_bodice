@@ -36,6 +36,10 @@ export async function unwrapKey(prf, { iv, wrapped }, pin, share) {
   return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(iv) }, await wrapping(prf, pin, share), b64ToBytes(wrapped)));
 }
 export const PIN_ERROR = 'Wrong PIN for this device.';
+/** A PIN, when set, needs at least 6 characters: Argon2id slows guessing, but a 4-digit PIN is still only 10,000 tries. */
+export function checkPin(pin) {
+  if (pin && pin.length < 6) throw new RangeError('Use a PIN of at least 6 characters, or leave it empty.');
+}
 
 /** Ask the device for a face check with one of `ids`: { id, prf } of the passkey used. */
 async function signIn(ids) {
@@ -54,6 +58,7 @@ async function signIn(ids) {
  * too (an authenticator code each time). The passkey recipient for the vault file.
  */
 export async function approveDevice(name, key, { pin = '', securityKey = false, server } = {}) {
+  checkPin(pin);
   const cred = await navigator.credentials.create({ publicKey: {
     rp: { name: 'Basic Bodice Block' }, user: { id: rand(16), name, displayName: name }, challenge: rand(32),
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],

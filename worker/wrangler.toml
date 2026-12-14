@@ -6,3 +6,7 @@ compatibility_date = "2026-12-01"
 [[kv_namespaces]]
 binding = "NOTES2FA"
 id = "PUT-THE-NAMESPACE-ID-HERE"
+
+# Worker logs (OWASP A09): events only, never a secret, code or token.
+[observability]
+enabled = true

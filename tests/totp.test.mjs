@@ -105,3 +105,76 @@ test('codeserver: enroll and share through fetch; errors in words', async () => 
     await assert.rejects(codeShare('https://w.example', 'x', '123456'), /Could not reach the code server/);
   } finally { globalThis.fetch = had; }
 });
+
+test('tag: a new tag link opens the data key; a PIN tag needs its PIN; unknown or damaged tags are refused', async () => {
+  const { newTag, readTagHash, unlockWithTag, webNfc } = await import('../js/tag.js');
+  const key = crypto.getRandomValues(new Uint8Array(32));
+  const a = await newTag('Desk tag', key, 'https://x.example/app/#pattern');
+  assert.match(a.url, /^https:\/\/x\.example\/app\/#tag=[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{43}$/);
+  const read = readTagHash(new URL(a.url).hash);
+  assert.equal(read.id, a.recipient.id);
+  assert.deepEqual((await unlockWithTag([a.recipient], read)).key, key);
+  assert.equal(readTagHash('#pattern'), null);
+  assert.equal(readTagHash(undefined), null);
+  await assert.rejects(unlockWithTag([], read), /not \(or no longer\) approved/);
+  const bad = { ...read, secret: new Uint8Array(32) };
+  await assert.rejects(unlockWithTag([a.recipient], bad), /did not open the notes/);
+  const p = await newTag('Pin tag', key, 'https://x.example/', { pin: '246813' });
+  const pr = readTagHash(new URL(p.url).hash);
+  await assert.rejects(unlockWithTag([p.recipient], pr), /also needs its PIN/);
+  await assert.rejects(unlockWithTag([p.recipient], pr, '000000'), /Wrong PIN/);
+  assert.deepEqual((await unlockWithTag([p.recipient], pr, '246813')).key, key);
+  assert.equal(webNfc(), false);
+  await assert.rejects(newTag('Short', key, 'https://x.example/', { pin: '1234' }), /at least 6 characters/);
+});
+
+test('tag: Web NFC write and scan (Android Chrome), with a fake reader', async () => {
+  const { newTag, writeTag, scanTag, webNfc } = await import('../js/tag.js');
+  const key = crypto.getRandomValues(new Uint8Array(32));
+  const { url } = await newTag('T', key, 'https://x.example/');
+  const written = [];
+  let records = [];
+  globalThis.NDEFReader = class { async write(m) { written.push(m); } async scan() { queueMicrotask(() => this.onreading({ message: { records } })); } };
+  try {
+    assert.equal(webNfc(), true);
+    await writeTag(url);
+    assert.deepEqual(written, [{ records: [{ recordType: 'url', data: url }] }]);
+    records = [{ recordType: 'text', data: new Uint8Array() }, { recordType: 'url', data: new TextEncoder().encode(url) }];
+    assert.equal((await scanTag()).id, new URL(url).hash.slice(5, 17));
+    records = [{ recordType: 'url', data: new TextEncoder().encode('https://x.example/#pattern') }];
+    await assert.rejects(scanTag(), /no notes key/);
+    globalThis.NDEFReader = class { async scan() { throw new Error('NFC is off'); } };
+    await assert.rejects(scanTag(), /NFC is off/);
+  } finally { delete globalThis.NDEFReader; }
+});
+
+test('worker: hardening: security headers, body limit, bad ids, setup-token lockout per address', async () => {
+  const { call, kv } = server();
+  const r = await call('/share', { id: 'not-a-uuid', code: '123456' });
+  assert.equal(r.status, 404);
+  for (const [h, v] of [['x-content-type-options', 'nosniff'], ['cache-control', 'no-store'], ['referrer-policy', 'no-referrer']]) assert.equal(r.headers.get(h), v);
+  assert.match(r.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.equal((await call('/share', 'x'.repeat(3000))).status, 413);
+  assert.equal((await call('/share', 'null')).status, 400);
+  for (let i = 0; i < 10; i++) assert.equal((await call('/enroll', { token: 'nope' })).status, 403);
+  assert.equal((await call('/enroll', { token: 'setup-token' })).status, 429, 'locked out after 10 wrong tokens, even with the right one');
+  const later = Date.now() + 61 * 60_000;
+  const ok = await call('/enroll', { token: 'setup-token', label: 'a:b\u0007c' }, { now: later });
+  assert.equal(ok.status, 200, 'the lockout ends after an hour');
+  assert.match((await ok.json()).otpauth, /Block%3Aa%20b%20c\?/, 'colons and control characters are stripped from the label');
+  assert.ok([...kv.keys()].some((k) => k.startsWith('t:')));
+});
+
+test('trusted types: one default policy; HTML passes, only same-origin script URLs, never script text', async () => {
+  const { installPolicy } = await import('../js/tt.js');
+  assert.equal(installPolicy(undefined), null, 'no Trusted Types: nothing to do');
+  let made = null;
+  const tt = { createPolicy: (name, rules) => (made = { name, ...rules }) };
+  installPolicy(tt, 'https://app.example');
+  assert.equal(made.name, 'default');
+  assert.equal(made.createHTML('<b>x</b>'), '<b>x</b>');
+  assert.equal(made.createScriptURL('https://app.example/sw.js'), 'https://app.example/sw.js');
+  assert.throws(() => made.createScriptURL('https://evil.example/x.js'), /Blocked script from https:\/\/evil\.example/);
+  assert.throws(() => made.createScript('alert(1)'), /Blocked inline script/);
+  assert.equal(installPolicy({ ...tt, defaultPolicy: {} }), null, 'never a second default policy');
+});

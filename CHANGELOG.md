@@ -2,6 +2,24 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.14.0 (14 Dec)
+- **NFC tags.** **Add an NFC tag** makes a new way in: a link with a random secret in its `#fragment`, to write to a tag (an NFC writer app on iPhone; **Write to the tag now** on Android Chrome). Holding the phone to the tag opens the notes; the secret is taken out of the address bar at once. A tag can have a PIN. On Android Chrome, **Scan an NFC tag** reads it in the page.
+- **Every OWASP list that applies** (`docs/security.md`): the Top 10 2025 (and 2021), the Mobile Top 10 2024, the Client-Side Top 10 and ASVS 5.0 Level 1, each item mapped to code and tests or marked N/A. New in the app:
+  - **Trusted Types** enforced by the CSP (`js/tt.js`, one default policy: escaped HTML only, this site's script URLs only, no script text);
+  - the notes are **veiled in the background** (nothing in the app switcher) and **lock after 5 minutes** there;
+  - a copied recovery code or tag link is **wiped from the clipboard** after 60 seconds;
+  - the notes **refuse to unlock inside another site's frame** (the Claude artifact host is allowed);
+  - CI installs with `npm ci --ignore-scripts`; a test checks every locked package comes from the npm registry with an integrity hash;
+- **Code server hidden** in the app until one is deployed (no Cloudflare for now). Entries that already need it still unlock.
+- Earlier in this release, the Top 10 2021 pass:
+  - code server: security headers, a 2 KB body limit, id format checks, 10 wrong setup tokens per hour per address, label clean-up, event logs without secrets, Workers observability;
+  - PINs need at least 6 characters;
+  - `<meta name="referrer" content="no-referrer">`;
+  - CI: actions pinned to commit SHAs, `npm audit --audit-level=moderate`, Dependabot for npm and Actions;
+  - c8 12.0.0 with `overrides` for glob 15.0.5 and minimatch 11.0.13: `npm audit` finds 0 vulnerabilities;
+  - vendored libraries pinned by SHA-256 in a test.
+- Fix: closing the Class notes sheet locks the notes at once, so an unlock started right after (for example by a tag) is not cancelled by the late `close` event.
+
 ## 1.13.0 (14 Dec)
 - **Authenticator codes (Microsoft or Google Authenticator).** Two kinds, both optional:
   - **Code server (real second factor).** A small Cloudflare Worker (`worker/`, free plan) keeps an authenticator secret and part of the key for an entry, and hands that part over only for a live 6-digit code: each code once, 5 wrong codes per 15 minutes, CORS for the app only. Approve a device or security key with **Also need an authenticator code**: it then needs Face ID (or the key), its PIN if set, and a code every time. The share is never in the notes file.
