@@ -247,3 +247,35 @@ html.fs-open { overflow: hidden; }
   .sheet { max-height: 94vh; }
   .large-title { font-size: 28px; padding-bottom: 4px; }
 }
+
+/* ---------- v1.9: class notes ---------- */
+.brand-actions { display: flex; flex: none; margin: -7px; } /* two 44 px targets, side by side; circles line up with the card padding */
+.brand-actions .info-btn { margin: 0; }
+.notes-btn { display: inline-flex; align-items: center; justify-content: center; }
+.notes-btn svg { width: 17px; height: 17px; }
+.cell input[type=password] { text-align: right; border: 0; background: transparent; color: var(--label); font: inherit;
+  width: 55%; outline: none; padding: 6px 0; }
+.cell input[type=password]:focus { color: var(--blue); }
+.notes-list:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 10px; }
+.note { margin: 0 0 14px; background: var(--card); border-radius: 10px; overflow: hidden; }
+.note img { display: block; width: 100%; height: auto; background: #fff; }
+.note figcaption { padding: 8px 16px 10px; font-size: 15px; overflow-wrap: anywhere; }
+/* typed notes: an open section of markdown, before the photos */
+.typed { margin: 0 0 14px; }
+.typed[open] > .adv-summary .chev { transform: rotate(90deg); }
+.md { background: var(--card); border-radius: 10px; padding: 2px 16px 10px; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.md h3 { font-size: 20px; margin: 16px 0 6px; }
+.md h4 { font-size: 17px; margin: 14px 0 6px; }
+.md h5, .md h6 { font-size: 15px; margin: 12px 0 4px; }
+.md p { margin: 8px 0; }
+.md ul, .md ol { margin: 6px 0; padding-left: 22px; }
+.md li { margin: 2px 0; }
+.md blockquote { margin: 8px 0; padding: 2px 12px; border-left: 3px solid var(--sep); color: var(--label2); }
+.md code { font-family: ui-monospace, Menlo, monospace; font-size: .9em; background: var(--fill); border-radius: 4px; padding: 0 4px; }
+.md-table { overflow-x: auto; margin: 8px 0; }
+.md-table:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.md table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.md th, .md td { border: .5px solid var(--sep); padding: 4px 8px; text-align: left; vertical-align: top; white-space: nowrap; }
+/* long labels in the first column wrap, so a two-column table keeps its values on screen */
+.md th:first-child, .md td:first-child { white-space: normal; min-width: 6em; max-width: 45vw; }
+.md th { background: var(--fill); font-weight: 600; }

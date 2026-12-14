@@ -1,24 +1,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { DEFAULTS, FIELDS, parseInches, compute } from '../js/calc.js';
 import { buildOps } from '../js/draw.js';
 import { pdfText, fitPage, assemble } from '../js/pdf.js';
 import { VERSION } from '../js/version.js';
+import { BRAND, logoSVG, logoPathD } from '../js/brand.js';
 import {
   sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement, SAMPLE_NAME, NAME_MAX,
 } from '../js/profiles.js';
 
-test('version is the same in the app, the service worker and package.json', () => {
+test('version is the same in the app, the service worker, package.json and the browser tests', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const e2e = readFileSync(new URL('./e2e/run.mjs', import.meta.url), 'utf8');
   assert.match(sw, new RegExp(`const VERSION = '${VERSION.replace(/\./g, '\\.')}'`));
   assert.equal(pkg.version, VERSION);
+  assert.ok(e2e.includes(`Version ${VERSION}`), 'the About check in tests/e2e/run.mjs');
 });
 
 test('every module the app loads is cached for offline use', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  for (const f of ['app', 'calc', 'draw', 'pdf', 'png', 'version', 'store', 'profiles', 'brand']) assert.ok(sw.includes(`./js/${f}.js`), f);
+  const assets = sw.match(/const ASSETS = \[([^\]]*)\]/)[1];
+  const modules = readdirSync(new URL('../js/', import.meta.url)).filter((f) => f.endsWith('.js')); // every module, new ones too
+  assert.ok(modules.length >= 12);
+  for (const f of modules) assert.ok(assets.includes(`'./js/${f}'`), f);
+  assert.ok(!assets.includes('notes'), 'the class notes are never precached');
+});
+
+test('the coverage gate keeps its flags, runs in check and CI, and js/ has no ignore hints', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  for (const flag of ['--all', "--include 'js/**'", '--per-file', '--check-coverage', '--lines 100', '--functions 100']) assert.ok(pkg.scripts.coverage.includes(flag), flag);
+  assert.ok(pkg.scripts.check.includes('npm run coverage'), 'check runs the gate');
+  assert.match(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'), /run: npm run coverage/);
+  for (const f of readdirSync(new URL('../js/', import.meta.url)).filter((n) => n.endsWith('.js'))) {
+    assert.doesNotMatch(readFileSync(new URL(`../js/${f}`, import.meta.url), 'utf8'), /(c8|v8|istanbul|node:coverage) ignore/, f);
+  }
 });
 
 test('defaults: one Size 8 profile', () => {
@@ -127,6 +144,16 @@ test('brand mark and version on PDF pages', () => {
   const fit = assemble([fitPage(buildOps(c), 'T', 'letter', [])]);
   assert.ok(fit.includes(`Basic Bodice Block ${VERSION}`));
   void FIELDS;
+});
+
+test('logo SVG: rounded tile by default, full-bleed square for icons, its own gradient id', () => {
+  const svg = logoSVG();
+  assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100" aria-hidden="true">') && svg.endsWith('</svg>'));
+  assert.ok(svg.includes('<linearGradient id="bb-g"') && svg.includes('rx="22" fill="url(#bb-g)"'));
+  assert.ok(svg.includes(`stop-color="${BRAND.blue}"`) && svg.includes(`stop-color="${BRAND.pink}"`));
+  assert.ok(svg.includes(`<path d="${logoPathD()}" fill="#fff"`) && svg.includes('<path d="M50 35L50 76"'), 'body and dashed centre front');
+  const icon = logoSVG({ size: 512, rounded: false, id: 'ic' });
+  assert.ok(icon.includes('width="512" height="512"') && icon.includes('rx="0" fill="url(#ic-g)"') && icon.includes('<linearGradient id="ic-g"') && !icon.includes('bb-g'));
 });
 
 test('share link without a pattern opens Pattern 2; curves round-trip', async () => {

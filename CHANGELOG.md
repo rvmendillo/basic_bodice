@@ -1,0 +1,127 @@
+# Changelog
+
+All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
+
+## 1.9.0 (14 Dec)
+- **Docs:**
+  - [step map](docs/class-notes.md) of every app step and its source;
+  - [user guide](docs/user-guide.md);
+  - [decision log](docs/decisions.md), [testing](docs/testing.md), [deploy](docs/deploy.md);
+  - this changelog;
+  - PRD, architecture and epics brought up to date.
+- **Class notes vault:** the typed-out class notes and their photos are encrypted in `notes/notes.enc.json`, using AES-256-GCM with a key from a passphrase (PBKDF2-SHA-256, 600,000 rounds), as base64 text. The new **Class notes** sheet opens them with the passphrase; the typed notes show first, then the photos. Neither the text nor the photos are ever published in readable form.
+- **Coverage gate:** `npm run coverage` merges unit and browser (V8) coverage with c8, and requires 100% of lines and functions for every file in `js/`. It runs in `npm run check` and in CI.
+- More tests to reach that:
+  - unit: `vault`, `store`, the brand logo, SVG options;
+  - browser, now 220 checks:
+    - the share sheet, iPhone export sharing, the update toast's Reload;
+    - error toasts, full and corrupt storage;
+    - touch pinch, double tap, trackpad zoom;
+    - Reset, Clear checkmarks, PNG export failures, artifact save and copy failures.
+- Class notes hardening (from the review):
+  - an empty passphrase, or a page without HTTPS, says so before downloading;
+  - closing the sheet cancels the download and always clears the field, even in browsers without `<dialog>`;
+  - a tap on the sheet's own edge no longer closes it;
+  - captions drop their sort number;
+  - the service worker finishes storing the vault before it stops.
+- Seal script: hidden files left out, other skipped files listed, symlinks followed, atomic write, and `--open` only into an empty folder.
+- Node: `engines` matches ESLint 10 (`^20.19.0 || ^22.13.0 || >=24`).
+- Offline, only a page load falls back to the app page. Other missing files now fail cleanly, so the notes say "connect once" instead of "damaged file".
+- Removed dead code: the placeholder `syncSale`, `syncDen`, `syncPattern` and `syncGarment` functions that `init()` always replaced before use.
+
+## 1.8.1 (13 Dec)
+- Landscape: the pattern fills the screen width, and the canvas height follows the drawing.
+
+## 1.8.0 (13 Dec): UI/UX polish (story 5.1)
+- **Measure:** Bodice | Skirt at the top. The brand card and the Steps and Pattern titles name the garment.
+- **Advanced section:** curves, Reset to Size 8 and the measurement table. Closed by default, and its state is remembered.
+- **Pattern:** a bigger canvas, **Fit**, double-tap to zoom, **Full screen** with a step stepper; Esc closes it, and you can swipe on the caption.
+- **Steps:** progress bar, **Continue**, **Done & next**, and finished steps fold up.
+- **Feedback and access:**
+  - busy state on export buttons, and toasts;
+  - inputs select their text on focus;
+  - reduced motion respected;
+  - 44 px tap targets;
+  - keyboard and screen-reader fixes.
+
+## 1.7.2 (13 Dec): improvement pass
+- Seam allowance bevels sharp corners, so the cutting line never crosses a piece.
+- For sale prints have no branding, scale note or grid.
+- Step ticks are kept apart for bodice and skirt. The For sale size is saved per profile.
+- Line lengths skip cutting lines and notches. The chart note shows only when there are darts.
+- Skirt file names, share text and profile summary.
+
+## 1.7.1 (13 Dec)
+- Darts below the waist match the darts above:
+  - the same opening at the waistline;
+  - the point on the dart's centre line;
+  - equal legs.
+- The 2nd front dart (Pattern 1) continues below the waist, as long as the 1st.
+- The side seam is straight through the waist. The chart gives only the length below the waist.
+
+## 1.7.0 (13 Dec)
+- **Basic Skirt Block:** steps 1–12 from the notes, **Waist Band** WB1–WB3, cutting step. Bodice | Skirt per profile and in share links (`g=skirt`), and a new Skirt Length field.
+- **For sale print:** only the lines and one size line, e.g. `Size 8, B-35.5 W-26 H-38`.
+
+## 1.6.0 (13 Dec)
+- Dart lay-out from the book:
+  - the back dart is a diamond, with the tip above the waist and the leg below;
+  - inward front legs;
+  - two darts 1 1/4" apart at 11"–12";
+  - a small back dart at 1"–2".
+- **Line lengths** switch: the length of every pattern line, on screen and in exports.
+- Review fixes: the dart length label, the 2nd back dart never crosses CB, side-seam shift text.
+
+## 1.5.0 (13 Dec)
+- Darts below the waist from the **Waist Dart Intake Chart** (Hip − Waist).
+
+## 1.4.0 (13 Dec)
+- **Cutting layout** (step C): seam allowance None/3/8/1/2/5/8, grainlines, "Cut 2" and "Cut 1 on fold".
+
+## 1.3.0 (13 Dec)
+- **Standard curves**, editable per profile and in share links:
+  - armhole through a 45° mark;
+  - quarter-ellipse neckline;
+  - hip curve.
+- `max` review fixes:
+  - armhole cap;
+  - decimal comma input;
+  - degree sign in PDFs;
+  - a label clashing with a dart;
+  - overlap warning.
+
+## 1.2.1 (13 Dec)
+- Landscape support: any orientation, landscape splash screens, a compact tab bar, safe areas.
+
+## 1.2.0 (13 Dec)
+- **Pattern 1** (two front darts) and **Pattern 2** (one front dart, the default).
+- Darts continue below the waist. Step 22 puts a 3" gap between front and back.
+- BMAD Method installed for planning and review.
+
+## 1.1.0 (13 Dec)
+- **Features:**
+  - profiles (new, duplicate, rename, delete with Undo);
+  - share by link, with a preview first;
+  - cm, mm and inch-mark input;
+  - Guides switch (outline view);
+  - install hint and Install button.
+- **Branding:** logo, icons, splash screens, About sheet, branded exports.
+- **Production:**
+  - storage that never throws, with schema v2 and v1 migration;
+  - update and error toasts;
+  - Content-Security-Policy;
+  - axe-clean accessibility;
+  - CI with deploy after the tests pass.
+
+## 1.0.0 (13 Dec)
+- **The Basic Bodice Block PWA:**
+  - steps 1–20 and "How to remove the second front dart", every calculation shown;
+  - the pattern drawn to scale;
+  - a step-by-step view.
+- **Exports:**
+  - PNG (150 dpi), SVG (inches);
+  - PDF fit to one page;
+  - full-size tiled PDF, with a cover page, test square and alignment marks;
+  - steps PDF;
+  - copy calculations.
+- Hosted on GitHub Pages and as a Claude artifact.

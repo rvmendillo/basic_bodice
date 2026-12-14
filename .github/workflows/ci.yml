@@ -20,9 +20,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: npm test
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e
+      # unit and browser tests together; fails unless every js/ file has 100% of lines and functions
+      - run: npm run coverage
 
   deploy:
     # Publish to GitHub Pages (gh-pages branch) only from the default branch, and only after the tests pass.

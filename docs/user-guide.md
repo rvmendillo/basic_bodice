@@ -1,0 +1,141 @@
+# User guide
+
+Basic Bodice Block drafts the **bodice block** and the **skirt block with waist band** from the class notes, step by step, and draws them to scale.
+It works on iPhone, iPad and computers, in portrait and landscape, and offline after the first visit.
+
+Contents: [Install](#install-and-offline) · [Measure](#measure) · [Steps](#steps) · [Pattern](#pattern) · [Export](#export) · [For sale](#for-sale-print) · [Class notes](#class-notes-locked) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting)
+
+## Install and offline
+
+- **iPhone or iPad:** open the site in Safari, then tap **Share › Add to Home Screen**. A tip at the top of Measure explains this the first time; close it with ×.
+- **Chrome, Edge or Android:** tap **Install** in the tip at the top of Measure, or **Install the app** in About.
+- After the first visit the app works without internet.
+- When a new version arrives, a message offers **Reload**.
+- The **i** button on the brand card opens About: version, privacy note and links.
+
+## Measure
+
+**Bodice | Skirt** at the top picks the garment. Each profile remembers its own choice.
+
+### Profile
+- **Name:** shown in export titles and file names.
+- **All profiles:**
+  - switch between saved measurement sets;
+  - **New profile with Size 8 values**;
+  - **Duplicate**;
+  - **Delete**, with **Undo** for a few seconds. The last profile cannot be deleted.
+- **Share measurements:** sends a link (or copies it). Opening the link shows the values first. **Add as a new profile** saves them, and nothing changes in your other profiles.
+
+### Body measurements
+Type inches in any of these ways:
+- `35 4/8`, `35.5`, `35,5` or `35½`;
+- with an inch mark: `35.5 in` or `35 4/8"`;
+- centimetres or millimetres: `90 cm`, `900 mm`. The app converts them; drafting stays in inches.
+
+Each value must be between 1 and 120 inches. Tapping a field selects its text, so you can type straight over it.
+
+The skirt uses only Waist, Hip, Bust Distance, Waist-Hip Level and Skirt Length.
+
+### Options
+- **Round to** 1/8" or 1/16", the way the notes round.
+- **Pattern:**
+  - **1 · 2 darts** (two front darts, for a large bust);
+  - **2 · 1 dart** (one front dart, for most figures; the default). This also uses the notes' "How to remove the second front dart".
+- **Seam allowance:** None, 3/8", 1/2" or 5/8". It adds the cutting line around each piece. The front's CF fold gets none.
+
+### Advanced
+Tap **Advanced** to open it; the app remembers whether it is open.
+- **Curves:** the standard drafting rules, which you can change.
+  - Armhole: back and front 45° marks, and how round the curve is.
+  - Neckline roundness.
+  - Hip curve.
+  - **Use standard curves** puts them back.
+- **Reset to Size 8:** puts the class sample's values back in this profile.
+- **Measurement table:** the +1, ½, ¼ and front/back table from the notes, worked out for your measurements.
+
+## Steps
+
+Every step from the notes, with its formula, the numbers that go in, and the result. Steps the app adds come at the end: darts below the waist (21), separating front and back (22), and cutting (C).
+
+- Tick a step when you have drafted it. The bar at the top counts them.
+- **Done & next** ticks the step and moves to the next one.
+- **Continue** jumps to the first step not yet ticked.
+- Finished steps fold up to their title; tap one to open it again.
+- **Show on pattern** opens the Pattern tab at that step.
+
+Bodice and skirt keep separate ticks.
+
+## Pattern
+
+Back is blue, front is red, guides are dashed, and the current step is orange.
+
+- **‹ ›** or the step menu move through the draft. On a keyboard, use ← →.
+- **Zoom:**
+  - pinch, or use **− +**;
+  - **Fit** shows the whole pattern;
+  - double-tap toggles Fit and 100%.
+- **Full screen** shows the canvas over the whole screen, with ‹ › and **Close**.
+  - Esc also closes it.
+  - Swipe left or right on the step caption to change step.
+- In landscape the pattern fills the screen width.
+- Switches (each also applies to exports):
+  - **Labels**;
+  - **Grid (1")**;
+  - **Guides:** off leaves only the outline, darts and points;
+  - **Line lengths:** writes the length of every pattern line.
+
+## Export
+
+- **Image:**
+  - **Pattern as PNG** (up to 150 dpi);
+  - **Pattern as SVG** (sized in real inches).
+- **PDF**, on **Paper** Letter or A4:
+  - **One page, scaled to fit**;
+  - **Full size 1:1, tiled pages**. A cover page shows how to tape the pages together and has a 1" test square. Each page has alignment marks and names its neighbours.
+  - **Steps & calculations**;
+  - **Complete:** steps, pattern and the full-size pages in one PDF.
+- **Text:** **Copy all calculations** puts every step on the clipboard.
+
+Print full-size pages at **100% / Actual size**, never "Fit to page". Then measure the 1" test square.
+
+## For sale print
+
+Turn on **For sale** in Export, and check **Size** (it starts with the profile name). Every export then shows only the lines and one line of text:
+
+- Bodice: `Size 8, B-35.5 W-26 H-38`
+- Skirt: `Size 8, W-26 H-38`
+
+The lines are the outline, darts, seam allowance and grainlines. There are no labels, guides, lengths, notes, logo or calculation pages. The size is saved for each profile.
+
+## Class notes (locked)
+
+Your class notes are kept encrypted inside the app, so they are never visible on the public site. That covers the full typed-out text, with the handwritten answers, and the photos of the sheets and book pages.
+
+1. Tap the **book** button on the brand card, next to **i**, or **Class notes** in About.
+2. Enter the passphrase and tap **Unlock**, or press Go or Enter. The first time, the app downloads the encrypted file (about 4.7 MB). Opening it then takes about a second.
+3. The typed notes open first; tap their title to fold them away. The photos follow, each with a caption.
+
+Notes:
+- A wrong passphrase shows "Wrong passphrase or damaged file", and nothing opens.
+- "Could not load the class notes (error …)" means the site did not send the file. Try again later.
+- The passphrase is never saved. Closing the sheet clears the notes and photos from the screen.
+- The first unlock needs internet. After that the encrypted file is kept for offline use, until the next app update. The first unlock after an update needs internet again.
+- [class-notes.md](class-notes.md) lists each step the app draws, without the notes' text.
+
+To change the passphrase, re-seal the notes; see [deploy](deploy.md#class-notes-vault).
+
+## Privacy
+
+- No accounts, no analytics, and nothing sent anywhere: measurements stay in this browser on this device.
+- A share link carries the measurements in the link itself, so only send it to people who should see them.
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| "this browser does not allow saving" | Private browsing or a blocked site. The app still works, but changes last only until the page closes. |
+| A measurement is refused | Values must be 1–120 inches. Check for a typo or a missing unit. |
+| A red message under Options | A measurement makes a step impossible; the message names the step and what to check (for example Bust Distance and Waist). |
+| The printed pattern is the wrong size | Print at 100% / Actual size and check the 1" test square. |
+| A new version is not showing | Tap **Reload** on the update message, or close and reopen the app. |
+| Class notes do not open | Check the passphrase. The first unlock needs internet. |

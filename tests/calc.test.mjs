@@ -173,6 +173,25 @@ test('renderers produce valid output', () => {
   assert.match(svg, /^<svg [^>]*width="[\d.]+" /);
 });
 
+test('SVG export: title band with the logo, 1 inch test square band', () => {
+  const ops = buildOps(compute({ ...DEFAULTS }));
+  const b = contentBounds(ops, 0.2);
+  const S = 72, H = (b.maxY - b.minY) * S;
+  const height = (svg) => +svg.match(/viewBox="0 0 [\d.]+ ([\d.]+)"/)[1];
+  const plain = toSVG(ops, b, { pxPerIn: S });
+  const full = toSVG(ops, b, { pxPerIn: S, title: 'Basic Bodice Block <Ana & Bea>', logo: '<svg id="logo"/>', testSquare: true });
+  assert.equal(height(plain), +H.toFixed(1));
+  assert.ok(Math.abs(height(full) - (H + 0.9 * S + 1.7 * S)) < 0.1, 'title band 0.9", test-square band 1.7"');
+  assert.ok(full.includes(`<g transform="translate(21.6 14.4) scale(0.3600)"><svg id="logo"/></g>`), 'logo 1/2" high, top left');
+  assert.ok(full.includes('x="68.4" y="39.6" font-size="21.6" font-weight="600" fill="#1c1c1e">Basic Bodice Block &lt;Ana &amp; Bea&gt;</text>'), 'title after the logo, escaped');
+  assert.match(full, new RegExp(`<rect x="21.6" y="${(0.9 * S + H + 0.35 * S).toFixed(1)}" width="72" height="72" fill="none" stroke="#000"`));
+  assert.ok(full.includes('>1 inch test square</text>') && full.includes('>Grid lines are 1 inch apart.</text>'));
+  // a title without a logo starts at the margin; no test square without the option
+  const noLogo = toSVG(ops, b, { pxPerIn: S, title: 'T' });
+  assert.ok(noLogo.includes('<text x="21.6" y="39.6"') && !noLogo.includes('<g transform') && !noLogo.includes('test square'));
+  assert.ok(!plain.includes('test square') && !plain.includes('font-weight="600"'));
+});
+
 /** Text runs drawn outside clipped (q ... Q) blocks: [{ x, size, bold, str }]. */
 function pageTexts(content) {
   const unclipped = content.replace(/q [\d. ]+ re W n\n[\s\S]*?\nQ\n/g, '');
@@ -545,6 +564,9 @@ test('skirt: pattern 2 has one front dart at ½ bust distance, FSS = ¼ waist + 
 test('skirt: bad input rejected; skirt fields only', () => {
   assert.throws(() => computeSkirt({ ...DEFAULTS, skirtLength: 0 }), /Skirt Length/);
   assert.throws(() => computeSkirt({ ...DEFAULTS, skirtLength: 8 }), /Waist-Hip Level/);
+  // ½ bust distance past the front side seam: the 1st front dart has no room
+  assert.throws(() => computeSkirt({ ...DEFAULTS, bustDistance: 16 }, { pattern: 2 }), /Front dart: ½ Bust Distance \(8\) reaches the front side seam/);
+  assert.doesNotThrow(() => computeSkirt({ ...DEFAULTS, bustDistance: 16 }, { pattern: 1 }), 'two front darts: the side seam is further out');
   assert.deepEqual(fieldsFor('skirt').map(([k]) => k), ['waist', 'hip', 'bustDistance', 'waistHipLevel', 'skirtLength']);
   assert.ok(!fieldsFor('bodice').some(([k]) => k === 'skirtLength'));
   // the bodice ignores the skirt length

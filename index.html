@@ -78,7 +78,10 @@
       <div class="brand-card">
         <span class="brand-logo" data-size="44"></span>
         <div class="brand-text"><div class="brand-name">Basic Bodice Block</div><div class="brand-tag" id="brand-tag">Draft your bodice block, step by step.</div></div>
-        <button class="info-btn" id="btn-about" aria-label="About this app">i</button>
+        <div class="brand-actions">
+          <button class="info-btn notes-btn" id="btn-notes" aria-label="Class notes" title="Class notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.6 3.5 5v13.2c3.5-.4 6.5.1 8.5 1.6 2-1.5 5-2 8.5-1.6V5C17 4.6 14 5 12 6.5zM12 6.5v13.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button>
+          <button class="info-btn" id="btn-about" aria-label="About this app">i</button>
+        </div>
       </div>
       <div class="install-hint" id="install-hint" hidden>
         <p id="install-text"></p>
@@ -265,8 +268,22 @@
   <div class="group">
     <a class="cell cell-button" href="https://rvmendillo.github.io/basic_bodice/" target="_blank" rel="noopener">Open the web app <span class="chev">›</span></a>
     <a class="cell cell-button" href="https://github.com/rvmendillo/basic_bodice" target="_blank" rel="noopener">Source code <span class="chev">›</span></a>
+    <button class="cell cell-button" id="btn-notes-about">Class notes <span class="chev">›</span></button>
     <button class="cell cell-button" id="btn-install-about" hidden>Install the app</button>
   </div>
+</dialog>
+
+<dialog class="sheet" id="sheet-notes" aria-labelledby="ttl-notes">
+  <div class="sheet-head"><h2 id="ttl-notes">Class notes</h2><button class="nav-text" data-close>Done</button></div>
+  <div id="notes-lock">
+    <p class="footnote">The class notes, typed out and as photos, are encrypted. Enter the passphrase to open them on this device.</p>
+    <div class="group">
+      <label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="notes-pass" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" autofocus></label>
+      <button class="cell cell-button" id="notes-unlock">Unlock <span class="chev">›</span></button>
+    </div>
+  </div>
+  <p class="footnote notes-msg" id="notes-msg" role="status"></p>
+  <div class="notes-list" id="notes-list" role="region" aria-label="Unlocked notes" tabindex="-1"></div>
 </dialog>
 
 <noscript><p class="noscript">This app needs JavaScript.</p></noscript>

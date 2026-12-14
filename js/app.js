@@ -6,6 +6,8 @@ import { pngWithDpi } from './png.js';
 import { VERSION } from './version.js';
 import { BRAND, logoSVG } from './brand.js';
 import { readJSON, writeJSON, storageAvailable } from './store.js';
+import { openNotes, b64ToBytes, NOTES_ERROR } from './vault.js';
+import { parseMarkdown } from './md.js';
 import {
   DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
   sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement,
@@ -530,11 +532,18 @@ function renderTileInfo() {
 }
 
 // ---------- export ----------
-/** The finished pattern as every export draws it (Labels and Guides switches applied). */
-let syncSale = () => {};
 const sizeLine = () => saleSizeLine(state.saleSize || current().name, state.m, state.garment);
+/** The finished pattern as every export draws it (Labels and Guides switches applied). */
 const patternOps = () => (state.forSale ? saleOps(state.result, sizeLine())
   : buildOps(state.result, { labels: state.labels, guides: state.guides, lengths: state.lengths }));
+/** For sale: the size field shows only then, and the buttons for calculations are disabled. */
+function syncSale() {
+  $('#sale-size-cell').hidden = !state.forSale;
+  $('#sale-size').placeholder = current().name;
+  if (document.activeElement !== $('#sale-size')) $('#sale-size').value = state.saleSize;
+  for (const id of ['#ex-pdf-steps', '#ex-pdf-all', '#ex-copy']) $(id).disabled = state.forSale;
+  $('#sale-preview').textContent = state.forSale ? `Prints only the lines and: ${sizeLine()}` : '';
+}
 function title() {
   if (state.forSale) return ''; // the size line is drawn on the pattern itself
   if (state.garment === 'skirt') {
@@ -789,12 +798,10 @@ function openSheet(id) {
   const d = $(id);
   if (!d.open) (d.showModal ? d.showModal() : d.setAttribute('open', ''));
 }
-function closeSheet(id) { const d = $(id); if (d.open) (d.close ? d.close() : d.removeAttribute('open')); }
+function closeSheet(id) { const d = $(id); if (d.open || d.hasAttribute('open')) (d.close ? d.close() : (d.removeAttribute('open'), d.dispatchEvent(new Event('close')))); } // without <dialog>: the attribute, and close fired by hand
 
 // ---------- profiles ----------
-let syncDen = () => {};
-let syncPattern = () => {};
-let syncGarment = () => {};
+let syncDen, syncPattern, syncGarment; // segmented-control sync functions, set in init()
 const summaryOf = (m, garment) => (garment === 'skirt'
   ? `Skirt · Waist ${fmt(m.waist, 16)} · Hip ${fmt(m.hip, 16)} · Length ${fmt(m.skirtLength, 16)}`
   : `Bust ${fmt(m.bust, 16)} · Waist ${fmt(m.waist, 16)} · Hip ${fmt(m.hip, 16)}`);
@@ -915,6 +922,129 @@ function openSharedLink() {
   openSheet('#sheet-share');
 }
 
+// ---------- class notes: photos and typed notes sealed in notes/notes.enc.json, opened with the passphrase (vault.js) ----------
+const NOTES_URL = 'notes/notes.enc.json';
+const MARKDOWN = 'text/markdown'; // typed notes; every other item is a photo
+let noteURLs = []; // blob: URLs of the photos on show
+let notesRun = 0; // bumped by every unlock and every close: an unlock that ends after the sheet closed is dropped
+let notesFetch = null; // the download in progress: closing the sheet aborts it
+
+function notesBusy(on) {
+  const b = $('#notes-unlock');
+  b.classList.toggle('busy', on);
+  if (on) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy');
+  $('#notes-pass').readOnly = on; // read-only, not disabled: the field keeps focus
+}
+/** Back to locked: typed notes and photos removed, the photos' URLs revoked, passphrase cleared. */
+function lockNotes() {
+  notesRun++;
+  notesFetch?.abort();
+  for (const u of noteURLs) URL.revokeObjectURL(u);
+  noteURLs = [];
+  $('#notes-list').replaceChildren();
+  notesBusy(false);
+  $('#notes-pass').value = '';
+  $('#notes-msg').textContent = '';
+  $('#notes-lock').hidden = false;
+}
+/** { text } of the sealed file, or { error } to show: offline before the first load, or an HTTP error. */
+async function fetchNotes() {
+  notesFetch = new AbortController();
+  try {
+    const res = await fetch(NOTES_URL, { cache: 'no-cache', signal: notesFetch.signal });
+    return res.ok ? { text: await res.text() } : { error: `Could not load the class notes (error ${res.status}).` };
+  } catch {
+    return { error: 'Connect to the internet once to load the notes.' };
+  }
+}
+
+// Typed notes: built from the md.js tree with createElement and text nodes only, so HTML in the text stays text.
+const txt = (s) => document.createTextNode(s);
+const elem = (tag, kids, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
+const inlineNodes = (list) => list.map((n) => (n.type === 'text' ? txt(n.text)
+  : n.type === 'code' ? elem('code', [txt(n.text)])
+  : elem(n.type === 'strong' ? 'strong' : 'em', inlineNodes(n.children))));
+/** Blocks as elements. Headings move down by `shift` (h3 to h6: the sheet title is h2); `n` counts the tables. */
+function blockNodes(blocks, shift, n) {
+  return blocks.map((b) => {
+    if (b.type === 'heading') return elem(`h${Math.min(6, Math.max(3, b.level + shift))}`, inlineNodes(b.children));
+    if (b.type === 'paragraph') return elem('p', inlineNodes(b.children));
+    if (b.type === 'quote') return elem('blockquote', blockNodes(b.blocks, shift, n));
+    if (b.type === 'list') {
+      const list = elem(b.ordered ? 'ol' : 'ul', b.items.map((it) => elem('li', [...inlineNodes(it.children), ...blockNodes(it.blocks, shift, n)])));
+      if (b.start !== 1) list.start = b.start;
+      return list;
+    }
+    // b.type === 'table'
+    const row = (cells, tag) => elem('tr', cells.map((c) => elem(c.length ? tag : 'td', inlineNodes(c)))); // an empty corner is no header
+    const table = elem('table', [...(b.head ? [elem('thead', [row(b.head, 'th')])] : []), elem('tbody', b.rows.map((r) => row(r, 'td')))]);
+    const wrap = elem('div', [table], 'md-table'); // scrolls sideways, so it takes keyboard focus
+    wrap.tabIndex = 0;
+    wrap.setAttribute('role', 'region');
+    wrap.setAttribute('aria-label', `Table ${++n.tables}`);
+    return wrap;
+  });
+}
+/** Typed notes as an open section; its summary is the caption. The document's top heading becomes h3. */
+function typedNotes(it, n) {
+  const blocks = parseMarkdown(new TextDecoder().decode(b64ToBytes(it.data)));
+  const top = Math.min(6, ...blocks.filter((b) => b.type === 'heading').map((b) => b.level));
+  const chev = elem('span', [txt('›')], 'chev');
+  chev.setAttribute('aria-hidden', 'true');
+  const d = elem('details', [elem('summary', [txt(it.caption), chev], 'adv-summary'), elem('div', blockNodes(blocks, 3 - top, n), 'md')], 'typed');
+  d.open = true;
+  return d;
+}
+async function unlockNotes() {
+  if ($('#notes-unlock').classList.contains('busy')) return;
+  const pass = $('#notes-pass');
+  const phrase = pass.value;
+  const stop = !phrase ? 'Enter the passphrase.' // nothing to try: no download
+    : !globalThis.crypto?.subtle ? 'Open the app over HTTPS to unlock the notes.' : ''; // Web Crypto needs a secure page
+  if (stop) { $('#notes-msg').textContent = stop; pass.focus(); return; }
+  const run = ++notesRun;
+  notesBusy(true);
+  $('#notes-msg').textContent = 'Unlocking…'; // the key takes about a second on a phone
+  const got = await fetchNotes();
+  const items = got.text == null ? null : await openNotes(got.text, phrase).catch(() => null);
+  if (run !== notesRun) return; // closed meanwhile
+  notesBusy(false);
+  if (!items) {
+    $('#notes-msg').textContent = got.error || NOTES_ERROR;
+    pass.focus(); pass.select();
+    return;
+  }
+  pass.value = '';
+  const list = $('#notes-list');
+  const texts = items.filter((it) => it.type === MARKDOWN), photos = items.filter((it) => it.type !== MARKDOWN);
+  const counter = { tables: 0 };
+  list.append(...texts.map((it) => typedNotes(it, counter))); // typed notes first
+  for (const it of photos) {
+    const url = URL.createObjectURL(new Blob([b64ToBytes(it.data)], { type: it.type }));
+    noteURLs.push(url);
+    const fig = document.createElement('figure');
+    fig.className = 'note';
+    const img = document.createElement('img');
+    img.alt = it.caption; img.decoding = 'async'; img.src = url;
+    const cap = document.createElement('figcaption');
+    cap.textContent = it.caption;
+    fig.append(img, cap);
+    list.append(fig);
+  }
+  $('#notes-lock').hidden = true;
+  const shown = [...(texts.length ? ['typed notes'] : []), ...(photos.length ? [`${photos.length} ${photos.length === 1 ? 'photo' : 'photos'}`] : [])];
+  $('#notes-msg').textContent = `Unlocked: ${shown.join(' and ')}.`;
+  list.focus({ preventScroll: true });
+}
+function bindNotes() {
+  const open = () => { closeSheet('#sheet-about'); openSheet('#sheet-notes'); };
+  $('#btn-notes').onclick = open;
+  $('#btn-notes-about').onclick = open;
+  $('#notes-unlock').onclick = unlockNotes;
+  $('#notes-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); unlockNotes(); } });
+  $('#sheet-notes').addEventListener('close', lockNotes); // Done, Esc or a tap on the backdrop
+}
+
 // ---------- chrome: brand, about, install, updates, errors ----------
 let installEvent = null;
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -947,7 +1077,10 @@ function bindChrome() {
   $('#about-storage').hidden = storageAvailable();
   $('#btn-about').onclick = () => openSheet('#sheet-about');
   $$('dialog').forEach((d) => {
-    d.addEventListener('click', (e) => { if (e.target === d) closeSheet(`#${d.id}`); }); // tap on the dimmed backdrop
+    d.addEventListener('click', (e) => { // a tap on the dimmed backdrop: the dialog is the target, the point is outside its box
+      const r = d.getBoundingClientRect();
+      if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) closeSheet(`#${d.id}`);
+    });
     d.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => closeSheet(`#${d.id}`); });
   });
   $('#btn-link-copy').onclick = async () => { $('#link-out').select(); toast(await copyText($('#link-out').value) ? 'Link copied' : 'Select the link and copy it'); };
@@ -1000,13 +1133,6 @@ function init() {
   $('#opt-lengths').checked = state.lengths;
   $('#opt-sale').checked = state.forSale;
   $('#sale-size').value = state.saleSize;
-  syncSale = () => {
-    $('#sale-size-cell').hidden = !state.forSale;
-    $('#sale-size').placeholder = current().name;
-    if (document.activeElement !== $('#sale-size')) $('#sale-size').value = state.saleSize;
-    for (const id of ['#ex-pdf-steps', '#ex-pdf-all', '#ex-copy']) $(id).disabled = state.forSale;
-    $('#sale-preview').textContent = state.forSale ? `Prints only the lines and: ${sizeLine()}` : '';
-  };
   syncSale();
   $('#opt-sale').addEventListener('change', (e) => { state.forSale = e.target.checked; save(); syncSale(); renderTileInfo(); });
   $('#sale-size').addEventListener('input', (e) => { state.saleSize = e.target.value.slice(0, 40); save(); syncSale(); });
@@ -1104,6 +1230,7 @@ function init() {
   bindExports();
   bindProfiles();
   bindChrome();
+  bindNotes();
   bindPinch();
   bindFullscreen();
   try {

@@ -1,0 +1,142 @@
+# Deploy and release
+
+The app is static files with no build step. It is published in two places:
+- **GitHub Pages:** <https://rvmendillo.github.io/basic_bodice/>, from the `gh-pages` branch.
+- **A Claude artifact:** a copy of the same files.
+
+## Release checklist
+
+1. Work on the default branch, `claude/elegant-hypatia-p824w3`.
+2. Set the new version. `npm version` updates `package.json` and both fields in `package-lock.json`:
+
+   ```bash
+   npm version 1.9.0 --no-git-tag-version
+   ```
+
+   Then set the same version by hand in:
+   - `js/version.js`;
+   - `sw.js` (its cache name is `bodice-<version>`);
+   - `tests/e2e/run.mjs` (the About check).
+
+   A unit test fails if `js/version.js`, `sw.js`, `package.json` and `tests/e2e/run.mjs` differ.
+3. Add the version to [CHANGELOG.md](../CHANGELOG.md), and any new request or decision to [decisions.md](decisions.md).
+4. Run the full gate:
+
+   ```bash
+   npm run check
+   ```
+
+5. Commit and push the default branch. CI runs lint and the coverage gate, then pushes the same commit to `gh-pages`.
+6. Republish the Claude artifact (below).
+7. If the screens changed, regenerate the store assets (below).
+
+## GitHub Pages
+
+CI (`.github/workflows/ci.yml`) deploys only from the default branch, and only after the tests pass. To deploy by hand, run `npm run check` on the default branch first, because this push skips the gate and publishes whatever is checked out:
+
+```bash
+git push --force origin HEAD:refs/heads/gh-pages
+```
+
+Pages serves everything on that branch, including `docs/`. The class-note photos are therefore never committed as images: only the encrypted vault file is (see below).
+
+## Claude artifact
+
+The artifact gets the app files:
+- `index.html`, `manifest.webmanifest`, `sw.js`;
+- `css/`, `js/`, `icons/`;
+- `notes/notes.enc.json`.
+
+`index.html` goes in **without** its Content-Security-Policy meta tag. The artifact host applies its own policy, and the page's meta would block the host's runtime. Make that copy with:
+
+```bash
+grep -v Content-Security-Policy index.html > /tmp/art-index.html
+```
+
+Publish the files with the artifact tools, using `/tmp/art-index.html` as `index.html`. The artifact is shared publicly, so a republish must say so (`shared_live: public`).
+
+Inside the artifact frame, downloads go through the artifact's download capability, and the reset confirmation is drawn in the page in place of `confirm()`.
+
+## Store assets
+
+`scripts/store-assets.mjs` (`npm run store`) makes:
+- App Store screenshots (iPhone 6.9" and 6.5", iPad 13", light and dark, landscape);
+- Messenger JPEGs;
+- the narrated app preview and ad videos.
+
+Everything goes into `store/` (see `store/README.md`). It needs `ffmpeg`. Narration uses [Piper](https://github.com/rhasspy/piper); without it the videos get a silent track.
+
+```bash
+PIPER=/path/to/piper PIPER_VOICE=/path/to/en_US-ljspeech-high.onnx npm run store
+```
+
+The videos type the Size 8 values, show the pattern full screen, and end on the exact image the PNG export saves. Do not commit `store/` while a run is still writing it.
+
+Icons, favicon, splash screens and the social image come from the logo in `js/brand.js`:
+
+```bash
+npm run brand
+```
+
+## Class-notes vault
+
+`notes/notes.enc.json` holds the class notes, encrypted: the typed-out text (a `.md` file) and the photos.
+- AES-256-GCM, with a key from the passphrase (PBKDF2-SHA-256, 600,000 rounds, random salt and IV);
+- written as base64 text.
+
+Base64 alone would not hide anything. The encryption does, so the file is safe on a public site as long as the passphrase stays private.
+
+To change the passphrase, re-key the vault. Type each passphrase at a hidden prompt (`read -rs`), so it never lands in your shell history or in a file.
+
+1. Enter the **old** passphrase:
+
+   ```bash
+   read -rs NOTES_PASSPHRASE && export NOTES_PASSPHRASE
+   ```
+
+2. Open the vault into an empty private folder. `notes-private/` is ignored by git; an empty folder outside the repo also works.
+
+   ```bash
+   node scripts/notes-vault.mjs --open notes/notes.enc.json notes-private
+   ```
+
+3. Enter the **new** passphrase:
+
+   ```bash
+   read -rs NOTES_PASSPHRASE && export NOTES_PASSPHRASE
+   ```
+
+4. Seal the folder. Files are sorted by name. Each caption is the file name without its extension and without a leading sort number ("00 Typed notes.md" shows as "Typed notes" and comes first). Hidden files are left out, and any other file it does not seal is listed.
+
+   ```bash
+   node scripts/notes-vault.mjs notes-private
+   ```
+
+5. Check the new vault opens with the new passphrase and gives back the same files, before deleting anything:
+
+   ```bash
+   node scripts/notes-vault.mjs --open notes/notes.enc.json /tmp/notes-check && diff -r notes-private /tmp/notes-check
+   ```
+
+6. Clean up:
+
+   ```bash
+   rm -rf notes-private /tmp/notes-check && unset NOTES_PASSPHRASE
+   ```
+
+7. Commit only `notes/notes.enc.json`, then deploy. Never commit the photos or the `.md` notes.
+
+The typed notes use a small Markdown subset (`js/md.js`), and any HTML in them shows as text:
+- `#` headings;
+- paragraphs (lines join; a blank line starts a new one);
+- `-`, `*` or `1.` lists, nested by indent;
+- `|` tables, where a `|---|` row right after the first row makes that row the header;
+- `>` quotes;
+- `**bold**`, `*italic*`, `` `code` `` and `[text](url)` (shown as text).
+
+There are no horizontal rules and no hard line breaks.
+
+Things to know:
+- Use a long passphrase, at least 5 random words or 20 random characters. The file is public, so a weak passphrase can be guessed offline.
+- A new passphrase does not lock older copies of the file kept in git history: the old passphrase still opens them. If an old passphrase may have leaked, assume those photos are exposed.
+- Tests never use the real passphrase. They build their own vault with a test passphrase.

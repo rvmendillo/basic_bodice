@@ -1,8 +1,8 @@
-const VERSION = '1.8.1'; // keep in step with js/version.js and package.json
+const VERSION = '1.9.0'; // keep in step with js/version.js and package.json
 const CACHE = `bodice-${VERSION}`;
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
-  './js/app.js', './js/calc.js', './js/skirt.js', './js/draw.js', './js/pdf.js', './js/png.js', './js/version.js', './js/store.js', './js/profiles.js', './js/brand.js',
+  './js/app.js', './js/calc.js', './js/skirt.js', './js/draw.js', './js/pdf.js', './js/png.js', './js/version.js', './js/store.js', './js/profiles.js', './js/brand.js', './js/vault.js', './js/md.js',
   './icons/favicon.svg',
   './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png',
 ];
@@ -12,7 +12,8 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
-// Network first (so updates arrive), cache fallback (so it works offline).
+// Network first (so updates arrive), cache fallback (so it works offline). The class notes (notes/notes.enc.json) are not
+// precached: they are cached here once fetched. Offline, only a page load falls back to the app; a missing file fails.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
@@ -20,9 +21,11 @@ self.addEventListener('fetch', (e) => {
       // Cache only complete, successful same-origin responses: a 404/5xx must never replace the offline copy.
       if (res.status === 200 && res.type === 'basic') {
         const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
+        // waitUntil: keep the worker alive until a large body (the 4.7 MB class notes) is fully stored
+        e.waitUntil(caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {}));
       }
       return res;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('./index.html')))
+    }).catch(() => caches.match(e.request, { ignoreSearch: true })
+      .then((r) => r || (e.request.mode === 'navigate' ? caches.match('./index.html') : Response.error())))
   );
 });

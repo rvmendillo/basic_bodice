@@ -1,0 +1,278 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { sealNotes, openNotes, bytesToB64, b64ToBytes, NOTES_ERROR } from '../js/vault.js';
+
+const FAST = { iterations: 1000 };
+// Synthetic 2 x 2 px images (never photos of the notes).
+const BLUE = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGPgavnP1fKfAUIBACemBjWdsuIRAAAAAElFTkSuQmCC';
+const PINK = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4bx7/3zyeAUIBAC7aBlWryt2SAAAAAElFTkSuQmCC';
+const ITEMS = [
+  { name: '01 Bodice.png', caption: '01 Bodice', type: 'image/png', data: BLUE },
+  { name: 'Ärmel – ½ “dart” 👗.webp', caption: 'Ärmel – ½ “dart” 👗', type: 'image/webp', data: PINK },
+];
+const MD = '# Sample notes\n\n- **12 3/4** ½ “dart” 👗\n';
+const refused = (p) => assert.rejects(p, (e) => e instanceof Error && e.message === NOTES_ERROR);
+/** Files for the script: photos, typed notes, and a file it skips. */
+const FILES = {
+  '10 Sleeve.PNG': Buffer.from(PINK, 'base64'), '2 Back.jpg': Buffer.from([0xff, 0xd8, 0xff, 0xd9]), '3 Front.webp': Buffer.from('RIFF', 'latin1'),
+  '00 Class notes (typed).md': Buffer.from(MD, 'utf8'),
+};
+const SCRIPT = fileURLToPath(new URL('../scripts/notes-vault.mjs', import.meta.url));
+const script = (args, passphrase) => spawnSync(process.execPath, [SCRIPT, ...args], { env: { ...process.env, NOTES_PASSPHRASE: passphrase }, encoding: 'utf8' });
+
+/** Vault text around any plaintext, so the checks made after decryption can be reached. */
+async function sealRaw(plain, passphrase) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 1000 }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  const bytes = typeof plain === 'string' ? new TextEncoder().encode(plain) : plain;
+  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes));
+  return JSON.stringify({ v: 1, kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations: 1000, salt: bytesToB64(salt) }, iv: bytesToB64(iv), data: bytesToB64(data) });
+}
+
+test('vault: round trip keeps names, unicode captions, types and image bytes', async () => {
+  const text = await sealNotes(ITEMS, 'e2e-pass', FAST);
+  assert.deepEqual(await openNotes(text, 'e2e-pass'), ITEMS);
+});
+
+test('vault: typed notes (text/markdown, UTF-8 as base64) round-trip with the photos', async () => {
+  const md = { name: '00 Class notes (typed).md', caption: '00 Class notes (typed)', type: 'text/markdown', data: bytesToB64(new TextEncoder().encode(MD)) };
+  const got = await openNotes(await sealNotes([md, ...ITEMS], 'pw', FAST), 'pw');
+  assert.deepEqual(got, [md, ...ITEMS]);
+  assert.equal(new TextDecoder().decode(b64ToBytes(got[0].data)), MD);
+  await assert.rejects(sealNotes([{ ...md, type: 'text/html' }], 'pw', FAST), TypeError);
+});
+
+test('vault: the sealed text holds no readable image or caption, only base64 of AES-GCM ciphertext', async () => {
+  const text = await sealNotes(ITEMS, 'pw', FAST);
+  const o = JSON.parse(text);
+  assert.deepEqual(Object.keys(o), ['v', 'kdf', 'iv', 'data']);
+  assert.deepEqual(o.kdf, { name: 'PBKDF2', hash: 'SHA-256', iterations: 1000, salt: o.kdf.salt });
+  assert.equal(b64ToBytes(o.kdf.salt).length, 16);
+  assert.equal(b64ToBytes(o.iv).length, 12);
+  // ciphertext of exactly the items JSON, plus the 16-byte GCM tag
+  assert.equal(b64ToBytes(o.data).length, new TextEncoder().encode(JSON.stringify({ items: ITEMS })).length + 16);
+  for (const it of ITEMS) for (const s of [it.name, it.caption, it.data, it.data.slice(0, 12)]) assert.ok(!text.includes(s), s);
+  for (const s of ['{"items"', '"caption"', 'iVBORw0KGgo', 'image/png']) assert.ok(!Buffer.from(b64ToBytes(o.data)).includes(s), s); // 8+ bytes: never by chance
+});
+
+test('vault: a fresh salt and IV on every seal', async () => {
+  const [a, b] = (await Promise.all([sealNotes(ITEMS, 'pw', FAST), sealNotes(ITEMS, 'pw', FAST)])).map((t) => JSON.parse(t));
+  assert.notEqual(a.kdf.salt, b.kdf.salt);
+  assert.notEqual(a.iv, b.iv);
+  assert.notEqual(a.data, b.data);
+});
+
+test('vault: 600 000 PBKDF2 iterations by default', async () => {
+  const text = await sealNotes(ITEMS.slice(0, 1), 'pw');
+  assert.equal(JSON.parse(text).kdf.iterations, 600000);
+  assert.deepEqual(await openNotes(text, 'pw'), ITEMS.slice(0, 1));
+});
+
+test('vault: wrong passphrase decrypts nothing (V2)', async () => {
+  const text = await sealNotes(ITEMS, 'right', FAST);
+  for (const p of ['wrong', '', 'Right', 'right ', undefined]) await refused(openNotes(text, p));
+});
+
+test('vault: the passphrase is compared in one Unicode form (NFC)', async () => {
+  const nfc = 'caf\u00e9', nfd = 'cafe\u0301'; // the same word in two Unicode forms (escapes: an editor must not merge them)
+  assert.notEqual(nfc, nfd);
+  const text = await sealNotes(ITEMS, nfd, FAST);
+  assert.deepEqual(await openNotes(text, nfc), ITEMS);
+});
+
+test('vault: damaged or unknown files give the same message (V3)', async () => {
+  const text = await sealNotes(ITEMS, 'pw', FAST);
+  const o = JSON.parse(text);
+  const edit = (fn) => { const c = structuredClone(o); fn(c); return JSON.stringify(c); };
+  const flip = (b64, i) => { const x = b64ToBytes(b64); x[i] ^= 1; return bytesToB64(x); };
+  const damaged = [
+    '', 'not json', 'null', '[]', '{}', text.slice(0, -10),
+    edit((c) => { c.v = 2; }), edit((c) => { delete c.v; }), edit((c) => { c.v = '1'; }),
+    edit((c) => { delete c.kdf; }), edit((c) => { c.kdf.name = 'scrypt'; }), edit((c) => { c.kdf.hash = 'SHA-1'; }),
+    edit((c) => { c.kdf.iterations = 0; }), edit((c) => { c.kdf.iterations = 1.5; }), edit((c) => { c.kdf.iterations = 1e9; }),
+    edit((c) => { c.kdf.iterations = '1000'; }), edit((c) => { c.kdf.iterations = 1001; }),
+    edit((c) => { c.kdf.salt = bytesToB64(new Uint8Array(8)); }), edit((c) => { c.iv = bytesToB64(new Uint8Array(16)); }),
+    edit((c) => { c.iv = '!!!!'; }), edit((c) => { c.data = 'a'; }),
+    edit((c) => { c.kdf.salt = flip(c.kdf.salt, 3); }), edit((c) => { c.iv = flip(c.iv, 5); }),
+    edit((c) => { c.data = flip(c.data, 0); }), // a changed byte of the ciphertext
+    edit((c) => { c.data = flip(c.data, b64ToBytes(c.data).length - 1); }), // ... of the tag
+    edit((c) => { c.data = bytesToB64(b64ToBytes(c.data).subarray(1)); }), // a byte missing
+  ];
+  for (const t of damaged) await refused(openNotes(t, 'pw'));
+  assert.deepEqual(await openNotes(text, 'pw'), ITEMS, 'the original still opens');
+});
+
+test('vault: decrypted content of the wrong shape is refused (V3); extra fields are dropped', async () => {
+  const shapes = [
+    'not json', '{}', '{"items":[]}', '{"items":"x"}', '{"items":[null]}',
+    JSON.stringify({ items: [{ ...ITEMS[0], type: 'text/html' }] }),
+    JSON.stringify({ items: [{ ...ITEMS[0], data: 'not base64!' }] }),
+    JSON.stringify({ items: [{ ...ITEMS[0], data: 'abc' }] }),
+    JSON.stringify({ items: [{ ...ITEMS[0], data: '' }] }), // an empty file is no photo
+    JSON.stringify({ items: [{ ...ITEMS[0], caption: 5 }] }),
+    JSON.stringify({ items: [{ ...ITEMS[0], name: null }] }),
+    new Uint8Array([0xff, 0xfe, 0x7b]), // not UTF-8
+  ];
+  for (const p of shapes) await refused(openNotes(await sealRaw(p, 'pw'), 'pw'));
+  const extra = await sealRaw(JSON.stringify({ items: [{ ...ITEMS[0], extra: 1 }], more: true }), 'pw');
+  assert.deepEqual(await openNotes(extra, 'pw'), [ITEMS[0]]);
+});
+
+test('vault: sealNotes refuses what the app could not open', async () => {
+  for (const items of [[], 'x', null, [null], [{ ...ITEMS[0], type: 'image/gif' }], [{ ...ITEMS[0], data: '***' }], [{ ...ITEMS[0], data: '' }], [{ ...ITEMS[0], caption: undefined }]]) {
+    await assert.rejects(sealNotes(items, 'pw', FAST), TypeError);
+  }
+  for (const p of ['', undefined, 42]) await assert.rejects(sealNotes(ITEMS, p, FAST), TypeError);
+  for (const iterations of [0, -1, 1.5, 1e8, '1000']) await assert.rejects(sealNotes(ITEMS, 'pw', { iterations }), RangeError);
+});
+
+test('vault: base64 in chunks for large arrays, every byte value', () => {
+  const big = new Uint8Array(300000).map((_, i) => (i * 31 + (i >> 8)) & 255);
+  const b = bytesToB64(big);
+  assert.equal(b, Buffer.from(big).toString('base64'));
+  assert.deepEqual(b64ToBytes(b), big);
+  assert.equal(bytesToB64(new Uint8Array(0)), '');
+  assert.throws(() => b64ToBytes('a'));
+});
+
+test('notes-vault script: seals photos and markdown sorted by name, captions from file names; refuses no passphrase, no files', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bodice-notes-'));
+  const out = join(dir, 'sealed', 'notes.enc.json');
+  const pass = 'unit-test-passphrase';
+  try {
+    let r = script([], pass);
+    assert.notEqual(r.status, 0); assert.match(r.stderr, /Usage/);
+    r = script([dir, out], '');
+    assert.notEqual(r.status, 0); assert.match(r.stderr, /NOTES_PASSPHRASE/);
+    r = script([join(dir, 'missing'), out], pass);
+    assert.notEqual(r.status, 0); assert.match(r.stderr, /Cannot read the folder/);
+    writeFileSync(join(dir, 'notes.txt'), 'not a photo');
+    r = script([dir, out], pass);
+    assert.notEqual(r.status, 0); assert.match(r.stderr, /No jpg, png, webp or md files/);
+    for (const [name, bytes] of Object.entries(FILES)) writeFileSync(join(dir, name), bytes);
+    r = script([dir, out], pass);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Sealed 4 files \(3 photos, 1 markdown\)/);
+    assert.ok(!(r.stdout + r.stderr).includes(pass), 'the passphrase is never printed');
+    const text = readFileSync(out, 'utf8');
+    for (const s of ['10 Sleeve', '2 Back', '3 Front', 'Class notes (typed)', PINK.slice(0, 12)]) assert.ok(!text.includes(s), s); // spaces: never in base64
+    const got = await openNotes(text, pass);
+    // captions drop the sort number: it only orders the files
+    assert.deepEqual(got.map((i) => [i.name, i.caption, i.type]), [['00 Class notes (typed).md', 'Class notes (typed)', 'text/markdown'],
+      ['2 Back.jpg', 'Back', 'image/jpeg'], ['3 Front.webp', 'Front', 'image/webp'], ['10 Sleeve.PNG', 'Sleeve', 'image/png']]);
+    assert.match(r.stderr, /^Skipped \(only jpg, png, webp and md are sealed\): notes\.txt$/m, 'files it does not seal are listed');
+    assert.ok(!existsSync(`${out}.tmp`), 'written to a temporary file, then renamed');
+    assert.equal(new TextDecoder().decode(b64ToBytes(got[0].data)), MD);
+    assert.equal(got[3].data, PINK);
+    assert.equal(JSON.parse(text).kdf.iterations, 600000);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('notes-vault script --open: writes every item back byte-identical, for sealing again with a new passphrase', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bodice-notes-'));
+  const src = join(dir, 'src'), back = join(dir, 'back'), again = join(dir, 'again.json'), vault = join(dir, 'notes.enc.json');
+  try {
+    mkdirSync(src);
+    for (const [name, bytes] of Object.entries(FILES)) writeFileSync(join(src, name), bytes);
+    assert.equal(script([src, vault], 'old-pass').status, 0);
+    let r = script(['--open', vault, back], 'old-pass');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Wrote 4 files/);
+    assert.ok(!(r.stdout + r.stderr).includes('old-pass'), 'the passphrase is never printed');
+    assert.deepEqual(readdirSync(back).sort(), Object.keys(FILES).sort());
+    for (const [name, bytes] of Object.entries(FILES)) assert.ok(readFileSync(join(back, name)).equals(Buffer.from(bytes)), name);
+    // re-key: seal what came back with a new passphrase; the old one no longer opens it
+    assert.equal(script([back, again], 'new-pass').status, 0);
+    assert.equal(script(['--open', again, join(dir, 'back2')], 'old-pass').stderr.trim(), NOTES_ERROR);
+    assert.equal(script(['--open', again, join(dir, 'back2')], 'new-pass').status, 0);
+    // refused: a wrong passphrase, a missing vault, too few arguments, plain files inside the repository
+    r = script(['--open', vault, join(dir, 'x')], 'wrong');
+    assert.notEqual(r.status, 0); assert.equal(r.stderr.trim(), NOTES_ERROR);
+    r = script(['--open', join(dir, 'missing.json'), join(dir, 'x')], 'old-pass');
+    assert.notEqual(r.status, 0); assert.match(r.stderr, /Cannot read the vault/);
+    r = script(['--open', vault], 'old-pass');
+    assert.notEqual(r.status, 0); assert.match(r.stderr, /Usage/);
+    r = script(['--open', vault, back], 'old-pass'); // back already holds the files
+    assert.notEqual(r.status, 0); assert.match(r.stderr, /Use an empty folder/);
+    const inRepo = fileURLToPath(new URL('../notes-out-test', import.meta.url));
+    r = script(['--open', vault, inRepo], 'old-pass');
+    assert.notEqual(r.status, 0); assert.match(r.stderr, /outside the repository or into notes-private/);
+    assert.ok(!existsSync(inRepo), 'nothing written inside the repository');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('notes-vault script --open: refuses an item without a usable file name', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bodice-notes-'));
+  try {
+    writeFileSync(join(dir, 'v.json'), await sealNotes([{ ...ITEMS[0], name: '..' }], 'pw', FAST));
+    const r = script(['--open', join(dir, 'v.json'), join(dir, 'out')], 'pw');
+    assert.notEqual(r.status, 0); assert.match(r.stderr, /without a usable file name/);
+    assert.ok(!existsSync(join(dir, 'out')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the committed notes/notes.enc.json is only base64 of AES-GCM ciphertext (structure only, never decrypted)', () => {
+  const text = readFileSync(new URL('../notes/notes.enc.json', import.meta.url), 'utf8');
+  const o = JSON.parse(text);
+  assert.deepEqual(Object.keys(o).sort(), ['data', 'iv', 'kdf', 'v']);
+  assert.equal(o.v, 1);
+  assert.deepEqual(Object.keys(o.kdf).sort(), ['hash', 'iterations', 'name', 'salt']);
+  assert.deepEqual([o.kdf.name, o.kdf.hash, o.kdf.iterations], ['PBKDF2', 'SHA-256', 600000]);
+  for (const v of [o.kdf.salt, o.iv, o.data]) assert.ok(typeof v === 'string' && v.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(v), 'base64 only');
+  assert.equal(b64ToBytes(o.kdf.salt).length, 16);
+  assert.equal(b64ToBytes(o.iv).length, 12);
+  assert.ok(b64ToBytes(o.data).length > 16, 'ciphertext and the 16-byte tag');
+  assert.doesNotMatch(text, /"items"/);
+  // decoded, data must look like ciphertext: none of the plaintext's markers (5+ bytes, so never there by chance) ...
+  const data = Buffer.from(b64ToBytes(o.data));
+  for (const m of ['{"items"', '"caption"', '"type":"image/', 'text/markdown', 'iVBORw0KGgo', '/9j/4', '\x89PNG\r\n', 'JFIF\0', 'Exif\0\0']) {
+    assert.ok(!data.includes(Buffer.from(m, 'latin1')), `no plaintext marker ${JSON.stringify(m)}`);
+  }
+  // ... and near-random bytes: JSON holding base64 photos stays near 6 bits per byte, ciphertext near 8
+  const count = new Array(256).fill(0);
+  for (const byte of data) count[byte]++;
+  const entropy = -count.reduce((h, c) => (c ? h + (c / data.length) * Math.log2(c / data.length) : h), 0);
+  assert.ok(entropy > 7.99, `entropy ${entropy.toFixed(4)} bits per byte`);
+});
+
+test('the repository never tracks plain class notes or photos', () => {
+  const git = (...a) => spawnSync('git', a, { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8' });
+  assert.equal(git('check-ignore', '-q', 'notes-private/probe.jpg').status, 0, 'git ignores notes-private/');
+  const notes = git('ls-files', 'notes').stdout.split('\n').filter(Boolean);
+  assert.ok(notes.every((f) => f === 'notes/notes.enc.json'), `notes/ holds only the vault: ${notes}`);
+  const images = git('ls-files').stdout.split('\n').filter((f) => /\.(jpe?g|png|webp|heic|gif)$/i.test(f) && !/^(icons|store)\//.test(f));
+  assert.deepEqual(images, [], 'no images outside icons/ and store/');
+});
+
+test('notes-vault script: hidden files left out, symlinked photos followed, folders and other files listed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bodice-notes-'));
+  const src = join(dir, 'src'), out = join(dir, 'v.json');
+  try {
+    mkdirSync(src); mkdirSync(join(src, 'sub'));
+    writeFileSync(join(dir, 'outside.png'), Buffer.from(BLUE, 'base64'));
+    symlinkSync(join(dir, 'outside.png'), join(src, '1 Linked.png'));
+    writeFileSync(join(src, '._1 Linked.png'), 'AppleDouble junk');
+    writeFileSync(join(src, '.DS_Store'), 'junk');
+    writeFileSync(join(src, '2 Photo.heic'), 'not sealed');
+    const r = script([src, out], 'pw');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /^Skipped \(only jpg, png, webp and md are sealed\): (2 Photo\.heic, sub \(not a file\)|sub \(not a file\), 2 Photo\.heic)$/m);
+    assert.ok(!r.stderr.includes('._') && !r.stderr.includes('DS_Store'), 'hidden files are not even listed');
+    const got = await openNotes(readFileSync(out, 'utf8'), 'pw');
+    assert.deepEqual(got.map((i) => [i.name, i.caption, i.data]), [['1 Linked.png', 'Linked', BLUE]]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

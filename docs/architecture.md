@@ -1,31 +1,76 @@
-# Architecture v1.1
+# Architecture v1.9
 
-Static ES-module PWA, no build step. Hosted on GitHub Pages (gh-pages branch) and as a Claude artifact.
+A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` branch) and as a Claude artifact. See [deploy](deploy.md).
 
 | Module | Role |
 |---|---|
-| `js/calc.js` | Formulas, fraction parsing/formatting (pure) |
-| `js/draw.js` | Drawing ops, label layout, SVG |
-| `js/pdf.js` | Vector PDF writer: fit, tiled 1:1, text pages, logo |
-| `js/png.js` | PNG pHYs (dpi) chunk |
-| `js/store.js` | Storage that never throws (memory fallback) |
-| `js/profiles.js` | Data schema v2, sanitising, v1 migration, share-link encode/decode (pure) |
-| `js/brand.js` | Name, tagline, URLs, logo geometry (shared by SVG and PDF) |
-| `js/version.js` | `VERSION`; must match `sw.js` and `package.json` (unit test) |
-| `js/app.js` | UI |
+| `js/calc.js` | Bodice formulas, fraction parsing and formatting, the measurement table, the Waist Dart Intake Chart, curves (pure). |
+| `js/skirt.js` | Skirt block steps 1–12 and waist band WB1–WB3. Returns the same shape as `compute()`, so drawing, steps and exports reuse it (pure). |
+| `js/draw.js` | Drawing ops tagged by step, label layout, seam-allowance offset, line lengths, For sale ops, SVG. |
+| `js/pdf.js` | Vector PDF writer: fit, tiled 1:1, text pages, logo. |
+| `js/png.js` | PNG pHYs (dpi) chunk. |
+| `js/store.js` | Storage that never throws, with a memory fallback. |
+| `js/profiles.js` | Data schema v2, cleaning, v1 migration, share-link encode and decode (pure). |
+| `js/vault.js` | Class-notes vault: `sealNotes` and `openNotes`. PBKDF2-SHA-256 and AES-256-GCM with Web Crypto, base64 text (browser and Node). |
+| `js/md.js` | `parseMarkdown()`: the typed notes as a tree of blocks and inline runs (pure). The app builds the DOM from it with `textContent`, so no HTML is ever parsed. |
+| `js/brand.js` | Name, tagline, URLs, logo geometry (shared by SVG and PDF). |
+| `js/version.js` | `VERSION`. Must match `sw.js`, `package.json` and the e2e script (unit test). |
+| `js/app.js` | UI: views, sheets, pattern canvas, exports, toasts. |
+
+## Geometry
+- Inches, y up, waist at y = 0.
+- `compute()` and `computeSkirt()` return:
+  - `table`;
+  - `steps` (each with `n`, `title`, `text` and `lines`);
+  - points, darts and stages for the step-by-step view;
+  - `summary`.
+- `buildOps()` produces drawing ops tagged with the step that introduces them (`s`) and the step that supersedes them (`u`). The pattern view and every export draw from the same ops.
 
 ## Data (localStorage `bodice.v2`)
-`{ v: 2, current, profiles: [{ id, name, m, den, removeSecondDart, done[], created, updated }], prefs: { paper, labels, grid, guides, installHint } }`.
-On first run, `bodice.v1` + `bodice.done.v1` migrate into one profile. Every field is sanitised on load.
+```
+{ v: 2, current,
+  profiles: [{ id, name, m, den, removeSecondDart, garment, saleSize, curves, done[], created, updated }],
+  prefs: { paper, labels, grid, guides, installHint, seam, lengths, forSale, advancedOpen } }
+```
+- On first run, `bodice.v1` and `bodice.done.v1` move into one profile.
+- Every field is cleaned on load, and a bad field falls back on its own.
 
 ## Share link
-`<base>?share=1&name=…&<field>=<inches>…&den=8|16&dart=0|1`. Base is the page URL, or the public site when framed (artifact). All 12 fields required, each 1–120 in.
+`<base>?share=1&name=…&<field>=<inches>…&den=8|16&dart=0|1&g=skirt&c_<curve>=…`
+- Base is the page URL, or the public site when the app runs in a frame (artifact).
+- Every measurement is required and must be 1–120 in. Only changed curve values are sent.
+
+## Class-notes vault
+- `notes/notes.enc.json` is text:
+
+  ```
+  {"v":1,"kdf":{"name":"PBKDF2","hash":"SHA-256","iterations":600000,"salt":B64},"iv":B64,"data":B64}
+  ```
+
+- `data` is AES-256-GCM over one JSON bundle of `{ name, caption, type, data }` items, so the file itself shows no names, captions or count.
+- Items are `image/jpeg`, `image/png` or `image/webp` photos, or `text/markdown` typed notes. `data` is base64 of the bytes, or of the UTF-8 text.
+- The app fetches the file only when the user unlocks. The service worker does not precache it.
+- Decrypted photos exist only as `blob:` URLs, which are revoked when the sheet closes. The typed notes are drawn first, from `parseMarkdown()`, and removed on close too.
+- `scripts/notes-vault.mjs` seals a folder of photos and `.md` notes with the passphrase in `NOTES_PASSPHRASE`. `--open` writes them back out, for re-keying.
 
 ## Security
-CSP meta: `default-src 'self'`, no inline script or style attributes, `img-src 'self' data: blob:`, `object-src 'none'`, `base-uri 'self'`, `form-action 'none'`. HTML built with `esc()` only.
+- CSP meta:
+  - `default-src 'self'`;
+  - no inline script or style attributes;
+  - `img-src 'self' data: blob:`;
+  - `object-src 'none'`, `base-uri 'self'`, `form-action 'none'`.
+- HTML is built only with `esc()`.
+- The artifact copy leaves out the meta, because the host sets its own policy.
 
 ## Offline and updates
-`sw.js`: cache `bodice-<VERSION>`, network first. App shows a Reload toast on `controllerchange` when a worker already controlled the page, and checks for updates when it returns to the foreground.
+- `sw.js` uses cache `bodice-<VERSION>`: network first, with the cache as fallback; only complete 200 same-origin responses are cached.
+- Offline, only a page load falls back to `index.html`. Any other request (a script, the notes) that is not in the cache fails, so the app can say it is offline instead of reading the page as data.
+- When a new worker takes over a page that already had one, the app shows a Reload toast.
+- It checks for updates when it returns to the foreground.
 
 ## Quality gates
-`npm run lint` (ESLint), `npm test` (node:test), `npm run e2e` (Playwright + axe-core, local static server). GitHub Actions runs all three; on the default branch it then pushes to `gh-pages`.
+- `npm run lint` (ESLint).
+- `npm run coverage`: node:test unit tests and the Playwright + axe browser tests under c8, needing 100% of lines and functions for each `js/` file.
+- GitHub Actions runs both. On the default branch it then pushes to `gh-pages`.
+
+See [testing](testing.md).

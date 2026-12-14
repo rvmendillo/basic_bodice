@@ -1,10 +1,13 @@
 // Browser tests: iPhone and desktop Chromium, exports, offline, profiles, share links, accessibility (axe).
 // Run: npm run e2e   (OUT=dir keeps screenshots and downloads)
+// COV_DIR=dir also writes the V8 coverage of js/*.js from every page there, for c8 (npm run coverage).
 import { createRequire } from 'node:module';
-import { mkdirSync, readFileSync, statSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { serve } from './server.mjs';
+import { sealNotes } from '../../js/vault.js';
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
@@ -12,14 +15,62 @@ const AXE = require.resolve('axe-core/axe.min.js');
 const root = new URL('../../', import.meta.url).pathname;
 const OUT = process.env.OUT || mkdtempSync(join(tmpdir(), 'bodice-e2e-'));
 mkdirSync(OUT, { recursive: true });
+const COV_DIR = process.env.COV_DIR;
+if (COV_DIR) mkdirSync(COV_DIR, { recursive: true });
+
+// Class notes: a test vault (test passphrase, few PBKDF2 rounds, two synthetic 2 x 2 px images and typed notes with every
+// markdown construct and some HTML), served in place of notes/notes.enc.json. The real vault and passphrase are never used here.
+const INJECTED = '<img src=x onerror=alert(1)> <script>alert(2)</script>';
+const UTF8 = 'Fractions ½ ¼ – “dart” 45°'; // non-ASCII text must come through the app's UTF-8 decoding unchanged
+const NOTES_MD = ['# Sample notes', '', 'Typed with **bold**, *italic*, `code` and a [link](https://example.com) as text only.', 'Lines join.', '', UTF8, '',
+  '## Part one', '', '- First item **12 3/4**', '  - a. Nested', '    - deeper', '- Second item', '', '3. Three', '4. Four', '',
+  '|   | Left | Right |', '|---|---|---|', '| Row A | 1 1/2 | 2 1/4 |', '', '| no | header |', '', '> A quote with *italic*.', '', INJECTED].join('\n');
+const PHOTOS = [
+  { name: '01 Back.png', caption: '01 Back – ½ “dart”', type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGPgavnP1fKfAUIBACemBjWdsuIRAAAAAElFTkSuQmCC' },
+  { name: '02 Front.png', caption: '02 Front', type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4bx7/3zyeAUIBAC7aBlWryt2SAAAAAElFTkSuQmCC' },
+];
+const TYPED = { name: 'zz Class notes (typed).md', caption: 'Class notes (typed)', type: 'text/markdown', data: Buffer.from(NOTES_MD).toString('base64') };
+const seal = (items) => sealNotes(items, 'e2e-pass', { iterations: 1000 });
+const NOTES = await seal([...PHOTOS, TYPED]); // typed notes last here: the app shows them first
+const NOTES_PHOTOS = await seal(PHOTOS);
+const NOTES_ONE = await seal(PHOTOS.slice(0, 1));
+const NOTES_TEXT = await seal([TYPED]);
+const notesJSON = (body) => (route) => route.fulfill({ contentType: 'application/json', body });
+/** The vault with one base64 character of the ciphertext changed. */
+const changedByte = (text) => { const o = JSON.parse(text); o.data = o.data.slice(0, 20) + (o.data[20] === 'A' ? 'B' : 'A') + o.data.slice(21); return JSON.stringify(o); };
 
 const results = [];
 const ok = (name, cond, info = '') => results.push([cond ? 'PASS' : 'FAIL', name, String(info)]);
 const errs = [];
+const where = (url) => { try { return url ? ` @ ${new URL(url).pathname}` : ''; } catch { return ` @ ${url}`; } };
 const watch = (pg, tag) => {
   pg.on('pageerror', (e) => errs.push(`${tag}: ${e.message}`));
-  pg.on('console', (m) => { if (m.type() === 'error') errs.push(`${tag}: ${m.text()}`); });
+  pg.on('console', (m) => { if (m.type() === 'error') errs.push(`${tag}: ${m.text()}${where(m.location().url)}`); });
 };
+// Errors a check causes on purpose (exact text, page tag first): not reported as console errors.
+const provoked = new Set();
+
+// Coverage (COV_DIR only): recorded per page from its first navigation, saved before the page or its context closes.
+const covPages = new Set();
+let covN = 0;
+/** New page in `context`, watched for errors under `tag`. */
+async function newPage(context, tag) {
+  const pg = await context.newPage();
+  watch(pg, tag);
+  if (COV_DIR) { await pg.coverage.startJSCoverage({ resetOnNavigation: false }); covPages.add(pg); }
+  return pg;
+}
+/** Write the page's coverage of /js/*.js as a V8 process file, with the scripts' paths on disk (the server sends those bytes). */
+async function saveCoverage(pg) {
+  if (!covPages.delete(pg)) return;
+  const res = (await pg.coverage.stopJSCoverage()).filter((e) => e.url.startsWith(srv.url) && new URL(e.url).pathname.startsWith('/js/'))
+    .map(({ url, scriptId, functions }) => ({ scriptId, functions, url: pathToFileURL(join(root, new URL(url).pathname)).href }));
+  writeFileSync(join(COV_DIR, `coverage-e2e-${covN++}.json`), JSON.stringify({ result: res }));
+}
+async function closeContext(context) {
+  for (const pg of context.pages()) await saveCoverage(pg);
+  await context.close();
+}
 // CSP violations are reported to the page: record them.
 const cspWatch = () => { window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`)); };
 
@@ -50,14 +101,16 @@ async function axe(pg, what) {
 
 const srv = await serve(root);
 const URL0 = srv.url + 'index.html';
-const b = await chromium.launch();
+// With RenderDocument, each navigation gets a new frame and V8 drops the old document's coverage: keep frames for coverage runs.
+const b = await chromium.launch(COV_DIR ? { args: ['--disable-features=RenderDocument'] } : {});
 try {
   // ---------------- iPhone ----------------
   const ctx = await b.newContext({ ...devices['iPhone 13'], permissions: ['clipboard-read', 'clipboard-write'] });
   await ctx.addInitScript(cspWatch);
-  const pg = await ctx.newPage(); watch(pg, 'iphone');
+  const pg = await newPage(ctx, 'iphone');
   await pg.goto(URL0); await pg.waitForSelector('#mtable tr', { state: 'attached' });
-  ok('brand header and logo', (await pg.textContent('.brand-card')).includes('Basic Bodice Block') && (await pg.$$('.brand-card svg')).length === 1);
+  ok('brand header and logo', (await pg.textContent('.brand-card')).includes('Basic Bodice Block') && (await pg.$$('.brand-card .brand-logo svg')).length === 1);
+  ok('Class notes button on the brand card', await pg.isVisible('#btn-notes') && (await pg.getAttribute('#btn-notes', 'aria-label')) === 'Class notes');
   ok('install hint shown on iPhone Safari', await pg.isVisible('#install-hint'), await pg.textContent('#install-text'));
   ok('one Size 8 profile to start', (await pg.inputValue('#profile-name')) === 'Size 8 (class sample)' && (await pg.textContent('#profile-count')) === '1');
   await pg.screenshot({ path: `${OUT}/m-measure.png` });
@@ -70,6 +123,7 @@ try {
   ok('5.1 Advanced closed by default, table hidden', !(await pg.$eval('#advanced', (d) => d.open)) && !(await pg.isVisible('#mtable')) && !(await pg.isVisible('#btn-reset')));
   ok('5.1 pattern footnote is one line', await pg.$eval('#pattern-note', (e) => e.getBoundingClientRect().height < 24));
   await pg.click('#advanced > summary');
+  await pg.waitForFunction(() => window.__bodice.data().prefs.advancedOpen === true, null, { timeout: 2000 }).catch(() => {}); // saved by the (async) toggle event
   ok('5.1 Advanced opens, open state saved', await pg.isVisible('#curves') && await pg.isVisible('#mtable') && await pg.evaluate(() => window.__bodice.data().prefs.advancedOpen === true));
   await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
   ok('5.1 Advanced open state persists', await pg.$eval('#advanced', (d) => d.open));
@@ -126,6 +180,9 @@ try {
     await pg.click('#step-next');
   }
   ok('next walks all 26 steps to finished', counts.length === 27, counts.length);
+  await pg.click('#step-prev');
+  ok('‹ from the finished pattern shows the last step', (await pg.$eval('#step-select', (e) => e.value)) === (await pg.evaluate(() => window.__bodice.state.result.steps.at(-1).n)));
+  await pg.click('#step-next');
   ok('no label overlaps at any step', problems.length === 0 && seen > 100, problems.join(' | ') || seen);
   await pg.screenshot({ path: `${OUT}/m-pattern.png` });
   await axe(pg, 'pattern');
@@ -149,6 +206,10 @@ try {
   ok('5.1 swipe left on the caption steps forward', (await pg.$eval('#step-select', (e) => e.value)) === '6');
   await swipe(120);
   ok('5.1 swipe right steps back', (await pg.$eval('#step-select', (e) => e.value)) === '5');
+  await pg.evaluate(() => { const c = document.getElementById('step-caption'); const r = c.getBoundingClientRect();
+    const ev = (t, x, type) => c.dispatchEvent(new PointerEvent(t, { bubbles: true, clientX: x, clientY: r.top + 20, pointerType: type, pointerId: 8 }));
+    ev('pointerdown', r.left + 150, 'mouse'); ev('pointerup', r.left + 30, 'mouse'); ev('pointerup', r.left + 30, 'touch'); });
+  ok('a mouse drag on the caption does not step', (await pg.$eval('#step-select', (e) => e.value)) === '5');
   await pg.click('#btn-full');
   ok('5.1 full screen covers the screen, focus on Close', await pg.$eval('#pattern-canvas', (w) => { const r = w.getBoundingClientRect(); return r.bottom >= window.innerHeight - 40 && r.width >= window.innerWidth - 1; })
     && (await pg.evaluate(() => document.activeElement.id)) === 'fs-close' && await pg.isVisible('#fs-prev'));
@@ -156,9 +217,13 @@ try {
   await axe(pg, 'pattern full screen');
   await pg.click('#fs-next');
   ok('5.1 full-screen stepper steps', (await pg.$eval('#step-select', (e) => e.value)) === '6' && (await pg.textContent('#fs-cap')).startsWith('6'));
+  await pg.click('#fs-prev');
+  ok('full-screen ‹ steps back', (await pg.$eval('#step-select', (e) => e.value)) === '5' && (await pg.textContent('#fs-cap')).startsWith('5'));
   const trail = [];
   for (let i = 0; i < 6; i++) { await pg.keyboard.press('Tab'); trail.push(await pg.evaluate(() => document.activeElement.closest('#canvas-box') ? 'in' : document.activeElement.id || document.activeElement.tagName)); }
-  ok('5.1 focus stays inside full screen', trail.every((t) => t === 'in'), trail.join());
+  await pg.keyboard.press('Shift+Tab'); trail.push(await pg.evaluate(() => (document.activeElement.closest('#canvas-box') ? 'in' : document.activeElement.id)));
+  await pg.keyboard.press('ArrowDown');
+  ok('5.1 focus stays inside full screen', trail.every((t) => t === 'in') && await pg.isVisible('#fs-bar'), trail.join());
   await pg.keyboard.press('Escape');
   ok('5.1 Esc closes full screen, focus back on the button', !(await pg.isVisible('#fs-bar')) && (await pg.evaluate(() => document.activeElement.id)) === 'btn-full');
   await pg.evaluate((z) => { window.__bodice.setZoom(z); window.__bodice.setStep(''); }, fz);
@@ -183,14 +248,50 @@ try {
     w.dispatchEvent(mk('gesturestart', 1)); w.dispatchEvent(mk('gesturechange', 1.5)); w.dispatchEvent(mk('gestureend', 1.5));
   });
   ok('iOS pinch zooms', Math.abs((await pg.evaluate(() => window.__bodice.state.zoom)) / z0 - 1.875) < 1e-6);
+  await pg.click('#zoom-out');
+  ok('zoom-out', Math.abs((await pg.evaluate(() => window.__bodice.state.zoom)) / z0 - 1.5) < 1e-6);
   for (const z of [0.25, 0.6, 2]) {
     await pg.evaluate((zz) => window.__bodice.setZoom(zz), z);
     const lc = await pg.evaluate(labelCheck);
     ok(`no label overlaps at zoom ${z}`, !lc.bad.length && !lc.out.length, `${lc.n} ${lc.bad} ${lc.out}`);
   }
+  // other touch screens: pointer events [type, pointerId, x, y] on the canvas
+  const touch = (evs) => pg.evaluate((list) => { const w = document.getElementById('pattern-canvas'); const r = w.getBoundingClientRect();
+    for (const [type, id, x, y] of list) w.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId: id, clientX: r.left + x, clientY: r.top + y })); }, evs);
+  const zoomNow = () => pg.evaluate(() => window.__bodice.state.zoom);
+  await pg.evaluate(() => window.__bodice.setZoom(1));
+  await touch([['pointerdown', 1, 100, 100], ['pointerdown', 2, 200, 100], ['pointermove', 9, 0, 0], ['pointermove', 2, 300, 100]]);
+  ok('two-finger pinch previews the zoom', await pg.$eval('#pattern-canvas svg', (e) => e.style.transform === 'scale(2)'));
+  await touch([['pointerup', 2, 300, 100], ['pointerup', 1, 100, 100]]);
+  ok('two-finger pinch zooms on release (not a double tap)', Math.abs((await zoomNow()) - 2) < 1e-6);
+  await touch([['pointerdown', 3, 100, 100], ['pointercancel', 3, 100, 100], ['pointerdown', 4, 100, 100], ['pointerdown', 5, 150, 100], ['pointercancel', 5, 150, 100], ['pointercancel', 4, 100, 100]]);
+  ok('cancelled touches change nothing', Math.abs((await zoomNow()) - 2) < 1e-6);
+  await touch([['pointerdown', 6, 120, 120], ['pointerup', 6, 120, 120], ['pointerdown', 7, 126, 124], ['pointerup', 7, 126, 124]]);
+  ok('double tap with a finger fits the drawing', Math.abs((await zoomNow()) - (await pg.evaluate(() => window.__bodice.fitZoom(1)))) < 1e-6);
+  const zf = await zoomNow();
+  await pg.evaluate(() => { const w = document.getElementById('pattern-canvas'); const r = w.getBoundingClientRect();
+    w.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 100 }));
+    w.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -50, clientX: r.left + 60, clientY: r.top + 60 })); });
+  ok('trackpad pinch (ctrl + wheel) zooms, plain scrolling does not', Math.abs((await zoomNow()) / zf - Math.exp(0.5)) < 1e-6);
+  await pg.click('#btn-share-top');
+  ok('Export button on the Pattern tab opens Export', await pg.isVisible('#view-export') && (await pg.evaluate(() => location.hash)) === '#export');
 
   // measurements: units and limits
   await pg.click('.tab[data-view=view-measure]');
+  const fieldIds = await pg.$$eval('#fields input', (e) => e.map((i) => i.id));
+  await pg.focus(`#${fieldIds[0]}`); await pg.keyboard.press('Enter');
+  ok('Enter moves to the next measurement', (await pg.evaluate(() => document.activeElement.id)) === fieldIds[1]);
+  await pg.keyboard.press('ArrowLeft');
+  ok('other keys stay in the field', (await pg.evaluate(() => document.activeElement.id)) === fieldIds[1]);
+  await pg.focus(`#${fieldIds.at(-1)}`); await pg.keyboard.press('Enter');
+  ok('Enter on the last measurement closes the keyboard', await pg.evaluate(() => !document.activeElement || !document.activeElement.matches('input')));
+  await pg.click('#advanced > summary');
+  await pg.fill('#f-waist', '30');
+  await pg.evaluate(() => { const r = document.getElementById('btn-reset'); r.click(); r.click(); }); // a double tap
+  ok('Reset asks for a second tap; a double tap is not one', (await pg.textContent('#btn-reset')) === 'Tap again to reset all measurements' && (await pg.evaluate(() => window.__bodice.state.m.waist)) === 30);
+  await pg.waitForTimeout(600); await pg.click('#btn-reset');
+  ok('Reset: the second tap restores Size 8', (await pg.evaluate(() => window.__bodice.state.m.waist)) === 28 && (await pg.inputValue('#f-waist')) === '28' && (await pg.textContent('#btn-reset')) === 'Reset to Size 8');
+  await pg.click('#advanced > summary');
   await pg.fill('#f-bust', '90 cm');
   ok('centimetres accepted', Math.abs((await pg.evaluate(() => window.__bodice.state.m.bust)) - 90 / 2.54) < 1e-9);
   await pg.fill('#f-bust', '355');
@@ -231,12 +332,26 @@ try {
   await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
   ok('profiles persist', (await pg.inputValue('#profile-name')) === 'Ana' && (await pg.textContent('#profile-count')) === '2');
 
+  // share link: the Web Share sheet when there is one (cancel does nothing; a failure copies the link instead)
+  const fakeShare = () => pg.evaluate(() => { window.__shares = []; window.__shareFail = null;
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async (d) => { window.__shares.push(d); if (window.__shareFail) throw new DOMException('no', window.__shareFail); } }); });
+  await fakeShare();
+  await pg.click('#btn-share-m');
+  const shared = await pg.evaluate(() => window.__shares[0]);
+  ok('Share opens the Web Share sheet', shared.title === 'Basic Bodice Block: Ana' && shared.text === 'Bodice measurements for Ana' && shared.url.startsWith(srv.url) && shared.url.includes('name=Ana'), JSON.stringify(shared));
+  await pg.evaluate(async () => { window.__shareFail = 'AbortError'; await navigator.clipboard.writeText('-'); });
+  await pg.click('#btn-share-m');
+  ok('cancelling the share sheet does nothing', (await pg.evaluate(() => window.__shares.length)) === 2 && (await pg.evaluate(() => navigator.clipboard.readText())) === '-');
+  await pg.evaluate(() => { window.__shareFail = 'NotAllowedError'; });
+  await pg.click('#btn-share-m');
+  await pg.waitForFunction(() => document.querySelector('#toast .toast-msg')?.textContent.startsWith('Link copied'));
+  ok('a failed share copies the link instead', (await pg.evaluate(() => navigator.clipboard.readText())).includes('name=Ana'));
   // share link (clipboard fallback when Web Share is missing)
   await pg.evaluate(() => { Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }); });
   await pg.click('#btn-share-m');
   const link = await pg.evaluate(() => navigator.clipboard.readText());
   ok('share link copied', link.startsWith(srv.url) && link.includes('share=1') && link.includes('name=Ana'), link.slice(0, 80));
-  const sp = await ctx.newPage(); watch(sp, 'share');
+  const sp = await newPage(ctx, 'share');
   await sp.goto(link.replace('name=Ana', 'name=%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E'));
   await sp.waitForSelector('#sheet-share[open]');
   ok('shared link opens a preview, name shown as text', (await sp.textContent('#share-name')) === '<img src=x onerror=alert(1)>' && (await sp.$$('#sheet-share img')).length === 0);
@@ -247,11 +362,13 @@ try {
   await sp.goto(srv.url + 'index.html?share=1&bust=abc');
   await sp.waitForSelector('#toast:not([hidden])');
   ok('damaged link: message, no sheet', (await sp.textContent('#toast')).includes('damaged') && !(await sp.$('#sheet-share[open]')));
-  await sp.close();
+  await sp.goto(link.replace('dart=1', 'dart=0') + '&g=skirt'); await sp.waitForSelector('#sheet-share[open]');
+  ok('shared skirt, pattern 1: preview says so', /Garment\s*Skirt/.test(await sp.textContent('#share-values')) && (await sp.textContent('#share-values')).includes('Pattern 1 · two'));
+  await saveCoverage(sp); await sp.close();
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.8.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.9.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -260,15 +377,59 @@ try {
   // export tab, offline
   await pg.click('.tab[data-view=view-export]');
   await axe(pg, 'export');
-  await pg.evaluate(() => navigator.serviceWorker.ready); await pg.reload();
+  // iPhone: a file goes to the share sheet (Save to Files, AirDrop); cancel is quiet; a failure downloads it instead
+  await fakeShare();
+  await pg.evaluate(() => { navigator.canShare = (d) => Array.isArray(d.files); });
+  const exportDone = () => pg.waitForFunction(() => !document.querySelector('#ex-svg.busy'));
+  await pg.click('#ex-svg'); await exportDone();
+  ok('iPhone export opens the share sheet with the file', await pg.evaluate(() => window.__shares.length === 1 && window.__shares[0].files[0].name.startsWith('bodice-pattern2-ana-') && window.__shares[0].files[0].type === 'image/svg+xml')
+    && (await pg.textContent('#toast .toast-msg')).startsWith('Shared bodice-pattern2-ana-'));
+  await pg.evaluate(() => { window.__shareFail = 'AbortError'; document.querySelector('#toast .toast-close').click(); });
+  await pg.click('#ex-svg'); await exportDone();
+  ok('iPhone export: cancelling the share sheet says nothing', (await pg.evaluate(() => window.__shares.length)) === 2 && await pg.$eval('#toast', (t) => t.hidden));
+  await pg.evaluate(() => { window.__shareFail = 'NotAllowedError'; });
+  const [shareDl] = await Promise.all([pg.waitForEvent('download'), pg.click('#ex-svg')]);
+  await exportDone();
+  ok('iPhone export: a failed share downloads the file instead', shareDl.suggestedFilename().startsWith('bodice-pattern2-ana-') && (await pg.textContent('#toast .toast-msg')).startsWith('Saved bodice-'));
+  await pg.evaluate(() => navigator.serviceWorker.ready); await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
+  // updates: a new worker taking over a controlled page offers Reload; back in the foreground, look for updates
+  ok('page controlled by the service worker', await pg.evaluate(() => !!navigator.serviceWorker.controller));
+  const updateChecks = await pg.evaluate(async () => {
+    const reg = await navigator.serviceWorker.getRegistration(); const up = reg.update.bind(reg); let n = 0;
+    reg.update = () => { n++; return up(); };
+    for (let i = 0; i < 40 && !n; i++) { document.dispatchEvent(new Event('visibilitychange')); await new Promise((r) => setTimeout(r, 50)); }
+    return n; });
+  ok('back in the foreground: checks for an update', updateChecks > 0);
+  await pg.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange')));
+  ok('new version: a Reload toast that stays', (await pg.textContent('#toast .toast-msg')) === 'A new version is ready.' && (await pg.textContent('.toast-action')) === 'Reload');
+  await pg.evaluate(() => { window.__old = true; });
+  await Promise.all([pg.waitForEvent('load'), pg.click('.toast-action')]);
+  ok('Reload reloads the app', !(await pg.evaluate(() => window.__old)));
   await ctx.setOffline(true); await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
   ok('works offline', (await pg.$$eval('#mtable tr', (r) => r.length)) === 4);
+  // class notes through the service worker (V4): offline before the first load, then kept for offline use
+  await pg.click('.tab[data-view=view-measure]');
+  await pg.click('#btn-notes'); await pg.fill('#notes-pass', 'e2e-pass'); await pg.click('#notes-unlock');
+  await pg.waitForFunction(() => !document.querySelector('#notes-unlock.busy'));
+  ok('V4 class notes offline before the first load: connect once', (await pg.textContent('#notes-msg')) === 'Connect to the internet once to load the notes.' && !(await pg.$('#notes-list img')));
+  provoked.add('iphone: Failed to load resource: net::ERR_FAILED @ /notes/notes.enc.json');
+  await ctx.setOffline(false);
+  await ctx.route('**/notes/notes.enc.json', notesJSON(NOTES_PHOTOS));
+  await pg.click('#notes-unlock'); await pg.waitForSelector('#notes-list img');
+  ok('class notes load online through the service worker', (await pg.$$('#notes-list img')).length === 2 && (await pg.textContent('#notes-msg')) === 'Unlocked: 2 photos.');
+  await pg.click('#sheet-notes [data-close]');
+  await ctx.unroute('**/notes/notes.enc.json');
+  await ctx.setOffline(true);
+  await pg.click('#btn-notes'); await pg.fill('#notes-pass', 'e2e-pass'); await pg.click('#notes-unlock');
+  await pg.waitForSelector('#notes-list img');
+  ok('class notes open offline once loaded', (await pg.$$('#notes-list img')).length === 2);
+  await pg.click('#sheet-notes [data-close]');
   await ctx.setOffline(false);
   ok('no CSP violations (iPhone)', (await pg.evaluate(() => window.__csp.length)) === 0, await pg.evaluate(() => window.__csp.join(',')));
 
   // dark mode
   const dctx = await b.newContext({ ...devices['iPhone 13'], colorScheme: 'dark' });
-  const dp = await dctx.newPage(); watch(dp, 'dark');
+  const dp = await newPage(dctx, 'dark');
   await dp.goto(URL0 + '#pattern'); await dp.waitForSelector('#pattern-canvas svg');
   ok('hash opens pattern without jumping', (await dp.evaluate(() => window.scrollY)) === 0);
   await dp.screenshot({ path: `${OUT}/m-dark-pattern.png` });
@@ -276,10 +437,18 @@ try {
   await dp.goto(URL0 + '#measure'); await dp.waitForSelector('#mtable tr', { state: 'attached' });
   await dp.screenshot({ path: `${OUT}/m-dark-measure.png` });
   await axe(dp, 'measurements, dark');
+  await dp.evaluate(() => { Promise.reject(new Error('nope')); });
+  await dp.waitForFunction(() => document.querySelector('#toast .toast-msg')?.textContent.includes('Something went wrong (nope)'));
+  ok('unhandled promise rejections are reported in a toast', (await dp.textContent('#toast .toast-msg')).includes('Your measurements are saved.'));
+  provoked.add('dark: nope');
+  await dp.evaluate(() => { setTimeout(() => { throw new Error('again'); }); });
+  await dp.waitForTimeout(100);
+  ok('errors within 5 s: one toast', (await dp.textContent('#toast .toast-msg')).includes('(nope)'));
+  provoked.add('dark: again');
 
   // story 5.1: landscape phone, iPad, reduced motion
   const lctx = await b.newContext({ ...devices['iPhone 13 landscape'] });
-  const lp = await lctx.newPage(); watch(lp, 'landscape');
+  const lp = await newPage(lctx, 'landscape');
   await lp.goto(URL0 + '#pattern'); await lp.waitForSelector('#pattern-canvas svg');
   ok('landscape: pattern full width, height follows the drawing', await lp.evaluate(() => {
     const w = document.getElementById('pattern-canvas'), s = w.querySelector('svg').getBoundingClientRect();
@@ -295,19 +464,26 @@ try {
   await lp.screenshot({ path: `${OUT}/m-landscape-steps.png` });
   await axe(lp, 'landscape steps');
   const ictx = await b.newContext({ ...devices['iPad Pro 11'], colorScheme: 'dark', reducedMotion: 'reduce' });
-  const ip = await ictx.newPage(); watch(ip, 'ipad');
+  const ip = await newPage(ictx, 'ipad');
   await ip.goto(URL0 + '#steps'); await ip.waitForSelector('.progress');
   await ip.click('.step-check[data-step="1"]');
   await ip.click('#btn-continue');
   ok('5.1 reduced motion: Continue jumps without smooth scroll', await ip.evaluate(() => { const r = document.getElementById('step-2').getBoundingClientRect(); return r.top >= 0 && r.top < 200; }));
   await ip.screenshot({ path: `${OUT}/t-dark-steps.png` });
   await axe(ip, 'iPad steps, dark');
+  // the last step drafted: a toast; Clear checkmarks starts again from step 1
+  await ip.evaluate(() => { const s = window.__bodice.state; for (const x of s.result.steps) if (x.n !== '2') s.done.add(x.n); });
+  await ip.click('.step-check[data-step="1"]'); await ip.click('.step-check[data-step="1"]'); // redrawn with every step but 2 ticked
+  await ip.click('#step-2 .step-next');
+  ok('Done & next on the last open step: all drafted', (await ip.textContent('#toast .toast-msg')) === 'All steps drafted.' && (await ip.textContent('.progress-label')).startsWith('26 of 26') && await ip.isDisabled('#btn-continue'));
+  await ip.click('#btn-clear-done');
+  ok('Clear checkmarks: none ticked, focus on step 1', (await ip.textContent('.progress-label')).startsWith('0 of 26') && (await ip.evaluate(() => document.activeElement.dataset.step)) === '1' && await ip.isDisabled('#btn-clear-done'));
   await ip.goto(URL0 + '#pattern'); await ip.waitForSelector('#pattern-canvas svg');
   await ip.screenshot({ path: `${OUT}/t-dark-pattern.png` });
   await ip.goto(URL0 + '#measure'); await ip.waitForSelector('#mtable tr', { state: 'attached' });
   await ip.screenshot({ path: `${OUT}/t-dark-measure.png` });
   await axe(ip, 'iPad measure, dark');
-  await lctx.close(); await ictx.close();
+  await closeContext(lctx); await closeContext(ictx);
 
   // v1 migration
   const mctx = await b.newContext();
@@ -317,23 +493,42 @@ try {
       localStorage.setItem('bodice.done.v1', JSON.stringify(['1', '2', '3']));
     }
   });
-  const mp = await mctx.newPage(); watch(mp, 'migrate');
+  const mp = await newPage(mctx, 'migrate');
   await mp.goto(URL0); await mp.waitForSelector('#mtable tr', { state: 'attached' });
   ok('v1.0 data migrates', (await mp.inputValue('#profile-name')) === 'My measurements' && (await mp.evaluate(() => [window.__bodice.state.m.bust, window.__bodice.state.den, window.__bodice.state.removeSecondDart, window.__bodice.state.done.size, window.__bodice.state.paper].join())) === '36,16,true,3,a4');
 
   // storage blocked
   const nctx = await b.newContext();
   await nctx.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('denied', 'SecurityError'); } }); });
-  const np = await nctx.newPage(); watch(np, 'nostorage');
+  const np = await newPage(nctx, 'nostorage');
   await np.goto(URL0); await np.waitForSelector('#mtable tr', { state: 'attached' });
   ok('starts without storage', (await np.$$eval('#mtable tr', (r) => r.length)) === 4);
   await np.click('#btn-about');
   ok('About explains changes are not saved', await np.isVisible('#about-storage'));
+  await np.click('#sheet-about [data-close]');
+  await np.click('#btn-profiles'); await np.click('#btn-new');
+  ok('New profile: Size 8 values, selected, name field focused', (await np.inputValue('#profile-name')) === 'New profile' && (await np.textContent('#profile-count')) === '2'
+    && (await np.textContent('#toast .toast-msg')) === 'Added “New profile” with the Size 8 values' && (await np.evaluate(() => document.activeElement.id)) === 'profile-name' && !(await np.$('#sheet-profiles[open]')));
+
+  // storage full, corrupt saved data
+  const qctx = await b.newContext();
+  await qctx.addInitScript(() => {
+    localStorage.setItem('bodice.v2', '{"v":2,"profiles":[{');
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) { if (k === 'bodice.v2') throw new DOMException('full', 'QuotaExceededError'); return set.call(this, k, v); };
+  });
+  const qp = await newPage(qctx, 'storage-full');
+  await qp.goto(URL0); await qp.waitForSelector('#mtable tr', { state: 'attached' });
+  ok('corrupt saved data: starts from Size 8', (await qp.inputValue('#profile-name')) === 'Size 8 (class sample)' && (await qp.$$eval('#mtable tr', (r) => r.length)) === 4);
+  await qp.fill('#profile-name', 'Bea');
+  ok('storage full: the change still applies', await qp.evaluate(() => window.__bodice.data().profiles[0].name === 'Bea'));
+  await qp.reload(); await qp.waitForSelector('#mtable tr', { state: 'attached' });
+  ok('storage full: nothing saved, nothing thrown', (await qp.inputValue('#profile-name')) === 'Size 8 (class sample)');
 
   // ---------------- desktop: exports ----------------
   const d = await b.newContext({ acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
   await d.addInitScript(cspWatch);
-  const p2 = await d.newPage(); watch(p2, 'desktop');
+  const p2 = await newPage(d, 'desktop');
   await p2.goto(URL0);
   ok('no install hint on desktop without an install prompt', !(await p2.isVisible('#install-hint')));
   await p2.evaluate(() => { const e = new Event('beforeinstallprompt'); e.prompt = () => { window.__prompted = true; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); window.dispatchEvent(e); });
@@ -343,6 +538,8 @@ try {
   await p2.click('.tab[data-view=view-pattern]');
   await p2.keyboard.press('ArrowLeft');
   ok('ArrowLeft steps back', (await p2.$eval('#step-select', (e) => e.value)) === 'C');
+  await p2.keyboard.press('Control+ArrowRight');
+  ok('arrows with a modifier are left to the browser', (await p2.$eval('#step-select', (e) => e.value)) === 'C');
   await p2.keyboard.press('ArrowRight');
   await p2.click('.tab[data-view=view-measure]');
   await p2.click('#seg-pattern button[data-v="1"]');
@@ -384,6 +581,15 @@ try {
   const svg = readFileSync(files['ex-svg'], 'utf8');
   ok('SVG in inches with the brand mark', /^<svg [^>]*width="[\d.]+in"/.test(svg) && svg.includes('linearGradient'));
   ok('PDFs carry the brand', readFileSync(files['ex-pdf-tiled'], 'latin1').includes('(Basic Bodice Block)'));
+  // PNG failures end in a message: no 2D canvas, an image that does not render
+  const failedPng = async () => { await p2.click('#ex-png'); await p2.waitForFunction(() => !document.getElementById('ex-png').disabled); return p2.textContent('#toast .toast-msg'); };
+  await p2.evaluate(() => { window.__getContext = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = () => null; });
+  ok('PNG: no canvas, a message', (await failedPng()) === 'Export failed: Pattern is too large to render as PNG');
+  await p2.evaluate(() => { HTMLCanvasElement.prototype.getContext = window.__getContext; window.__createURL = URL.createObjectURL; URL.createObjectURL = () => 'data:image/svg+xml,broken'; });
+  ok('PNG: an image that does not render, a message', (await failedPng()) === 'Export failed: Could not render image');
+  await p2.evaluate(() => { URL.createObjectURL = window.__createURL; window.__toBlob = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = (cb) => cb(null); });
+  ok('PNG: encoding fails, a message', (await failedPng()) === 'Export failed: PNG encode failed');
+  await p2.evaluate(() => { HTMLCanvasElement.prototype.toBlob = window.__toBlob; });
   const tiled = (await p2.textContent('#tile-info'));
   await p2.click('.tab[data-view=view-pattern]'); await p2.click('label:has(#opt-guides)'); await p2.click('.tab[data-view=view-export]');
   const [dl2] = await Promise.all([p2.waitForEvent('download'), p2.click('#ex-svg')]);
@@ -431,6 +637,8 @@ try {
   await p2.evaluate(() => { window.__bodice.state.m.skirtLength = 0; });
   await p2.fill('#f-waist', '28');
   ok('skirt: bad skirt length shows the error, no result', !(await p2.$eval('#error', (e) => e.hidden)) && await p2.evaluate(() => window.__bodice.state.result === null));
+  await p2.evaluate(() => document.getElementById('ex-svg').click());
+  ok('export without a result: says what to fix', (await p2.textContent('#toast .toast-msg')).startsWith('Fix the measurements first: Skirt Length must be a positive number.'));
   await p2.fill('#f-skirtLength', '22');
   ok('skirt: recovers', await p2.$eval('#error', (e) => e.hidden));
   await p2.click('#seg-seam button[data-v="0.625"]');
@@ -443,6 +651,10 @@ try {
   await p2.evaluate(() => document.querySelector('#seg-seam button[data-v="0"]')?.click());
   ok('skirt: saved in the profile', await p2.evaluate(() => window.__bodice.data().profiles.find((q) => q.id === window.__bodice.data().current).garment === 'skirt'));
   await p2.click('.tab[data-view=view-measure]');
+  await p2.click('#btn-profiles');
+  await p2.evaluate(() => { document.getElementById('profile-list').dispatchEvent(new MouseEvent('click', { bubbles: true })); document.getElementById('seg-den').dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  ok('skirt profile summary; taps between rows or buttons do nothing', (await p2.textContent('#profile-list')).includes('Skirt · Waist 28 · Hip 37 4/8 · Length 22') && !!(await p2.$('#sheet-profiles[open]')));
+  await p2.click('#sheet-profiles [data-close]');
   await p2.click('#btn-share-m');
   const skLink = await p2.evaluate(() => navigator.clipboard.readText()).catch(() => '');
   ok('skirt: share link carries g=skirt', skLink.includes('g=skirt') && skLink.includes('skirtLength=22'), skLink.slice(0, 120));
@@ -452,11 +664,141 @@ try {
   await p2.click('#seg-garment button[data-v="bodice"]');
   ok('bodice again: all bodice fields', (await p2.$$('#fields input')).length === 12);
 
+  // ---------------- class notes (story 6.2): the test vault, served in place of notes/notes.enc.json ----------------
+  // No service worker in this context, so page.route sees every fetch of the vault.
+  const vctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' });
+  await vctx.addInitScript(cspWatch);
+  await vctx.addInitScript(() => { window.__revoked = []; const revoke = URL.revokeObjectURL.bind(URL); URL.revokeObjectURL = (u) => { window.__revoked.push(u); revoke(u); }; });
+  const vp = await newPage(vctx, 'notes');
+  let notesReply = notesJSON(NOTES), notesFetches = 0;
+  await vp.route('**/notes/notes.enc.json', (r) => { notesFetches++; return notesReply(r); });
+  await vp.goto(URL0); await vp.waitForSelector('#mtable tr', { state: 'attached' });
+  await vp.click('#btn-notes');
+  ok('Class notes: opens locked, focus in the passphrase field, nothing fetched yet', !!(await vp.$('#sheet-notes[open]')) && notesFetches === 0
+    && (await vp.evaluate(() => document.activeElement.id)) === 'notes-pass' && (await vp.getAttribute('#notes-pass', 'type')) === 'password' && (await vp.getAttribute('#notes-pass', 'autocomplete')) === 'off');
+  ok('Class notes: tap targets >= 44px', (await vp.evaluate(smallTargets)).length === 0, (await vp.evaluate(smallTargets)).join(' '));
+  await axe(vp, 'class notes, locked');
+  const notesState = () => vp.evaluate(() => ({ msg: document.getElementById('notes-msg').textContent, imgs: document.querySelectorAll('#notes-list img').length,
+    focus: document.activeElement.id, busy: document.getElementById('notes-unlock').classList.contains('busy'), locked: !document.getElementById('notes-lock').hidden }));
+  /** Unlock with `pass`; returns the state once the unlock has ended. */
+  const unlock = async (pass, how = 'click') => {
+    await vp.fill('#notes-pass', pass);
+    if (how === 'Enter') await vp.press('#notes-pass', 'Enter'); else await vp.click('#notes-unlock');
+    await vp.waitForFunction(() => !document.querySelector('#notes-unlock.busy'));
+    return notesState();
+  };
+  await vp.fill('#notes-pass', ''); await vp.click('#notes-unlock');
+  let st = await notesState();
+  ok('empty passphrase: asks for it, nothing downloaded', st.msg === 'Enter the passphrase.' && notesFetches === 0 && st.focus === 'notes-pass' && !st.busy && st.locked, JSON.stringify(st));
+  await vp.evaluate(() => Object.defineProperty(crypto, 'subtle', { configurable: true, value: undefined })); // as on a plain-http page
+  await vp.fill('#notes-pass', 'e2e-pass'); await vp.click('#notes-unlock');
+  st = await notesState();
+  ok('no Web Crypto (not a secure page): says to use HTTPS, nothing downloaded', st.msg === 'Open the app over HTTPS to unlock the notes.' && notesFetches === 0 && st.locked, JSON.stringify(st));
+  await vp.evaluate(() => { delete crypto.subtle; });
+  st = await unlock('wrong');
+  ok('V2 wrong passphrase: message, nothing decrypted, the field keeps focus with its text selected', st.msg === 'Wrong passphrase or damaged file' && st.imgs === 0 && st.locked && st.focus === 'notes-pass'
+    && await vp.$eval('#notes-pass', (i) => i.selectionStart === 0 && i.selectionEnd === 5), JSON.stringify(st));
+  await vp.click('#sheet-notes [data-close]');
+  const cleared = await vp.waitForFunction(() => !document.querySelector('#sheet-notes[open]') && document.getElementById('notes-pass').value === ''
+    && document.getElementById('notes-msg').textContent === '', null, { timeout: 3000 }).then(() => true, () => false); // the dialog's close event comes a task later
+  ok('after a wrong passphrase, Done clears the field', cleared, `${await vp.inputValue('#notes-pass')} | ${await vp.textContent('#notes-msg')}`);
+  await vp.click('#btn-notes');
+  for (const [what, body] of [['bad JSON', '{"v":1,'], ['unknown version', JSON.stringify({ ...JSON.parse(NOTES), v: 2 })], ['a changed byte', changedByte(NOTES)]]) {
+    notesReply = notesJSON(body);
+    await vp.evaluate(() => { document.getElementById('notes-msg').textContent = ''; });
+    st = await unlock('e2e-pass');
+    ok(`V3 ${what}: same message, stays locked`, st.msg === 'Wrong passphrase or damaged file' && st.imgs === 0 && st.locked, JSON.stringify(st));
+  }
+  notesReply = (r) => r.abort('internetdisconnected');
+  provoked.add('notes: Failed to load resource: net::ERR_INTERNET_DISCONNECTED @ /notes/notes.enc.json');
+  provoked.add('notes: Failed to load resource: the server responded with a status of 404 (Not Found) @ /notes/notes.enc.json');
+  st = await unlock('e2e-pass');
+  ok('V4 offline, never fetched: connect once', st.msg === 'Connect to the internet once to load the notes.' && st.imgs === 0 && st.locked && st.focus === 'notes-pass', JSON.stringify(st));
+  notesReply = (r) => r.fulfill({ status: 404, body: 'not found' });
+  st = await unlock('e2e-pass');
+  ok('V4b server error: names the status, stays locked', st.msg === 'Could not load the class notes (error 404).' && st.imgs === 0 && st.locked && st.focus === 'notes-pass', JSON.stringify(st));
+  notesReply = notesJSON(NOTES);
+  st = await unlock('e2e-pass');
+  await vp.waitForFunction(() => [...document.querySelectorAll('#notes-list img')].every((i) => i.complete && i.naturalWidth === 2));
+  const shown = await vp.$$eval('#notes-list figure', (fs) => fs.map((f) => [f.querySelector('img').src.slice(0, 5), f.querySelector('img').alt, f.querySelector('figcaption').textContent]));
+  ok('V1 unlock: captions and photos as blob: images', JSON.stringify(shown) === JSON.stringify(PHOTOS.map((i) => ['blob:', i.caption, i.caption])) && st.msg === 'Unlocked: typed notes and 2 photos.' && !st.locked
+    && st.focus === 'notes-list' && (await vp.inputValue('#notes-pass')) === '', JSON.stringify([shown, st]));
+  const typed = await vp.evaluate(() => {
+    const d = document.querySelector('#notes-list > :first-child'), q = (s) => [...d.querySelectorAll(s)].map((e) => e.textContent);
+    return { first: d.tagName, cls: d.className, open: d.open, summary: d.querySelector('summary').textContent, h3: q('h3'), h4: q('h4'), deep: q('ul > li > ul > li > ul > li'),
+      ol: [d.querySelector('ol')?.start, d.querySelectorAll('ol > li').length], head: q('thead th'), corner: d.querySelector('thead tr').firstElementChild.tagName,
+      cells: [...d.querySelector('.md-table tbody tr').children].map((e) => e.textContent), tables: [...d.querySelectorAll('.md-table')].map((t) => `${t.getAttribute('role')} ${t.getAttribute('aria-label')} ${t.tabIndex} ${!!t.querySelector('thead')}`),
+      inline: [q('.md > p strong'), q('.md > p em'), q('.md > p code'), q('li strong'), q('blockquote em')], links: d.querySelectorAll('a').length, text: d.textContent, markup: d.querySelectorAll('img, script').length };
+  });
+  ok('V6 typed notes first, open, summary the caption', typed.first === 'DETAILS' && typed.cls === 'typed' && typed.open && typed.summary.startsWith('Class notes (typed)'), JSON.stringify(typed));
+  ok('V6 headings start at h3 (the sheet title is h2)', typed.h3.join() === 'Sample notes' && typed.h4.join() === 'Part one', JSON.stringify([typed.h3, typed.h4]));
+  ok('V6 nested lists; a numbered list keeps its start', typed.deep.join() === 'deeper' && typed.ol.join() === '3,2', JSON.stringify([typed.deep, typed.ol]));
+  ok('V6 tables: header row, a plain corner cell, a sideways-scrolling region each', typed.head.join() === 'Left,Right' && typed.corner === 'TD' && typed.cells.join() === 'Row A,1 1/2,2 1/4'
+    && typed.tables.join() === 'region Table 1 0 true,region Table 2 0 false', JSON.stringify(typed.tables));
+  ok('V6 bold, italic, code, quote; link text only', JSON.stringify(typed.inline) === '[["bold"],["italic"],["code"],["12 3/4"],["italic"]]' && typed.links === 0 && typed.text.includes('a link as text only. Lines join.'), JSON.stringify(typed.inline));
+  ok('V6 HTML in the text shows as text, never as markup', typed.text.includes(INJECTED) && typed.markup === 0);
+  ok('V6 non-ASCII text (½ ¼ – “ ” °) shows unchanged', typed.text.includes(UTF8), typed.text.slice(0, 200));
+  ok('Class notes unlocked: tap targets >= 44px', (await vp.evaluate(smallTargets)).length === 0, (await vp.evaluate(smallTargets)).join(' '));
+  await vp.screenshot({ path: `${OUT}/m-notes.png` });
+  await axe(vp, 'class notes, unlocked');
+  await vp.setViewportSize(devices['iPhone 13 landscape'].viewport);
+  await vp.screenshot({ path: `${OUT}/m-landscape-notes.png` });
+  await axe(vp, 'class notes, unlocked, landscape');
+  await vp.setViewportSize(devices['iPhone 13'].viewport);
+  const urls = await vp.$$eval('#notes-list img', (i) => i.map((x) => x.src));
+  await vp.click('#sheet-notes [data-close]');
+  await vp.waitForFunction(() => !document.querySelector('#sheet-notes[open]') && !document.querySelector('#notes-list img'));
+  ok('V5 close: blob URLs revoked, typed notes and images removed, passphrase cleared', await vp.evaluate((u) => u.every((x) => window.__revoked.includes(x))
+    && !document.getElementById('notes-list').childElementCount && document.getElementById('notes-pass').value === '' && document.getElementById('notes-msg').textContent === ''
+    && !document.getElementById('notes-lock').hidden, urls));
+  // a tap on the dimmed backdrop closes the sheet (and locks it); inside the sheet it does not
+  await vp.click('#btn-notes'); await vp.click('#ttl-notes');
+  await vp.evaluate(() => { const d = document.getElementById('sheet-notes'), r = d.getBoundingClientRect();
+    d.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + 3, clientY: r.top + 3 })); }); // the sheet's own padding
+  const openAfterInside = !!(await vp.$('#sheet-notes[open]'));
+  await vp.mouse.click(5, 5);
+  ok('a tap on the backdrop closes the sheet; a tap inside it or on its padding does not', openAfterInside && !(await vp.$('#sheet-notes[open]')));
+  // from About; Enter unlocks; one photo; Esc closes and locks
+  await vp.click('#btn-about'); await vp.click('#btn-notes-about');
+  ok('About has a Class notes row that opens the sheet', !(await vp.$('#sheet-about[open]')) && !!(await vp.$('#sheet-notes[open]')));
+  notesReply = notesJSON(NOTES_ONE);
+  st = await unlock('e2e-pass', 'Enter');
+  ok('Enter in the passphrase field unlocks', st.imgs === 1 && st.msg === 'Unlocked: 1 photo.', JSON.stringify(st));
+  await vp.click('#sheet-notes [data-close]'); await vp.click('#btn-notes');
+  notesReply = notesJSON(NOTES_TEXT);
+  st = await unlock('e2e-pass');
+  ok('typed notes only: says so', st.imgs === 0 && st.msg === 'Unlocked: typed notes.' && (await vp.$$('#notes-list details[open]')).length === 1, JSON.stringify(st));
+  await vp.setViewportSize(devices['iPhone 13 landscape'].viewport);
+  await vp.click('#sheet-notes [data-close]');
+  await vp.click('#btn-notes');
+  await axe(vp, 'class notes, locked, landscape');
+  await vp.setViewportSize(devices['iPhone 13'].viewport);
+  // busy while the key is derived; a second tap is ignored; closing meanwhile drops the result
+  let release, served;
+  const gate = new Promise((r) => { release = r; }), done = new Promise((r) => { served = r; });
+  const fetchesBefore = notesFetches;
+  notesReply = async (r) => { await gate; await r.fulfill({ contentType: 'application/json', body: NOTES }).catch(() => {}); served(); }; // aborted: nothing to answer
+  const aborted = vp.waitForEvent('requestfailed', { predicate: (q) => q.url().endsWith('/notes/notes.enc.json'), timeout: 10000 }).then(() => true, () => false);
+  await vp.fill('#notes-pass', 'e2e-pass'); await vp.click('#notes-unlock');
+  ok('Unlock shows a busy state', await vp.evaluate(() => { const u = document.getElementById('notes-unlock');
+    return u.classList.contains('busy') && u.getAttribute('aria-busy') === 'true' && document.getElementById('notes-pass').readOnly && document.getElementById('notes-msg').textContent === 'Unlocking…'; }));
+  await vp.click('#notes-unlock');
+  await vp.keyboard.press('Escape');
+  await vp.waitForFunction(() => !document.querySelector('#sheet-notes[open]'));
+  const wasAborted = await aborted; // closing aborts the download: no late answer can arrive
+  release(); await done;
+  st = await notesState();
+  ok('closed while unlocking: the download is aborted; one fetch, nothing shown, not busy, field cleared', wasAborted && notesFetches === fetchesBefore + 1 && st.imgs === 0 && !st.busy && st.locked && st.msg === ''
+    && !(await vp.evaluate(() => document.getElementById('notes-pass').readOnly)) && (await vp.inputValue('#notes-pass')) === '', JSON.stringify(st));
+  ok('no CSP violations (class notes)', (await vp.evaluate(() => window.__csp.length)) === 0, await vp.evaluate(() => window.__csp.join(',')));
+
   // ---------------- Claude artifact host simulation ----------------
-  const a = await b.newContext(); const p3 = await a.newPage(); watch(p3, 'artifact');
+  const a = await b.newContext(); const p3 = await newPage(a, 'artifact');
   await p3.addInitScript(() => {
     window.__saved = [];
-    window.claude = { use: async (n) => (n === 'downloads' ? { save: async ({ filename, data }) => { window.__saved.push([filename, data.size]); return { status: 'saved' }; } } : null) };
+    window.claude = { use: async (n) => (n === 'downloads' ? { save: async ({ filename, data }) => {
+      if (window.__saveFail) throw window.__saveFail;
+      window.__saved.push([filename, data.size]); return { status: 'saved' }; } } : null) };
   });
   await p3.goto(URL0); await p3.click('.tab[data-view=view-export]');
   await p3.click('#ex-pdf-tiled'); await p3.waitForFunction(() => window.__saved.length === 1);
@@ -466,11 +808,44 @@ try {
   await p3.click('#btn-share-m');
   await p3.waitForSelector('#sheet-link[open]');
   ok('artifact: share link points at the public site', (await p3.inputValue('#link-out')).startsWith('https://rvmendillo.github.io/basic_bodice/?share=1'));
+  const linkCopy = async () => {
+    await p3.evaluate(() => { document.getElementById('toast').innerHTML = ''; });
+    await p3.click('#btn-link-copy'); await p3.waitForSelector('#toast .toast-msg');
+    return p3.textContent('#toast .toast-msg');
+  };
+  ok('artifact: Copy link, blocked: says to copy by hand', (await linkCopy()) === 'Select the link and copy it');
+  await p3.evaluate(() => { document.execCommand = () => { throw new Error('no'); }; });
+  ok('artifact: Copy link, copy command throws: says to copy by hand', (await linkCopy()) === 'Select the link and copy it');
+  await p3.evaluate(() => { document.execCommand = (c) => c === 'copy'; });
+  ok('artifact: Copy link', (await linkCopy()) === 'Link copied');
+  await p3.click('#sheet-link [data-close]');
+  await p3.click('.tab[data-view=view-export]');
+  const artifactSave = async () => { await p3.click('#ex-svg'); await p3.waitForFunction(() => !document.querySelector('#ex-svg.busy')); return p3.textContent('#toast .toast-msg'); };
+  await p3.evaluate(() => { document.execCommand = () => false; });
+  await p3.click('#ex-copy'); await p3.waitForFunction(() => !document.querySelector('#ex-copy.busy'));
+  ok('artifact: copying the calculations is blocked: says so', (await p3.textContent('#toast .toast-msg')) === 'Could not copy');
+  await p3.evaluate(() => { window.__saveFail = { code: 'declined' }; });
+  ok('artifact: save declined', (await artifactSave()) === 'Save cancelled');
+  await p3.evaluate(() => { window.__saveFail = new Error('disk full'); });
+  ok('artifact: save failed, with the reason', (await artifactSave()) === 'Could not save: disk full');
+  const p4 = await newPage(a, 'artifact-no-downloads');
+  await p4.addInitScript(() => { window.claude = { use: async () => { throw new Error('no capability'); } }; });
+  await p4.goto(URL0); await p4.click('.tab[data-view=view-export]');
+  await p4.click('#ex-svg'); await p4.waitForFunction(() => !document.querySelector('#ex-svg.busy'));
+  ok('artifact without the downloads capability: says so', (await p4.textContent('#toast .toast-msg')) === 'Saving files is not available in this view.');
+  await a.route('**/notes/notes.enc.json', notesJSON(NOTES)); // the context sees requests from the service worker too
+  await p3.click('.tab[data-view=view-measure]');
+  await p3.click('#btn-notes'); await p3.fill('#notes-pass', 'e2e-pass'); await p3.click('#notes-unlock');
+  await p3.waitForSelector('#notes-list img');
+  ok('artifact: the class notes unlock', (await p3.textContent('#notes-msg')) === 'Unlocked: typed notes and 2 photos.' && (await p3.$$('#notes-list img')).length === 2 && (await p3.$$('#notes-list details[open]')).length === 1);
+  await p3.click('#sheet-notes [data-close]');
 
-  ok('no console or page errors', errs.length === 0, errs.join(' | '));
+  const unexpected = errs.filter((e) => !provoked.has(e));
+  ok('no console or page errors', unexpected.length === 0, unexpected.join(' | '));
 } catch (e) {
   ok('e2e run completed', false, e.stack);
 } finally {
+  for (const pg of [...covPages]) await saveCoverage(pg).catch((e) => ok('coverage saved', false, e.message));
   await b.close();
   srv.close();
 }

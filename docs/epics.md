@@ -1,6 +1,33 @@
-# Epics and stories v1.1
+# Epics and stories v1.9
 
-FR coverage: FR1 2.1 · FR2 2.2 · FR3 2.3 · FR4 2.4 · FR5 2.5 · FR6 1.2 · FR7 3.1–3.3 · FR8 1.1 · NFR2 1.1 · NFR3 1.3 · NFR4/6 1.4
+Epics 1–3 shipped in v1.1, epic 4 in v1.2–1.7, epic 5 in v1.8, and epic 6 in v1.9. Story files are in [stories/](stories/); progress is in [sprint-status.yaml](sprint-status.yaml).
+
+FR coverage (PRD v1.9):
+
+| FR | Stories |
+|---|---|
+| FR1 | 4.1 |
+| FR2 | 4.1, 4.4 |
+| FR3 | 4.1 |
+| FR4 | 4.2 |
+| FR5 | 4.3 |
+| FR6 | 4.6 |
+| FR7 | 5.1 |
+| FR8 | 1.1, 2.4, 4.5, 5.1 |
+| FR9 | 2.1 |
+| FR10 | 2.2 |
+| FR11 | 2.3 |
+| FR12 | 3.3, 4.3 |
+| FR13 | 4.7 |
+| FR14 | 1.2, 2.5, 3.1, 3.2 |
+| FR15 | 6.2 |
+| NFR1 | 1.4, 4.4, 4.6 |
+| NFR2 | 1.1 |
+| NFR3 | 1.3, 6.2 |
+| NFR4 | 1.4, 5.1 |
+| NFR5 | 1.4, 5.1 |
+| NFR6 | 1.4, 6.1 |
+| NFR7 | 1.3, 6.2 |
 
 ## Epic 1: Production readiness
 ### 1.1 Resilient, versioned storage
@@ -38,3 +65,37 @@ As a user, I want my data kept safely, so a storage problem never loses or break
 - Brand header with About sheet: version, privacy note, credits, links.
 ### 3.3 Branded exports
 - Logo and name on PDF pages and SVG/PNG title band; drafting content unchanged.
+
+## Epic 4: Drafting from the notes and the book
+### 4.1 Two patterns, darts below the waist, 3" gap
+- Pattern 1 (two front darts) and Pattern 2 (one front dart, the default), saved per profile and in share links.
+- Every waist dart continues below the waist. Step 22 draws the front 3" right of the back.
+### 4.2 Standard curves with editable settings
+- Armhole through a 45° mark (back 1 2/8, front 1), quarter-ellipse neckline, hip curve.
+- Settings per profile, range-checked; "Use standard curves" resets them.
+### 4.3 Cutting layout
+- Seam allowance None/3/8/1/2/5/8, mitred and bevelled corners, none on the CF fold.
+- Grainlines, "Cut 2" and "Cut 1 on fold". Step C.
+### 4.4 Darts below the waist from the Waist Dart Intake Chart
+- Difference = Hip − Waist, rounded and clamped. The chart gives the length below the waist only.
+- Same opening at the waist as the dart above, equal legs. Every dart continues, including the 2nd front dart.
+### 4.5 Line lengths (written up in the 4.4 story file)
+- A switch labels every outline and dart line with its length, on screen and in exports.
+### 4.6 Basic Skirt Block and Waist Band
+- Bodice | Skirt per profile and in share links. Skirt steps 1–12, waist band WB1–WB3, cutting step. Skirt Length field.
+### 4.7 For sale print
+- A switch and a Size field. Exports show only the lines and `Size 8, B-35.5 W-26 H-38`.
+
+## Epic 5: Experience
+### 5.1 UI/UX polish
+- Garment switch on top, Advanced section, bigger canvas with Fit, double-tap and full screen.
+- Continue and Done & next, busy states, toasts, 44 px targets, axe clean.
+
+## Epic 6: Documentation, quality, private notes
+### 6.1 Complete documentation and 100% coverage
+- A public step map (checked by a test), user guide, decision log, changelog, testing and deploy docs.
+- `npm run coverage` needs 100% of lines and functions for every `js/` file, from merged unit and browser coverage. It runs in CI.
+### 6.2 Class-notes vault
+- The typed-out notes and their photos are stored only encrypted (AES-256-GCM, PBKDF2 passphrase key) as base64 text.
+- The Class notes sheet unlocks them with the passphrase. A wrong passphrase, a damaged file and being offline each get a clear message.
+- Photos are cleared on close. The passphrase is never stored.
