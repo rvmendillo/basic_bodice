@@ -410,3 +410,31 @@ test('notes-vault script --recipients: lists the ways in, never a secret', async
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('vault v3: the in-app authenticator secret is sealed under the data key; set, read, drop', async () => {
+  const { vaultHasTotp, vaultTotp } = await import('../js/vault.js');
+  const { text, key } = await sealVault(ITEMS, { passphrase: 'pw', ...FAST });
+  assert.equal(vaultHasTotp(text), false);
+  assert.equal(await vaultTotp(text, key), null);
+  const t = await changeVault(text, key, { totp: 'JBSWY3DPEHPK3PXP' });
+  assert.equal(vaultHasTotp(t), true);
+  assert.ok(!t.includes('JBSWY3DPEHPK3PXP'), 'the secret is encrypted');
+  assert.equal(await vaultTotp(t, key), 'JBSWY3DPEHPK3PXP');
+  assert.equal((await openVault(t, { passphrase: 'pw' })).items.length, ITEMS.length, 'the notes still open the same way');
+  const off = await changeVault(t, key, { totp: null });
+  assert.equal(vaultHasTotp(off), false);
+  assert.equal(vaultHasTotp('not json'), false);
+  const bad = JSON.stringify({ ...JSON.parse(t), totp: { iv: 1 } });
+  await assert.rejects(openVault(bad, { passphrase: 'pw' }), new RegExp(NOTES_ERROR));
+});
+
+test('vault v3: a passkey entry may name its code server (https only); the list shows it', async () => {
+  const { text, key } = await sealVault(ITEMS, { passphrase: 'pw', ...FAST });
+  const device = { id: 'aWQx', name: 'Ana', iv: 'AAAA', wrapped: 'AAAA', server: { url: 'https://w.example', id: 'e1' } };
+  const t = await changeVault(text, key, { addPasskey: device });
+  assert.deepEqual(vaultRecipients(t).at(-1), { type: 'passkey', name: 'Ana', id: 'aWQx', server: true });
+  for (const server of [{ url: 'http://w.example', id: 'e1' }, { url: 'https://w.example' }, null]) {
+    const o = JSON.parse(t); o.recipients.at(-1).server = server;
+    await assert.rejects(openVault(JSON.stringify(o), { passphrase: 'pw' }), new RegExp(NOTES_ERROR), JSON.stringify(server));
+  }
+});

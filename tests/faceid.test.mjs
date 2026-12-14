@@ -38,3 +38,10 @@ test('faceid: with a PIN, both secrets are needed to unwrap', async () => {
   await assert.rejects(unwrapKey(prf, w), 'the passkey alone is not enough');
   await assert.rejects(unwrapKey(prf, w, await pinSecret('0000', kdf)), 'a wrong PIN fails');
 });
+
+test('faceid: with a code-server share, the passkey and the share are both needed', async () => {
+  const prf = crypto.getRandomValues(new Uint8Array(32)), key = crypto.getRandomValues(new Uint8Array(32)), share = crypto.getRandomValues(new Uint8Array(32));
+  const w = await wrapKey(prf, key, undefined, share);
+  assert.deepEqual(await unwrapKey(prf, w, undefined, share), key);
+  await assert.rejects(unwrapKey(prf, w), 'the passkey alone is not enough');
+});

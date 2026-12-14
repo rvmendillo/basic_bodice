@@ -53,7 +53,8 @@ A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` br
 - A random 32-byte data key encrypts `data` with AES-256-GCM. The data is `[4-byte header length][header JSON {items:[{name, caption, type, size}]}][the files' raw bytes]`, so the file itself shows no names, captions or count.
 - Each recipient wraps the data key with AES-GCM:
   - **passphrase** and **recovery:** a key from Argon2id (`vendor/noble-hashes`, `@noble/hashes` 2.5.0, MIT; RFC 9106: 64 MiB, 3 passes). A damaged file cannot ask for more than 256 MiB, 10 passes or 4 lanes.
-  - **passkey:** an approved device or security key (`"kind":"key"`). The secret its passkey releases after a face check (WebAuthn PRF), through HKDF-SHA-256 (`js/faceid.js`). With `"pin":{Argon2id settings,"salt"}`, the HKDF input is the PRF secret followed by Argon2id(PIN), so both are needed.
+  - **passkey:** an approved device or security key (`"kind":"key"`). The secret its passkey releases after a face check (WebAuthn PRF), through HKDF-SHA-256 (`js/faceid.js`). With `"pin":{Argon2id settings,"salt"}`, the HKDF input is the PRF secret followed by Argon2id(PIN), so both are needed. With `"server":{"url","id"}`, a 32-byte share from the code server (`worker/notes-2fa.js`, given only for a live TOTP code) follows as well.
+  - **totp (top level, optional):** `{"iv","wrapped"}`, an authenticator secret under the data key. The app checks a code against it after unlocking (a speed bump only). `js/totp.js` is RFC 6238 (SHA-1, 6 digits, 30 s); `js/codeserver.js` talks to the Worker.
 - Changing recipients (`changeVault`) leaves `data` as it is. Removing a passkey does not re-key; a full lock-out means re-sealing.
 - At least one passphrase or recovery recipient always stays.
 - The app works on its own copy, which the user downloads and sends in to be published (there is no token in the app).

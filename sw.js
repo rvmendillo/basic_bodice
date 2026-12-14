@@ -1,10 +1,10 @@
-const VERSION = '1.12.0'; // keep in step with js/version.js and package.json
+const VERSION = '1.13.0'; // keep in step with js/version.js and package.json
 const CACHE = `bodice-${VERSION}`;
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
-  './js/app.js', './js/calc.js', './js/skirt.js', './js/draw.js', './js/pdf.js', './js/png.js', './js/version.js', './js/store.js', './js/profiles.js', './js/brand.js', './js/vault.js', './js/md.js', './js/faceid.js',
+  './js/app.js', './js/calc.js', './js/skirt.js', './js/draw.js', './js/pdf.js', './js/png.js', './js/version.js', './js/store.js', './js/profiles.js', './js/brand.js', './js/vault.js', './js/md.js', './js/faceid.js', './js/totp.js', './js/codeserver.js',
   './vendor/noble-hashes/argon2.js', './vendor/noble-hashes/blake2.js', './vendor/noble-hashes/_blake.js', './vendor/noble-hashes/_md.js',
-  './vendor/noble-hashes/_u64.js', './vendor/noble-hashes/utils.js',
+  './vendor/noble-hashes/_u64.js', './vendor/noble-hashes/utils.js', './vendor/qrcode/qrcode.js',
   './icons/favicon.svg',
   './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png',
 ];

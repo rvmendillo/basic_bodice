@@ -6,7 +6,10 @@
 // recipient wraps that key with AES-GCM: {"type":"passphrase"|"recovery","kdf":{"name":"Argon2id","m","t","p","salt"},"iv","wrapped"}
 // (a typed secret through Argon2id, RFC 9106: 64 MiB, 3 passes; pure JS from @noble/hashes in vendor/) or
 // {"type":"passkey","id","name","iv","wrapped"} (an approved device: its passkey's PRF secret, js/faceid.js), with
-// optional "kind":"key" (a security key such as a YubiKey) and "pin":{Argon2id settings,"salt"} (then the PIN is needed too).
+// optional "kind":"key" (a security key such as a YubiKey), "pin":{Argon2id settings,"salt"} (then the PIN is needed too)
+// and "server":{"url","id"} (then a share from the code server, worker/notes-2fa.js, given for a live authenticator code).
+// Optional top-level "totp":{"iv","wrapped"}: an authenticator secret under the data key, checked in the app after
+// unlocking. That check is a speed bump only: whoever opens the data key can skip it.
 // data: AES-GCM over [4-byte header length, big-endian][header JSON {"items":[{"name","caption","type","size"}]}][the files'
 // raw bytes], so base64 is applied once. Older files still open: v2 (that data under a key straight from the passphrase,
 // {"kdf":{...,"salt"},"iv","data"}) and v1 (base64 inside a JSON bundle). PBKDF2-SHA-256 settings still open too.
@@ -122,11 +125,13 @@ function unpack(plain) {
   return out;
 }
 
+const validServer = (v) => v === undefined || (!!v && typeof v.id === 'string' && typeof v.url === 'string' && v.url.startsWith('https://'));
 const validRecipient = (r) => !!r && typeof r.iv === 'string' && typeof r.wrapped === 'string'
-  && (r.type === 'passkey' ? typeof r.id === 'string' && typeof r.name === 'string' && (r.pin === undefined || (!!r.pin && r.pin.name === 'Argon2id' && validArgon(r.pin))) : ['passphrase', 'recovery'].includes(r.type) && !!r.kdf && validKdf(r.kdf));
+  && (r.type === 'passkey' ? typeof r.id === 'string' && typeof r.name === 'string' && (r.pin === undefined || (!!r.pin && r.pin.name === 'Argon2id' && validArgon(r.pin))) && validServer(r.server) : ['passphrase', 'recovery'].includes(r.type) && !!r.kdf && validKdf(r.kdf));
 function parse(text) {
   const o = JSON.parse(text);
   if (o.v === 3 && !(Array.isArray(o.recipients) && o.recipients.every(validRecipient))) throw new Error(NOTES_ERROR);
+  if (o.totp !== undefined && !(o.totp && typeof o.totp.iv === 'string' && typeof o.totp.wrapped === 'string')) throw new Error(NOTES_ERROR);
   if (o.v !== 3 && !((o.v === 1 || o.v === 2) && validKdf(o.kdf))) throw new Error(NOTES_ERROR);
   return o;
 }
@@ -167,8 +172,17 @@ export const openNotes = async (text, passphrase) => (await openVault(text, { pa
 export function vaultRecipients(text) {
   try {
     const o = parse(text);
-    return o.v === 3 ? o.recipients.map(({ type, name, id, kind, pin }) => ({ type, ...(name === undefined ? {} : { name, id, ...(kind ? { kind } : {}), ...(pin ? { pin: true } : {}) }) })) : [];
+    return o.v === 3 ? o.recipients.map(({ type, name, id, kind, pin, server }) => ({ type, ...(name === undefined ? {} : { name, id, ...(kind ? { kind } : {}), ...(pin ? { pin: true } : {}), ...(server ? { server: true } : {}) }) })) : [];
   } catch { return []; }
+}
+/** Whether the file asks for an authenticator code in the app after unlocking. */
+export function vaultHasTotp(text) {
+  try { return parse(text).totp !== undefined; } catch { return false; }
+}
+/** The in-app authenticator secret (base32) under data `key`, or null when the file has none. */
+export async function vaultTotp(text, key) {
+  const { totp } = parse(text);
+  return totp ? new TextDecoder().decode(await unseal(new Uint8Array(key), totp.iv, totp.wrapped)) : null;
 }
 /** Passkey recipients in full ({ id, name, iv, wrapped }): Face ID unwraps the data key with one of them. */
 export const passkeyRecipients = (text) => (vaultRecipients(text).length ? parse(text).recipients.filter((r) => r.type === 'passkey') : []);
@@ -176,13 +190,20 @@ export const passkeyRecipients = (text) => (vaultRecipients(text).length ? parse
 /**
  * A changed copy of a v3 vault, opened with `key`: the files stay as they are, only the recipients change.
  * change: { addPasskey: recipient } | { remove: passkey id } | { passphrase: new passphrase } (adds or replaces it)
- *       | { strict: recovery code } (drops the passphrase, adds or replaces the recovery code). Kdf options as sealVault.
+ *       | { strict: recovery code } (drops the passphrase, adds or replaces the recovery code)
+ *       | { totp: base32 secret | null } (sets or drops the in-app code check). Kdf options as sealVault.
  * The last way in can never be removed: a file must keep a passphrase or a recovery code.
  */
 export async function changeVault(text, key, change, opts = {}) {
   const o = parse(text);
   if (o.v !== 3) throw new Error('Notes: re-seal this file first (version 3 is needed).');
   await openVault(text, { key }); // the key must open it
+  if (change.totp !== undefined) {
+    const { totp, ...rest } = o; // eslint-disable-line no-unused-vars
+    if (change.totp === null) return JSON.stringify(rest);
+    const { iv, data } = await seal(new Uint8Array(key), new TextEncoder().encode(change.totp));
+    return JSON.stringify({ ...rest, totp: { iv, wrapped: data } });
+  }
   let list = o.recipients;
   if (change.addPasskey) list = [...list.filter((r) => r.id !== change.addPasskey.id), { type: 'passkey', ...change.addPasskey }];
   else if (change.remove) list = list.filter((r) => r.id !== change.remove);

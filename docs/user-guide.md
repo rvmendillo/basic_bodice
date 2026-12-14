@@ -132,7 +132,19 @@ After you unlock, **Approved devices** appears at the top of the notes.
 Two factors and security keys:
 - **PIN (optional):** fill in a PIN before you tap **Approve this device**. That device then needs Face ID **and** the PIN: type the PIN in **Device PIN** before you tap **Unlock with Face ID or key**. iOS can always accept the iPhone passcode in place of Face ID, so the PIN keeps out someone who only knows your passcode. The file keeps only Argon2id settings for the PIN, never the PIN.
 - **Approve a security key:** adds a hardware key (for example a YubiKey 5 with NFC or USB-C) as another way in. It needs a key that supports hmac-secret (PRF). It works with a PIN too.
-- The list shows how each entry unlocks: **Face ID**, **Security key**, and **+ PIN**.
+- The list shows how each entry unlocks: **Face ID**, **Security key**, **+ PIN** and **+ code**.
+
+### Authenticator codes (Microsoft or Google Authenticator)
+
+**Code server (a real second factor).** It needs a small free Cloudflare Worker; see `worker/README.md` to set it up once.
+1. After you unlock, turn on **Also need an authenticator code**, and fill in the code server address and its setup token.
+2. Tap **Approve this device** (or **Approve a security key**). A QR code appears. On the same phone, tap **Add to the authenticator app**; on another phone, scan the QR code. You can also type the key.
+3. Type the code the app shows in **Code from the app**, and tap the approve button again. Then download the updated vault and send it to Claude.
+4. To unlock: type the current code in **Authenticator code**, then tap **Unlock with Face ID or key**.
+
+The code server keeps part of the key and gives it only for a live code. Each code works once, and after 5 wrong codes it waits 15 minutes.
+
+**Code on open (in the app).** Tap **Ask for an authenticator code…**, add the entry to the authenticator app, type its code, and tap **Ask for the code from now on**. After that, the notes open only with the passphrase (or an approved device) and a current code in **Authenticator code**. The app checks this code itself, so it only slows someone down. **Stop asking for the code** turns it off.
 
 To take a device away, tap **Remove**, then download and send the file the same way.
 

@@ -1,0 +1,8 @@
+name = "notes-2fa"
+main = "notes-2fa.js"
+compatibility_date = "2026-12-01"
+
+# Fill in the id that `npx wrangler kv namespace create NOTES2FA` prints.
+[[kv_namespaces]]
+binding = "NOTES2FA"
+id = "PUT-THE-NAMESPACE-ID-HERE"

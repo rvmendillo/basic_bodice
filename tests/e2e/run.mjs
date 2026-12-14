@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { serve } from './server.mjs';
 import { sealNotes } from '../../js/vault.js';
+import { totpCode, STEP } from '../../js/totp.js';
+import codeWorker from '../../worker/notes-2fa.js';
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
@@ -368,7 +370,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.12.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.13.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -856,12 +858,30 @@ try {
   await publish();
   ok('key: the file marks it kind "key"', JSON.parse(live).recipients.at(-1).kind === 'key');
   await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: keyId });
-  const { authenticatorId: noPrfKey } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, transport: 'usb', hasPrf: false } });
-  await fp.click('#faceid-key'); await msgStarts('This security key cannot keep a key');
-  ok('key: a security key without PRF is refused, and says so', true);
-  await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: noPrfKey });
   live = saved; await reopen(); await byPass('e2e-pass');
   await fp.click('#faceid-list .cell:last-child .faceid-remove'); await msgStarts('Removed.');
+  await publish();
+  // ---- Authenticator codes: in the app (a speed bump) ----
+  const stepNow = () => Math.floor(Date.now() / 1000 / STEP);
+  const keyOf = async (id) => (await fp.textContent(id)).replace(/\s/g, '');
+  await fp.click('#totp-start'); await fp.waitForFunction(() => !document.getElementById('totp-setup').hidden);
+  const appSecret = await keyOf('#totp-key');
+  ok('code: setting up shows a QR code, a link for the authenticator app and the key', /^[A-Z2-7]{32}$/.test(appSecret)
+    && (await fp.getAttribute('#totp-link', 'href')).startsWith('otpauth://totp/') && await fp.evaluate(() => { const c = document.getElementById('totp-qr'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 0 && v === 0); }));
+  await axe(fp, 'class notes, authenticator code setup');
+  await fp.fill('#totp-first', '000000'); await fp.click('#totp-apply'); await msgStarts('Wrong authenticator code: type');
+  await fp.fill('#totp-first', await totpCode(appSecret, stepNow())); await fp.click('#totp-apply'); await msgStarts('The app now asks for an authenticator code');
+  ok('code: turned on (pending); the switch offers to stop', !(await fp.isHidden('#totp-on')) && await fp.isHidden('#totp-off') && (await fState()).pending);
+  await publish(); await reopen();
+  fs = await byPass('e2e-pass');
+  ok('code: the passphrase alone no longer shows the notes', fs.msg === 'Enter the code from the authenticator app, then unlock again.' && fs.imgs === 0, JSON.stringify(fs));
+  await fp.fill('#notes-code', '000000'); fs = await byPass('e2e-pass');
+  ok('code: a wrong code is refused', fs.msg === 'Wrong authenticator code.' && fs.imgs === 0, JSON.stringify(fs));
+  await fp.fill('#notes-code', await totpCode(appSecret, stepNow())); await fp.fill('#notes-pass', 'e2e-pass'); await fp.press('#notes-code', 'Enter'); await fIdle(); fs = await fState();
+  ok('code: the passphrase plus the right code opens the notes', fs.imgs === 2 && (await fp.inputValue('#notes-code')) === '', JSON.stringify(fs));
+  await fp.click('#totp-remove'); await msgStarts('The app no longer asks for a code.');
+  await publish();
+  ok('code: turned off again in the published file', !JSON.parse(live).totp);
   await publish();
   await fp.click('#strict-start'); await fp.waitForFunction(() => document.getElementById('strict-off').hidden);
   const code = await fp.textContent('#recovery-code');
@@ -898,7 +918,67 @@ try {
   await byPass('second-pass');
   await fp.click('#faceid-add'); await msgStarts('This device cannot keep a key');
   ok('devices: a device without PRF cannot be approved, and says so', (await fState()).rows.join() === 'Device 2');
+  await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
+  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, transport: 'usb', hasPrf: false } });
+  await fp.click('#faceid-key'); await msgStarts('This security key cannot keep a key');
+  ok('key: a security key without PRF is refused, and says so', (await fState()).rows.join() === 'Device 2');
   await closeContext(fctx);
+  // ---------------- Authenticator codes through the code server (a mocked Worker running the real worker code) ----------------
+  {
+    const sctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true });
+    const fp = await newPage(sctx, 'codeserver');
+    provoked.add('codeserver: Failed to load resource: the server responded with a status of 403 (Forbidden) @ /enroll'); // the wrong setup token, on purpose
+    provoked.add('codeserver: Failed to load resource: the server responded with a status of 401 (Unauthorized) @ /share'); // wrong codes, on purpose
+    let live = NOTES;
+    await fp.route('**/notes/notes.enc.json', (r) => notesJSON(live)(r));
+    const cdp = await sctx.newCDPSession(fp);
+    await cdp.send('WebAuthn.enable');
+    await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, hasPrf: true } });
+    await fp.goto(URL0); await fp.waitForSelector('#mtable tr', { state: 'attached' });
+    const fState = () => fp.evaluate(() => ({ msg: document.getElementById('notes-msg').textContent, imgs: document.querySelectorAll('#notes-list img').length }));
+    const fIdle = () => fp.waitForFunction(() => !document.querySelector('#notes-unlock.busy') && document.getElementById('notes-msg').textContent !== 'Unlocking…');
+    const msgStarts = (t) => fp.waitForFunction((x) => document.getElementById('notes-msg').textContent.startsWith(x), t);
+    const reopen = async () => { await fp.click('#sheet-notes [data-close]'); await fp.click('#btn-notes'); await fp.waitForFunction(() => !document.getElementById('notes-faceid-group').hidden); };
+    const byFace = async () => { await fp.click('#notes-faceid'); await fIdle(); return fState(); };
+    const publish = async () => { const [dl] = await Promise.all([fp.waitForEvent('download'), fp.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); };
+    const stepNow = () => Math.floor(Date.now() / 1000 / STEP);
+    const keyOf = async (id) => (await fp.textContent(id)).replace(/\s/g, '');
+    let fs;
+    await fp.click('#btn-notes'); await fp.waitForFunction(() => !document.getElementById('notes-faceid-group').hidden);
+    await fp.fill('#notes-pass', 'e2e-pass'); await fp.click('#notes-unlock'); await fIdle();
+    const kv = new Map(), wenv = { ENROLL_TOKEN: 'e2e-token', NOTES2FA: { get: async (k) => kv.get(k) ?? null, put: async (k, v) => { kv.set(k, v); } } };
+    await fp.route('https://notes-2fa.test.workers.dev/**', async (r) => {
+      const q = r.request();
+      const res = await codeWorker.fetch(new Request(q.url(), { method: q.method(), headers: q.headers(), body: q.method() === 'POST' ? q.postData() : undefined }), wenv, {});
+      await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
+    });
+    await fp.click('label:has(#code-server-on)');
+    ok('server: the switch shows the address and setup token fields', !(await fp.isHidden('#code-url')) && !(await fp.isHidden('#code-token')));
+    await fp.click('#faceid-add'); await msgStarts('Enter the code server address');
+    await fp.fill('#code-url', 'https://notes-2fa.test.workers.dev'); await fp.fill('#code-token', 'wrong'); await fp.click('#faceid-add'); await msgStarts('Wrong setup token');
+    await fp.fill('#code-token', 'e2e-token'); await fp.fill('#faceid-name', 'Coded'); await fp.fill('#faceid-pin', ''); await fp.click('#faceid-add'); await msgStarts('Add the entry to Microsoft or Google Authenticator');
+    const srvSecret = await keyOf('#code-key');
+    ok('server: enrolling shows the QR code and key for the authenticator app', /^[A-Z2-7]{32}$/.test(srvSecret) && !(await fp.isHidden('#code-qr')));
+    await fp.fill('#code-first', '000000'); await fp.click('#faceid-add'); await msgStarts('Wrong authenticator code.');
+    const s0 = stepNow();
+    await fp.fill('#code-first', await totpCode(srvSecret, s0)); await fp.click('#faceid-add'); await msgStarts('Approved: Coded (with authenticator code).');
+    ok('server: approved; the list says Face ID + code; the setup closes', (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Face ID + code'
+      && await fp.isHidden('#code-enroll') && await fp.isHidden('#code-server') && (await fp.inputValue('#code-token')) === '');
+    await publish();
+    const withSrv = JSON.parse(live);
+    ok('server: the file names the code server and entry, never the share or the token', withSrv.recipients.at(-1).server?.url === 'https://notes-2fa.test.workers.dev'
+      && !live.includes(JSON.parse([...kv.values()][0]).share) && !live.includes('e2e-token'));
+    await reopen(); fs = await byFace();
+    ok('server: Face ID alone is not enough', fs.msg === 'Coded also needs an authenticator code: enter it, then try again.' && fs.imgs === 0, JSON.stringify(fs));
+    await fp.fill('#notes-code', '000000'); fs = await byFace();
+    ok('server: a wrong code is refused by the server', fs.msg === 'Wrong authenticator code.' && fs.imgs === 0, JSON.stringify(fs));
+    await fp.fill('#notes-code', await totpCode(srvSecret, s0 + 1)); fs = await byFace();
+    ok('server: Face ID plus a live code opens the notes', fs.imgs === 2, JSON.stringify(fs));
+    await fp.click('label:has(#code-server-on)'); await fp.click('label:has(#code-server-on)');
+    ok('server: turning the switch off hides the fields', await fp.isHidden('#code-url'));
+    await axe(fp, 'class notes, code server');
+    await closeContext(sctx);
+  }
 
   // ---------------- Claude artifact host simulation ----------------
   const a = await b.newContext(); const p3 = await newPage(a, 'artifact');

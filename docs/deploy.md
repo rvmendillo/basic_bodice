@@ -78,6 +78,12 @@ Icons, favicon, splash screens and the social image come from the logo in `js/br
 npm run brand
 ```
 
+## Code server (authenticator codes)
+
+The optional Cloudflare Worker in `worker/` is deployed by the owner from their own Cloudflare account; see
+`worker/README.md`. It is not part of GitHub Pages, and no Cloudflare token or setup token is ever committed or given to
+Claude. If the Worker's URL changes, entries that use it must be approved again.
+
 ## Publishing a vault change from the app
 
 Approving or removing a device, and turning the passphrase off or on, happen in the app. They produce a downloaded `notes.enc.json`. To publish one:

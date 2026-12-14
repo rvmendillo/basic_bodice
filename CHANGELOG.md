@@ -2,6 +2,14 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.13.0 (14 Dec)
+- **Authenticator codes (Microsoft or Google Authenticator).** Two kinds, both optional:
+  - **Code server (real second factor).** A small Cloudflare Worker (`worker/`, free plan) keeps an authenticator secret and part of the key for an entry, and hands that part over only for a live 6-digit code: each code once, 5 wrong codes per 15 minutes, CORS for the app only. Approve a device or security key with **Also need an authenticator code**: it then needs Face ID (or the key), its PIN if set, and a code every time. The share is never in the notes file.
+  - **Code on open (in the app).** The notes file can carry an authenticator secret, encrypted with the notes key. After unlocking, the app asks for a code before it shows the notes. It is a speed bump only, and the app says so.
+- Set-up shows a QR code, an **Add to the authenticator app** link (for the same phone) and the key to type in. QR codes come from qrcode-generator 2.0.4 (MIT, `vendor/qrcode/`).
+- New **Authenticator code** field on the lock screen. The CSP allows `https://*.workers.dev` for the code server.
+- On approve, the passkey is made first and the code server is asked after, so Safari still sees the tap.
+
 ## 1.12.0 (14 Dec)
 - **Face ID + PIN.** A device can be approved with a PIN. It then needs both: the wrapping key comes from the passkey's secret and Argon2id over the PIN. The iPhone passcode alone (which iOS accepts in place of Face ID) no longer opens the notes on such a device. The file keeps only the PIN's Argon2id settings.
 - **Security keys.** **Approve a security key** adds a hardware key with hmac-secret (PRF), such as a YubiKey, as another approved entry.

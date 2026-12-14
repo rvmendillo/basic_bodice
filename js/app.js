@@ -6,7 +6,10 @@ import { pngWithDpi } from './png.js';
 import { VERSION } from './version.js';
 import { BRAND, logoSVG } from './brand.js';
 import { readJSON, writeJSON, storageAvailable } from './store.js';
-import { openVault, changeVault, vaultRecipients, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
+import { openVault, changeVault, vaultRecipients, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
+import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
+import { enrollCode, codeShare } from './codeserver.js';
+import qrcode from '../vendor/qrcode/qrcode.js';
 import { faceIdAvailable, approveDevice, unlockWithFaceId } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import {
@@ -931,6 +934,21 @@ let notesRun = 0; // bumped by every unlock and every close: an unlock that ends
 let notesFetch = null; // the download in progress: closing the sheet aborts it
 let notesKey = null, notesText = '', notesPending = false; // while unlocked: the data key and the vault as changed here; dropped on close
 let recoveryCode = ''; // shown while turning the passphrase off
+let enrolling = null; // { url, id } of a code-server entry waiting for its first code
+let totpSecret = ''; // the in-app code being set up
+
+/** Draw `text` as a QR code on `canvas`; the link opens the authenticator app on this device; the key is for typing in. */
+function showCode(prefix, uri, secret) {
+  const qr = qrcode(0, 'M');
+  qr.addData(uri); qr.make();
+  const canvas = $(`#${prefix}-qr`), n = qr.getModuleCount(), cell = Math.floor(canvas.width / (n + 8)), at = Math.floor((canvas.width - cell * n) / 2);
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
+  g.fillStyle = '#000';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) g.fillRect(at + c * cell, at + r * cell, cell, cell);
+  $(`#${prefix}-link`).href = uri;
+  $(`#${prefix}-key`).textContent = secret.replace(/(.{4})/g, '$1 ').trim();
+}
 
 function notesBusy(on) {
   const b = $('#notes-unlock');
@@ -951,7 +969,10 @@ function lockNotes() {
   noteURLs = [];
   $('#notes-list').replaceChildren();
   notesBusy(false);
-  $('#notes-pass').value = ''; $('#notes-pin').value = ''; $('#faceid-pin').value = '';
+  $('#notes-pass').value = ''; $('#notes-pin').value = ''; $('#faceid-pin').value = ''; $('#notes-code').value = '';
+  enrolling = null; totpSecret = '';
+  for (const id of ['code-token', 'code-first', 'totp-first']) $(`#${id}`).value = '';
+  $('#code-server-on').checked = false; $('#code-server').hidden = true; $('#code-enroll').hidden = true; $('#totp-setup').hidden = true;
   $('#notes-msg').textContent = '';
   $('#notes-lock').hidden = false;
 }
@@ -1017,10 +1038,16 @@ async function unlockNotes(face = false) {
   $('#notes-msg').textContent = 'Unlocking…'; // the key takes about a second on a phone
   const got = await fetchNotes();
   let opened = null, error = got.error;
+  const code = $('#notes-code').value.trim();
   if (got.text != null) {
     try {
-      opened = await openVault(got.text, face ? await unlockWithFaceId(got.text, $('#notes-pin').value) : { passphrase: phrase });
+      const share = code ? (srv) => codeShare(srv.url, srv.id, code, notesFetch?.signal) : null;
+      opened = await openVault(got.text, face ? await unlockWithFaceId(got.text, $('#notes-pin').value, share) : { passphrase: phrase });
     } catch (e) { error = face ? faceError(e) : NOTES_ERROR; }
+  }
+  if (opened && vaultHasTotp(got.text)) { // the in-app code check, after the key is open
+    const ok = code && await checkCode(await vaultTotp(got.text, opened.key), code);
+    if (!ok) { error = code ? 'Wrong authenticator code.' : 'Enter the code from the authenticator app, then unlock again.'; opened = null; }
   }
   if (run !== notesRun) return; // closed meanwhile
   notesBusy(false);
@@ -1031,7 +1058,7 @@ async function unlockNotes(face = false) {
   }
   notesKey = opened.key; notesText = got.text;
   const items = opened.items;
-  pass.value = ''; $('#notes-pin').value = '';
+  pass.value = ''; $('#notes-pin').value = ''; $('#notes-code').value = '';
   const list = $('#notes-list');
   const texts = items.filter((it) => it.type === MARKDOWN), photos = items.filter((it) => it.type !== MARKDOWN);
   const counter = { tables: 0 };
@@ -1064,7 +1091,7 @@ async function syncFaceId() {
     const remove = elem('button', [txt('Remove')], 'nav-text faceid-remove');
     remove.dataset.id = d.id;
     remove.setAttribute('aria-label', `Remove ${d.name}`);
-    const tags = [d.kind === 'key' ? 'Security key' : 'Face ID', ...(d.pin ? ['PIN'] : [])].join(' + ');
+    const tags = [d.kind === 'key' ? 'Security key' : 'Face ID', ...(d.pin ? ['PIN'] : []), ...(d.server ? ['code'] : [])].join(' + ');
     return elem('div', [elem('span', [txt(d.name)], 'cell-label'), elem('span', [txt(tags)], 'cell-value muted'), remove], 'cell');
   });
   $('#faceid-list').replaceChildren(...(rows.length ? rows : [elem('div', [txt(v3 ? 'None yet' : 'Needs the notes sealed again (version 3)')], 'cell muted')]));
@@ -1074,6 +1101,9 @@ async function syncFaceId() {
   $('#strict-off').hidden = !v3 || !hasPass || !$('#strict-confirm').hidden;
   $('#strict-on').hidden = !v3 || hasPass;
   $('#vault-pending').hidden = !notesPending;
+  const totp = vaultHasTotp(notesText);
+  $('#totp-off').hidden = !v3 || totp || !$('#totp-setup').hidden;
+  $('#totp-on').hidden = !v3 || !totp;
 }
 /** Change the vault's recipients here; the result waits as a download until it is published. */
 async function changeNotes(make, done) {
@@ -1086,12 +1116,48 @@ async function changeNotes(make, done) {
   $('#notes-msg').textContent = msg;
 }
 const pendingNote = 'Download the updated vault below and send it to Claude to publish.';
+/** With "Also need an authenticator code": the first tap makes the code-server entry and shows it; the next, with a code, approves. */
 async function approveThisDevice(securityKey = false) {
   const n = vaultRecipients(notesText).filter((x) => x.type === 'passkey').length + 1;
   const name = $('#faceid-name').value.trim().slice(0, 40) || (securityKey ? `Security key ${n}` : `Device ${n}`);
   const pin = $('#faceid-pin').value;
-  await changeNotes(async () => ({ addPasskey: await approveDevice(name, notesKey, { pin, securityKey }) }), `Approved: ${name}${pin ? ' (with PIN)' : ''}. ${pendingNote}`);
+  const useCode = $('#code-server-on').checked;
+  if (useCode && !enrolling) {
+    const url = $('#code-url').value.trim();
+    if (!url.startsWith('https://')) { $('#notes-msg').textContent = 'Enter the code server address (https://…).'; return; }
+    try {
+      const e = await enrollCode(url, $('#code-token').value, name);
+      enrolling = { url, id: e.id };
+      showCode('code', e.otpauth, e.secret);
+      $('#code-enroll').hidden = false;
+      $('#notes-msg').textContent = 'Add the entry to Microsoft or Google Authenticator, type the code it shows, then tap Approve again.';
+    } catch (e) { $('#notes-msg').textContent = e.message; }
+    return;
+  }
+  let ok = false;
+  await changeNotes(async () => {
+    const code = $('#code-first').value;
+    const server = useCode ? { ...enrolling, share: () => codeShare(enrolling.url, enrolling.id, code) } : undefined;
+    const r = await approveDevice(name, notesKey, { pin, securityKey, server });
+    ok = true;
+    return { addPasskey: r };
+  }, `Approved: ${name}${pin ? ' (with PIN)' : ''}${useCode ? ' (with authenticator code)' : ''}. ${pendingNote}`);
+  $('#code-first').value = '';
+  if (!ok) return; // the message says why; the entry and the fields stay for another try
   $('#faceid-name').value = ''; $('#faceid-pin').value = '';
+  enrolling = null; $('#code-enroll').hidden = true; $('#code-server-on').checked = false; $('#code-server').hidden = true; $('#code-token').value = '';
+}
+function startTotp() {
+  totpSecret = newTotpSecret();
+  showCode('totp', otpauthURI('Class notes (app)', totpSecret), totpSecret);
+  $('#totp-setup').hidden = false;
+  syncFaceId();
+}
+async function applyTotp() {
+  if (!(await checkCode(totpSecret, $('#totp-first').value))) { $('#notes-msg').textContent = 'Wrong authenticator code: type the one the app shows now.'; return; }
+  $('#totp-setup').hidden = true; $('#totp-first').value = '';
+  const secret = totpSecret; totpSecret = '';
+  await changeNotes(() => ({ totp: secret }), `The app now asks for an authenticator code after unlocking. ${pendingNote}`);
 }
 async function startStrict() {
   recoveryCode = newRecoveryCode();
@@ -1114,6 +1180,10 @@ function bindNotes() {
   $('#notes-faceid').onclick = () => unlockNotes(true);
   $('#faceid-add').onclick = () => approveThisDevice();
   $('#faceid-key').onclick = () => approveThisDevice(true);
+  $('#code-server-on').onchange = (e) => { $('#code-server').hidden = !e.target.checked; if (!e.target.checked) { enrolling = null; $('#code-enroll').hidden = true; } };
+  $('#totp-start').onclick = startTotp;
+  $('#totp-apply').onclick = applyTotp;
+  $('#totp-remove').onclick = () => changeNotes(() => ({ totp: null }), `The app no longer asks for a code. ${pendingNote}`);
   $('#faceid-list').addEventListener('click', (e) => {
     const b = e.target.closest('.faceid-remove');
     if (b) changeNotes(() => ({ remove: b.dataset.id }), `Removed. ${pendingNote}`);
@@ -1125,6 +1195,7 @@ function bindNotes() {
   $('#pass-apply').onclick = () => changeNotes(() => ({ passphrase: $('#new-pass').value }), `The passphrase is back on. ${pendingNote}`).then(() => { $('#new-pass').value = ''; });
   $('#vault-download').onclick = () => deliver(new Blob([notesText], { type: 'application/json' }), 'notes.enc.json');
   $('#notes-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); unlockNotes(); } });
+  $('#notes-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); unlockNotes(); } });
   $('#notes-pin').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); unlockNotes(true); } });
   $('#sheet-notes').addEventListener('close', lockNotes); // Done, Esc or a tap on the backdrop
 }

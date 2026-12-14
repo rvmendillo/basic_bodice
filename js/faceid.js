@@ -20,20 +20,20 @@ export async function faceIdAvailable() {
   }
 }
 
-// With a PIN, the wrapping key comes from both secrets: the passkey's and the PIN's (two factors).
-const joined = (prf, pin) => (pin ? new Uint8Array([...prf, ...pin]) : prf);
-async function wrapping(prf, pin) {
-  const base = await crypto.subtle.importKey('raw', joined(prf, pin), 'HKDF', false, ['deriveKey']);
+// With a PIN and/or a code-server share, the wrapping key comes from all the secrets: the passkey's, the PIN's, the share.
+const joined = (prf, ...more) => new Uint8Array([...prf, ...more.filter(Boolean).flatMap((x) => [...x])]);
+async function wrapping(prf, pin, share) {
+  const base = await crypto.subtle.importKey('raw', joined(prf, pin, share), 'HKDF', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: PRF_INPUT }, base,
     { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 /** Wrap the vault's data key with a passkey's secret, and back. */
-export async function wrapKey(prf, key, pin) {
+export async function wrapKey(prf, key, pin, share) {
   const iv = rand(12);
-  return { iv: bytesToB64(iv), wrapped: bytesToB64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await wrapping(prf, pin), key))) };
+  return { iv: bytesToB64(iv), wrapped: bytesToB64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await wrapping(prf, pin, share), key))) };
 }
-export async function unwrapKey(prf, { iv, wrapped }, pin) {
-  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(iv) }, await wrapping(prf, pin), b64ToBytes(wrapped)));
+export async function unwrapKey(prf, { iv, wrapped }, pin, share) {
+  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(iv) }, await wrapping(prf, pin, share), b64ToBytes(wrapped)));
 }
 export const PIN_ERROR = 'Wrong PIN for this device.';
 
@@ -50,9 +50,10 @@ async function signIn(ids) {
 
 /**
  * Approve this device (or, with securityKey, a security key such as a YubiKey): a new passkey named `name` whose secret
- * wraps the data `key`; with a `pin`, the PIN is needed as well. The passkey recipient for the vault file.
+ * wraps the data `key`; with a `pin`, the PIN is needed as well; with `server` ({ url, id, share: async () => bytes }), a code-server share
+ * too (an authenticator code each time). The passkey recipient for the vault file.
  */
-export async function approveDevice(name, key, { pin = '', securityKey = false } = {}) {
+export async function approveDevice(name, key, { pin = '', securityKey = false, server } = {}) {
   const cred = await navigator.credentials.create({ publicKey: {
     rp: { name: 'Basic Bodice Block' }, user: { id: rand(16), name, displayName: name }, challenge: rand(32),
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
@@ -65,19 +66,25 @@ export async function approveDevice(name, key, { pin = '', securityKey = false }
   if (!ext?.enabled) throw new Error(securityKey ? 'This security key cannot keep a key for the notes (it needs hmac-secret / PRF).' : 'This device cannot keep a key with Face ID. It needs iOS 18 or later.');
   const prf = ext.results?.first ? new Uint8Array(ext.results.first) : (await signIn([id])).prf; // some devices answer only on sign-in
   const pinKdf = pin ? { name: 'Argon2id', ...ARGON2, salt: bytesToB64(rand(16)) } : undefined;
-  const wrapped = await wrapKey(prf, key, pinKdf && await pinSecret(pin, pinKdf));
-  return { id, name, ...(securityKey ? { kind: 'key' } : {}), ...(pinKdf ? { pin: pinKdf } : {}), ...wrapped };
+  const share = server && await server.share(); // after the passkey: a network wait first would use up the tap that Safari needs
+  const wrapped = await wrapKey(prf, key, pinKdf && await pinSecret(pin, pinKdf), share);
+  return { id, name, ...(securityKey ? { kind: 'key' } : {}), ...(pinKdf ? { pin: pinKdf } : {}),
+    ...(server ? { server: { url: server.url, id: server.id } } : {}), ...wrapped };
 }
 
-/** Face check with one of the vault's approved passkeys: the data key and the name of the device used. `pin` for a device that has one. */
-export async function unlockWithFaceId(text, pin = '') {
+/**
+ * Face check with one of the vault's approved passkeys: the data key and the name of the device used. `pin` for a device
+ * that has one; `share(server)` fetches the code-server share for one that needs an authenticator code.
+ */
+export async function unlockWithFaceId(text, pin = '', share = null) {
   const approved = passkeyRecipients(text);
   if (!approved.length) throw new Error('No device is approved yet. Unlock with the passphrase, then approve this device.');
   const { id, prf } = await signIn(approved.map((r) => r.id));
   const entry = approved.find((r) => r.id === id);
-  if (!entry.pin) return { key: await unwrapKey(prf, entry), name: entry.name };
-  if (!pin) throw new Error(`${entry.name} also needs its PIN: enter it, then try again.`);
+  if (entry.pin && !pin) throw new Error(`${entry.name} also needs its PIN: enter it, then try again.`);
+  if (entry.server && !share) throw new Error(`${entry.name} also needs an authenticator code: enter it, then try again.`);
+  const s = entry.server ? await share(entry.server) : undefined; // a wrong code throws here, with the server's reason
   try {
-    return { key: await unwrapKey(prf, entry, await pinSecret(pin, entry.pin)), name: entry.name };
-  } catch { throw new Error(PIN_ERROR); }
+    return { key: await unwrapKey(prf, entry, entry.pin && await pinSecret(pin, entry.pin), s), name: entry.name };
+  } catch { throw new Error(entry.pin ? PIN_ERROR : 'This entry did not open the notes.'); }
 }

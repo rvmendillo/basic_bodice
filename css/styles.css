@@ -282,3 +282,6 @@ html.fs-open { overflow: hidden; }
 .faceid-remove { min-width: 44px; min-height: 44px; flex: none; }
 .cell-value { flex: none; font-size: 13px; margin-inline: 8px; }
 .recovery { font: 600 17px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .04em; user-select: all; overflow-wrap: anywhere; }
+
+.qr-cell { justify-content: center; }
+.qr { width: 232px; height: 232px; image-rendering: pixelated; background: #fff; }

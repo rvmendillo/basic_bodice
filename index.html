@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://*.workers.dev; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -285,6 +285,9 @@
       <label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="notes-pass" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" autofocus></label>
       <button class="cell cell-button" id="notes-unlock">Unlock <span class="chev">›</span></button>
     </div>
+    <div class="group">
+      <label class="cell"><span class="cell-label">Authenticator code</span><input type="text" id="notes-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="If set"></label>
+    </div>
   </div>
   <p class="footnote notes-msg" id="notes-msg" role="status"></p>
   <div id="faceid-manage" hidden>
@@ -293,10 +296,35 @@
     <div class="group">
       <label class="cell"><span class="cell-label">Name</span><input type="text" id="faceid-name" maxlength="40" autocomplete="off" placeholder="e.g. Ana's iPhone"></label>
       <label class="cell"><span class="cell-label">PIN (optional)</span><input type="password" id="faceid-pin" inputmode="numeric" autocomplete="new-password" maxlength="64" placeholder="Also needed to unlock"></label>
+      <label class="cell"><span class="cell-label">Also need an authenticator code</span><input type="checkbox" class="switch" id="code-server-on"></label>
+      <div id="code-server" hidden>
+        <label class="cell"><span class="cell-label">Code server</span><input type="url" id="code-url" autocomplete="off" placeholder="https://….workers.dev"></label>
+        <label class="cell"><span class="cell-label">Setup token</span><input type="password" id="code-token" autocomplete="off"></label>
+      </div>
+      <div id="code-enroll" hidden>
+        <div class="cell qr-cell"><canvas class="qr" id="code-qr" width="232" height="232" role="img" aria-label="QR code for the authenticator app"></canvas></div>
+        <a class="cell cell-button" id="code-link" href="#">Add to the authenticator app <span class="chev">›</span></a>
+        <div class="cell"><span class="cell-label">Key</span><code class="recovery" id="code-key"></code></div>
+        <label class="cell"><span class="cell-label">Code from the app</span><input type="text" id="code-first" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
+      </div>
       <button class="cell cell-button" id="faceid-add">Approve this device <span class="chev">›</span></button>
       <button class="cell cell-button" id="faceid-key">Approve a security key <span class="chev">›</span></button>
     </div>
     <p class="footnote">An approved device unlocks with Face ID (or its passcode), without the passphrase. With a PIN, it needs Face ID and the PIN. A security key (such as a YubiKey) unlocks with a touch, on any device. Its passkey is listed in the notes file itself, so a change only counts once the updated file is published.</p>
+    <p class="footnote">With <b>Also need an authenticator code</b>, a code server (see worker/README.md) keeps part of the key and gives it only for a live code from Microsoft or Google Authenticator.</p>
+    <div class="group-title">Code on open (in the app)</div>
+    <div class="group" id="totp-off"><button class="cell cell-button" id="totp-start">Ask for an authenticator code… <span class="chev">›</span></button></div>
+    <div id="totp-setup" hidden>
+      <div class="group">
+        <div class="cell qr-cell"><canvas class="qr" id="totp-qr" width="232" height="232" role="img" aria-label="QR code for the authenticator app"></canvas></div>
+        <a class="cell cell-button" id="totp-link" href="#">Add to the authenticator app <span class="chev">›</span></a>
+        <div class="cell"><span class="cell-label">Key</span><code class="recovery" id="totp-key"></code></div>
+        <label class="cell"><span class="cell-label">Code from the app</span><input type="text" id="totp-first" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
+        <button class="cell cell-button" id="totp-apply">Ask for the code from now on</button>
+      </div>
+    </div>
+    <div class="group" id="totp-on" hidden><button class="cell cell-button destructive" id="totp-remove">Stop asking for the code</button></div>
+    <p class="footnote">The app checks this code itself after the notes are unlocked. It slows someone down, but anyone with the passphrase or an approved device and some know-how can skip it. For a code that really protects the notes, use the code server above.</p>
     <div class="group-title">Passphrase</div>
     <div class="group" id="strict-off"><button class="cell cell-button destructive" id="strict-start">Turn off the passphrase… <span class="chev">›</span></button></div>
     <div id="strict-confirm" hidden>
