@@ -276,7 +276,10 @@
 <dialog class="sheet" id="sheet-notes" aria-labelledby="ttl-notes">
   <div class="sheet-head"><h2 id="ttl-notes">Class notes</h2><button class="nav-text" data-close>Done</button></div>
   <div id="notes-lock">
-    <div class="group" id="notes-faceid-group" hidden><button class="cell cell-button" id="notes-faceid">Unlock with Face ID <span class="chev">›</span></button></div>
+    <div class="group" id="notes-faceid-group" hidden>
+      <label class="cell"><span class="cell-label">Device PIN</span><input type="password" id="notes-pin" inputmode="numeric" autocomplete="off" placeholder="If set"></label>
+      <button class="cell cell-button" id="notes-faceid">Unlock with Face ID or key <span class="chev">›</span></button>
+    </div>
     <p class="footnote">The class notes, typed out and as photos, are encrypted. Enter the passphrase to open them on this device.</p>
     <div class="group">
       <label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="notes-pass" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" autofocus></label>
@@ -289,9 +292,11 @@
     <div class="group" id="faceid-list" role="group" aria-labelledby="faceid-title"></div>
     <div class="group">
       <label class="cell"><span class="cell-label">Name</span><input type="text" id="faceid-name" maxlength="40" autocomplete="off" placeholder="e.g. Ana's iPhone"></label>
+      <label class="cell"><span class="cell-label">PIN (optional)</span><input type="password" id="faceid-pin" inputmode="numeric" autocomplete="new-password" maxlength="64" placeholder="Also needed to unlock"></label>
       <button class="cell cell-button" id="faceid-add">Approve this device <span class="chev">›</span></button>
+      <button class="cell cell-button" id="faceid-key">Approve a security key <span class="chev">›</span></button>
     </div>
-    <p class="footnote">An approved device unlocks with Face ID, without the passphrase. Its passkey is listed in the notes file itself, so a change only counts once the updated file is published.</p>
+    <p class="footnote">An approved device unlocks with Face ID (or its passcode), without the passphrase. With a PIN, it needs Face ID and the PIN. A security key (such as a YubiKey) unlocks with a touch, on any device. Its passkey is listed in the notes file itself, so a change only counts once the updated file is published.</p>
     <div class="group-title">Passphrase</div>
     <div class="group" id="strict-off"><button class="cell cell-button destructive" id="strict-start">Turn off the passphrase… <span class="chev">›</span></button></div>
     <div id="strict-confirm" hidden>

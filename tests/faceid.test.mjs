@@ -27,3 +27,14 @@ test('faceid: not available without passkeys, or when the check fails', async ()
     if (had) globalThis.PublicKeyCredential = had; else delete globalThis.PublicKeyCredential;
   }
 });
+
+test('faceid: with a PIN, both secrets are needed to unwrap', async () => {
+  const { pinSecret, ARGON2 } = await import('../js/vault.js');
+  const prf = crypto.getRandomValues(new Uint8Array(32)), key = crypto.getRandomValues(new Uint8Array(32));
+  const kdf = { name: 'Argon2id', ...ARGON2, m: 64, t: 1, salt: 'AAAAAAAAAAAAAAAAAAAAAA==' };
+  const pin = await pinSecret('4321', kdf);
+  const w = await wrapKey(prf, key, pin);
+  assert.deepEqual(await unwrapKey(prf, w, pin), key);
+  await assert.rejects(unwrapKey(prf, w), 'the passkey alone is not enough');
+  await assert.rejects(unwrapKey(prf, w, await pinSecret('0000', kdf)), 'a wrong PIN fails');
+});

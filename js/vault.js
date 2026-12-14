@@ -5,7 +5,8 @@
 // Sealed text, v3: {"v":3,"iv":B64,"data":B64,"recipients":[...]}. A random 32-byte data key encrypts the files; each
 // recipient wraps that key with AES-GCM: {"type":"passphrase"|"recovery","kdf":{"name":"Argon2id","m","t","p","salt"},"iv","wrapped"}
 // (a typed secret through Argon2id, RFC 9106: 64 MiB, 3 passes; pure JS from @noble/hashes in vendor/) or
-// {"type":"passkey","id","name","iv","wrapped"} (an approved device: its passkey's PRF secret, js/faceid.js).
+// {"type":"passkey","id","name","iv","wrapped"} (an approved device: its passkey's PRF secret, js/faceid.js), with
+// optional "kind":"key" (a security key such as a YubiKey) and "pin":{Argon2id settings,"salt"} (then the PIN is needed too).
 // data: AES-GCM over [4-byte header length, big-endian][header JSON {"items":[{"name","caption","type","size"}]}][the files'
 // raw bytes], so base64 is applied once. Older files still open: v2 (that data under a key straight from the passphrase,
 // {"kdf":{...,"salt"},"iv","data"}) and v1 (base64 inside a JSON bundle). PBKDF2-SHA-256 settings still open too.
@@ -53,6 +54,8 @@ async function rawKey(passphrase, salt, k) {
   const base = await crypto.subtle.importKey('raw', secret, 'PBKDF2', false, ['deriveBits']);
   return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: k.iterations }, base, 256));
 }
+/** The 32-byte secret a device PIN adds to a passkey's (js/faceid.js): Argon2id over the PIN with `pin`'s salt and settings. */
+export const pinSecret = (pin, { salt, ...k }) => rawKey(pin, b64ToBytes(salt), k);
 const aesKey = (raw, use) => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, [use]);
 
 /** v2 and v3 plaintext: [4-byte header length, big-endian][header JSON {items:[{name, caption, type, size}]}][the files' raw bytes]. */
@@ -120,7 +123,7 @@ function unpack(plain) {
 }
 
 const validRecipient = (r) => !!r && typeof r.iv === 'string' && typeof r.wrapped === 'string'
-  && (r.type === 'passkey' ? typeof r.id === 'string' && typeof r.name === 'string' : ['passphrase', 'recovery'].includes(r.type) && !!r.kdf && validKdf(r.kdf));
+  && (r.type === 'passkey' ? typeof r.id === 'string' && typeof r.name === 'string' && (r.pin === undefined || (!!r.pin && r.pin.name === 'Argon2id' && validArgon(r.pin))) : ['passphrase', 'recovery'].includes(r.type) && !!r.kdf && validKdf(r.kdf));
 function parse(text) {
   const o = JSON.parse(text);
   if (o.v === 3 && !(Array.isArray(o.recipients) && o.recipients.every(validRecipient))) throw new Error(NOTES_ERROR);
@@ -164,7 +167,7 @@ export const openNotes = async (text, passphrase) => (await openVault(text, { pa
 export function vaultRecipients(text) {
   try {
     const o = parse(text);
-    return o.v === 3 ? o.recipients.map(({ type, name, id }) => ({ type, ...(name === undefined ? {} : { name, id }) })) : [];
+    return o.v === 3 ? o.recipients.map(({ type, name, id, kind, pin }) => ({ type, ...(name === undefined ? {} : { name, id, ...(kind ? { kind } : {}), ...(pin ? { pin: true } : {}) }) })) : [];
   } catch { return []; }
 }
 /** Passkey recipients in full ({ id, name, iv, wrapped }): Face ID unwraps the data key with one of them. */

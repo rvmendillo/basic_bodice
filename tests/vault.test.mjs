@@ -124,7 +124,7 @@ test('vault: damaged or unknown files give the same message (V3)', async () => {
     r((x) => { x.type = 'other'; }), r((x) => { delete x.kdf; }), r((x) => { x.kdf.name = 'scrypt'; }), r((x) => { x.kdf.hash = 'SHA-1'; }),
     r((x) => { x.kdf.iterations = 0; }), r((x) => { x.kdf.iterations = 1e9; }), r((x) => { x.kdf.iterations = 1001; }),
     r((x) => { x.kdf.salt = flip(x.kdf.salt, 3); }), r((x) => { x.iv = flip(x.iv, 5); }), r((x) => { x.wrapped = flip(x.wrapped, 0); }),
-    r((x) => { delete x.wrapped; }), edit((c) => { c.recipients.push({ type: 'passkey', id: 'x', iv: 'AAAA', wrapped: 'AAAA' }); }),
+    r((x) => { delete x.wrapped; }), edit((c) => { c.recipients.push({ type: 'passkey', id: 'x', iv: 'AAAA', wrapped: 'AAAA' }); }), edit((c) => { c.recipients.push({ type: 'passkey', id: 'x', name: 'n', iv: 'AAAA', wrapped: 'AAAA', pin: { name: 'Argon2id', m: 1e9, t: 3, p: 1 } }); }),
     edit((c) => { c.iv = bytesToB64(new Uint8Array(16)); }), edit((c) => { c.iv = '!!!!'; }), edit((c) => { c.data = 'a'; }),
     edit((c) => { c.iv = flip(c.iv, 5); }),
     edit((c) => { c.data = flip(c.data, 0); }), // a changed byte of the ciphertext

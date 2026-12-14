@@ -127,7 +127,12 @@ Notes:
 After you unlock, **Approved devices** appears at the top of the notes.
 1. **Approve this device:** type a name (for example "Ana's iPhone"), tap **Approve this device**, and look at the phone.
 2. Tap **Download updated vault** and send the file to Claude. Approval counts once that file is published.
-3. From then on, tap **Unlock with Face ID** on that device. No passphrase needed.
+3. From then on, tap **Unlock with Face ID or key** on that device. No passphrase needed.
+
+Two factors and security keys:
+- **PIN (optional):** fill in a PIN before you tap **Approve this device**. That device then needs Face ID **and** the PIN: type the PIN in **Device PIN** before you tap **Unlock with Face ID or key**. iOS can always accept the iPhone passcode in place of Face ID, so the PIN keeps out someone who only knows your passcode. The file keeps only Argon2id settings for the PIN, never the PIN.
+- **Approve a security key:** adds a hardware key (for example a YubiKey 5 with NFC or USB-C) as another way in. It needs a key that supports hmac-secret (PRF). It works with a PIN too.
+- The list shows how each entry unlocks: **Face ID**, **Security key**, and **+ PIN**.
 
 To take a device away, tap **Remove**, then download and send the file the same way.
 

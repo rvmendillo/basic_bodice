@@ -2,6 +2,11 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.12.0 (14 Dec)
+- **Face ID + PIN.** A device can be approved with a PIN. It then needs both: the wrapping key comes from the passkey's secret and Argon2id over the PIN. The iPhone passcode alone (which iOS accepts in place of Face ID) no longer opens the notes on such a device. The file keeps only the PIN's Argon2id settings.
+- **Security keys.** **Approve a security key** adds a hardware key with hmac-secret (PRF), such as a YubiKey, as another approved entry.
+- The list shows how each entry unlocks. **Unlock with Face ID** is now **Unlock with Face ID or key**, with a **Device PIN** field.
+
 ## 1.11.1 (14 Dec)
 - Fix: after unlocking, **Approved devices** and **Approve this device** did not show on some iPhones. The app waited for the Face ID check before showing them, and on those devices the check never finished. The section now shows at once, and the check gives up after 3 seconds.
 

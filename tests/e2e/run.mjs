@@ -368,7 +368,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.11.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.12.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -831,6 +831,37 @@ try {
   ok('devices: an approved device unlocks with Face ID, no passphrase', fs.msg === 'Unlocked: typed notes and 2 photos.' && fs.imgs === 2 && fs.rows.join() === 'Ana,Device 2', JSON.stringify(fs));
   await fp.click('#faceid-list .faceid-remove'); await msgStarts('Removed.');
   ok('devices: one can be removed (pending until published)', (await fState()).rows.join() === 'Device 2' && (await fState()).pending);
+  await publish();
+  // Two factors: a device approved with a PIN needs Face ID and the PIN.
+  await fp.fill('#faceid-name', 'Pinned'); await fp.fill('#faceid-pin', '4321'); await fp.click('#faceid-add'); await msgStarts('Approved: Pinned (with PIN).');
+  fs = await fState();
+  ok('pin: the list marks the PIN; the PIN field is cleared', fs.rows.join() === 'Device 2,Pinned' && (await fp.inputValue('#faceid-pin')) === ''
+    && (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Face ID + PIN', JSON.stringify(fs));
+  await publish();
+  ok('pin: the file stores Argon2id settings for the PIN, never the PIN', JSON.parse(live).recipients.find((r) => r.name === 'Pinned')?.pin?.name === 'Argon2id' && !live.includes('4321'));
+  // The virtual authenticator holds both passkeys; keep only the pinned one so the face check picks it.
+  const withPin = JSON.parse(live); const pinOnly = JSON.stringify({ ...withPin, recipients: withPin.recipients.filter((r) => r.type !== 'passkey' || r.pin) });
+  const saved = live; live = pinOnly;
+  await reopen(); fs = await byFace();
+  ok('pin: Face ID alone is not enough', fs.msg === 'Pinned also needs its PIN: enter it, then try again.' && fs.imgs === 0, JSON.stringify(fs));
+  await fp.fill('#notes-pin', '0000'); fs = await byFace();
+  ok('pin: a wrong PIN is refused', fs.msg === 'Wrong PIN for this device.' && fs.imgs === 0, JSON.stringify(fs));
+  await fp.fill('#notes-pin', '4321'); await fp.press('#notes-pin', 'Enter'); await fIdle(); fs = await fState();
+  ok('pin: Face ID plus the right PIN opens the notes; the PIN field is cleared', fs.imgs === 2 && (await fp.inputValue('#notes-pin')) === '', JSON.stringify(fs));
+  await axe(fp, 'class notes, PIN');
+  // A security key (cross-platform authenticator) as another approved device.
+  const { authenticatorId: keyId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, transport: 'usb', hasPrf: true } });
+  await fp.click('#faceid-key'); await msgStarts('Approved: Security key 2.');
+  ok('key: a security key is approved and marked as one', (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Security key', await fp.innerHTML('#faceid-list'));
+  await publish();
+  ok('key: the file marks it kind "key"', JSON.parse(live).recipients.at(-1).kind === 'key');
+  await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: keyId });
+  const { authenticatorId: noPrfKey } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, transport: 'usb', hasPrf: false } });
+  await fp.click('#faceid-key'); await msgStarts('This security key cannot keep a key');
+  ok('key: a security key without PRF is refused, and says so', true);
+  await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: noPrfKey });
+  live = saved; await reopen(); await byPass('e2e-pass');
+  await fp.click('#faceid-list .cell:last-child .faceid-remove'); await msgStarts('Removed.');
   await publish();
   await fp.click('#strict-start'); await fp.waitForFunction(() => document.getElementById('strict-off').hidden);
   const code = await fp.textContent('#recovery-code');
