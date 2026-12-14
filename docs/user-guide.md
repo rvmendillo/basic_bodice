@@ -122,6 +122,18 @@ Notes:
 - The first unlock needs internet. After that the encrypted file is kept for offline use, until the next app update. The first unlock after an update needs internet again.
 - [class-notes.md](class-notes.md) lists each step the app draws, without the notes' text.
 
+### Face ID
+
+After you unlock with the passphrase, **Face ID on this device** appears at the top of the notes.
+1. Type a name if you want one (for example "Ana's iPhone"), then tap **Add Face ID** and look at the phone.
+2. Next time, tap **Unlock with Face ID**. No passphrase needed.
+
+Things to know:
+- You can add several: one per person or per device. iPhone accepts any face that is set up in its own Face ID; the app cannot tell faces apart.
+- Each Face ID lives on that device only. On a new phone, unlock once with the passphrase and add it there.
+- **Remove** deletes one. When the notes are re-sealed (new photos or a new passphrase), older Face IDs stop working: unlock with the passphrase and add them again.
+- It needs iOS 18 or later. Inside the Claude artifact it may not work: use the website or the installed app.
+
 To change the passphrase, re-seal the notes; see [deploy](deploy.md#class-notes-vault).
 
 ## Privacy

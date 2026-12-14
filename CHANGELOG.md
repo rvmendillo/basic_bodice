@@ -2,6 +2,13 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.10.0 (14 Dec)
+- **Unlock the class notes with Face ID.** After one passphrase unlock, tap **Add Face ID**. Each one is a passkey on that device (WebAuthn with the PRF extension: iOS 18+ Safari, also Touch ID and Windows Hello).
+  - The passkey's secret, released only after the face check, wraps the vault key saved on the device. The passphrase is never saved.
+  - **Several Face IDs:** add one per person or device, each named, each removable. The site cannot tell faces apart; the device only reports whether the check passed.
+  - The passphrase stays the fallback: on a new device, after clearing the browser, and after the notes are re-sealed.
+  - It may not work inside the Claude artifact, whose frame can block passkeys. It works on GitHub Pages and the installed app.
+
 ## 1.9.2 (14 Dec)
 - **Class notes key: Argon2id.** The key now comes from the passphrase through Argon2id, RFC 9106's setting: 64 MiB of memory and 3 passes. It is memory-hard, so guessing passphrases on graphics cards is far slower than with PBKDF2.
   - It is pure JavaScript from `@noble/hashes` 2.5.0 (MIT, audited), kept unchanged in `vendor/noble-hashes/`. There is no build step and no WebAssembly, so the CSP is unchanged.

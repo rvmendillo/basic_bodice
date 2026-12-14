@@ -12,6 +12,7 @@ A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` br
 | `js/store.js` | Storage that never throws, with a memory fallback. |
 | `js/profiles.js` | Data schema v2, cleaning, v1 migration, share-link encode and decode (pure). |
 | `js/vault.js` | Class-notes vault: `sealNotes` and `openNotes`. Argon2id key (vendor/noble-hashes), AES-256-GCM with Web Crypto, base64 text (browser and Node). |
+| `js/faceid.js` | Face ID: passkeys with the WebAuthn PRF extension. The PRF secret (HKDF-SHA-256) wraps the vault's 32-byte key with AES-GCM; entries `{ id, name, vault, iv, wrapped }` in localStorage `bodice.faceid.v1`. Several per device. |
 | `js/md.js` | `parseMarkdown()`: the typed notes as a tree of blocks and inline runs (pure). The app builds the DOM from it with `textContent`, so no HTML is ever parsed. |
 | `js/brand.js` | Name, tagline, URLs, logo geometry (shared by SVG and PDF). |
 | `js/version.js` | `VERSION`. Must match `sw.js`, `package.json` and the e2e script (unit test). |

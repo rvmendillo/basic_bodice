@@ -279,3 +279,4 @@ html.fs-open { overflow: hidden; }
 /* long labels in the first column wrap, so a two-column table keeps its values on screen */
 .md th:first-child, .md td:first-child { white-space: normal; min-width: 6em; max-width: 45vw; }
 .md th { background: var(--fill); font-weight: 600; }
+.faceid-remove { min-width: 44px; min-height: 44px; flex: none; }

@@ -45,15 +45,14 @@ const validArgon = (k) => Number.isInteger(k.m) && Number.isInteger(k.t) && Numb
   && k.p >= 1 && k.p <= 4 && k.m >= 8 * k.p && k.m <= 262144 && k.t >= 1 && k.t <= 10;
 const validKdf = (k) => (k.name === 'Argon2id' ? validArgon(k) : k.name === 'PBKDF2' && k.hash === 'SHA-256' && validIterations(k.iterations));
 
-async function deriveKey(passphrase, salt, k) {
+/** The 32-byte AES key a passphrase makes for this salt and these settings. */
+async function rawKey(passphrase, salt, k) {
   const secret = new TextEncoder().encode(passphrase.normalize('NFC'));
-  if (k.name === 'Argon2id') {
-    const raw = await argon2idAsync(secret, salt, { m: k.m, t: k.t, p: k.p, dkLen: 32 }); // yields to the page while it works
-    return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
-  }
-  const base = await crypto.subtle.importKey('raw', secret, 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: k.iterations }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  if (k.name === 'Argon2id') return argon2idAsync(secret, salt, { m: k.m, t: k.t, p: k.p, dkLen: 32 }); // yields to the page while it works
+  const base = await crypto.subtle.importKey('raw', secret, 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: k.iterations }, base, 256));
 }
+const aesKey = (raw, use) => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, [use]);
 
 /**
  * Seal photos and typed notes into vault text, with a fresh salt and IV every time.
@@ -73,7 +72,7 @@ export async function sealNotes(items, passphrase, { iterations, argon2 = ARGON2
   new DataView(plain.buffer).setUint32(0, head.length);
   plain.set(head, 4);
   files.reduce((at, f) => (plain.set(f, at), at + f.length), 4 + head.length);
-  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await deriveKey(passphrase, salt, kdf), plain));
+  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(await rawKey(passphrase, salt, kdf), 'encrypt'), plain));
   return JSON.stringify({ v: 2, kdf: { ...kdf, salt: bytesToB64(salt) }, iv: bytesToB64(iv), data: bytesToB64(data) });
 }
 
@@ -93,19 +92,31 @@ function unpack(plain) {
   return out;
 }
 
-/** Open vault text. Every failure (parse, version, decrypt, shape) is the same Error(NOTES_ERROR): it tells nothing about the file. */
-export async function openNotes(text, passphrase) {
+/**
+ * Open vault text with the passphrase, or with the 32-byte key a passphrase made for it before (Face ID keeps that key
+ * wrapped on the device). Returns { items, key }. Every failure (parse, version, decrypt, shape) is the same
+ * Error(NOTES_ERROR): it tells nothing about the file.
+ */
+export async function openVault(text, { passphrase, key } = {}) {
   try {
     const o = JSON.parse(text);
     const k = o.kdf;
     if ((o.v !== 1 && o.v !== 2) || !validKdf(k)) throw new Error(NOTES_ERROR);
     const salt = b64ToBytes(k.salt), iv = b64ToBytes(o.iv);
     if (salt.length !== 16 || iv.length !== 12) throw new Error(NOTES_ERROR);
-    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await deriveKey(passphrase, salt, k), b64ToBytes(o.data)));
+    const raw = key ? new Uint8Array(key) : await rawKey(passphrase, salt, k);
+    if (raw.length !== 32) throw new Error(NOTES_ERROR);
+    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await aesKey(raw, 'decrypt'), b64ToBytes(o.data)));
     const items = o.v === 1 ? JSON.parse(utf8(plain)).items : unpack(plain);
     if (!validItems(items)) throw new Error(NOTES_ERROR);
-    return items.map(pick);
+    return { items: items.map(pick), key: raw };
   } catch {
     throw new Error(NOTES_ERROR);
   }
+}
+/** Open vault text with the passphrase: the items. */
+export const openNotes = async (text, passphrase) => (await openVault(text, { passphrase })).items;
+/** Which sealing this is (its salt): a key saved for an older vault no longer fits a re-sealed one. */
+export function vaultId(text) {
+  try { return String(JSON.parse(text).kdf.salt || ''); } catch { return ''; }
 }

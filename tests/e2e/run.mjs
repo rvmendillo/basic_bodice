@@ -368,7 +368,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.9.2') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.10.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -791,6 +791,66 @@ try {
   ok('closed while unlocking: the download is aborted; one fetch, nothing shown, not busy, field cleared', wasAborted && notesFetches === fetchesBefore + 1 && st.imgs === 0 && !st.busy && st.locked && st.msg === ''
     && !(await vp.evaluate(() => document.getElementById('notes-pass').readOnly)) && (await vp.inputValue('#notes-pass')) === '', JSON.stringify(st));
   ok('no CSP violations (class notes)', (await vp.evaluate(() => window.__csp.length)) === 0, await vp.evaluate(() => window.__csp.join(',')));
+
+  // ---------------- Face ID (passkeys with PRF), on a virtual authenticator ----------------
+  const fctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' });
+  const fp = await newPage(fctx, 'faceid');
+  let fReply = notesJSON(NOTES);
+  await fp.route('**/notes/notes.enc.json', (r) => fReply(r));
+  const cdp = await fctx.newCDPSession(fp);
+  await cdp.send('WebAuthn.enable');
+  const authOpts = { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true };
+  let { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, hasPrf: true } });
+  await fp.goto(URL0); await fp.waitForSelector('#mtable tr', { state: 'attached' });
+  const fState = () => fp.evaluate(() => ({ msg: document.getElementById('notes-msg').textContent, imgs: document.querySelectorAll('#notes-list img').length,
+    faceBtn: !document.getElementById('notes-faceid-group').hidden, manage: !document.getElementById('faceid-manage').hidden,
+    rows: [...document.querySelectorAll('#faceid-list .cell-label')].map((e) => e.textContent), none: document.getElementById('faceid-list').textContent.includes('None yet') }));
+  const fIdle = () => fp.waitForFunction(() => !document.querySelector('#notes-unlock.busy'));
+  await fp.click('#btn-notes'); await fp.waitForTimeout(200);
+  let fs = await fState();
+  ok('Face ID: no passkeys saved yet, no Face ID button', !fs.faceBtn && !fs.manage, JSON.stringify(fs));
+  await fp.fill('#notes-pass', 'e2e-pass'); await fp.click('#notes-unlock'); await fp.waitForSelector('#notes-list img');
+  await fp.waitForFunction(() => !document.getElementById('faceid-manage').hidden);
+  fs = await fState();
+  ok('Face ID: after a passphrase unlock, Add Face ID shows, none saved yet', fs.manage && fs.none, JSON.stringify(fs));
+  await fp.fill('#faceid-name', 'Ana'); await fp.click('#faceid-add');
+  await fp.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('Face ID added'));
+  await fp.click('#faceid-add');
+  await fp.waitForFunction(() => document.querySelectorAll('#faceid-list .faceid-remove').length === 2);
+  fs = await fState();
+  ok('Face ID: two passkeys added, named (a default name when empty)', fs.rows.join() === 'Ana,Face ID 2' && fs.msg === 'Face ID added: Face ID 2.', JSON.stringify(fs));
+  ok('Face ID: the saved entries hold no passphrase, only a wrapped key', await fp.evaluate(() => !localStorage.getItem('bodice.faceid.v1').includes('e2e-pass')));
+  ok('Face ID: tap targets >= 44px', (await fp.evaluate(smallTargets)).length === 0, (await fp.evaluate(smallTargets)).join(' '));
+  await axe(fp, 'class notes, Face ID list');
+  await fp.click('#sheet-notes [data-close]'); await fp.click('#btn-notes');
+  await fp.waitForFunction(() => !document.getElementById('notes-faceid-group').hidden);
+  await fp.click('#notes-faceid'); await fp.waitForSelector('#notes-list img'); await fIdle();
+  fs = await fState();
+  ok('Face ID: unlocks the notes without the passphrase', fs.msg === 'Unlocked: typed notes and 2 photos.' && fs.imgs === 2 && (await fp.inputValue('#notes-pass')) === '', JSON.stringify(fs));
+  await fp.click('#faceid-list .faceid-remove');
+  await fp.waitForFunction(() => document.querySelectorAll('#faceid-list .faceid-remove').length === 1);
+  fs = await fState();
+  ok('Face ID: one can be removed', fs.rows.join() === 'Face ID 2' && fs.msg === 'Face ID removed.', JSON.stringify(fs));
+  await fp.click('#sheet-notes [data-close]'); await fp.click('#btn-notes');
+  await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
+  await fp.waitForFunction(() => !document.getElementById('notes-faceid-group').hidden);
+  await fp.click('#notes-faceid'); await fIdle();
+  fs = await fState();
+  ok('Face ID: a failed or cancelled face check says so and stays locked', fs.msg === 'Face ID did not unlock the notes (cancelled or not recognised).' && fs.imgs === 0, JSON.stringify(fs));
+  await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: true });
+  fReply = notesJSON(NOTES_ONE); // re-sealed: another salt
+  await fp.click('#notes-faceid'); await fIdle();
+  fs = await fState();
+  ok('Face ID: a passkey for an older vault says to use the passphrase', fs.msg.startsWith('Face ID was set up for an older version of the notes') && fs.imgs === 0, JSON.stringify(fs));
+  await fp.fill('#notes-pass', 'e2e-pass'); await fp.click('#notes-unlock'); await fp.waitForSelector('#notes-list img');
+  await fp.waitForFunction(() => document.querySelector('#faceid-list .cell-label')?.textContent.includes('older notes'));
+  ok('Face ID: the list marks passkeys made for older notes', (await fState()).rows.join() === 'Face ID 2 (older notes)');
+  await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
+  ({ authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, hasPrf: false } }));
+  await fp.click('#faceid-add');
+  await fp.waitForFunction(() => document.getElementById('notes-msg').textContent.includes('iOS 18'));
+  ok('Face ID: a device without PRF cannot keep the key, and says so', (await fState()).msg === 'This device cannot keep a key with Face ID. It needs iOS 18 or later.' && (await fState()).rows.length === 1);
+  await closeContext(fctx);
 
   // ---------------- Claude artifact host simulation ----------------
   const a = await b.newContext(); const p3 = await newPage(a, 'artifact');

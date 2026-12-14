@@ -276,6 +276,7 @@
 <dialog class="sheet" id="sheet-notes" aria-labelledby="ttl-notes">
   <div class="sheet-head"><h2 id="ttl-notes">Class notes</h2><button class="nav-text" data-close>Done</button></div>
   <div id="notes-lock">
+    <div class="group" id="notes-faceid-group" hidden><button class="cell cell-button" id="notes-faceid">Unlock with Face ID <span class="chev">›</span></button></div>
     <p class="footnote">The class notes, typed out and as photos, are encrypted. Enter the passphrase to open them on this device.</p>
     <div class="group">
       <label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="notes-pass" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" autofocus></label>
@@ -283,6 +284,15 @@
     </div>
   </div>
   <p class="footnote notes-msg" id="notes-msg" role="status"></p>
+  <div id="faceid-manage" hidden>
+    <div class="group-title" id="faceid-title">Face ID on this device</div>
+    <div class="group" id="faceid-list" role="group" aria-labelledby="faceid-title"></div>
+    <div class="group">
+      <label class="cell"><span class="cell-label">Name</span><input type="text" id="faceid-name" maxlength="40" autocomplete="off" placeholder="e.g. Ana's iPhone"></label>
+      <button class="cell cell-button" id="faceid-add">Add Face ID <span class="chev">›</span></button>
+    </div>
+    <p class="footnote">Each one is a passkey on this device. It opens the notes after a face check, without the passphrase. Add one per person or per device; keep the passphrase for new devices.</p>
+  </div>
   <div class="notes-list" id="notes-list" role="region" aria-label="Unlocked notes" tabindex="-1"></div>
 </dialog>
 

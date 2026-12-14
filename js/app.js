@@ -6,7 +6,8 @@ import { pngWithDpi } from './png.js';
 import { VERSION } from './version.js';
 import { BRAND, logoSVG } from './brand.js';
 import { readJSON, writeJSON, storageAvailable } from './store.js';
-import { openNotes, b64ToBytes, NOTES_ERROR } from './vault.js';
+import { openVault, vaultId, b64ToBytes, NOTES_ERROR } from './vault.js';
+import { listFaceIds, removeFaceId, faceIdAvailable, addFaceId, unlockWithFaceId } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import {
   DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
@@ -928,6 +929,7 @@ const MARKDOWN = 'text/markdown'; // typed notes; every other item is a photo
 let noteURLs = []; // blob: URLs of the photos on show
 let notesRun = 0; // bumped by every unlock and every close: an unlock that ends after the sheet closed is dropped
 let notesFetch = null; // the download in progress: closing the sheet aborts it
+let notesKey = null; // { vault, key } while unlocked, to add Face ID; dropped on close
 
 function notesBusy(on) {
   const b = $('#notes-unlock');
@@ -938,6 +940,8 @@ function notesBusy(on) {
 /** Back to locked: typed notes and photos removed, the photos' URLs revoked, passphrase cleared. */
 function lockNotes() {
   notesRun++;
+  notesKey = null;
+  $('#faceid-manage').hidden = true;
   notesFetch?.abort();
   for (const u of noteURLs) URL.revokeObjectURL(u);
   noteURLs = [];
@@ -995,25 +999,34 @@ function typedNotes(it, n) {
   d.open = true;
   return d;
 }
-async function unlockNotes() {
+/** Face ID's errors in words: a cancelled or failed check, or the device's own reason. */
+const faceError = (e) => (e.name === 'NotAllowedError' ? 'Face ID did not unlock the notes (cancelled or not recognised).' : e.message);
+async function unlockNotes(face = false) {
   if ($('#notes-unlock').classList.contains('busy')) return;
   const pass = $('#notes-pass');
   const phrase = pass.value;
-  const stop = !phrase ? 'Enter the passphrase.' // nothing to try: no download
-    : !globalThis.crypto?.subtle ? 'Open the app over HTTPS to unlock the notes.' : ''; // Web Crypto needs a secure page
+  const stop = !globalThis.crypto?.subtle ? 'Open the app over HTTPS to unlock the notes.' // Web Crypto needs a secure page
+    : !face && !phrase ? 'Enter the passphrase.' : ''; // nothing to try: no download
   if (stop) { $('#notes-msg').textContent = stop; pass.focus(); return; }
   const run = ++notesRun;
   notesBusy(true);
   $('#notes-msg').textContent = 'Unlocking…'; // the key takes about a second on a phone
   const got = await fetchNotes();
-  const items = got.text == null ? null : await openNotes(got.text, phrase).catch(() => null);
+  let opened = null, error = got.error;
+  if (got.text != null) {
+    try {
+      opened = await openVault(got.text, face ? await unlockWithFaceId(vaultId(got.text)) : { passphrase: phrase });
+    } catch (e) { error = face ? faceError(e) : NOTES_ERROR; }
+  }
   if (run !== notesRun) return; // closed meanwhile
   notesBusy(false);
-  if (!items) {
-    $('#notes-msg').textContent = got.error || NOTES_ERROR;
+  if (!opened) {
+    $('#notes-msg').textContent = error;
     pass.focus(); pass.select();
     return;
   }
+  notesKey = { vault: vaultId(got.text), key: opened.key };
+  const items = opened.items;
   pass.value = '';
   const list = $('#notes-list');
   const texts = items.filter((it) => it.type === MARKDOWN), photos = items.filter((it) => it.type !== MARKDOWN);
@@ -1035,12 +1048,44 @@ async function unlockNotes() {
   const shown = [...(texts.length ? ['typed notes'] : []), ...(photos.length ? [`${photos.length} ${photos.length === 1 ? 'photo' : 'photos'}`] : [])];
   $('#notes-msg').textContent = `Unlocked: ${shown.join(' and ')}.`;
   list.focus({ preventScroll: true });
+  syncFaceId();
+}
+/** Face ID: the unlock button when this device has passkeys, and the list and Add while unlocked. */
+async function syncFaceId() {
+  const ok = await faceIdAvailable(), saved = listFaceIds();
+  $('#notes-faceid-group').hidden = !ok || !saved.length;
+  $('#faceid-manage').hidden = !ok || !notesKey;
+  const rows = saved.map((e) => {
+    const remove = elem('button', [txt('Remove')], 'nav-text faceid-remove');
+    remove.dataset.id = e.id;
+    remove.setAttribute('aria-label', `Remove Face ID ${e.name}`);
+    return elem('div', [elem('span', [txt(e.vault === notesKey?.vault ? e.name : `${e.name} (older notes)`)], 'cell-label'), remove], 'cell');
+  });
+  $('#faceid-list').replaceChildren(...(rows.length ? rows : [elem('div', [txt('None yet')], 'cell muted')]));
+}
+async function addFace() {
+  const name = $('#faceid-name').value.trim().slice(0, 40) || `Face ID ${listFaceIds().length + 1}`;
+  try {
+    await addFaceId(name, notesKey.vault, notesKey.key);
+    $('#faceid-name').value = '';
+    $('#notes-msg').textContent = `Face ID added: ${name}.`;
+  } catch (e) { $('#notes-msg').textContent = faceError(e); }
+  syncFaceId();
 }
 function bindNotes() {
-  const open = () => { closeSheet('#sheet-about'); openSheet('#sheet-notes'); };
+  const open = () => { closeSheet('#sheet-about'); openSheet('#sheet-notes'); syncFaceId(); };
   $('#btn-notes').onclick = open;
   $('#btn-notes-about').onclick = open;
-  $('#notes-unlock').onclick = unlockNotes;
+  $('#notes-unlock').onclick = () => unlockNotes();
+  $('#notes-faceid').onclick = () => unlockNotes(true);
+  $('#faceid-add').onclick = addFace;
+  $('#faceid-list').addEventListener('click', (e) => {
+    const b = e.target.closest('.faceid-remove');
+    if (!b) return;
+    removeFaceId(b.dataset.id);
+    $('#notes-msg').textContent = 'Face ID removed.';
+    syncFaceId();
+  });
   $('#notes-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); unlockNotes(); } });
   $('#sheet-notes').addEventListener('close', lockNotes); // Done, Esc or a tap on the backdrop
 }
