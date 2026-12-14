@@ -2,6 +2,9 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.11.1 (14 Dec)
+- Fix: after unlocking, **Approved devices** and **Approve this device** did not show on some iPhones. The app waited for the Face ID check before showing them, and on those devices the check never finished. The section now shows at once, and the check gives up after 3 seconds.
+
 ## 1.11.0 (14 Dec)
 - **Approved devices.** The notes file (vault v3) lists the devices allowed to unlock with Face ID.
   - A random data key encrypts the notes. Each way in wraps that key: the passphrase, a recovery code, and one passkey per approved device.

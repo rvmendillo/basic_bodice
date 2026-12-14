@@ -21,6 +21,8 @@ test('faceid: not available without passkeys, or when the check fails', async ()
     assert.equal(await faceIdAvailable(), false);
     globalThis.PublicKeyCredential = { isUserVerifyingPlatformAuthenticatorAvailable: async () => true };
     assert.equal(await faceIdAvailable(), true);
+    globalThis.PublicKeyCredential = { isUserVerifyingPlatformAuthenticatorAvailable: () => new Promise(() => {}) };
+    assert.equal(await faceIdAvailable(), false, 'a check that never settles counts as unavailable');
   } finally {
     if (had) globalThis.PublicKeyCredential = had; else delete globalThis.PublicKeyCredential;
   }

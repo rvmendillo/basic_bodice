@@ -1056,9 +1056,9 @@ async function unlockNotes(face = false) {
 }
 /** Face ID unlock on devices that have it; while unlocked, the approved devices, the passphrase switch and the pending download. */
 async function syncFaceId() {
+  $('#faceid-manage').hidden = !notesKey;
   const ok = await faceIdAvailable();
   $('#notes-faceid-group').hidden = !ok;
-  $('#faceid-manage').hidden = !notesKey;
   const rs = vaultRecipients(notesText), v3 = rs.length > 0, devices = rs.filter((x) => x.type === 'passkey');
   const rows = devices.map((d) => {
     const remove = elem('button', [txt('Remove')], 'nav-text faceid-remove');

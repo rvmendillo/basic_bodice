@@ -11,7 +11,10 @@ const rand = (n) => crypto.getRandomValues(new Uint8Array(n));
 /** Whether this device has a built-in check (Face ID, Touch ID, Windows Hello) a passkey can use. */
 export async function faceIdAvailable() {
   try {
-    return !!(globalThis.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());
+    if (!globalThis.PublicKeyCredential) return false;
+    // Some iOS contexts never settle this promise; give up after 3 s rather than hide the controls forever.
+    const late = new Promise((resolve) => setTimeout(resolve, 3000, false));
+    return !!(await Promise.race([PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(), late]));
   } catch {
     return false;
   }
