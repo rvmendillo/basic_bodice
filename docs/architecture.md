@@ -44,10 +44,10 @@ A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` br
 - `notes/notes.enc.json` is text:
 
   ```
-  {"v":1,"kdf":{"name":"PBKDF2","hash":"SHA-256","iterations":600000,"salt":B64},"iv":B64,"data":B64}
+  {"v":2,"kdf":{"name":"PBKDF2","hash":"SHA-256","iterations":600000,"salt":B64},"iv":B64,"data":B64}
   ```
 
-- `data` is AES-256-GCM over one JSON bundle of `{ name, caption, type, data }` items, so the file itself shows no names, captions or count.
+- `data` (v2) is AES-256-GCM over `[4-byte header length][header JSON {items:[{name, caption, type, size}]}][the files' raw bytes]`, so the file itself shows no names, captions or count, and base64 is applied only once. Version 1 (base64 inside a JSON bundle) still opens.
 - Items are `image/jpeg`, `image/png` or `image/webp` photos, or `text/markdown` typed notes. `data` is base64 of the bytes, or of the UTF-8 text.
 - The app fetches the file only when the user unlocks. The service worker does not precache it.
 - Decrypted photos exist only as `blob:` URLs, which are revoked when the sheet closes. The typed notes are drawn first, from `parseMarkdown()`, and removed on close too.

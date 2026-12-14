@@ -2,8 +2,10 @@
 // base64 text, so the public repository and site never hold a readable image, caption or note.
 // Web Crypto only: the same code runs in the browser and in Node 20+ (scripts/notes-vault.mjs, tests).
 //
-// Sealed text: {"v":1,"kdf":{"name":"PBKDF2","hash":"SHA-256","iterations":N,"salt":B64},"iv":B64,"data":B64}
-// data: AES-GCM over the UTF-8 JSON {"items":[{"name","caption","type","data":B64}]}.
+// Sealed text: {"v":2,"kdf":{"name":"PBKDF2","hash":"SHA-256","iterations":N,"salt":B64},"iv":B64,"data":B64}
+// data (v2): AES-GCM over [4-byte header length, big-endian][UTF-8 JSON {"items":[{"name","caption","type","size"}]}][the files' bytes,
+// one after another]. Raw bytes, so base64 is applied once (v1 put base64 inside the JSON, then base64 again: about 1.78x the files).
+// v1 data: AES-GCM over the UTF-8 JSON {"items":[{"name","caption","type","data":B64}]}; still opened.
 // An item is a photo (jpeg, png, webp) or typed notes (text/markdown: the UTF-8 text as base64).
 
 export const NOTES_ERROR = 'Wrong passphrase or damaged file';
@@ -47,9 +49,30 @@ export async function sealNotes(items, passphrase, { iterations = 600000 } = {})
   if (!validIterations(iterations)) throw new RangeError(`Notes: iterations must be a whole number from 1 to ${MAX_ITERATIONS}.`);
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const plain = new TextEncoder().encode(JSON.stringify({ items: items.map(pick) }));
+  const files = items.map((it) => b64ToBytes(it.data));
+  const head = new TextEncoder().encode(JSON.stringify({ items: items.map(({ name, caption, type }, i) => ({ name, caption, type, size: files[i].length })) }));
+  const plain = new Uint8Array(4 + head.length + files.reduce((n, f) => n + f.length, 0));
+  new DataView(plain.buffer).setUint32(0, head.length);
+  plain.set(head, 4);
+  files.reduce((at, f) => (plain.set(f, at), at + f.length), 4 + head.length);
   const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await deriveKey(passphrase, salt, iterations), plain));
-  return JSON.stringify({ v: 1, kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations, salt: bytesToB64(salt) }, iv: bytesToB64(iv), data: bytesToB64(data) });
+  return JSON.stringify({ v: 2, kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations, salt: bytesToB64(salt) }, iv: bytesToB64(iv), data: bytesToB64(data) });
+}
+
+const utf8 = (bytes) => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+/** v2 plaintext -> items with base64 data; the sizes must add up to exactly the bytes after the header. */
+function unpack(plain) {
+  const n = new DataView(plain.buffer).getUint32(0);
+  const { items } = JSON.parse(utf8(plain.subarray(4, 4 + n)));
+  let at = 4 + n;
+  const out = items.map((it) => {
+    if (!Number.isInteger(it.size) || it.size < 1) throw new Error(NOTES_ERROR);
+    const data = bytesToB64(plain.subarray(at, at + it.size));
+    at += it.size;
+    return { ...it, data };
+  });
+  if (at !== plain.length) throw new Error(NOTES_ERROR);
+  return out;
 }
 
 /** Open vault text. Every failure (parse, version, decrypt, shape) is the same Error(NOTES_ERROR): it tells nothing about the file. */
@@ -57,11 +80,11 @@ export async function openNotes(text, passphrase) {
   try {
     const o = JSON.parse(text);
     const k = o.kdf;
-    if (o.v !== 1 || k.name !== 'PBKDF2' || k.hash !== 'SHA-256' || !validIterations(k.iterations)) throw new Error(NOTES_ERROR);
+    if ((o.v !== 1 && o.v !== 2) || k.name !== 'PBKDF2' || k.hash !== 'SHA-256' || !validIterations(k.iterations)) throw new Error(NOTES_ERROR);
     const salt = b64ToBytes(k.salt), iv = b64ToBytes(o.iv);
     if (salt.length !== 16 || iv.length !== 12) throw new Error(NOTES_ERROR);
-    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await deriveKey(passphrase, salt, k.iterations), b64ToBytes(o.data));
-    const { items } = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain));
+    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await deriveKey(passphrase, salt, k.iterations), b64ToBytes(o.data)));
+    const items = o.v === 1 ? JSON.parse(utf8(plain)).items : unpack(plain);
     if (!validItems(items)) throw new Error(NOTES_ERROR);
     return items.map(pick);
   } catch {

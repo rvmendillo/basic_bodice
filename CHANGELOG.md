@@ -2,6 +2,12 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.9.1 (14 Dec)
+- **Smaller class notes:** the vault went from 4.7 MB to 0.9 MB (−81%).
+  - The photos are re-encoded as WebP: at most 1400 px on the long side, quality 50. Handwriting and small book print stay readable.
+  - Vault format v2 stores the files' raw bytes inside the encryption, so base64 is applied once instead of twice. Version 1 files still open.
+- New `scripts/notes-compress.py` shrinks new photos before sealing.
+
 ## 1.9.0 (14 Dec)
 - **Docs:**
   - [step map](docs/class-notes.md) of every app step and its source;

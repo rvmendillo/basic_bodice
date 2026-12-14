@@ -368,7 +368,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.9.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.9.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -703,7 +703,7 @@ try {
     && document.getElementById('notes-msg').textContent === '', null, { timeout: 3000 }).then(() => true, () => false); // the dialog's close event comes a task later
   ok('after a wrong passphrase, Done clears the field', cleared, `${await vp.inputValue('#notes-pass')} | ${await vp.textContent('#notes-msg')}`);
   await vp.click('#btn-notes');
-  for (const [what, body] of [['bad JSON', '{"v":1,'], ['unknown version', JSON.stringify({ ...JSON.parse(NOTES), v: 2 })], ['a changed byte', changedByte(NOTES)]]) {
+  for (const [what, body] of [['bad JSON', '{"v":1,'], ['unknown version', JSON.stringify({ ...JSON.parse(NOTES), v: 3 })], ['a changed byte', changedByte(NOTES)]]) {
     notesReply = notesJSON(body);
     await vp.evaluate(() => { document.getElementById('notes-msg').textContent = ''; });
     st = await unlock('e2e-pass');

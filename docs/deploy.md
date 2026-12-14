@@ -106,25 +106,33 @@ To change the passphrase, re-key the vault. Type each passphrase at a hidden pro
    read -rs NOTES_PASSPHRASE && export NOTES_PASSPHRASE
    ```
 
-4. Seal the folder. Files are sorted by name. Each caption is the file name without its extension and without a leading sort number ("00 Typed notes.md" shows as "Typed notes" and comes first). Hidden files are left out, and any other file it does not seal is listed.
+4. To add new photos, put them in `notes-private/` and shrink them first. This needs Python with Pillow (`pip install pillow`):
+
+   ```bash
+   python3 scripts/notes-compress.py notes-private notes-small
+   ```
+
+   It writes WebP at most 1400 px on the long side, quality 50, which keeps handwriting readable at about a quarter of the size. `.md` notes are copied as they are. Then seal `notes-small` in place of `notes-private` below, and delete it at the end too.
+
+5. Seal the folder. Files are sorted by name. Each caption is the file name without its extension and without a leading sort number ("00 Typed notes.md" shows as "Typed notes" and comes first). Hidden files are left out, and any other file it does not seal is listed.
 
    ```bash
    node scripts/notes-vault.mjs notes-private
    ```
 
-5. Check the new vault opens with the new passphrase and gives back the same files, before deleting anything:
+6. Check the new vault opens with the new passphrase and gives back the same files, before deleting anything:
 
    ```bash
    node scripts/notes-vault.mjs --open notes/notes.enc.json /tmp/notes-check && diff -r notes-private /tmp/notes-check
    ```
 
-6. Clean up:
+7. Clean up:
 
    ```bash
-   rm -rf notes-private /tmp/notes-check && unset NOTES_PASSPHRASE
+   rm -rf notes-private notes-small /tmp/notes-check && unset NOTES_PASSPHRASE
    ```
 
-7. Commit only `notes/notes.enc.json`, then deploy. Never commit the photos or the `.md` notes.
+8. Commit only `notes/notes.enc.json`, then deploy. Never commit the photos or the `.md` notes.
 
 The typed notes use a small Markdown subset (`js/md.js`), and any HTML in them shows as text:
 - `#` headings;
