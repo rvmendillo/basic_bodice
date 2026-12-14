@@ -11,7 +11,7 @@ A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` br
 | `js/png.js` | PNG pHYs (dpi) chunk. |
 | `js/store.js` | Storage that never throws, with a memory fallback. |
 | `js/profiles.js` | Data schema v2, cleaning, v1 migration, share-link encode and decode (pure). |
-| `js/vault.js` | Class-notes vault: `sealNotes` and `openNotes`. PBKDF2-SHA-256 and AES-256-GCM with Web Crypto, base64 text (browser and Node). |
+| `js/vault.js` | Class-notes vault: `sealNotes` and `openNotes`. Argon2id key (vendor/noble-hashes), AES-256-GCM with Web Crypto, base64 text (browser and Node). |
 | `js/md.js` | `parseMarkdown()`: the typed notes as a tree of blocks and inline runs (pure). The app builds the DOM from it with `textContent`, so no HTML is ever parsed. |
 | `js/brand.js` | Name, tagline, URLs, logo geometry (shared by SVG and PDF). |
 | `js/version.js` | `VERSION`. Must match `sw.js`, `package.json` and the e2e script (unit test). |
@@ -44,7 +44,11 @@ A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` br
 - `notes/notes.enc.json` is text:
 
   ```
-  {"v":2,"kdf":{"name":"PBKDF2","hash":"SHA-256","iterations":600000,"salt":B64},"iv":B64,"data":B64}
+  {"v":2,"kdf":{"name":"Argon2id","m":65536,"t":3,"p":1,"salt":B64},"iv":B64,"data":B64}
+  ```
+
+- The key: Argon2id (RFC 9106: 64 MiB, 3 passes, 1 lane), from `vendor/noble-hashes` (`@noble/hashes` 2.5.0, MIT, pure JS). A damaged file cannot ask for more than 256 MiB, 10 passes or 4 lanes. Files sealed with PBKDF2-SHA-256 (`"name":"PBKDF2","hash","iterations"`) still open.
+  ```
   ```
 
 - `data` (v2) is AES-256-GCM over `[4-byte header length][header JSON {items:[{name, caption, type, size}]}][the files' raw bytes]`, so the file itself shows no names, captions or count, and base64 is applied only once. Version 1 (base64 inside a JSON bundle) still opens.

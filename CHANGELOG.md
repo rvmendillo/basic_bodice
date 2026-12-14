@@ -2,6 +2,11 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.9.2 (14 Dec)
+- **Class notes key: Argon2id.** The key now comes from the passphrase through Argon2id, RFC 9106's setting: 64 MiB of memory and 3 passes. It is memory-hard, so guessing passphrases on graphics cards is far slower than with PBKDF2.
+  - It is pure JavaScript from `@noble/hashes` 2.5.0 (MIT, audited), kept unchanged in `vendor/noble-hashes/`. There is no build step and no WebAssembly, so the CSP is unchanged.
+  - Files sealed with PBKDF2 still open. AES-256-GCM stays the cipher.
+
 ## 1.9.1 (14 Dec)
 - **Smaller class notes:** the vault went from 4.7 MB to 0.9 MB (−81%).
   - The photos are re-encoded as WebP: at most 1400 px on the long side, quality 50. Handwriting and small book print stay readable.

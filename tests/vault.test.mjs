@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sealNotes, openNotes, bytesToB64, b64ToBytes, NOTES_ERROR } from '../js/vault.js';
+import { sealNotes, openNotes, bytesToB64, b64ToBytes, NOTES_ERROR, ARGON2 } from '../js/vault.js';
 
 const FAST = { iterations: 1000 };
 // Synthetic 2 x 2 px images (never photos of the notes).
@@ -70,10 +70,28 @@ test('vault: a fresh salt and IV on every seal', async () => {
   assert.notEqual(a.data, b.data);
 });
 
-test('vault: 600 000 PBKDF2 iterations by default', async () => {
+test('vault: Argon2id (64 MiB, 3 passes, 1 lane) by default; PBKDF2 files still seal and open', async () => {
+  assert.deepEqual(ARGON2, { m: 65536, t: 3, p: 1 });
   const text = await sealNotes(ITEMS.slice(0, 1), 'pw');
-  assert.equal(JSON.parse(text).kdf.iterations, 600000);
+  const k = JSON.parse(text).kdf;
+  assert.deepEqual([k.name, k.m, k.t, k.p, b64ToBytes(k.salt).length], ['Argon2id', 65536, 3, 1, 16]);
   assert.deepEqual(await openNotes(text, 'pw'), ITEMS.slice(0, 1));
+  await refused(openNotes(text, 'wrong'));
+  const old = await sealNotes(ITEMS, 'pw', { iterations: 600000 });
+  assert.deepEqual(JSON.parse(old).kdf.name, 'PBKDF2');
+  assert.deepEqual(await openNotes(old, 'pw'), ITEMS);
+});
+
+test('vault: Argon2id settings are bounded, when sealing and when opening a damaged file', async () => {
+  const small = { m: 64, t: 1, p: 1 };
+  const text = await sealNotes(ITEMS, 'pw', { argon2: small });
+  assert.deepEqual(await openNotes(text, 'pw'), ITEMS);
+  const o = JSON.parse(text);
+  for (const bad of [{ m: 262145 }, { m: 7 }, { t: 0 }, { t: 11 }, { p: 0 }, { p: 5 }, { m: 1.5 }, { t: '1' }]) {
+    await refused(openNotes(JSON.stringify({ ...o, kdf: { ...o.kdf, ...bad } }), 'pw'));
+    await assert.rejects(sealNotes(ITEMS, 'pw', { argon2: { ...small, ...bad } }), RangeError);
+  }
+  await refused(openNotes(JSON.stringify({ ...o, kdf: { ...o.kdf, m: 128 } }), 'pw')); // a changed setting gives another key
 });
 
 test('vault: wrong passphrase decrypts nothing (V2)', async () => {
@@ -172,7 +190,7 @@ test('notes-vault script: seals photos and markdown sorted by name, captions fro
     assert.ok(!existsSync(`${out}.tmp`), 'written to a temporary file, then renamed');
     assert.equal(new TextDecoder().decode(b64ToBytes(got[0].data)), MD);
     assert.equal(got[3].data, PINK);
-    assert.equal(JSON.parse(text).kdf.iterations, 600000);
+    assert.equal(JSON.parse(text).kdf.name, 'Argon2id');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -230,8 +248,8 @@ test('the committed notes/notes.enc.json is only base64 of AES-GCM ciphertext (s
   const o = JSON.parse(text);
   assert.deepEqual(Object.keys(o).sort(), ['data', 'iv', 'kdf', 'v']);
   assert.equal(o.v, 2, 'format v2: raw bytes, base64 once');
-  assert.deepEqual(Object.keys(o.kdf).sort(), ['hash', 'iterations', 'name', 'salt']);
-  assert.deepEqual([o.kdf.name, o.kdf.hash, o.kdf.iterations], ['PBKDF2', 'SHA-256', 600000]);
+  assert.deepEqual(Object.keys(o.kdf).sort(), ['m', 'name', 'p', 'salt', 't']);
+  assert.deepEqual([o.kdf.name, o.kdf.m, o.kdf.t, o.kdf.p], ['Argon2id', 65536, 3, 1]);
   for (const v of [o.kdf.salt, o.iv, o.data]) assert.ok(typeof v === 'string' && v.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(v), 'base64 only');
   assert.equal(b64ToBytes(o.kdf.salt).length, 16);
   assert.equal(b64ToBytes(o.iv).length, 12);

@@ -81,7 +81,7 @@ npm run brand
 ## Class-notes vault
 
 `notes/notes.enc.json` holds the class notes, encrypted: the typed-out text (a `.md` file) and the photos.
-- AES-256-GCM, with a key from the passphrase (PBKDF2-SHA-256, 600,000 rounds, random salt and IV);
+- AES-256-GCM, with a key from the passphrase (Argon2id: 64 MiB, 3 passes; random salt and IV; since 1.9.2, before that PBKDF2-SHA-256);
 - written as base64 text.
 
 Base64 alone would not hide anything. The encryption does, so the file is safe on a public site as long as the passphrase stays private.

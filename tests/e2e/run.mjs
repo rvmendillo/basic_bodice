@@ -18,7 +18,7 @@ mkdirSync(OUT, { recursive: true });
 const COV_DIR = process.env.COV_DIR;
 if (COV_DIR) mkdirSync(COV_DIR, { recursive: true });
 
-// Class notes: a test vault (test passphrase, few PBKDF2 rounds, two synthetic 2 x 2 px images and typed notes with every
+// Class notes: a test vault (test passphrase, tiny Argon2id settings, two synthetic 2 x 2 px images and typed notes with every
 // markdown construct and some HTML), served in place of notes/notes.enc.json. The real vault and passphrase are never used here.
 const INJECTED = '<img src=x onerror=alert(1)> <script>alert(2)</script>';
 const UTF8 = 'Fractions ½ ¼ – “dart” 45°'; // non-ASCII text must come through the app's UTF-8 decoding unchanged
@@ -30,7 +30,7 @@ const PHOTOS = [
   { name: '02 Front.png', caption: '02 Front', type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4bx7/3zyeAUIBAC7aBlWryt2SAAAAAElFTkSuQmCC' },
 ];
 const TYPED = { name: 'zz Class notes (typed).md', caption: 'Class notes (typed)', type: 'text/markdown', data: Buffer.from(NOTES_MD).toString('base64') };
-const seal = (items) => sealNotes(items, 'e2e-pass', { iterations: 1000 });
+const seal = (items) => sealNotes(items, 'e2e-pass', { argon2: { m: 64, t: 1, p: 1 } }); // Argon2id, as the real vault, with tiny settings
 const NOTES = await seal([...PHOTOS, TYPED]); // typed notes last here: the app shows them first
 const NOTES_PHOTOS = await seal(PHOTOS);
 const NOTES_ONE = await seal(PHOTOS.slice(0, 1));
@@ -368,7 +368,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.9.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.9.2') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');

@@ -9,7 +9,7 @@ so they stay private on a public repository and site.
 ## Acceptance Criteria
 1. The typed-out notes (`text/markdown`) and the photos are stored only in `notes/notes.enc.json`, as text:
    - AES-256-GCM over one JSON bundle, so names, captions and the count are hidden;
-   - the key comes from a passphrase (PBKDF2-SHA-256, 600,000 rounds, random 16-byte salt, random 12-byte IV);
+   - the key comes from a passphrase (Argon2id, 64 MiB, 3 passes, random 16-byte salt; PBKDF2-SHA-256 until 1.9.2), with a random 12-byte IV;
    - binary values are base64.
 2. A **Class notes** sheet (from the brand card and About) asks for the passphrase.
    - **Unlock** shows the typed notes first, in an open "Typed notes" section, then the photos with captions.

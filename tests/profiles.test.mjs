@@ -26,6 +26,7 @@ test('every module the app loads is cached for offline use', () => {
   assert.ok(modules.length >= 12);
   for (const f of modules) assert.ok(assets.includes(`'./js/${f}'`), f);
   assert.ok(!assets.includes('notes'), 'the class notes are never precached');
+  for (const f of readdirSync(new URL('../vendor/noble-hashes/', import.meta.url)).filter((n) => n.endsWith('.js'))) assert.ok(assets.includes(`'./vendor/noble-hashes/${f}'`), f);
 });
 
 test('the coverage gate keeps its flags, runs in check and CI, and js/ has no ignore hints', () => {
