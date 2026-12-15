@@ -890,7 +890,7 @@ try {
   await axe(fp, 'class notes, edit a device');
   await fp.click('#edit-cancel'); ok('edit: Cancel closes it', await fp.isHidden('#edit-panel'));
   await fp.click('#faceid-list .faceid-edit'); await fp.fill('#edit-name', 'Ana phone'); await fp.fill('#edit-owner', 'Ana'); await fp.click('#edit-save'); await msgStarts('Saved Ana phone.');
-  ok('edit: renamed with an owner; the panel closes', (await fState()).rows.join() === 'Ana phone' && (await fp.textContent('#faceid-list .reg-who')) === 'Ana' && await fp.isHidden('#edit-panel'));
+  ok('edit: renamed with an owner; the panel closes', (await fState()).rows.join() === 'Ana phone' && (await fp.textContent('#faceid-list .reg-who')).startsWith('Ana, ') && await fp.isHidden('#edit-panel'), JSON.stringify(await fState()));
   await fp.click('#faceid-list .faceid-edit'); await fp.selectOption('#edit-pin-action', 'set');
   await fp.fill('#edit-pin', '12'); await fp.click('#edit-save'); await msgStarts('Use a PIN of at least 6 characters');
   await fp.fill('#edit-pin', '135799'); await fp.click('#edit-save'); await msgStarts('Saved Ana phone (new PIN).');
