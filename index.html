@@ -314,6 +314,7 @@
     <div class="group-title">Code on open (in the app)</div>
     <div class="group" id="totp-off"><button class="cell cell-button" id="totp-start">Ask for an authenticator code… <span class="chev">›</span></button></div>
     <div id="totp-setup" hidden>
+      <div class="segmented segmented-full" id="seg-auth" role="group" aria-label="Authenticator app"><button data-v="microsoft">Microsoft</button><button data-v="google">Google</button><button data-v="passwords">Passwords</button><button data-v="other">Other</button></div>
       <div class="group">
         <div class="cell qr-cell"><canvas class="qr" id="totp-qr" width="232" height="232" role="img" aria-label="QR code for the authenticator app"></canvas></div>
         <a class="cell cell-button" id="totp-link" href="#">Add to the authenticator app <span class="chev">›</span></a>
@@ -322,7 +323,8 @@
         <label class="cell" id="totp-first-cell"><span class="cell-label">Code from the app</span><input type="text" id="totp-first" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
         <button class="cell cell-button" id="totp-apply">Ask for the code from now on</button>
       </div>
-      <p class="footnote">On iPhone the link opens Passwords. For Microsoft Authenticator, tap Copy the key, then in Microsoft Authenticator tap +, Other account, Or enter code manually, and paste it. For Google Authenticator: +, Enter a setup key, Time based. Every app with this key shows the same code.</p>
+      <p class="footnote" id="totp-steps"></p>
+      <p class="footnote">Every app with this key shows the same code. On iPhone, links like Add to the authenticator app open the app chosen in Settings, General, AutoFill &amp; Passwords, Set Up Codes In (Passwords unless you change it).</p>
     </div>
     <div class="group" id="totp-on" hidden>
       <button class="cell cell-button" id="totp-show">Show the key for authenticator apps <span class="chev">›</span></button>

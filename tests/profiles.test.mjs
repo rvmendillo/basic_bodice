@@ -66,7 +66,7 @@ test('sanitize: corrupt values fall back one by one, never throws', () => {
   assert.notEqual(b.id, a.id, 'duplicate ids are made unique');
   assert.equal(b.name, 'Untitled');
   assert.equal(d.current, a.id);
-  assert.deepEqual(d.prefs, { paper: 'a4', labels: false, grid: true, guides: false, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false });
+  assert.deepEqual(d.prefs, { paper: 'a4', labels: false, grid: true, guides: false, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false, authApp: 'microsoft' });
 });
 
 test('v1 data migrates into one profile with its checkmarks', () => {
@@ -242,4 +242,11 @@ test('splash screens: every iPhone link has its image at the right size, and no 
     const [w, h] = [png.readUInt32BE(16), png.readUInt32BE(20)];
     assert.deepEqual([w, h], o === 'portrait' ? [pw * d, ph * d] : [ph * d, pw * d], href);
   }
+});
+
+test('prefs: the authenticator app is one of the known ones, Microsoft by default', async () => {
+  const { sanitize, defaultData } = await import('../js/profiles.js');
+  const base = defaultData();
+  for (const app of ['microsoft', 'google', 'passwords', 'other']) assert.equal(sanitize({ ...base, prefs: { authApp: app } }).prefs.authApp, app);
+  assert.equal(sanitize({ ...base, prefs: { authApp: '<script>' } }).prefs.authApp, 'microsoft');
 });

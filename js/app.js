@@ -1245,6 +1245,19 @@ function openTagLink() {
   syncFaceId();
   unlockNotes('tag');
 }
+// The chosen authenticator app's steps. Web pages cannot pick the app an otpauth link opens (iOS sends it to the
+// Set Up Codes In app), so for Microsoft and Google the key is copied and pasted instead.
+const AUTH_STEPS = {
+  microsoft: 'Microsoft Authenticator: tap Copy the key. In Microsoft Authenticator tap +, Other account (Google, Facebook, etc.), Or enter code manually; name it Class notes and paste the key. Or scan the QR code from another device.',
+  google: 'Google Authenticator: tap Copy the key. In Google Authenticator tap +, Enter a setup key; name it Class notes, paste the key, choose Time based. Or scan the QR code from another device.',
+  passwords: 'Passwords (iPhone): tap Add to the authenticator app, then choose where to save the code.',
+  other: 'Any authenticator app: tap Add to the authenticator app, or copy the key and add it by hand (time based, 6 digits, 30 seconds), or scan the QR code.',
+};
+function syncAuth() {
+  const app = data.prefs.authApp;
+  $('#totp-link').hidden = app === 'microsoft' || app === 'google'; // the link would open Passwords instead
+  $('#totp-steps').textContent = AUTH_STEPS[app];
+}
 function startTotp() {
   totpSecret = newTotpSecret();
   showCode('totp', otpauthURI('Class notes (app)', totpSecret), totpSecret);
@@ -1289,6 +1302,8 @@ function bindNotes() {
   $('#faceid-key').onclick = () => approveThisDevice(true);
   $('#code-server-on').onchange = (e) => { $('#code-server').hidden = !e.target.checked; if (!e.target.checked) { enrolling = null; $('#code-enroll').hidden = true; } };
   $('#totp-start').onclick = startTotp;
+  segmented('#seg-auth', () => data.prefs.authApp, (v) => { data.prefs.authApp = v; save(); syncAuth(); });
+  syncAuth();
   $('#totp-show').onclick = showTotpKey;
   $('#totp-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret($('#totp-key').textContent.replace(/\s/g, ''))) ? 'Key copied (it is wiped from the clipboard in a minute). Paste it into the authenticator app.' : 'Could not copy: type the key into the app.'; };
   $('#tag-add').onclick = addTag;

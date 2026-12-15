@@ -2,6 +2,9 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.15.2 (15 Dec)
+- **Pick the authenticator app** (Microsoft · Google · Passwords · Other) when setting up or showing the code's key. iPhone sends every authenticator link to the app in Settings, General, AutoFill & Passwords, Set Up Codes In (Passwords unless changed), and a web page cannot choose another. So for Microsoft and Google the link is hidden and the steps say to copy the key and paste it in that app. The choice is remembered (Microsoft by default).
+
 ## 1.15.1 (15 Dec)
 - **Show the key for authenticator apps.** While unlocked, shows the key the notes already use (QR code, link, key) so it can be added to Microsoft or Google Authenticator; every app with the same key shows the same code. **Copy the key** copies it (wiped from the clipboard after a minute).
 - The setup screen also has **Copy the key**, and says that iPhone opens the link in Passwords, with the steps for Microsoft and Google Authenticator.

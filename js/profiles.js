@@ -8,7 +8,9 @@ export const NAME_MAX = 40;
 export const MIN_IN = 1;
 export const MAX_IN = 120;
 export const SAMPLE_NAME = 'Size 8 (class sample)';
-export const DEFAULT_PREFS = Object.freeze({ paper: 'letter', labels: true, grid: true, guides: true, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false });
+export const DEFAULT_PREFS = Object.freeze({ paper: 'letter', labels: true, grid: true, guides: true, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false, authApp: 'microsoft' });
+/** Authenticator apps the class-notes code setup gives steps for. */
+export const AUTH_APPS = Object.freeze(['microsoft', 'google', 'passwords', 'other']);
 
 export const validMeasurement = (v) => typeof v === 'number' && Number.isFinite(v) && v >= MIN_IN && v <= MAX_IN;
 
@@ -84,6 +86,7 @@ export function sanitize(raw) {
     lengths: bool(r.lengths, false),
     forSale: bool(r.forSale, false),
     advancedOpen: bool(r.advancedOpen, false),
+    authApp: AUTH_APPS.includes(r.authApp) ? r.authApp : 'microsoft',
   };
   return { v: 2, current, profiles, prefs };
 }

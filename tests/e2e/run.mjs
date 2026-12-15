@@ -370,7 +370,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.15.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.15.2') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -890,6 +890,17 @@ try {
   const appSecret = await keyOf('#totp-key');
   ok('code: setting up shows a QR code, a link for the authenticator app and the key', /^[A-Z2-7]{32}$/.test(appSecret)
     && (await fp.getAttribute('#totp-link', 'href')).startsWith('otpauth://totp/') && await fp.evaluate(() => { const c = document.getElementById('totp-qr'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 0 && v === 0); }));
+  ok('app picker: Microsoft by default: no link (it would open Passwords), Copy and the Microsoft steps', await fp.isHidden('#totp-link') && !(await fp.isHidden('#totp-copy'))
+    && (await fp.textContent('#totp-steps')).startsWith('Microsoft Authenticator: tap Copy the key.') && (await fp.getAttribute('#seg-auth [data-v=microsoft]', 'aria-pressed')) === 'true');
+  await fp.click('#seg-auth [data-v=google]');
+  ok('app picker: Google shows the Google steps', (await fp.textContent('#totp-steps')).startsWith('Google Authenticator:') && await fp.isHidden('#totp-link'));
+  await fp.click('#seg-auth [data-v=passwords]');
+  ok('app picker: Passwords shows the link', !(await fp.isHidden('#totp-link')) && (await fp.textContent('#totp-steps')).startsWith('Passwords (iPhone):'));
+  await fp.click('#seg-auth [data-v=other]');
+  ok('app picker: Other shows the link and general steps; the choice is saved', !(await fp.isHidden('#totp-link'))
+    && (await fp.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => localStorage.getItem(k).includes('authApp')))).prefs.authApp)) === 'other');
+  await fp.click('#seg-auth [data-v=microsoft]');
+  ok('app picker: tap targets >= 44px', (await fp.evaluate(smallTargets)).length === 0, (await fp.evaluate(smallTargets)).join(' '));
   await axe(fp, 'class notes, authenticator code setup');
   await fp.fill('#totp-first', '000000'); await fp.click('#totp-apply'); await msgStarts('Wrong authenticator code: type');
   await fp.fill('#totp-first', await totpCode(appSecret, stepNow())); await fp.click('#totp-apply'); await msgStarts('The app now asks for an authenticator code');

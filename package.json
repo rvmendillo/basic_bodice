@@ -1,6 +1,6 @@
 {
   "name": "basic-bodice",
-  "version": "1.15.1",
+  "version": "1.15.2",
   "private": true,
   "description": "Basic Bodice Block: pattern-drafting PWA",
   "type": "module",
