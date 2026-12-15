@@ -128,6 +128,17 @@ About, **This device**: turn on **Lock the app at startup**, type a lock passphr
 
 From then on, opening the app on that device shows only the lock screen. **Unlock with Face ID**, or type the lock passphrase. The measurements and profiles saved on the device stay encrypted. After Face ID, the class notes open without asking again (unless that device needs a PIN or code for them); after the lock passphrase they open too if it is also the notes passphrase. Switching away for 5 minutes locks the app again. Turn the switch off to remove the lock. Forgetting the lock passphrase on a device without Face ID means clearing the app's data there.
 
+### What needs publishing
+
+Changes to the class notes file (approved devices, keys, tags, PINs, codes, the passphrase, the recovery code) work right away on the device where you made them, until you close the notes. To keep them, and for every other device, tap **Download updated vault** and send the file to Claude. Settings that live on a device (the app lock, users, Whole app or Notes only, profiles and measurements) never need publishing.
+
+### Change the passphrase, the recovery code, a user
+
+- **Notes passphrase:** unlock, then under Passphrase type a **New passphrase** and tap **Change the passphrase**.
+- **Recovery code** (strict mode): **Make a new recovery code…**, save it, confirm, and tap **Turn off the passphrase**.
+- **A user** (About, Users on this device): **Edit** to rename anyone; for yourself, also set a new passphrase or switch **Face ID opens the app** on or off.
+- **NFC tag link:** open the notes with the tag, tap **Edit** on it, then **Show the tag link again**.
+
 ### Edit an approved device
 
 Unlock the notes and tap **Edit** on the device, key or tag. Change the **Name** or **Owner**, or the **PIN** (keep, set a new one, or remove it), and tap **Save**. A PIN change asks for that device's Face ID, so do it on that device (or another one that shares its passkey through iCloud Keychain); for an NFC tag, open the notes with that tag first. Then download the updated vault and send it to Claude.

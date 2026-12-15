@@ -370,7 +370,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.20.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.21.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -1012,6 +1012,15 @@ try {
   ok('strict: the old passphrase no longer opens the notes', fs.msg === 'Wrong passphrase or damaged file' && fs.imgs === 0, JSON.stringify(fs));
   fs = await byPass(code);
   ok('strict: the recovery code opens them', fs.imgs === 2, JSON.stringify(fs));
+  ok('renew: in strict mode, Make a new recovery code is offered', !(await fp.isHidden('#recovery-renew')) && await fp.isHidden('#pass-change'));
+  await fp.click('#recovery-new'); await fp.waitForSelector('#strict-confirm', { state: 'visible' });
+  const code2 = await fp.textContent('#recovery-code');
+  await fp.click('label:has(#recovery-saved)'); await fp.click('#strict-apply'); await msgStarts('The passphrase is off');
+  await publish(); await reopen();
+  fs = await byPass(code);
+  ok('renew: the old recovery code is refused once published', fs.imgs === 0 && code2 !== code, JSON.stringify(fs));
+  fs = await byPass(code2);
+  ok('renew: the new recovery code opens the notes', fs.imgs === 2, JSON.stringify(fs));
   await reopen(); fs = await byFace();
   ok('strict: the approved device still opens them with Face ID', fs.imgs === 2, JSON.stringify(fs));
   await fp.click('#pass-apply'); await msgStarts('Notes: a passphrase is required');
@@ -1020,13 +1029,21 @@ try {
   await publish(); await reopen();
   fs = await byPass('second-pass');
   ok('strict: the new passphrase opens the published vault', fs.imgs === 2, JSON.stringify(fs));
+  ok('change: with a passphrase, Change the passphrase is offered', !(await fp.isHidden('#pass-change')) && await fp.isHidden('#recovery-renew'));
+  await fp.fill('#change-pass', 'short'); await fp.click('#pass-change-apply'); await msgStarts('Use a passphrase of at least 8 characters.');
+  await fp.fill('#change-pass', 'third-pass-1'); await fp.click('#pass-change-apply'); await msgStarts('The passphrase is changed');
+  await publish(); await reopen();
+  fs = await byPass('second-pass');
+  ok('change: the old passphrase is refused once published', fs.imgs === 0, JSON.stringify(fs));
+  fs = await byPass('third-pass-1');
+  ok('change: the new passphrase opens the notes', fs.imgs === 2, JSON.stringify(fs));
   await reopen();
   await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
   fs = await byFace();
   ok('devices: a failed or cancelled face check says so and stays locked', fs.msg === 'Face ID did not unlock the notes (cancelled or not recognised).' && fs.imgs === 0, JSON.stringify(fs));
   await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
   ({ authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, hasPrf: false } }));
-  await byPass('second-pass');
+  await byPass('third-pass-1');
   await fp.click('#faceid-add'); await msgStarts('This device cannot keep a key');
   ok('devices: a device without PRF cannot be approved, and says so', (await fState()).rows.join() === 'Device 2');
   await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
@@ -1125,6 +1142,9 @@ try {
     ok('edit: a tag not just read cannot have its PIN changed, and says so', await fp.isHidden('#edit-pin-group') && (await fp.textContent('#edit-note')).includes('open the notes with the tag first'));
     await fp.click('#edit-cancel');
     await fp.click('#faceid-list .cell:last-child .faceid-edit'); await fp.fill('#edit-name', 'Safe tag'); await fp.selectOption('#edit-pin-action', 'set'); await fp.fill('#edit-pin', '975310');
+    await fp.click('#edit-tag-link'); await msgStarts('The tag link is below');
+    ok('edit: the tag just read shows its link again (the same link)', (await fp.inputValue('#tag-url')) === pinUrl);
+    await fp.click('#tag-done');
     await fp.click('#edit-save'); await msgStarts('Saved Safe tag (new PIN).');
     ok('edit: the tag just read gets a new PIN (still optional) and a new name', (await fp.textContent('#faceid-list .cell:last-child .cell-label')) === 'Safe tag'
       && (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'NFC tag + PIN (optional)');
@@ -1343,6 +1363,24 @@ try {
     await lp.click('#seg-scope [data-v=app]'); // already whole app: nothing changes
     await lp.click('#sheet-notes [data-close]');
     await lp.click('#btn-about'); await lp.click('#users-list .user-remove'); await toastHas('Removed');
+    // Edit yourself: name, passphrase, Face ID off then on again.
+    await lp.click('#users-list .user-edit');
+    ok('user edit: your name, a new passphrase and the Face ID switch (on)', !(await lp.isHidden('#user-edit')) && (await lp.inputValue('#ue-name')) === 'Cy' && await lp.isChecked('#ue-face'));
+    await axe(lp, 'about, edit user');
+    await lp.click('#ue-cancel'); ok('user edit: Cancel closes it', await lp.isHidden('#user-edit'));
+    await lp.click('#users-list .user-edit'); await lp.fill('#ue-name', 'Cyd'); await lp.fill('#ue-pass', 'cy-new-pass-99'); await lp.click('label:has(#ue-face)');
+    await lp.click('#ue-save'); await toastHas('Saved Cyd.');
+    ok('user edit: renamed; Face ID removed from the lock', (await lp.textContent('#users-list .cell-label')) === 'Cyd' && !(await lp.evaluate(() => JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].passkey)));
+    await lp.click('#sheet-about [data-close]');
+    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    ok('user edit: no Face ID at launch now', await lp.isHidden('#lock-face-group'));
+    await lp.fill('#lock-pass', 'cy-pass-1234'); await lp.click('#lock-unlock'); await lp.waitForFunction(() => document.getElementById('lock-msg').textContent === 'Wrong passphrase.');
+    await lp.fill('#lock-pass', 'cy-new-pass-99'); await lp.click('#lock-unlock'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
+    ok('user edit: the old passphrase is refused, the new one opens', true);
+    await lp.waitForSelector('#mtable tr', { state: 'attached' });
+    await lp.click('#btn-about'); await lp.click('#users-list .user-edit'); await lp.click('label:has(#ue-face)'); await lp.click('#ue-save'); await toastHas('Saved Cyd.');
+    ok('user edit: Face ID added back to the lock', await lp.evaluate(() => !!JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].passkey));
+    await lp.click('#users-list .user-edit'); await lp.fill('#ue-name', 'Cyd'); await lp.click('#ue-save'); await toastHas('Saved Cyd.');
     await lp.click('#sheet-about [data-close]');
     await closeContext(lctx);
   }

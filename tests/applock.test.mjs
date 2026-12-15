@@ -65,3 +65,12 @@ test('users: a 1.17.0 lock becomes the first user; damaged users are skipped; na
   assert.equal(cleanUserName('   '), 'User');
   assert.equal(cleanUserName('x'.repeat(40)).length, 30);
 });
+
+test('rewrapPass: the new passphrase opens the lock, the old one does not; short ones refused', async () => {
+  const { rewrapPass } = await import('../js/applock.js');
+  const { record, K } = await makeLock('{}', { passphrase: 'old-pass-123', argon2: FAST });
+  const next = { ...record, ...(await rewrapPass(K, 'new-pass-456', FAST)) };
+  assert.deepEqual(await openLock(next, { passphrase: 'new-pass-456' }), K);
+  await assert.rejects(openLock(next, { passphrase: 'old-pass-123' }), new RegExp(LOCK_ERROR));
+  await assert.rejects(rewrapPass(K, 'short', FAST), /at least 8 characters/);
+});

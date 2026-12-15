@@ -279,6 +279,18 @@
   <div id="users-panel" hidden>
     <div class="group-title" id="users-title">Users on this device</div>
     <div class="group" id="users-list" role="group" aria-labelledby="users-title"></div>
+    <div id="user-edit" hidden>
+      <div class="group-title" id="user-edit-title">Edit user</div>
+      <div class="group">
+        <label class="cell"><span class="cell-label">Name</span><input type="text" id="ue-name" maxlength="30" autocomplete="off"></label>
+        <div id="ue-mine">
+          <label class="cell" id="ue-pass-cell"><span class="cell-label">New passphrase</span><input type="password" id="ue-pass" autocomplete="new-password" placeholder="Leave empty to keep"></label>
+          <label class="cell" id="ue-face-cell"><span class="cell-label">Face ID opens the app</span><input type="checkbox" class="switch" id="ue-face"></label>
+        </div>
+        <button class="cell cell-button" id="ue-save">Save <span class="chev">›</span></button>
+        <button class="cell cell-button" id="ue-cancel">Cancel</button>
+      </div>
+    </div>
     <div class="group">
       <label class="cell"><span class="cell-label">New user</span><input type="text" id="user-name" maxlength="30" autocomplete="off" placeholder="Name"></label>
       <label class="cell"><span class="cell-label">Face ID asks for</span><select id="user-scope"><option value="app">The whole app</option><option value="notes">Class notes only</option></select></label>
@@ -337,6 +349,7 @@
           <label class="cell"><span class="cell-label">PIN</span><select id="edit-pin-action"><option value="keep">Keep as is</option><option value="set">Set a new PIN</option><option value="remove">Remove the PIN</option></select></label>
           <label class="cell" id="edit-pin-cell" hidden><span class="cell-label">New PIN</span><input type="password" id="edit-pin" inputmode="numeric" autocomplete="new-password" maxlength="64" placeholder="6 or more characters"></label>
         </div>
+        <button class="cell cell-button" id="edit-tag-link" hidden>Show the tag link again</button>
         <button class="cell cell-button" id="edit-save">Save <span class="chev">›</span></button>
         <button class="cell cell-button" id="edit-cancel">Cancel</button>
       </div>
@@ -415,12 +428,17 @@
         <button class="cell cell-button destructive" id="strict-apply" disabled>Turn off the passphrase</button>
       </div>
     </div>
+    <div class="group" id="pass-change" hidden>
+      <label class="cell"><span class="cell-label">New passphrase</span><input type="password" id="change-pass" autocomplete="new-password" placeholder="8 or more characters"></label>
+      <button class="cell cell-button" id="pass-change-apply">Change the passphrase</button>
+    </div>
+    <div class="group" id="recovery-renew" hidden><button class="cell cell-button" id="recovery-new">Make a new recovery code… <span class="chev">›</span></button></div>
     <div class="group" id="strict-on" hidden>
       <label class="cell"><span class="cell-label">New passphrase</span><input type="password" id="new-pass" autocomplete="new-password"></label>
       <button class="cell cell-button" id="pass-apply">Turn the passphrase back on</button>
     </div>
     <div id="vault-pending" hidden>
-      <p class="footnote">Not published yet: the change is only in the updated file. Download it and send it to Claude to publish. Until then, every device uses the current version.</p>
+      <p class="footnote">Not published yet: this change to the notes file works here until you close the notes. To keep it, and for every other device, download the updated file and send it to Claude to publish. (Settings for this device only, like the app lock and users, never need publishing.)</p>
       <div class="group"><button class="cell cell-button" id="vault-download">Download updated vault <span class="chev">›</span></button></div>
     </div>
   </div>

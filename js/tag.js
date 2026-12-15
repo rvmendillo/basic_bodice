@@ -19,6 +19,9 @@ export async function newTag(name, key, base, { pin = '', pinOptional = false } 
   return { recipient: { type: 'tag', id, name, ...(pinKdf ? { pin: pinKdf } : {}), ...(alt ? { alt } : {}), ...wrapped }, url: `${base.split('#')[0]}#tag=${id}.${url64(secret)}` };
 }
 
+/** The tag link again, from the tag just read (to write it to a new sticker). */
+export const tagLink = ({ id, secret }, base) => `${base.split('#')[0]}#tag=${id}.${url64(secret)}`;
+
 /** { id, secret } from a location hash like #tag=<id>.<secret>, or null. */
 export function readTagHash(hash) {
   const m = /^#tag=([A-Za-z0-9_-]{12})\.([A-Za-z0-9_-]{43})$/.exec(hash || '');

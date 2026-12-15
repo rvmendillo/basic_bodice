@@ -7,11 +7,11 @@ import { pngWithDpi } from './png.js';
 import { VERSION } from './version.js';
 import { BRAND, logoSVG } from './brand.js';
 import { readJSON, writeJSON, storageAvailable, protect, unprotect, prime, removeKey } from './store.js';
-import { LOCK_KEY, LOCK_ERROR, USERS_KEY, loadUsers, newUserId, cleanUserName, makeLock, openLock, openLocal, sealLocal, isOpenUser, needsLockScreen } from './applock.js';
+import { LOCK_KEY, LOCK_ERROR, USERS_KEY, loadUsers, newUserId, cleanUserName, makeLock, openLock, openLocal, sealLocal, isOpenUser, needsLockScreen, rewrapPass } from './applock.js';
 import { openVault, changeVault, vaultRecipients, passkeyRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
-import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag, rewrapTag } from './tag.js';
+import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag, rewrapTag, tagLink } from './tag.js';
 import qrcode from '../vendor/qrcode/qrcode.js';
 import { faceIdAvailable, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest } from './faceid.js';
 import { parseMarkdown } from './md.js';
@@ -1173,6 +1173,8 @@ async function syncFaceId() {
   const hasPass = rs.some((x) => x.type === 'passphrase');
   $('#strict-off').hidden = !v3 || !hasPass || !$('#strict-confirm').hidden;
   $('#strict-on').hidden = !v3 || hasPass;
+  $('#pass-change').hidden = !v3 || !hasPass;
+  $('#recovery-renew').hidden = !v3 || hasPass || !$('#strict-confirm').hidden;
   $('#vault-pending').hidden = !notesPending;
   $('#faceid-code-cell').hidden = !totp;
   $('#totp-off').hidden = !v3 || totp || !$('#totp-setup').hidden;
@@ -1251,6 +1253,7 @@ function openEdit(id) {
   $('#edit-note').textContent = canPin
     ? (d.type === 'tag' ? 'A new PIN uses the tag you just opened the notes with.' : 'A new or removed PIN asks for Face ID with this device (or a device that shares its passkey).')
     : d.type === 'tag' ? 'To change this tag\'s PIN, open the notes with the tag first.' : d.epk ? 'A registered device\'s PIN cannot be changed here: remove it and register it again.' : 'This entry\'s PIN cannot be changed here.';
+  $('#edit-tag-link').hidden = !(d.type === 'tag' && tagRead?.id === d.id);
   $('#edit-panel').hidden = false;
   $('#edit-panel').scrollIntoView({ block: 'nearest' });
   $('#edit-name').focus();
@@ -1370,6 +1373,11 @@ function bindNotes() {
   $('#tag-add').onclick = addTag;
   $('#edit-save').onclick = saveEdit;
   $('#edit-cancel').onclick = closeEdit;
+  $('#edit-tag-link').onclick = () => {
+    $('#tag-url').value = tagLink(tagRead, location.origin + location.pathname);
+    $('#tag-write').hidden = !webNfc(); $('#tag-new').hidden = false;
+    $('#notes-msg').textContent = 'The tag link is below: write it to a new tag if you need one.';
+  };
   $('#edit-pin-action').onchange = (e) => { $('#edit-pin-cell').hidden = e.target.value !== 'set'; };
   // Registration: the new device makes a request; an approved device approves it (then the file is published as usual).
   $('#reg-go').onclick = async () => {
@@ -1421,6 +1429,13 @@ function bindNotes() {
     if (t) changeNotes(() => ({ setCode: { ref: t.dataset.ref, on: t.checked } }), `${t.checked ? 'Needs' : 'No longer needs'} the authenticator code. ${pendingNote}`);
   });
   $('#strict-start').onclick = startStrict;
+  $('#recovery-new').onclick = startStrict; // the same steps make a new recovery code; the old one stops working
+  $('#pass-change-apply').onclick = async () => {
+    const v = $('#change-pass').value;
+    if (v.length < 8) { $('#notes-msg').textContent = 'Use a passphrase of at least 8 characters.'; return; }
+    await changeNotes(() => ({ passphrase: v }), `The passphrase is changed: the old one no longer opens the notes once this is published. ${pendingNote}`);
+    $('#change-pass').value = '';
+  };
   $('#recovery-saved').onchange = (e) => { $('#strict-apply').disabled = !e.target.checked; };
   $('#recovery-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret(recoveryCode)) ? 'Recovery code copied (it is wiped from the clipboard in a minute).' : 'Could not copy: write the code down.'; };
   $('#strict-apply').onclick = applyStrict;
@@ -1792,6 +1807,7 @@ function renderUsers() {
   $('#users-list').replaceChildren(...users.map((u) => {
     const me = u.id === lockRec?.id;
     const kids = [elem('span', [txt(u.name)], 'cell-label'), elem('span', [txt([me ? 'you' : '', scopeLabel(u)].filter(Boolean).join(' · '))], 'cell-value muted')];
+    const e = elem('button', [txt('Edit')], 'nav-text user-edit'); e.dataset.id = u.id; e.setAttribute('aria-label', `Edit ${u.name}`); kids.push(e);
     if (!me) { const b = elem('button', [txt('Remove')], 'nav-text user-remove'); b.dataset.id = u.id; b.setAttribute('aria-label', `Remove ${u.name}`); kids.push(b); }
     return elem('div', kids, 'cell');
   }));
@@ -1838,7 +1854,40 @@ function bindAppLock() {
     } catch (err) { toast(err.message); }
   };
   $('#user-scope').onchange = (e) => { $('#user-pass').closest('.cell').hidden = e.target.value === 'notes'; };
+  // Edit a user: anyone's name; for yourself also your passphrase and whether Face ID opens the app.
+  let ueId = null;
+  const ueClose = () => { ueId = null; $('#user-edit').hidden = true; $('#ue-pass').value = ''; };
+  $('#ue-cancel').onclick = ueClose;
+  $('#ue-save').onclick = async () => {
+    const u = users.find((x) => x.id === ueId);
+    if (!u) { ueClose(); return; }
+    const name = cleanUserName($('#ue-name').value, u.name), mine = u.id === lockRec?.id, whole = mine && !isOpenUser(u);
+    if (users.some((x) => x.id !== u.id && x.name.toLowerCase() === name.toLowerCase())) { toast(`There is already a user called ${name}.`); return; }
+    try {
+      await lockWrites;
+      let patch = { name };
+      if (whole && $('#ue-pass').value) patch = { ...patch, ...(await rewrapPass(curK, $('#ue-pass').value)) };
+      if (whole && $('#ue-face').checked && !u.passkey) {
+        await fetchLockIds();
+        if (!lockIds.length || !(await faceIdAvailable())) throw new Error('This device is not approved for Face ID in the class notes.');
+        const f = await faceBoth(lockIds);
+        patch.passkey = { id: f.id, ...(await wrapKey(f.prf2, curK)) };
+      }
+      users = users.map((x) => (x.id === u.id ? { ...(whole && !$('#ue-face').checked ? (({ passkey: _k, ...r }) => r)(x) : x), ...patch } : x)); // eslint-disable-line no-unused-vars
+      if (mine) lockRec = users.find((x) => x.id === u.id);
+      saveUsers(); ueClose(); renderUsers();
+      toast(`Saved ${name}.`);
+    } catch (err) { toast(faceError(err)); }
+  };
   $('#users-list').addEventListener('click', (e) => {
+    const ed = e.target.closest('.user-edit');
+    if (ed) {
+      const u = users.find((x) => x.id === ed.dataset.id), mine = u.id === lockRec?.id;
+      ueId = u.id; $('#user-edit-title').textContent = `Edit ${u.name}`; $('#ue-name').value = u.name;
+      $('#ue-mine').hidden = !mine || isOpenUser(u); $('#ue-face').checked = !!u.passkey; $('#ue-pass').value = '';
+      $('#user-edit').hidden = false; $('#ue-name').focus();
+      return;
+    }
     const b = e.target.closest('.user-remove');
     if (!b) return;
     const u = users.find((x) => x.id === b.dataset.id);

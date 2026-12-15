@@ -75,3 +75,10 @@ export function loadUsers(read = readJSON, move = null) {
 export const newUserId = () => `u${bytesToB64(rand(6)).replace(/[+/=]/g, '')}`;
 /** A user's name: trimmed, at most 30 characters, never empty. */
 export const cleanUserName = (s, fallback = 'User') => String(s ?? '').trim().replace(/\s+/g, ' ').slice(0, 30) || fallback;
+
+/** A new passphrase for a lock whose key K is open: { pass } to put in the record (the old passphrase no longer opens it). */
+export async function rewrapPass(K, passphrase, argon2 = ARGON2) {
+  if (typeof passphrase !== 'string' || passphrase.length < 8) throw new RangeError('Use a passphrase of at least 8 characters.');
+  const kdf = { name: 'Argon2id', ...argon2, salt: bytesToB64(rand(16)) };
+  return { pass: { kdf, ...(await wrapKey(await pinSecret(passphrase, kdf), K)) } };
+}

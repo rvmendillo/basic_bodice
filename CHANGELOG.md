@@ -2,6 +2,15 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.21.0 (15 Dec)
+- **Every setting editable:**
+  - **Change the passphrase** for the notes (while unlocked; the old one stops working once published).
+  - **Make a new recovery code** in strict mode (the old one stops working once published).
+  - **Edit a user** (About): anyone's name; for yourself, a new passphrase and whether Face ID opens the app (on or off).
+  - **Show the tag link again** for the NFC tag you opened the notes with, to write a new sticker.
+- The "Not published yet" note now says what needs publishing: changes to the notes file work until you close the notes, and last (and reach other devices) only once published. Device settings (lock, users, profiles) never need it.
+- Your vault 6 is published (RV approved again, PIN optional, dated).
+
 ## 1.20.0 (15 Dec)
 - **Edit an approved device, security key or NFC tag.** **Edit** on each row of Approved devices opens a panel:
   - **Name** and **Owner**: saved straight away, no Face ID.
