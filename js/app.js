@@ -10,9 +10,9 @@ import { readJSON, writeJSON, storageAvailable } from './store.js';
 import { openVault, changeVault, vaultRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
-import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag } from './tag.js';
+import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag } from './tag.js';
 import qrcode from '../vendor/qrcode/qrcode.js';
-import { faceIdAvailable, approveDevice, unlockWithFaceId } from './faceid.js';
+import { faceIdAvailable, approveDevice, unlockWithFaceId, altFor } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import {
   DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
@@ -1091,7 +1091,8 @@ async function unlockNotes(how = false) {
     } catch (e) { error = tag ? e.message : face ? faceError(e) : NOTES_ERROR; }
   }
   let askCode = false;
-  if (opened && needsCode(got.text, opened.via)) { // the in-app code check, for a way in that asks for it
+  // The in-app code: needed for a way in that asks for it; optional for the others, but a typed code is always checked.
+  if (opened && vaultHasTotp(got.text) && (code || needsCode(got.text, opened.via))) {
     const ok = code && await checkCode(await vaultTotp(got.text, opened.key), code);
     if (!ok) {
       const again = tag ? 'Unlock with the NFC tag' : face ? 'Unlock with Face ID or key' : 'Unlock';
@@ -1145,13 +1146,18 @@ async function syncFaceId() {
     const remove = elem('button', [txt('Remove')], 'nav-text faceid-remove');
     remove.dataset.id = d.id;
     remove.setAttribute('aria-label', `Remove ${d.name}`);
-    const tags = [d.type === 'tag' ? 'NFC tag' : d.kind === 'key' ? 'Security key' : 'Face ID', ...(d.pin ? ['PIN'] : []), ...(d.server ? ['code server'] : []), ...(totp && d.code !== false ? ['code'] : [])].join(' + ');
-    return elem('div', [elem('span', [txt(d.name)], 'cell-label'), elem('span', [txt(tags)], 'cell-value muted'), ...(totp ? [codeSwitch(d.id, d.name, d.code !== false)] : []), remove], 'cell');
+    const tags = [d.type === 'tag' ? 'NFC tag' : d.kind === 'key' ? 'Security key' : 'Face ID', ...(d.pin ? [d.pinOptional ? 'PIN (optional)' : 'PIN'] : []),
+      ...(d.server ? ['code server'] : []), ...(totp ? [d.code !== false ? 'code' : 'code (optional)'] : [])].join(' + ');
+    // A PIN entry's PIN can be made optional (a face check, or the tag just read) or required again.
+    const canOpt = d.pin && !d.pinOptional && !d.server && (d.type === 'passkey' || tagRead?.id === d.id);
+    const pinBtn = d.pin && (d.pinOptional || canOpt) ? elem('button', [txt(d.pinOptional ? 'PIN required' : 'PIN optional')], 'nav-text pin-toggle') : null;
+    if (pinBtn) { pinBtn.dataset.id = d.id; pinBtn.dataset.on = d.pinOptional ? '1' : ''; pinBtn.setAttribute('aria-label', `${d.name}: make the PIN ${d.pinOptional ? 'required' : 'optional'}`); }
+    return elem('div', [elem('span', [txt(d.name)], 'cell-label'), elem('span', [txt(tags)], 'cell-value muted'), ...(totp ? [codeSwitch(d.id, d.name, d.code !== false)] : []), ...(pinBtn ? [pinBtn] : []), remove], 'cell');
   });
   const typed = rs.find((x) => x.type === 'passphrase') ?? rs.find((x) => x.type === 'recovery');
   if (totp && typed) { // the passphrase (or recovery code) can ask for the code too
     const label = typed.type === 'passphrase' ? 'Passphrase' : 'Recovery code';
-    rows.push(elem('div', [elem('span', [txt(label)], 'cell-label'), elem('span', [txt(typed.code !== false ? 'code' : '')], 'cell-value muted'), codeSwitch(typed.type, label, typed.code !== false)], 'cell'));
+    rows.push(elem('div', [elem('span', [txt(label)], 'cell-label'), elem('span', [txt(typed.code !== false ? 'code' : 'code (optional)')], 'cell-value muted'), codeSwitch(typed.type, label, typed.code !== false)], 'cell'));
   }
   $('#faceid-list').replaceChildren(...(rows.length ? rows : [elem('div', [txt(v3 ? 'None yet' : 'Needs the notes sealed again (version 3)')], 'cell muted')]));
   $('#faceid-add').disabled = !ok || !v3;
@@ -1206,13 +1212,13 @@ async function approveThisDevice(securityKey = false) {
   await changeNotes(async () => {
     const code = $('#code-first').value;
     const server = useCode ? { ...enrolling, share: () => codeShare(enrolling.url, enrolling.id, code) } : undefined;
-    const r = await approveDevice(name, notesKey, { pin, securityKey, server });
+    const r = await approveDevice(name, notesKey, { pin, securityKey, server, pinOptional: $('#faceid-pinopt').checked });
     ok = true;
     return { addPasskey: withCode(r) };
   }, `Approved: ${name}${pin ? ' (with PIN)' : ''}${useCode ? ' (with authenticator code)' : ''}. ${pendingNote}`);
   $('#code-first').value = '';
   if (!ok) return; // the message says why; the entry and the fields stay for another try
-  $('#faceid-name').value = ''; $('#faceid-pin').value = '';
+  $('#faceid-name').value = ''; $('#faceid-pin').value = ''; $('#faceid-pinopt').checked = false;
   enrolling = null; $('#code-enroll').hidden = true; $('#code-server-on').checked = false; $('#code-server').hidden = true; $('#code-token').value = '';
 }
 /** A new way in asks for the code as the approve switch says, while the file has one. */
@@ -1223,12 +1229,12 @@ async function addTag() {
   const pin = $('#faceid-pin').value;
   let url = '';
   await changeNotes(async () => {
-    const t = await newTag(name, notesKey, location.origin + location.pathname, { pin });
+    const t = await newTag(name, notesKey, location.origin + location.pathname, { pin, pinOptional: $('#faceid-pinopt').checked });
     url = t.url;
     return { addTag: withCode(t.recipient) };
   }, `Added: ${name}${pin ? ' (with PIN)' : ''}. Write the link below to the tag. ${pendingNote}`);
   if (!url) return;
-  $('#faceid-name').value = ''; $('#faceid-pin').value = '';
+  $('#faceid-name').value = ''; $('#faceid-pin').value = ''; $('#faceid-pinopt').checked = false;
   $('#tag-url').value = url;
   $('#tag-write').hidden = !webNfc();
   $('#tag-new').hidden = false;
@@ -1323,6 +1329,14 @@ function bindNotes() {
   $('#faceid-list').addEventListener('click', (e) => {
     const b = e.target.closest('.faceid-remove');
     if (b) changeNotes(() => ({ remove: b.dataset.id }), `Removed. ${pendingNote}`);
+  });
+  $('#faceid-list').addEventListener('click', (e) => {
+    const b = e.target.closest('.pin-toggle');
+    if (!b) return;
+    const { id } = b.dataset, d = vaultRecipients(notesText).find((x) => x.id === id);
+    if (!d) return; // the list changed since it was drawn
+    if (b.dataset.on) changeNotes(() => ({ dropAlt: id }), `${d.name} needs its PIN again. ${pendingNote}`);
+    else changeNotes(async () => ({ setAlt: { id, alt: d.type === 'tag' ? await altForTag(tagRead, notesKey) : await altFor(id, notesKey) } }), `${d.name} opens with or without its PIN. ${pendingNote}`);
   });
   $('#faceid-list').addEventListener('change', (e) => {
     const t = e.target.closest('.code-toggle');

@@ -279,7 +279,7 @@ html.fs-open { overflow: hidden; }
 /* long labels in the first column wrap, so a two-column table keeps its values on screen */
 .md th:first-child, .md td:first-child { white-space: normal; min-width: 6em; max-width: 45vw; }
 .md th { background: var(--fill); font-weight: 600; }
-.faceid-remove { min-width: 44px; min-height: 44px; flex: none; }
+.faceid-remove, .pin-toggle { min-width: 44px; min-height: 44px; flex: none; }
 .cell-value { flex: none; font-size: 13px; margin-inline: 8px; }
 .recovery { font: 600 17px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .04em; user-select: all; overflow-wrap: anywhere; }
 

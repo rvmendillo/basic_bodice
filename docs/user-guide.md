@@ -165,6 +165,8 @@ The code server keeps part of the key and gives it only for a live code. Each co
 
 **Pick your app.** Above the QR code, choose **Microsoft**, **Google**, **Passwords** or **Other**; the steps change to match. For Microsoft and Google there is no link (iPhone would open Passwords); copy the key and paste it in the app. To make links open another app, change Settings, General, AutoFill & Passwords, Set Up Codes In.
 
+**PIN and code optional.** Turn on **PIN optional** when approving a device or adding a tag, or tap **PIN optional** on its row later (Face ID asks once). It then opens with or without the PIN; a wrong PIN typed is still refused. A way in with its **Code** switch off treats the code the same way: empty is fine, wrong is refused. Optional factors add no protection.
+
 **Same code in every app.** Each app shows the same code only when it holds the same key. To add the key the notes already use to another app (for example Microsoft Authenticator after the link opened Passwords), unlock and tap **Show the key for authenticator apps**, then **Copy the key**. In Microsoft Authenticator: **+**, **Other account**, **Or enter code manually**, then paste. Delete any older Basic Bodice Block entry.
 
 **Choose per way in.** While the code is on, each entry under **Approved devices** (and a **Passphrase** row) has a **Code** switch. Turn it off for a way in that should open alone. For example:

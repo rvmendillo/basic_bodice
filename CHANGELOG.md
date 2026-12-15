@@ -2,6 +2,11 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.16.0 (15 Dec)
+- **PIN optional.** A device, security key or NFC tag with a PIN can open with or without it. Turn on **PIN optional** when approving, or tap **PIN optional** on its row (one Face ID check; for a tag, while the notes were opened with that tag). **PIN required** undoes it. A typed PIN is still checked; a wrong one is refused. In the file: `"alt"`, the key wrapped without the PIN.
+- **Code optional.** A way in whose Code switch is off now reads "code (optional)": an empty code field is fine, but a typed code is checked and a wrong one is refused.
+- An optional PIN or code adds no protection: anyone with the device (or tag) gets in without it.
+
 ## 1.15.2 (15 Dec)
 - **Pick the authenticator app** (Microsoft · Google · Passwords · Other) when setting up or showing the code's key. iPhone sends every authenticator link to the app in Settings, General, AutoFill & Passwords, Set Up Codes In (Passwords unless changed), and a web page cannot choose another. So for Microsoft and Google the link is hidden and the steps say to copy the key and paste it in that app. The choice is remembered (Microsoft by default).
 

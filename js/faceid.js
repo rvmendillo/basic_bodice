@@ -57,7 +57,7 @@ async function signIn(ids) {
  * wraps the data `key`; with a `pin`, the PIN is needed as well; with `server` ({ url, id, share: async () => bytes }), a code-server share
  * too (an authenticator code each time). The passkey recipient for the vault file.
  */
-export async function approveDevice(name, key, { pin = '', securityKey = false, server } = {}) {
+export async function approveDevice(name, key, { pin = '', securityKey = false, server, pinOptional = false } = {}) {
   checkPin(pin);
   const cred = await navigator.credentials.create({ publicKey: {
     rp: { name: 'Basic Bodice Block' }, user: { id: rand(16), name, displayName: name }, challenge: rand(32),
@@ -73,8 +73,14 @@ export async function approveDevice(name, key, { pin = '', securityKey = false, 
   const pinKdf = pin ? { name: 'Argon2id', ...ARGON2, salt: bytesToB64(rand(16)) } : undefined;
   const share = server && await server.share(); // after the passkey: a network wait first would use up the tap that Safari needs
   const wrapped = await wrapKey(prf, key, pinKdf && await pinSecret(pin, pinKdf), share);
-  return { id, name, ...(securityKey ? { kind: 'key' } : {}), ...(pinKdf ? { pin: pinKdf } : {}),
+  const alt = pinKdf && pinOptional ? await wrapKey(prf, key, undefined, share) : undefined; // opens without the PIN too
+  return { id, name, ...(securityKey ? { kind: 'key' } : {}), ...(pinKdf ? { pin: pinKdf } : {}), ...(alt ? { alt } : {}),
     ...(server ? { server: { url: server.url, id: server.id } } : {}), ...wrapped };
+}
+
+/** Make an existing PIN entry's PIN optional: one face check with that passkey, then the key wrapped without the PIN. */
+export async function altFor(id, key) {
+  return wrapKey((await signIn([id])).prf, key);
 }
 
 /**
@@ -86,10 +92,11 @@ export async function unlockWithFaceId(text, pin = '', share = null) {
   if (!approved.length) throw new Error('No device is approved yet. Unlock with the passphrase, then approve this device.');
   const { id, prf } = await signIn(approved.map((r) => r.id));
   const entry = approved.find((r) => r.id === id);
-  if (entry.pin && !pin) throw new Error(`${entry.name} also needs its PIN: enter it, then try again.`);
+  if (entry.pin && !pin && !entry.alt) throw new Error(`${entry.name} also needs its PIN: enter it, then try again.`);
   if (entry.server && !share) throw new Error(`${entry.name} also needs an authenticator code: enter it, then try again.`);
   const s = entry.server ? await share(entry.server) : undefined; // a wrong code throws here, with the server's reason
   try {
-    return { key: await unwrapKey(prf, entry, entry.pin && await pinSecret(pin, entry.pin), s), name: entry.name, id };
+    const usePin = entry.pin && pin; // a typed PIN is always checked; without one, an optional-PIN entry uses its alt wrap
+    return { key: await unwrapKey(prf, usePin ? entry : entry.alt ?? entry, usePin && await pinSecret(pin, entry.pin), s), name: entry.name, id };
   } catch { throw new Error(entry.pin ? PIN_ERROR : 'This entry did not open the notes.'); }
 }

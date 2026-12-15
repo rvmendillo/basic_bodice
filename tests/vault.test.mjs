@@ -479,3 +479,19 @@ test('vault v3: the code per way in: all on when it is turned on, then each swit
   const noStrictFlag = await changeVault(await changeVault(text, key, { totp: null }), key, { strict: 'rc' }, FAST);
   assert.equal(vaultRecipients(noStrictFlag).find((r) => r.type === 'recovery').code, undefined);
 });
+
+test('vault v3: a PIN entry can carry an alt wrap (PIN optional), set and dropped; checked shapes', async () => {
+  const { text, key } = await sealVault(ITEMS, { passphrase: 'pw', ...FAST });
+  const pin = { name: 'Argon2id', m: 64, t: 1, p: 1, salt: 'AAAAAAAAAAAAAAAAAAAAAA==' };
+  let t = await changeVault(text, key, { addPasskey: { id: 'aWQx', name: 'Ana', iv: 'AAAA', wrapped: 'AAAA', pin } });
+  t = await changeVault(t, key, { setAlt: { id: 'aWQx', alt: { iv: 'BBBB', wrapped: 'BBBB' } } });
+  assert.equal(vaultRecipients(t).at(-1).pinOptional, true);
+  assert.deepEqual(JSON.parse(t).recipients.at(-1).alt, { iv: 'BBBB', wrapped: 'BBBB' });
+  t = await changeVault(t, key, { dropAlt: 'aWQx' });
+  assert.equal(vaultRecipients(t).at(-1).pinOptional, undefined);
+  assert.equal(JSON.parse(t).recipients.at(-1).alt, undefined);
+  await assert.rejects(changeVault(t, key, { dropAlt: 'nope' }), /no such entry with a PIN/);
+  await assert.rejects(changeVault(t, key, { setAlt: { id: 'aWQx', alt: { iv: 1 } } }), /no such entry with a PIN/, 'a damaged alt is never written');
+  const bad = JSON.parse(t); bad.recipients.at(-1).alt = { iv: 1 };
+  await assert.rejects(openVault(JSON.stringify(bad), { passphrase: 'pw' }), new RegExp(NOTES_ERROR));
+});

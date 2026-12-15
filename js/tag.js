@@ -10,12 +10,13 @@ const url64 = (bytes) => bytesToB64(bytes).replace(/\+/g, '-').replace(/\//g, '_
 const from64 = (s) => b64ToBytes(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4));
 
 /** A new tag for data `key`: { recipient, url } with url = `base` + #tag=<id>.<secret>. */
-export async function newTag(name, key, base, { pin = '' } = {}) {
+export async function newTag(name, key, base, { pin = '', pinOptional = false } = {}) {
   checkPin(pin);
   const id = url64(crypto.getRandomValues(new Uint8Array(9))), secret = crypto.getRandomValues(new Uint8Array(32));
   const pinKdf = pin ? { name: 'Argon2id', ...ARGON2, salt: bytesToB64(crypto.getRandomValues(new Uint8Array(16))) } : undefined;
   const wrapped = await wrapKey(secret, key, pinKdf && await pinSecret(pin, pinKdf));
-  return { recipient: { type: 'tag', id, name, ...(pinKdf ? { pin: pinKdf } : {}), ...wrapped }, url: `${base.split('#')[0]}#tag=${id}.${url64(secret)}` };
+  const alt = pinKdf && pinOptional ? await wrapKey(secret, key) : undefined;
+  return { recipient: { type: 'tag', id, name, ...(pinKdf ? { pin: pinKdf } : {}), ...(alt ? { alt } : {}), ...wrapped }, url: `${base.split('#')[0]}#tag=${id}.${url64(secret)}` };
 }
 
 /** { id, secret } from a location hash like #tag=<id>.<secret>, or null. */
@@ -28,11 +29,15 @@ export function readTagHash(hash) {
 export async function unlockWithTag(recipients, { id, secret }, pin = '') {
   const entry = recipients.find((r) => r.type === 'tag' && r.id === id);
   if (!entry) throw new Error('This NFC tag is not (or no longer) approved for these notes.');
-  if (entry.pin && !pin) throw new Error(`${entry.name} also needs its PIN: enter it, then tap Unlock with the NFC tag.`);
+  if (entry.pin && !pin && !entry.alt) throw new Error(`${entry.name} also needs its PIN: enter it, then tap Unlock with the NFC tag.`);
   try {
-    return { key: await unwrapKey(secret, entry, entry.pin && await pinSecret(pin, entry.pin)), name: entry.name, id };
+    const usePin = entry.pin && pin;
+    return { key: await unwrapKey(secret, usePin ? entry : entry.alt ?? entry, usePin && await pinSecret(pin, entry.pin)), name: entry.name, id };
   } catch { throw new Error(entry.pin ? PIN_ERROR : 'This NFC tag did not open the notes.'); }
 }
+
+/** Make a tag's PIN optional, from the tag just read: the key wrapped by the tag's secret alone. */
+export const altForTag = ({ secret }, key) => wrapKey(secret, key);
 
 /** Android Chrome (Web NFC): write the link to a tag, or read one. */
 export const webNfc = () => typeof globalThis.NDEFReader === 'function';

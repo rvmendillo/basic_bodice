@@ -370,7 +370,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.15.2') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.16.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -873,6 +873,17 @@ try {
   await fp.fill('#notes-pin', '432198'); await fp.press('#notes-pin', 'Enter'); await fIdle(); fs = await fState();
   ok('pin: Face ID plus the right PIN opens the notes; the PIN field is cleared', fs.imgs === 2 && (await fp.inputValue('#notes-pin')) === '', JSON.stringify(fs));
   await axe(fp, 'class notes, PIN');
+  await fp.click('#faceid-list .pin-toggle'); await msgStarts('Pinned opens with or without its PIN.');
+  ok('pin optional: the row says PIN (optional) and offers PIN required', (await fp.textContent('#faceid-list .cell-value')) === 'Face ID + PIN (optional)' && (await fp.textContent('#faceid-list .pin-toggle')) === 'PIN required');
+  { const [dl] = await Promise.all([fp.waitForEvent('download'), fp.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); }
+  await reopen(); fs = await byFace();
+  ok('pin optional: Face ID alone opens a PIN-optional device', fs.imgs === 2, JSON.stringify(fs));
+  await reopen(); await fp.fill('#notes-pin', '000000'); fs = await byFace();
+  ok('pin optional: a typed PIN is still checked: a wrong one is refused', fs.msg === 'Wrong PIN for this device.' && fs.imgs === 0, JSON.stringify(fs));
+  await fp.fill('#notes-pin', '432198'); fs = await byFace();
+  ok('pin optional: the right PIN opens it too', fs.imgs === 2, JSON.stringify(fs));
+  await fp.click('#faceid-list .pin-toggle'); await msgStarts('Pinned needs its PIN again.');
+  ok('pin optional: PIN required again drops the optional wrap', (await fp.textContent('#faceid-list .cell-value')) === 'Face ID + PIN');
   // A security key (cross-platform authenticator) as another approved device.
   const { authenticatorId: keyId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, transport: 'usb', hasPrf: true } });
   await fp.click('#faceid-key'); await msgStarts('Approved: Security key 2.');
@@ -924,11 +935,15 @@ try {
     && (await fp.$$eval('#faceid-list .code-toggle', (l) => l.map((x) => x.checked).join())) === 'true,true' && !(await fp.isHidden('#faceid-code-cell')), JSON.stringify(fs));
   await axe(fp, 'class notes, code per way in');
   await fp.click('#faceid-list .cell:first-child .code-toggle'); await msgStarts('No longer needs the authenticator code.');
-  ok('combos: switching one off marks only that way in', (await fp.textContent('#faceid-list .cell:first-child .cell-value')) === 'Face ID'
+  ok('combos: switching one off marks only that way in', (await fp.textContent('#faceid-list .cell:first-child .cell-value')) === 'Face ID + code (optional)'
     && (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'code');
   await publish(); await reopen();
   fs = await byFace();
   ok('combos: Face ID alone (its code switched off) opens the notes, no passphrase, no code', fs.imgs === 2 && (await fp.inputValue('#notes-pass')) === '', JSON.stringify(fs));
+  await reopen(); await fp.fill('#notes-code', '000000'); fs = await byFace();
+  ok('combos: an optional code that is typed is still checked: a wrong one is refused', fs.imgs === 0 && fs.msg === 'Wrong authenticator code.', JSON.stringify(fs));
+  await fp.fill('#notes-code', await totpCode(appSecret, stepNow())); fs = await byFace();
+  ok('combos: an optional code typed right opens the notes', fs.imgs === 2, JSON.stringify(fs));
   await reopen(); fs = await byPass('e2e-pass');
   ok('combos: the passphrase still needs the code', fs.imgs === 0 && fs.msg.startsWith('Type the current code'), JSON.stringify(fs));
   await fp.fill('#notes-pass', 'e2e-pass'); await fp.fill('#notes-code', await totpCode(appSecret, stepNow())); await fp.click('#notes-unlock'); await fIdle();
@@ -1046,6 +1061,8 @@ try {
     ok('server: Face ID plus a live code opens the notes', fs.imgs === 2, JSON.stringify(fs));
     await fp.click('label:has(#code-server-on)'); await fp.click('label:has(#code-server-on)');
     ok('server: turning the switch off hides the fields', await fp.isHidden('#code-url'));
+    await fp.fill('#faceid-name', 'Both'); await fp.fill('#faceid-pin', '246810'); await fp.click('label:has(#faceid-pinopt)'); await fp.click('#faceid-add'); await msgStarts('Approved: Both (with PIN).');
+    ok('pin optional: approving with PIN optional stores both ways; the switch resets', (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Face ID + PIN (optional)' && !(await fp.isChecked('#faceid-pinopt')));
     // ---- NFC tags: a link with the secret in the #fragment ----
     await fp.fill('#faceid-name', 'Desk'); await fp.fill('#faceid-pin', '123'); await fp.click('#tag-add'); await msgStarts('Use a PIN of at least 6 characters');
     await fp.fill('#faceid-pin', ''); await fp.click('#tag-add'); await msgStarts('Added: Desk.');
@@ -1071,6 +1088,12 @@ try {
     await fp.fill('#notes-pin', '000000'); await fp.click('#notes-tag'); await msgStarts('Wrong PIN');
     await fp.fill('#notes-pin', '135790'); await fp.click('#notes-tag'); await msgStarts('Unlocked');
     ok('tag: the tag plus its PIN opens the notes', (await fState()).imgs === 2);
+    await fp.click('#faceid-list .cell:last-child .pin-toggle'); await msgStarts('Safe opens with or without its PIN.');
+    await publish();
+    await fp.click('#sheet-notes [data-close]');
+    await fp.evaluate((h) => { location.hash = h; }, new URL(pinUrl).hash);
+    await fp.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('Unlocked'));
+    ok('tag: with its PIN made optional (from the tag just read), the tag alone opens the notes', (await fState()).imgs === 2);
     live = JSON.stringify({ ...JSON.parse(live), recipients: JSON.parse(live).recipients.filter((r) => r.name !== 'Desk') });
     await fp.click('#sheet-notes [data-close]');
     await fp.goto(tagUrl); await fp.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('This NFC tag is not'));

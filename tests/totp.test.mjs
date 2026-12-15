@@ -178,3 +178,19 @@ test('trusted types: one default policy; HTML passes, only same-origin script UR
   assert.throws(() => made.createScript('alert(1)'), /Blocked inline script/);
   assert.equal(installPolicy({ ...tt, defaultPolicy: {} }), null, 'never a second default policy');
 });
+
+test('tag: PIN optional: opens with no PIN, still checks a typed PIN; altForTag wraps from the tag alone', async () => {
+  const { newTag, readTagHash, unlockWithTag, altForTag } = await import('../js/tag.js');
+  const key = crypto.getRandomValues(new Uint8Array(32));
+  const t = await newTag('Opt', key, 'https://x.example/', { pin: '246813', pinOptional: true });
+  const read = readTagHash(new URL(t.url).hash);
+  assert.deepEqual((await unlockWithTag([t.recipient], read)).key, key, 'no PIN');
+  assert.deepEqual((await unlockWithTag([t.recipient], read, '246813')).key, key, 'with the PIN');
+  await assert.rejects(unlockWithTag([t.recipient], read, '000000'), /Wrong PIN/);
+  const alt = await altForTag(read, key);
+  const p = await newTag('Pin', key, 'https://x.example/', { pin: '246813' });
+  const pr = readTagHash(new URL(p.url).hash);
+  const withAlt = { ...p.recipient, alt: await altForTag(pr, key) };
+  assert.deepEqual((await unlockWithTag([withAlt], pr)).key, key);
+  assert.ok(alt.iv && alt.wrapped);
+});

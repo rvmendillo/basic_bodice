@@ -7,7 +7,7 @@
 // (a typed secret through Argon2id, RFC 9106: 64 MiB, 3 passes; pure JS from @noble/hashes in vendor/) or
 // {"type":"passkey","id","name","iv","wrapped"} (an approved device: its passkey's PRF secret, js/faceid.js), with
 // optional "kind":"key" (a security key such as a YubiKey), "pin":{Argon2id settings,"salt"} (then the PIN is needed too)
-// and "server":{"url","id"} (then a share from the code server, worker/notes-2fa.js, given for a live authenticator code).
+// "alt":{"iv","wrapped"} (the same key wrapped without the PIN, so the PIN is optional) and "server":{"url","id"} (then a share from the code server, worker/notes-2fa.js, given for a live authenticator code).
 // {"type":"tag","id","name","iv","wrapped","pin"?} is an NFC tag: a random secret on the tag, through HKDF (js/tag.js).
 // Optional top-level "totp":{"iv","wrapped"}: an authenticator secret under the data key, checked in the app after
 // unlocking. That check is a speed bump only: whoever opens the data key can skip it.
@@ -128,7 +128,8 @@ function unpack(plain) {
 
 const validServer = (v) => v === undefined || (!!v && typeof v.id === 'string' && typeof v.url === 'string' && v.url.startsWith('https://'));
 const validPin = (p) => p === undefined || (!!p && p.name === 'Argon2id' && validArgon(p));
-const validRecipient = (r) => !!r && typeof r.iv === 'string' && typeof r.wrapped === 'string' && (r.code === undefined || typeof r.code === 'boolean')
+const validAlt = (a) => a === undefined || (!!a && typeof a.iv === 'string' && typeof a.wrapped === 'string');
+const validRecipient = (r) => !!r && typeof r.iv === 'string' && typeof r.wrapped === 'string' && (r.code === undefined || typeof r.code === 'boolean') && validAlt(r.alt)
   && (r.type === 'tag' ? typeof r.id === 'string' && typeof r.name === 'string' && validPin(r.pin)
     : r.type === 'passkey' ? typeof r.id === 'string' && typeof r.name === 'string' && (r.pin === undefined || (!!r.pin && r.pin.name === 'Argon2id' && validArgon(r.pin))) && validServer(r.server) : ['passphrase', 'recovery'].includes(r.type) && !!r.kdf && validKdf(r.kdf));
 function parse(text) {
@@ -175,7 +176,7 @@ export const openNotes = async (text, passphrase) => (await openVault(text, { pa
 export function vaultRecipients(text) {
   try {
     const o = parse(text);
-    return o.v === 3 ? o.recipients.map(({ type, name, id, kind, pin, server, code }) => ({ type, ...(name === undefined ? {} : { name, id, ...(kind ? { kind } : {}), ...(pin ? { pin: true } : {}), ...(server ? { server: true } : {}) }), ...(typeof code === 'boolean' ? { code } : {}) })) : [];
+    return o.v === 3 ? o.recipients.map(({ type, name, id, kind, pin, server, code, alt }) => ({ type, ...(name === undefined ? {} : { name, id, ...(kind ? { kind } : {}), ...(pin ? { pin: true } : {}), ...(server ? { server: true } : {}), ...(alt ? { pinOptional: true } : {}) }), ...(typeof code === 'boolean' ? { code } : {}) })) : [];
   } catch { return []; }
 }
 /** Whether the file asks for an authenticator code in the app after unlocking. */
@@ -209,7 +210,8 @@ export const tagRecipients = (text) => (vaultRecipients(text).length ? parse(tex
  * change: { addPasskey: recipient } | { addTag: recipient } | { remove: passkey or tag id } | { passphrase: new passphrase } (adds or replaces it)
  *       | { strict: recovery code } (drops the passphrase, adds or replaces the recovery code)
  *       | { totp: base32 secret | null } (sets or drops the in-app code check; set: every way in asks for it)
- *       | { setCode: { ref: recipient id | 'passphrase' | 'recovery', on } } (that way in asks for the code, or not).
+ *       | { setCode: { ref: recipient id | 'passphrase' | 'recovery', on } } (that way in asks for the code, or not)
+ *       | { setAlt: { id, alt: { iv, wrapped } } } | { dropAlt: id } (a PIN entry's PIN becomes optional, or required again).
  * Kdf options as sealVault.
  * The last way in can never be removed: a file must keep a passphrase or a recovery code.
  */
@@ -225,7 +227,11 @@ export async function changeVault(text, key, change, opts = {}) {
     return JSON.stringify({ ...rest, recipients: rest.recipients.map((r) => ({ ...r, code: true })), totp: { iv, wrapped: data } }); // every way in asks for it, until switched off one by one
   }
   let list = o.recipients;
-  if (change.setCode) {
+  if (change.setAlt || change.dropAlt) { // a PIN entry that also opens without its PIN (alt: the key wrapped by the device or tag alone)
+    const id = change.setAlt?.id ?? change.dropAlt;
+    if (!list.some((r) => r.id === id && r.pin) || (change.setAlt && !(change.setAlt.alt && validAlt(change.setAlt.alt)))) throw new Error('Notes: no such entry with a PIN.');
+    list = list.map((r) => { if (r.id !== id) return r; const { alt, ...rest } = r; return change.setAlt ? { ...rest, alt: change.setAlt.alt } : rest; }); // eslint-disable-line no-unused-vars
+  } else if (change.setCode) {
     const { ref, on } = change.setCode;
     if (!list.some((r) => r.id === ref || (r.kdf && r.type === ref))) throw new Error('Notes: no such way in.');
     list = list.map((r) => (r.id === ref || (r.kdf && r.type === ref) ? { ...r, code: !!on } : r));
