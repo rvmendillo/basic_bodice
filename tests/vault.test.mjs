@@ -253,11 +253,14 @@ test('notes-vault script --open: refuses an item without a usable file name', as
 test('the committed notes/notes.enc.json is only base64 of AES-GCM ciphertext (structure only, never decrypted)', () => {
   const text = readFileSync(new URL('../notes/notes.enc.json', import.meta.url), 'utf8');
   const o = JSON.parse(text);
-  assert.deepEqual(Object.keys(o).sort(), ['data', 'iv', 'recipients', 'v']);
+  assert.deepEqual(Object.keys(o).filter((k) => k !== 'totp').sort(), ['data', 'iv', 'recipients', 'v']);
   assert.equal(o.v, 3, 'format v3: a random data key, wrapped for each way in');
   assert.ok(o.recipients.length >= 1 && o.recipients.some((r) => r.type === 'passphrase' || r.type === 'recovery'), 'a typed way in always remains');
   for (const r of o.recipients) {
-    if (r.type === 'passkey') { assert.ok(typeof r.id === 'string' && typeof r.name === 'string'); } else {
+    if (r.type === 'passkey' || r.type === 'tag') {
+      assert.ok(typeof r.id === 'string' && typeof r.name === 'string');
+      if (r.pin) assert.deepEqual([r.pin.name, r.pin.m, r.pin.t, r.pin.p, b64ToBytes(r.pin.salt).length], ['Argon2id', 65536, 3, 1, 16]);
+    } else {
       assert.deepEqual([r.kdf.name, r.kdf.m, r.kdf.t, r.kdf.p, b64ToBytes(r.kdf.salt).length], ['Argon2id', 65536, 3, 1, 16]);
     }
     assert.equal(b64ToBytes(r.iv).length, 12);

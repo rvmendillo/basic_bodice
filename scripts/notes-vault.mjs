@@ -87,7 +87,7 @@ if (args[0] === '--recipients') {
   try { text = readFileSync(file, 'utf8'); } catch (e) { fail(`Cannot read the vault ${file}: ${e.message}`); }
   const list = vaultRecipients(text);
   if (!list.length) fail('Not a version 3 vault: it has a passphrase only.');
-  for (const r of list) console.log(r.type === 'passkey' ? `device: ${r.name}` : r.type);
+  for (const r of list) console.log(r.type === 'passkey' ? `${r.kind === 'key' ? 'security key' : 'device'}: ${r.name}${r.pin ? ' (PIN)' : ''}` : r.type === 'tag' ? `NFC tag: ${r.name}${r.pin ? ' (PIN)' : ''}` : r.type);
   process.exit(0);
 }
 const opening = args[0] === '--open';
