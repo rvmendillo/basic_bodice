@@ -165,7 +165,7 @@ const sheetTo = async (p, sel) => { await p.evaluate((s) => document.querySelect
 const click = (p, sel) => p.click(sel, { timeout: 5000 }).catch(() => p.evaluate((s) => document.querySelector(s)?.click(), sel));
 async function type(p, sel, text) {
   await p.evaluate((s) => document.querySelector(s)?.scrollIntoView({ block: 'center' }), sel);
-  await p.fill(sel, ''); await p.focus(sel); await p.keyboard.type(text, { delay: 55 });
+  await p.fill(sel, ''); await p.click(sel, { timeout: 3000 }).catch(() => p.focus(sel)); await p.waitForTimeout(120); await p.type(sel, text, { delay: 55 });
   await p.evaluate((s) => { const e = document.querySelector(s); e?.dispatchEvent(new Event('change', { bubbles: true })); e?.blur(); }, sel);
 }
 const check = (p, sel, on) => p.evaluate(([s, on]) => { const e = document.querySelector(s); if (e && e.checked !== on) e.click(); }, [sel, on]);
