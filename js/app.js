@@ -1434,7 +1434,7 @@ function bindNotes() {
     const v = $('#change-pass').value;
     if (v.length < 8) { $('#notes-msg').textContent = 'Use a passphrase of at least 8 characters.'; return; }
     await changeNotes(() => ({ passphrase: v }), `The passphrase is changed: the old one no longer opens the notes once this is published. ${pendingNote}`);
-    $('#change-pass').value = '';
+    if ($('#notes-msg').textContent.startsWith('The passphrase is changed')) $('#change-pass').value = ''; // kept if it did not work
   };
   $('#recovery-saved').onchange = (e) => { $('#strict-apply').disabled = !e.target.checked; };
   $('#recovery-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret(recoveryCode)) ? 'Recovery code copied (it is wiped from the clipboard in a minute).' : 'Could not copy: write the code down.'; };
