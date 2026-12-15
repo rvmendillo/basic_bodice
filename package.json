@@ -11,7 +11,8 @@
     "coverage": "c8 --reporter=none node --test tests/*.test.mjs && COV_DIR=coverage/tmp node tests/e2e/run.mjs && c8 report --all --src . --include 'js/**' --per-file --check-coverage --lines 100 --functions 100 --reporter=text --reporter=html",
     "check": "npm run lint && npm run coverage",
     "store": "node scripts/store-assets.mjs",
-    "brand": "node scripts/brand-assets.mjs"
+    "brand": "node scripts/brand-assets.mjs",
+    "walkthrough": "node scripts/walkthrough.mjs"
   },
   "engines": {
     "node": "^20.19.0 || ^22.13.0 || >=24"

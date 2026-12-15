@@ -1,6 +1,7 @@
 node_modules/
 test-results/
 store/.tmp/
+store/.walk/
 coverage/
 notes-private/
 notes-small/
