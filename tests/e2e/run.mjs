@@ -1227,6 +1227,8 @@ try {
     ok('users: Switch user goes back to the lock screen with a user picker; the last user is picked', !(await lp.isHidden('#lock-users'))
       && (await lp.getAttribute('#lock-users [aria-pressed=true]', 'data-id')) === (await lp.evaluate(() => JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].id)));
     await axe(lp, 'app lock screen, users');
+    ok('users: the launch screen shows profile tiles (initial, name, lock badge) under "Who is sewing?"', (await lp.textContent('#lock-title')) === 'Who is sewing?'
+      && (await lp.$$eval('#lock-users .user-tile', (l) => l.map((b) => b.querySelector('.tile-avatar').textContent + b.querySelector('.tile-name').textContent + (b.querySelector('.tile-lock') ? '*' : '')).join())) === 'OOwner*,BBea*');
     await lp.click('#lock-users button:nth-child(2)');
     await lp.fill('#lock-pass', 'lock-pass-123'); await lp.click('#lock-unlock'); await lp.waitForFunction(() => document.getElementById('lock-msg').textContent === 'Wrong passphrase.');
     ok('users: another user\'s passphrase does not open Bea', await lp.isVisible('#app-lock'));
@@ -1236,7 +1238,7 @@ try {
     await lp.click('#btn-about');
     ok('users: as Bea, Owner can be removed but Bea cannot remove herself', (await lp.$$('#users-list .user-remove')).length === 1);
     await lp.click('#user-switch'); await lp.waitForSelector('#app-lock', { state: 'visible' });
-    ok('users: the lock screen now picks Bea first', (await lp.textContent('#lock-users [aria-pressed=true]')) === 'Bea');
+    ok('users: the lock screen now picks Bea first', (await lp.textContent('#lock-users [aria-pressed=true] .tile-name')) === 'Bea');
     await lp.click('#lock-users button:nth-child(1)'); await lp.click('#lock-faceid'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     await lp.waitForSelector('#mtable tr', { state: 'attached' });
     ok('users: back as Owner with Face ID: Owner\'s data', (await lp.inputValue('#profile-name')) === 'Secret Sam');

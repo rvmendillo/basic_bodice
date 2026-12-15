@@ -309,3 +309,14 @@ body.app-veiled > *:not(#app-lock) { visibility: hidden; }
 
 .scope-cell .segmented { flex: none; }
 #user-scope { border: 0; background: transparent; color: var(--blue); font: inherit; text-align: right; }
+
+/* Launch screen profiles: big tiles with a coloured initial, the chosen one ringed; a lock badge for whole-app users */
+.user-tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; margin: 18px 0 22px; }
+.user-tile { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 96px; min-height: 44px; background: none; border: 0; color: inherit; font: inherit; padding: 0; cursor: pointer; }
+.tile-avatar { width: 88px; height: 88px; border-radius: 18px; display: grid; place-items: center; font-size: 40px; font-weight: 800; color: #fff; outline: 3px solid transparent; outline-offset: 3px; transition: outline-color .15s, transform .15s; }
+.user-tile.on .tile-avatar { outline-color: var(--blue); transform: scale(1.04); }
+.tile-name { font-size: 15px; font-weight: 600; }
+.tile-lock { font-size: 11px; color: var(--label2); }
+.tile-c0 { background: linear-gradient(160deg, #0a84ff, #5e5ce6); } .tile-c1 { background: linear-gradient(160deg, #ff375f, #ff9f0a); }
+.tile-c2 { background: linear-gradient(160deg, #30d158, #0a84ff); } .tile-c3 { background: linear-gradient(160deg, #bf5af2, #ff375f); }
+.tile-c4 { background: linear-gradient(160deg, #ff9f0a, #ffd60a); } .tile-c5 { background: linear-gradient(160deg, #64d2ff, #30d158); }

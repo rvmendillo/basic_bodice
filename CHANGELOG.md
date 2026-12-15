@@ -7,6 +7,7 @@ All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) 
   - **Whole app:** opening the app from the Home Screen asks for Face ID (or their passphrase) before anything shows; their profiles are encrypted; the same Face ID also opens the class notes.
   - **Notes only:** the app opens at once for them (tap their name on the launch screen); their profiles stay unencrypted; Face ID is asked only in Class notes.
 - In Class notes, **Face ID opens: Notes only · Whole app**. With Whole app and a fallback passphrase, **Approve this device** also locks the whole app for you in the same face check (the app lock's secret is never written to the notes file). On an approved device, **Lock the whole app** does it with one Face ID.
+- **Launch screen like a streaming app's profile picker:** "Who is sewing?" with a big tile per user (coloured initial, name, a Locked badge for whole-app users). Tap yours: notes-only users go straight in; others then use Face ID or their passphrase.
 - **Add the user** has **Face ID asks for: The whole app · Class notes only**; a notes-only user needs no passphrase.
 - Turning the lock off in About with other users on the device makes you notes-only; the others keep their locks.
 - **Walkthrough video** (`npm run walkthrough`): about 3 1/2 minutes in 10 chapters with captions and a WebVTT chapter file, portrait and landscape, male voice, demo data only.

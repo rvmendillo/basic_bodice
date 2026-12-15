@@ -1665,8 +1665,18 @@ function appLock() {
       msg(open ? `${u.name} opens without a lock; Face ID is asked only for the class notes.` : '');
       if (open && tapped) finish(null, null);
     };
+    // "Who's sewing?": a profile tile per user (like a streaming app's profile screen); a lock badge on whole-app users.
     $('#lock-users').hidden = users.length < 2;
-    $('#lock-users').replaceChildren(...users.map((u) => { const b = elem('button', [txt(u.name)]); b.dataset.id = u.id; return b; }));
+    $('#lock-title').textContent = users.length < 2 ? BRAND.name : 'Who is sewing?';
+    $('#lock-users').replaceChildren(...users.map((u, i) => {
+      const av = elem('span', [txt(u.name.slice(0, 1).toUpperCase())], `tile-avatar tile-c${i % 6}`);
+      av.setAttribute('aria-hidden', 'true');
+      const kids = [av, elem('span', [txt(u.name)], 'tile-name')];
+      if (!isOpenUser(u)) { const l = elem('span', [txt('Locked')], 'tile-lock'); kids.push(l); }
+      const b = elem('button', kids, 'user-tile'); b.dataset.id = u.id;
+      b.setAttribute('aria-label', `${u.name}${isOpenUser(u) ? '' : ', locked'}`);
+      return b;
+    }));
     $('#lock-users').onclick = (e) => { const b = e.target.closest('button'); if (b) pick(users.find((u) => u.id === b.dataset.id), true); };
     pick(users.find((u) => u.id === readJSON(LAST_USER)) ?? users[0]);
     $('#lock-open').onclick = () => finish(null, null);

@@ -83,7 +83,14 @@ async function lockScreen(p) {
     document.body.classList.add('app-locked'); lock.hidden = false;
     const logo = document.querySelector('.brand-logo[data-size="72"] svg'); if (logo) document.getElementById('lock-logo').replaceChildren(logo.cloneNode(true));
     const bar = document.getElementById('lock-users'); bar.hidden = false;
-    bar.replaceChildren(...users.map((n, i) => { const b = document.createElement('button'); b.textContent = n; b.className = i ? '' : 'on'; b.setAttribute('aria-pressed', String(!i)); return b; }));
+    document.getElementById('lock-title').textContent = 'Who is sewing?';
+    bar.replaceChildren(...users.map((n, i) => {
+      const b = document.createElement('button'); b.className = `user-tile${i ? '' : ' on'}`; b.setAttribute('aria-pressed', String(!i));
+      const a = document.createElement('span'); a.className = `tile-avatar tile-c${i}`; a.textContent = n[0];
+      const t = document.createElement('span'); t.className = 'tile-name'; t.textContent = n;
+      const l = document.createElement('span'); l.className = 'tile-lock'; l.textContent = 'Locked';
+      b.append(a, t, l); return b;
+    }));
   }, USERS.users.map((u) => u.name));
 }
 const unlockScreen = (p) => p.evaluate(() => { document.body.classList.remove('app-locked'); document.getElementById('app-lock').hidden = true; });
