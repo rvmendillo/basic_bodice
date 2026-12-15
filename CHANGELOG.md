@@ -2,6 +2,15 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.19.0 (15 Dec)
+- **Where Face ID asks, per device and per user.** Each user on a device chooses:
+  - **Whole app:** opening the app from the Home Screen asks for Face ID (or their passphrase) before anything shows; their profiles are encrypted; the same Face ID also opens the class notes.
+  - **Notes only:** the app opens at once for them (tap their name on the launch screen); their profiles stay unencrypted; Face ID is asked only in Class notes.
+- In Class notes, **Face ID opens: Notes only · Whole app**. With Whole app and a fallback passphrase, **Approve this device** also locks the whole app for you in the same face check (the app lock's secret is never written to the notes file). On an approved device, **Lock the whole app** does it with one Face ID.
+- **Add the user** has **Face ID asks for: The whole app · Class notes only**; a notes-only user needs no passphrase.
+- Turning the lock off in About with other users on the device makes you notes-only; the others keep their locks.
+- **Walkthrough video** (`npm run walkthrough`): about 3 1/2 minutes in 10 chapters with captions and a WebVTT chapter file, portrait and landscape, male voice, demo data only.
+
 ## 1.18.0 (15 Dec)
 - **Users on one device.** With the lock on, About lists the **Users on this device**. **Add the user** gives someone their own name, passphrase (and Face ID when the device is approved for the notes) and their own empty profiles, kept encrypted apart from everyone else's. The lock screen asks who you are first. **Switch user** goes back to it; **Remove** deletes another user's data on this device. Everyone shares the class notes. A lock from 1.17.0 becomes the first user, "Owner".
 - **Register a device** (request and approve, no server). On a new device, Class notes, **New device? Register it**: name and owner, then Face ID. It makes its passkey and a key pair (the private key sealed by that passkey) and shows a request code to copy or share. On an approved device, **Approve a registration**: paste the code; the notes key is wrapped for that device alone (ECDH P-256 with an ephemeral key) and the entry records the owner and date. Publish the file as usual; the new device then opens the notes with Face ID.

@@ -54,7 +54,13 @@ export async function openLock(record, { prf2, passphrase }) {
 // Users on this device: each has a name and a lock record as above (their own saved data, passphrase and Face ID).
 // {"v":1,"users":[{"id","name", ...lock record}]}. A lock from 1.17.0 (LOCK_KEY) becomes the first user, "Owner".
 export const USERS_KEY = 'bodice.users.v1';
-const validUser = (u) => !!u && typeof u.id === 'string' && typeof u.name === 'string' && !!lockRecord(() => u);
+// A user's scope: "app" (the default) locks the whole app at launch, with their data encrypted; "notes" opens at once,
+// their data kept plain in `data`, and Face ID is asked only for the class notes.
+export const isOpenUser = (u) => u?.scope === 'notes';
+const validUser = (u) => !!u && typeof u.id === 'string' && typeof u.name === 'string'
+  && (isOpenUser(u) ? typeof u.data === 'string' : !!lockRecord(() => u));
+/** Whether launch shows the who-are-you screen: two or more users, or one whose whole app is locked. */
+export const needsLockScreen = (users) => users.length > 1 || (users.length === 1 && !isOpenUser(users[0]));
 /** The users on this device ([] when the app is not locked). `move` writes the 1.17.0 lock over as the first user. */
 export function loadUsers(read = readJSON, move = null) {
   const saved = read(USERS_KEY);

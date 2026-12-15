@@ -370,7 +370,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.18.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.19.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -1166,11 +1166,11 @@ try {
     await lp.waitForTimeout(300); // the approved devices are fetched
     await lp.fill('#lock-new-pass', 'short'); await lp.click('#lock-enable'); await toastHas('Use a lock passphrase of at least 8 characters.');
     await lp.evaluate(() => { window.__realGet = navigator.credentials.get.bind(navigator.credentials); navigator.credentials.get = async () => { throw new DOMException('no', 'NotAllowedError'); }; });
-    await lp.fill('#lock-new-pass', 'lock-pass-123'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup: the passphrase (Face ID was cancelled or failed');
+    await lp.fill('#lock-new-pass', 'lock-pass-123'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup for you: the passphrase (Face ID was cancelled or failed');
     await lp.evaluate(() => { navigator.credentials.get = window.__realGet; });
     await lp.click('label:has(#lock-app)'); await toastHas('The app no longer locks on this device.');
     await lp.click('label:has(#lock-app)'); await lp.waitForSelector('#lock-setup', { state: 'visible' }); await lp.waitForTimeout(300);
-    await lp.fill('#lock-new-pass', 'lock-pass-123'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup: Face ID or the passphrase.');
+    await lp.fill('#lock-new-pass', 'lock-pass-123'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup for you: Face ID or the passphrase.');
     const stored = await lp.evaluate(() => ({ plain: localStorage.getItem('bodice.v2'), lock: localStorage.getItem('bodice.users.v1') }));
     ok('lock: on: no plain saved data; the lock record holds no profile name or passphrase', stored.plain === null && !!stored.lock
       && !stored.lock.includes('Secret Sam') && !stored.lock.includes('lock-pass-123') && JSON.parse(stored.lock).users[0].passkey?.id);
@@ -1215,8 +1215,14 @@ try {
     ok('users: two users; Bea has her own Face ID (this device is approved) and no plain data is stored', (await lp.$$eval('#users-list .cell-label', (l) => l.map((x) => x.textContent).join())) === 'Owner,Bea'
       && await lp.evaluate(() => localStorage.getItem('bodice.v2') === null && !localStorage.getItem('bodice.users.v1').includes('Secret Sam')));
     await axe(lp, 'about, users');
-    await lp.click('label:has(#lock-app)'); await toastHas('Remove the other users first');
-    ok('users: the lock cannot be turned off while other users exist', await lp.isChecked('#lock-app'));
+    await lp.click('label:has(#lock-app)'); await toastHas('Owner now opens without a lock');
+    ok('scope: with other users, turning the lock off makes you notes-only (plain data in your entry); others keep theirs', !(await lp.isChecked('#lock-app'))
+      && await lp.evaluate(() => { const u = JSON.parse(localStorage.getItem('bodice.users.v1')).users; return u[0].scope === 'notes' && u[0].data.includes('Secret Sam') && !!u[1].pass && localStorage.getItem('bodice.v2') === null; })
+      && (await lp.textContent('#users-list .cell-value')).includes('Notes only'));
+    await lp.click('label:has(#lock-app)'); await lp.waitForSelector('#lock-setup', { state: 'visible' }); await lp.waitForTimeout(300);
+    ok('scope: turning it back on asks no name for an existing user', await lp.isHidden('#lock-name'));
+    await lp.fill('#lock-new-pass', 'lock-pass-123'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup for you: Face ID or the passphrase.');
+    ok('scope: back to whole app: data encrypted again', await lp.evaluate(() => { const u = JSON.parse(localStorage.getItem('bodice.users.v1')).users[0]; return !u.scope && !u.data?.includes('Secret Sam') && !!u.passkey; }));
     await lp.click('#user-switch'); await lp.waitForSelector('#app-lock', { state: 'visible' });
     ok('users: Switch user goes back to the lock screen with a user picker; the last user is picked', !(await lp.isHidden('#lock-users'))
       && (await lp.getAttribute('#lock-users [aria-pressed=true]', 'data-id')) === (await lp.evaluate(() => JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].id)));
@@ -1251,7 +1257,7 @@ try {
     live = NOTES;
     await lp.reload(); await lp.waitForSelector('#mtable tr', { state: 'attached' });
     await lp.click('#btn-about'); await lp.click('label:has(#lock-app)'); await lp.waitForSelector('#lock-setup', { state: 'visible' }); await lp.waitForTimeout(300);
-    await lp.fill('#lock-new-pass', 'e2e-pass'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup: the passphrase (this device is not approved for Face ID).');
+    await lp.fill('#lock-new-pass', 'e2e-pass'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup for you: the passphrase (this device is not approved for Face ID).');
     await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
     ok('lock: passphrase-only lock: no Face ID button', await lp.isHidden('#lock-face-group'));
     await lp.evaluate(() => { document.getElementById('lock-face-group').hidden = false; });
@@ -1264,8 +1270,40 @@ try {
     // A lock made by 1.18.0 becomes the first user, "Owner".
     await lp.evaluate(() => { const u = JSON.parse(localStorage.getItem('bodice.users.v1')).users[0]; delete u.id; delete u.name; localStorage.setItem('bodice.lock.v1', JSON.stringify(u)); localStorage.removeItem('bodice.users.v1'); });
     await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
-    ok('users: a 1.18.0 lock becomes the user Owner; the old record is moved', await lp.evaluate(() => localStorage.getItem('bodice.lock.v1') === null && JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].name === 'Owner'));
+    ok('users: a 1.17 lock becomes the user Owner; the old record is moved', await lp.evaluate(() => localStorage.getItem('bodice.lock.v1') === null && JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].name === 'Owner'));
     await lp.fill('#lock-pass', 'e2e-pass'); await lp.click('#lock-unlock'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
+    // Per user: a notes-only user opens from the picker without a lock; Face ID scope from Class notes.
+    await lp.waitForSelector('#mtable tr', { state: 'attached' });
+    await lp.click('#btn-about');
+    await lp.fill('#user-name', 'Cy'); await lp.selectOption('#user-scope', 'notes');
+    ok('scope: a notes-only user needs no passphrase', await lp.isHidden('#user-pass'));
+    await lp.click('#user-add'); await toastHas('Added Cy (notes only, no lock).');
+    await lp.selectOption('#user-scope', 'app');
+    ok('scope: the list says who locks the whole app and who is notes only', (await lp.$$eval('#users-list .cell-value', (l) => l.map((x) => x.textContent).join('|'))).includes('Notes only'));
+    await lp.click('#user-switch'); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    await lp.click('#lock-users button:nth-child(2)'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
+    await lp.waitForSelector('#mtable tr', { state: 'attached' });
+    ok('scope: tapping a notes-only user opens the app at once, with their own profiles', (await lp.inputValue('#profile-name')) !== 'Secret Sam');
+    // As Cy: Class notes, Face ID opens: Whole app, then Approve this device: one face check locks the app for Cy too.
+    await lp.click('#btn-notes'); await lp.fill('#notes-pass', 'e2e-pass'); await lp.click('#notes-unlock'); await lmsg('Unlocked');
+    ok('scope: the Class notes control shows Notes only for a notes-only user', (await lp.getAttribute('#seg-scope [data-v=notes]', 'aria-pressed')) === 'true');
+    await lp.click('#seg-scope [data-v=app]'); await lmsg('Type a fallback passphrase');
+    await lp.fill('#scope-pass', 'cy-pass-1234'); await lp.fill('#faceid-name', 'Cy phone'); await lp.click('#faceid-add'); await lmsg('Approved: Cy phone.');
+    ok('scope: approving with Whole app also locks the app for Cy with that Face ID', (await lp.textContent('#notes-msg')).includes('The app now locks at startup for you: Face ID')
+      && (await lp.getAttribute('#seg-scope [data-v=app]', 'aria-pressed')) === 'true'
+      && await lp.evaluate(() => { const c = JSON.parse(localStorage.getItem('bodice.users.v1')).users.find((u) => u.name === 'Cy'); return !c.scope && !!c.passkey && !!c.pass; }));
+    { const [dl] = await Promise.all([lp.waitForEvent('download'), lp.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); }
+    ok('scope: the app lock secret never goes into the notes file', !live.includes('lockFace') && !live.includes('prf2'));
+    await axe(lp, 'class notes, Face ID scope');
+    await lp.click('#seg-scope [data-v=notes]'); await lmsg('Cy now opens without a lock');
+    ok('scope: Notes only from Class notes turns Cy back to no lock', (await lp.getAttribute('#seg-scope [data-v=notes]', 'aria-pressed')) === 'true');
+    await lp.click('#seg-scope [data-v=app]'); await lp.fill('#scope-pass', 'short'); await lp.click('#scope-apply'); await lmsg('Use a fallback passphrase of at least 8 characters.');
+    await lp.fill('#scope-pass', 'cy-pass-1234'); await lp.click('#scope-apply'); await lmsg('The app now locks at startup for you: Face ID');
+    ok('scope: an approved device locks the whole app from Class notes (Face ID + fallback passphrase)', (await lp.getAttribute('#seg-scope [data-v=app]', 'aria-pressed')) === 'true');
+    await lp.click('#seg-scope [data-v=app]'); // already whole app: nothing changes
+    await lp.click('#sheet-notes [data-close]');
+    await lp.click('#btn-about'); await lp.click('#users-list .user-remove'); await toastHas('Removed');
+    await lp.click('#sheet-about [data-close]');
     await closeContext(lctx);
   }
 

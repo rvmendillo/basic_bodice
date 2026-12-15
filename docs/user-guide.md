@@ -128,6 +128,14 @@ About, **This device**: turn on **Lock the app at startup**, type a lock passphr
 
 From then on, opening the app on that device shows only the lock screen. **Unlock with Face ID**, or type the lock passphrase. The measurements and profiles saved on the device stay encrypted. After Face ID, the class notes open without asking again (unless that device needs a PIN or code for them); after the lock passphrase they open too if it is also the notes passphrase. Switching away for 5 minutes locks the app again. Turn the switch off to remove the lock. Forgetting the lock passphrase on a device without Face ID means clearing the app's data there.
 
+### Where Face ID asks: the whole app, or the notes only
+
+Each person on each device chooses. In Class notes, under **Approved devices**, **Face ID opens**:
+- **Notes only** (the default): the app opens freely; Face ID is asked only for the class notes.
+- **Whole app**: type a **Fallback passphrase** (8 or more characters; it opens the app when Face ID cannot). Then **Approve this device** locks the whole app for you with the same Face ID, or, on a device that is already approved, tap **Lock the whole app (approved device)**. From then on, opening the app from the Home Screen asks for Face ID first, your profiles are encrypted, and the class notes open with that same Face ID.
+
+Choosing **Notes only** again (or turning the lock off in About) undoes it for you; other users on the device keep their own choice.
+
 ### Users on one device
 
 With the lock on, About shows **Users on this device**. To add someone: type their name and a passphrase (8 characters or more) and tap **Add the user**; if this device is approved for the notes, Face ID is added for them too. Each user starts with empty profiles; their measurements are encrypted apart from everyone else's. Opening the app asks who you are (tap your name), then Face ID or your passphrase. **Switch user** goes back to that screen. **Remove** deletes another user and their saved data on this device (it cannot be undone). The lock can only be turned off when one user is left. Everyone shares the class notes.

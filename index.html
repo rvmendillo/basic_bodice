@@ -57,8 +57,9 @@
   <h1 id="lock-title">Basic Bodice Block</h1>
   <p class="footnote">Locked on this device.</p>
   <div class="segmented segmented-full" id="lock-users" role="group" aria-label="User" hidden></div>
+  <div class="group" id="lock-open-group" hidden><button class="cell cell-button" id="lock-open">Open <span class="chev">›</span></button></div>
   <div class="group" id="lock-face-group"><button class="cell cell-button" id="lock-faceid">Unlock with Face ID <span class="chev">›</span></button></div>
-  <div class="group">
+  <div class="group" id="lock-pass-group">
     <label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="lock-pass" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
     <button class="cell cell-button" id="lock-unlock">Unlock <span class="chev">›</span></button>
   </div>
@@ -280,6 +281,7 @@
     <div class="group" id="users-list" role="group" aria-labelledby="users-title"></div>
     <div class="group">
       <label class="cell"><span class="cell-label">New user</span><input type="text" id="user-name" maxlength="30" autocomplete="off" placeholder="Name"></label>
+      <label class="cell"><span class="cell-label">Face ID asks for</span><select id="user-scope"><option value="app">The whole app</option><option value="notes">Class notes only</option></select></label>
       <label class="cell"><span class="cell-label">Their passphrase</span><input type="password" id="user-pass" autocomplete="new-password" placeholder="8 or more characters"></label>
       <button class="cell cell-button" id="user-add">Add the user <span class="chev">›</span></button>
       <button class="cell cell-button" id="user-switch">Switch user <span class="chev">›</span></button>
@@ -328,6 +330,11 @@
     <div class="group" id="faceid-list" role="group" aria-labelledby="faceid-title" tabindex="0"></div>
     <div class="group">
       <label class="cell"><span class="cell-label">Name</span><input type="text" id="faceid-name" maxlength="40" autocomplete="off" placeholder="e.g. Ana's iPhone"></label>
+      <div class="cell scope-cell"><span class="cell-label">Face ID opens</span><div class="segmented" id="seg-scope" role="group" aria-label="Face ID opens"><button data-v="notes">Notes only</button><button data-v="app">Whole app</button></div></div>
+      <div id="scope-pass-cell" hidden>
+        <label class="cell"><span class="cell-label">Fallback passphrase</span><input type="password" id="scope-pass" autocomplete="new-password" placeholder="8 or more characters"></label>
+        <button class="cell cell-button" id="scope-apply">Lock the whole app (approved device) <span class="chev">›</span></button>
+      </div>
       <label class="cell"><span class="cell-label">Owner (optional)</span><input type="text" id="faceid-owner" maxlength="40" autocomplete="off" placeholder="Who uses it"></label>
       <label class="cell"><span class="cell-label">PIN (optional)</span><input type="password" id="faceid-pin" inputmode="numeric" autocomplete="new-password" maxlength="64" placeholder="Also needed to unlock"></label>
       <label class="cell"><span class="cell-label">PIN optional (opens with or without it)</span><input type="checkbox" class="switch" id="faceid-pinopt"></label>

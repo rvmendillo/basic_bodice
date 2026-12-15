@@ -73,25 +73,27 @@ export async function notesKeyFromPrf(text, id, prf) {
  * wraps the data `key`; with a `pin`, the PIN is needed as well; with `server` ({ url, id, share: async () => bytes }), a code-server share
  * too (an authenticator code each time). The passkey recipient for the vault file.
  */
-export async function approveDevice(name, key, { pin = '', securityKey = false, server, pinOptional = false, owner = '' } = {}) {
+export async function approveDevice(name, key, { pin = '', securityKey = false, server, pinOptional = false, owner = '', both = false } = {}) {
   checkPin(pin);
   const cred = await navigator.credentials.create({ publicKey: {
     rp: { name: 'Basic Bodice Block' }, user: { id: rand(16), name, displayName: name }, challenge: rand(32),
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
     authenticatorSelection: securityKey ? { authenticatorAttachment: 'cross-platform', residentKey: 'discouraged', userVerification: 'required' }
       : { authenticatorAttachment: 'platform', residentKey: 'required', userVerification: 'required' },
-    extensions: { prf: { eval: { first: PRF_INPUT } } },
+    extensions: { prf: { eval: { first: PRF_INPUT, ...(both ? { second: STARTUP_INPUT } : {}) } } },
   } });
   const id = bytesToB64(new Uint8Array(cred.rawId));
   const ext = cred.getClientExtensionResults().prf;
   if (!ext?.enabled) throw new Error(securityKey ? 'This security key cannot keep a key for the notes (it needs hmac-secret / PRF).' : 'This device cannot keep a key with Face ID. It needs iOS 18 or later.');
-  const prf = ext.results?.first ? new Uint8Array(ext.results.first) : (await signIn([id])).prf; // some devices answer only on sign-in
+  // Some devices answer only on sign-in. With `both`, the app lock's secret comes in the same face check (prf2).
+  const got = ext.results?.first && (!both || ext.results.second) ? { prf: new Uint8Array(ext.results.first), ...(both ? { prf2: new Uint8Array(ext.results.second) } : {}) } : await signIn([id], both);
+  const prf = got.prf;
   const pinKdf = pin ? { name: 'Argon2id', ...ARGON2, salt: bytesToB64(rand(16)) } : undefined;
   const share = server && await server.share(); // after the passkey: a network wait first would use up the tap that Safari needs
   const wrapped = await wrapKey(prf, key, pinKdf && await pinSecret(pin, pinKdf), share);
   const alt = pinKdf && pinOptional ? await wrapKey(prf, key, undefined, share) : undefined; // opens without the PIN too
   return { id, name, ...(owner ? { owner } : {}), registered: today(), ...(securityKey ? { kind: 'key' } : {}), ...(pinKdf ? { pin: pinKdf } : {}), ...(alt ? { alt } : {}),
-    ...(server ? { server: { url: server.url, id: server.id } } : {}), ...wrapped };
+    ...(server ? { server: { url: server.url, id: server.id } } : {}), ...wrapped, ...(both ? { lockFace: { id, prf2: got.prf2 } } : {}) };
 }
 
 const today = () => new Date().toISOString().slice(0, 10);

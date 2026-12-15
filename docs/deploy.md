@@ -73,6 +73,14 @@ PIPER=$(which piper) PIPER_VOICE=/path/to/en_US-ryan-high.onnx npm run store
 
 The voice is the male `en_US-ryan-high` (from rhasspy/piper-voices; keep its `.onnx.json` next to it). The videos type the Size 8 values, show the pattern full screen, and the exact image the PNG export saves, then the class notes, devices and users. The notes, devices and users on screen come from a made-up vault and made-up users built in the script; the real notes are never used. Do not commit `store/` while a run is still writing it.
 
+The detailed walkthrough (`store/video/walkthrough-1080x1920.mp4`, `walkthrough-1920x1080.mp4`, `walkthrough.vtt`) comes from `scripts/walkthrough.mjs`:
+
+```bash
+PIPER=$(which piper) PIPER_VOICE=/path/to/en_US-ryan-high.onnx npm run walkthrough
+```
+
+It walks through every feature in 10 chapters on demo data, with Face ID simulated by a virtual authenticator.
+
 Icons, favicon, splash screens and the social image come from the logo in `js/brand.js`:
 
 ```bash
