@@ -30,7 +30,7 @@ export async function unlockWithTag(recipients, { id, secret }, pin = '') {
   if (!entry) throw new Error('This NFC tag is not (or no longer) approved for these notes.');
   if (entry.pin && !pin) throw new Error(`${entry.name} also needs its PIN: enter it, then tap Unlock with the NFC tag.`);
   try {
-    return { key: await unwrapKey(secret, entry, entry.pin && await pinSecret(pin, entry.pin)), name: entry.name };
+    return { key: await unwrapKey(secret, entry, entry.pin && await pinSecret(pin, entry.pin)), name: entry.name, id };
   } catch { throw new Error(entry.pin ? PIN_ERROR : 'This NFC tag did not open the notes.'); }
 }
 

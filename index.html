@@ -259,6 +259,10 @@
 <dialog class="sheet" id="sheet-notes" aria-labelledby="ttl-notes">
   <div class="sheet-head"><h2 id="ttl-notes">Class notes</h2><button class="nav-text" data-close>Done</button></div>
   <div id="notes-lock">
+    <p class="footnote">The class notes, typed out and as photos, are encrypted. Open them with any way in you set up: Face ID, a security key, an NFC tag or the passphrase, each alone or with its PIN and the authenticator code.</p>
+    <div class="group">
+      <label class="cell"><span class="cell-label">Authenticator code</span><input type="text" id="notes-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="If set"></label>
+    </div>
     <div class="group" id="notes-faceid-group" hidden>
       <label class="cell"><span class="cell-label">Device PIN</span><input type="password" id="notes-pin" inputmode="numeric" autocomplete="off" placeholder="If set"></label>
       <button class="cell cell-button" id="notes-faceid">Unlock with Face ID or key <span class="chev">›</span></button>
@@ -267,13 +271,10 @@
       <button class="cell cell-button" id="notes-tag" hidden>Unlock with the NFC tag <span class="chev">›</span></button>
       <button class="cell cell-button" id="notes-scan" hidden>Scan an NFC tag <span class="chev">›</span></button>
     </div>
-    <p class="footnote">The class notes, typed out and as photos, are encrypted. Enter the passphrase to open them on this device.</p>
+    <p class="footnote">No passphrase is needed with Face ID, a key or an NFC tag. Or use the passphrase:</p>
     <div class="group">
       <label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="notes-pass" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" autofocus></label>
       <button class="cell cell-button" id="notes-unlock">Unlock <span class="chev">›</span></button>
-    </div>
-    <div class="group">
-      <label class="cell"><span class="cell-label">Authenticator code</span><input type="text" id="notes-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="If set"></label>
     </div>
   </div>
   <p class="footnote notes-msg" id="notes-msg" role="status"></p>
@@ -283,6 +284,7 @@
     <div class="group">
       <label class="cell"><span class="cell-label">Name</span><input type="text" id="faceid-name" maxlength="40" autocomplete="off" placeholder="e.g. Ana's iPhone"></label>
       <label class="cell"><span class="cell-label">PIN (optional)</span><input type="password" id="faceid-pin" inputmode="numeric" autocomplete="new-password" maxlength="64" placeholder="Also needed to unlock"></label>
+      <label class="cell" id="faceid-code-cell" hidden><span class="cell-label">Also need the authenticator code</span><input type="checkbox" class="switch" id="faceid-code" checked></label>
       <label class="cell" id="code-server-cell" hidden><span class="cell-label">Also need an authenticator code</span><input type="checkbox" class="switch" id="code-server-on"></label>
       <div id="code-server" hidden>
         <label class="cell"><span class="cell-label">Code server</span><input type="url" id="code-url" autocomplete="off" placeholder="https://….workers.dev"></label>

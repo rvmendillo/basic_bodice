@@ -7,7 +7,7 @@ import { pngWithDpi } from './png.js';
 import { VERSION } from './version.js';
 import { BRAND, logoSVG } from './brand.js';
 import { readJSON, writeJSON, storageAvailable } from './store.js';
-import { openVault, changeVault, vaultRecipients, tagRecipients, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
+import { openVault, changeVault, vaultRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
 import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag } from './tag.js';
@@ -1084,19 +1084,27 @@ async function unlockNotes(how = false) {
   if (got.text != null) {
     try {
       const share = code ? (srv) => codeShare(srv.url, srv.id, code, notesFetch?.signal) : null;
-      opened = await openVault(got.text, tag ? await unlockWithTag(tagRecipients(got.text), tagRead, $('#notes-pin').value)
-        : face ? await unlockWithFaceId(got.text, $('#notes-pin').value, share) : { passphrase: phrase });
+      const by = tag ? await unlockWithTag(tagRecipients(got.text), tagRead, $('#notes-pin').value)
+        : face ? await unlockWithFaceId(got.text, $('#notes-pin').value, share) : { passphrase: phrase };
+      opened = await openVault(got.text, by);
+      opened.via = by.id ?? opened.via; // the device, key or tag, or 'passphrase' / 'recovery'
     } catch (e) { error = tag ? e.message : face ? faceError(e) : NOTES_ERROR; }
   }
-  if (opened && vaultHasTotp(got.text)) { // the in-app code check, after the key is open
+  let askCode = false;
+  if (opened && needsCode(got.text, opened.via)) { // the in-app code check, for a way in that asks for it
     const ok = code && await checkCode(await vaultTotp(got.text, opened.key), code);
-    if (!ok) { error = code ? 'Wrong authenticator code.' : 'Enter the code from the authenticator app, then unlock again.'; opened = null; }
+    if (!ok) {
+      const again = tag ? 'Unlock with the NFC tag' : face ? 'Unlock with Face ID or key' : 'Unlock';
+      error = code ? 'Wrong authenticator code.' : `Type the current code from Microsoft Authenticator, then tap ${again} again.`;
+      opened = null; askCode = true;
+    }
   }
   if (run !== notesRun) return; // closed meanwhile
   notesBusy(false);
   if (!opened) {
     $('#notes-msg').textContent = error;
-    pass.focus(); pass.select();
+    const f = askCode ? $('#notes-code') : pass;
+    f.focus(); f.select();
     return;
   }
   notesKey = opened.key; notesText = got.text;
@@ -1128,6 +1136,7 @@ async function unlockNotes(how = false) {
 async function syncFaceId() {
   $('#faceid-manage').hidden = !notesKey;
   const ok = await faceIdAvailable(), keys = !!globalThis.PublicKeyCredential; // security keys need no built-in check
+  const totp = vaultHasTotp(notesText);
   $('#notes-faceid-group').hidden = !keys;
   $('#notes-scan').hidden = !webNfc();
   $('#notes-tag-group').hidden = $('#notes-scan').hidden && $('#notes-tag').hidden;
@@ -1136,9 +1145,14 @@ async function syncFaceId() {
     const remove = elem('button', [txt('Remove')], 'nav-text faceid-remove');
     remove.dataset.id = d.id;
     remove.setAttribute('aria-label', `Remove ${d.name}`);
-    const tags = [d.type === 'tag' ? 'NFC tag' : d.kind === 'key' ? 'Security key' : 'Face ID', ...(d.pin ? ['PIN'] : []), ...(d.server ? ['code'] : [])].join(' + ');
-    return elem('div', [elem('span', [txt(d.name)], 'cell-label'), elem('span', [txt(tags)], 'cell-value muted'), remove], 'cell');
+    const tags = [d.type === 'tag' ? 'NFC tag' : d.kind === 'key' ? 'Security key' : 'Face ID', ...(d.pin ? ['PIN'] : []), ...(d.server ? ['code server'] : []), ...(totp && d.code !== false ? ['code'] : [])].join(' + ');
+    return elem('div', [elem('span', [txt(d.name)], 'cell-label'), elem('span', [txt(tags)], 'cell-value muted'), ...(totp ? [codeSwitch(d.id, d.name, d.code !== false)] : []), remove], 'cell');
   });
+  const typed = rs.find((x) => x.type === 'passphrase') ?? rs.find((x) => x.type === 'recovery');
+  if (totp && typed) { // the passphrase (or recovery code) can ask for the code too
+    const label = typed.type === 'passphrase' ? 'Passphrase' : 'Recovery code';
+    rows.push(elem('div', [elem('span', [txt(label)], 'cell-label'), elem('span', [txt(typed.code !== false ? 'code' : '')], 'cell-value muted'), codeSwitch(typed.type, label, typed.code !== false)], 'cell'));
+  }
   $('#faceid-list').replaceChildren(...(rows.length ? rows : [elem('div', [txt(v3 ? 'None yet' : 'Needs the notes sealed again (version 3)')], 'cell muted')]));
   $('#faceid-add').disabled = !ok || !v3;
   $('#faceid-key').disabled = !keys || !v3;
@@ -1148,9 +1162,16 @@ async function syncFaceId() {
   $('#strict-off').hidden = !v3 || !hasPass || !$('#strict-confirm').hidden;
   $('#strict-on').hidden = !v3 || hasPass;
   $('#vault-pending').hidden = !notesPending;
-  const totp = vaultHasTotp(notesText);
+  $('#faceid-code-cell').hidden = !totp;
   $('#totp-off').hidden = !v3 || totp || !$('#totp-setup').hidden;
   $('#totp-on').hidden = !v3 || !totp;
+}
+/** The per-way-in "Code" switch: does this way in also need the authenticator code? */
+function codeSwitch(ref, name, on) {
+  const input = elem('input', [], 'switch code-toggle');
+  input.type = 'checkbox'; input.checked = !!on; input.dataset.ref = ref;
+  input.setAttribute('aria-label', `${name} also needs the authenticator code`);
+  return input;
 }
 /** Change the vault's recipients here; the result waits as a download until it is published. */
 async function changeNotes(make, done) {
@@ -1187,13 +1208,15 @@ async function approveThisDevice(securityKey = false) {
     const server = useCode ? { ...enrolling, share: () => codeShare(enrolling.url, enrolling.id, code) } : undefined;
     const r = await approveDevice(name, notesKey, { pin, securityKey, server });
     ok = true;
-    return { addPasskey: r };
+    return { addPasskey: withCode(r) };
   }, `Approved: ${name}${pin ? ' (with PIN)' : ''}${useCode ? ' (with authenticator code)' : ''}. ${pendingNote}`);
   $('#code-first').value = '';
   if (!ok) return; // the message says why; the entry and the fields stay for another try
   $('#faceid-name').value = ''; $('#faceid-pin').value = '';
   enrolling = null; $('#code-enroll').hidden = true; $('#code-server-on').checked = false; $('#code-server').hidden = true; $('#code-token').value = '';
 }
+/** A new way in asks for the code as the approve switch says, while the file has one. */
+const withCode = (r) => (vaultHasTotp(notesText) ? { ...r, code: $('#faceid-code').checked } : r);
 async function addTag() {
   const n = vaultRecipients(notesText).filter((x) => x.type === 'passkey' || x.type === 'tag').length + 1;
   const name = $('#faceid-name').value.trim().slice(0, 40) || `NFC tag ${n}`;
@@ -1202,7 +1225,7 @@ async function addTag() {
   await changeNotes(async () => {
     const t = await newTag(name, notesKey, location.origin + location.pathname, { pin });
     url = t.url;
-    return { addTag: t.recipient };
+    return { addTag: withCode(t.recipient) };
   }, `Added: ${name}${pin ? ' (with PIN)' : ''}. Write the link below to the tag. ${pendingNote}`);
   if (!url) return;
   $('#faceid-name').value = ''; $('#faceid-pin').value = '';
@@ -1275,6 +1298,10 @@ function bindNotes() {
     const b = e.target.closest('.faceid-remove');
     if (b) changeNotes(() => ({ remove: b.dataset.id }), `Removed. ${pendingNote}`);
   });
+  $('#faceid-list').addEventListener('change', (e) => {
+    const t = e.target.closest('.code-toggle');
+    if (t) changeNotes(() => ({ setCode: { ref: t.dataset.ref, on: t.checked } }), `${t.checked ? 'Needs' : 'No longer needs'} the authenticator code. ${pendingNote}`);
+  });
   $('#strict-start').onclick = startStrict;
   $('#recovery-saved').onchange = (e) => { $('#strict-apply').disabled = !e.target.checked; };
   $('#recovery-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret(recoveryCode)) ? 'Recovery code copied (it is wiped from the clipboard in a minute).' : 'Could not copy: write the code down.'; };
@@ -1282,7 +1309,12 @@ function bindNotes() {
   $('#pass-apply').onclick = () => changeNotes(() => ({ passphrase: $('#new-pass').value }), `The passphrase is back on. ${pendingNote}`).then(() => { $('#new-pass').value = ''; });
   $('#vault-download').onclick = () => deliver(new Blob([notesText], { type: 'application/json' }), 'notes.enc.json');
   $('#notes-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); unlockNotes(); } });
-  $('#notes-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); unlockNotes(); } });
+  // Enter in the code field: Face ID when no passphrase is typed and Face ID is offered, else the passphrase.
+  $('#notes-code').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    unlockNotes(!$('#notes-pass').value && !$('#notes-faceid-group').hidden);
+  });
   $('#notes-pin').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); unlockNotes(true); } });
   document.addEventListener('visibilitychange', veilNotes);
   $('#sheet-notes').addEventListener('close', () => { if (!$('#sheet-notes').open) lockNotes(); }); // Esc or a tap on the backdrop; skipped if opened again since

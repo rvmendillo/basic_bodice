@@ -370,7 +370,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.14.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.15.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -896,11 +896,39 @@ try {
   ok('code: turned on (pending); the switch offers to stop', !(await fp.isHidden('#totp-on')) && await fp.isHidden('#totp-off') && (await fState()).pending);
   await publish(); await reopen();
   fs = await byPass('e2e-pass');
-  ok('code: the passphrase alone no longer shows the notes', fs.msg === 'Enter the code from the authenticator app, then unlock again.' && fs.imgs === 0, JSON.stringify(fs));
+  ok('code: the passphrase alone no longer shows the notes', fs.msg === 'Type the current code from Microsoft Authenticator, then tap Unlock again.' && fs.imgs === 0 && (await fp.evaluate(() => document.activeElement.id)) === 'notes-code', JSON.stringify(fs));
   await fp.fill('#notes-code', '000000'); fs = await byPass('e2e-pass');
   ok('code: a wrong code is refused', fs.msg === 'Wrong authenticator code.' && fs.imgs === 0, JSON.stringify(fs));
   await fp.fill('#notes-code', await totpCode(appSecret, stepNow())); await fp.fill('#notes-pass', 'e2e-pass'); await fp.press('#notes-code', 'Enter'); await fIdle(); fs = await fState();
   ok('code: the passphrase plus the right code opens the notes', fs.imgs === 2 && (await fp.inputValue('#notes-code')) === '', JSON.stringify(fs));
+  // Combinations: each way in alone or with the code.
+  fs = await fState();
+  ok('combos: with the code on, every way in has a Code switch, all on; the passphrase has its own row', fs.rows.join() === 'Device 2,Passphrase'
+    && (await fp.$$eval('#faceid-list .code-toggle', (l) => l.map((x) => x.checked).join())) === 'true,true' && !(await fp.isHidden('#faceid-code-cell')), JSON.stringify(fs));
+  await axe(fp, 'class notes, code per way in');
+  await fp.click('#faceid-list .cell:first-child .code-toggle'); await msgStarts('No longer needs the authenticator code.');
+  ok('combos: switching one off marks only that way in', (await fp.textContent('#faceid-list .cell:first-child .cell-value')) === 'Face ID'
+    && (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'code');
+  await publish(); await reopen();
+  fs = await byFace();
+  ok('combos: Face ID alone (its code switched off) opens the notes, no passphrase, no code', fs.imgs === 2 && (await fp.inputValue('#notes-pass')) === '', JSON.stringify(fs));
+  await reopen(); fs = await byPass('e2e-pass');
+  ok('combos: the passphrase still needs the code', fs.imgs === 0 && fs.msg.startsWith('Type the current code'), JSON.stringify(fs));
+  await fp.fill('#notes-pass', 'e2e-pass'); await fp.fill('#notes-code', await totpCode(appSecret, stepNow())); await fp.click('#notes-unlock'); await fIdle();
+  await fp.click('#faceid-list .cell:first-child .code-toggle'); await msgStarts('Needs the authenticator code.');
+  await fp.click('#faceid-list .cell:last-child .code-toggle'); await msgStarts('No longer needs the authenticator code.');
+  await publish(); await reopen();
+  fs = await byFace();
+  ok('combos: Face ID with its code switched on asks for the code, and focuses the field', fs.imgs === 0 && fs.msg === 'Type the current code from Microsoft Authenticator, then tap Unlock with Face ID or key again.'
+    && (await fp.evaluate(() => document.activeElement.id)) === 'notes-code', JSON.stringify(fs));
+  await fp.fill('#notes-code', await totpCode(appSecret, stepNow())); await fp.press('#notes-code', 'Enter'); await fIdle(); fs = await fState();
+  ok('combos: Face ID + code (Enter in the code field uses Face ID when no passphrase is typed)', fs.imgs === 2 && (await fp.inputValue('#notes-pass')) === '', JSON.stringify(fs));
+  await reopen(); fs = await byPass('e2e-pass');
+  ok('combos: the passphrase alone (its code switched off) opens the notes', fs.imgs === 2, JSON.stringify(fs));
+  ok('combos: the lock screen puts the code first, then Face ID, then the passphrase', await fp.evaluate(() => {
+    const ids = ['notes-code', 'notes-faceid', 'notes-pass'].map((i) => document.getElementById(i));
+    return ids[0].compareDocumentPosition(ids[1]) & 4 && ids[1].compareDocumentPosition(ids[2]) & 4;
+  }));
   await fp.click('#totp-remove'); await msgStarts('The app no longer asks for a code.');
   await publish();
   ok('code: turned off again in the published file', !JSON.parse(live).totp);
@@ -987,7 +1015,7 @@ try {
     await fp.fill('#code-first', '000000'); await fp.click('#faceid-add'); await msgStarts('Wrong authenticator code.');
     const s0 = stepNow();
     await fp.fill('#code-first', await totpCode(srvSecret, s0)); await fp.click('#faceid-add'); await msgStarts('Approved: Coded (with authenticator code).');
-    ok('server: approved; the list says Face ID + code; the setup closes', (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Face ID + code'
+    ok('server: approved; the list says Face ID + code; the setup closes', (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Face ID + code server'
       && await fp.isHidden('#code-enroll') && await fp.isHidden('#code-server') && (await fp.inputValue('#code-token')) === '');
     await publish();
     const withSrv = JSON.parse(live);

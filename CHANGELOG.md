@@ -2,6 +2,11 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.15.0 (15 Dec)
+- **Any way in, alone or with the authenticator code.** Each approved device, security key, NFC tag and the passphrase (or recovery code) has its own **Code** switch in the list. So Face ID alone, Face ID + code, Face ID + PIN + code, tag + code or the passphrase alone are all possible. Turning the code on switches it on for every way in; new devices and tags follow **Also need the authenticator code**.
+  - In the file: `"code": true` on a recipient. While the file has a code, a way in skips it only when its switch is off (`"code": false`), so 1.13 and 1.14 files ask every way in. Strict mode and a new passphrase keep the setting.
+- **Lock screen:** the authenticator code comes first, then Face ID and the NFC tag, then the passphrase, with a note that Face ID, a key or a tag needs no passphrase. Enter in the code field uses Face ID when no passphrase is typed. A missing code says which button to tap again and puts the cursor in the code field.
+
 ## 1.14.1 (14 Dec)
 - Fix: the iPhone splash screen never showed. Every startup image asked for `prefers-color-scheme`, which iOS does not honour there, so none matched. Now one image per size, without it. Added the iPhone Air (420 × 912). A test checks each link's image and size.
 - To see it, remove the app from the Home Screen and add it again: iOS reads splash screens only when the app is added.

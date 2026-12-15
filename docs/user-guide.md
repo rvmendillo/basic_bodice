@@ -161,7 +161,18 @@ Anyone who reads a tag without a PIN can open the notes, so keep it safe. If a t
 
 The code server keeps part of the key and gives it only for a live code. Each code works once, and after 5 wrong codes it waits 15 minutes.
 
-**Code on open (in the app).** Tap **Ask for an authenticator code…**, add the entry to the authenticator app, type its code, and tap **Ask for the code from now on**. After that, the notes open only with the passphrase (or an approved device) and a current code in **Authenticator code**. The app checks this code itself, so it only slows someone down. **Stop asking for the code** turns it off.
+**Code on open (in the app).** Tap **Ask for an authenticator code…**, add the entry to the authenticator app, type its code, and tap **Ask for the code from now on**. After that, every way in asks for a current code in **Authenticator code**.
+
+**Choose per way in.** While the code is on, each entry under **Approved devices** (and a **Passphrase** row) has a **Code** switch. Turn it off for a way in that should open alone. For example:
+
+| Way in | Code switch off | Code switch on |
+|---|---|---|
+| Face ID (approved device) | Face ID only (plus its PIN, if set) | Face ID + code (+ PIN) |
+| Security key | the key only (+ PIN) | key + code (+ PIN) |
+| NFC tag | the tag only (+ PIN) | tag + code (+ PIN) |
+| Passphrase or recovery code | the passphrase only | passphrase + code |
+
+New devices and tags follow **Also need the authenticator code** when you approve or add them. After changing a switch, download the updated vault and send it to Claude. The app checks this code itself, so it only slows someone down. **Stop asking for the code** turns it off.
 
 To take a device away, tap **Remove**, then download and send the file the same way.
 

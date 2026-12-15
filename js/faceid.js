@@ -90,6 +90,6 @@ export async function unlockWithFaceId(text, pin = '', share = null) {
   if (entry.server && !share) throw new Error(`${entry.name} also needs an authenticator code: enter it, then try again.`);
   const s = entry.server ? await share(entry.server) : undefined; // a wrong code throws here, with the server's reason
   try {
-    return { key: await unwrapKey(prf, entry, entry.pin && await pinSecret(pin, entry.pin), s), name: entry.name };
+    return { key: await unwrapKey(prf, entry, entry.pin && await pinSecret(pin, entry.pin), s), name: entry.name, id };
   } catch { throw new Error(entry.pin ? PIN_ERROR : 'This entry did not open the notes.'); }
 }

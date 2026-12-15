@@ -441,3 +441,41 @@ test('vault v3: a passkey entry may name its code server (https only); the list 
     await assert.rejects(openVault(JSON.stringify(o), { passphrase: 'pw' }), new RegExp(NOTES_ERROR), JSON.stringify(server));
   }
 });
+
+test('vault v3: the code per way in: all on when it is turned on, then each switched; strict and new passphrases keep it', async () => {
+  const { needsCode } = await import('../js/vault.js');
+  const { text, key } = await sealVault(ITEMS, { passphrase: 'pw', ...FAST });
+  assert.equal((await openVault(text, { passphrase: 'pw' })).via, 'passphrase');
+  assert.equal((await openVault(text, { key: (await openVault(text, { passphrase: 'pw' })).key })).via, null);
+  let t = await changeVault(text, key, { addPasskey: { id: 'aWQx', name: 'Ana', iv: 'AAAA', wrapped: 'AAAA' } });
+  assert.equal(needsCode(t, 'passphrase'), false, 'no code secret: never');
+  t = await changeVault(t, key, { totp: 'JBSWY3DPEHPK3PXP' });
+  assert.equal(needsCode(t, 'passphrase'), true);
+  assert.equal(needsCode(t, 'aWQx'), true);
+  assert.deepEqual(vaultRecipients(t).map((r) => r.code), [true, true]);
+  t = await changeVault(t, key, { setCode: { ref: 'aWQx', on: false } });
+  assert.equal(needsCode(t, 'aWQx'), false, 'Face ID alone');
+  assert.equal(needsCode(t, 'passphrase'), true, 'the passphrase still needs it');
+  assert.equal(needsCode(t, 'unknown'), false);
+  await assert.rejects(changeVault(t, key, { setCode: { ref: 'nope', on: true } }), /no such way in/);
+  const strict = await changeVault(t, key, { strict: 'recovery-code' }, FAST);
+  assert.equal(needsCode(strict, 'recovery'), true, 'the recovery code keeps the passphrase\'s setting');
+  assert.equal((await openVault(strict, { passphrase: 'recovery-code' })).via, 'recovery');
+  const back = await changeVault(strict, key, { passphrase: 'pw2' }, FAST);
+  assert.equal(needsCode(back, 'passphrase'), true);
+  const old = JSON.parse(t); old.recipients = old.recipients.map(({ code, ...r }) => r); // eslint-disable-line no-unused-vars
+  assert.equal(needsCode(JSON.stringify(old), 'aWQx'), true, '1.13/1.14 files: every way in needs the code');
+  const oldText = JSON.stringify(old);
+  const oneFlag = await changeVault(oldText, key, { addPasskey: { id: 'aWQy', name: 'New', iv: 'AAAA', wrapped: 'AAAA', code: false } });
+  assert.equal(needsCode(oneFlag, 'aWQy'), false, 'the new way in opens alone');
+  assert.equal(needsCode(oneFlag, 'passphrase'), true, 'one new flag does not switch the others off');
+  assert.equal(needsCode(oneFlag, 'aWQx'), true);
+  const off = await changeVault(t, key, { totp: null });
+  assert.equal(needsCode(off, 'passphrase'), false);
+  assert.ok(vaultRecipients(off).every((r) => !r.code), 'turning the code off drops the flags');
+  assert.equal(needsCode('not json', 'x'), false);
+  const bad = JSON.parse(t); bad.recipients[0].code = 'yes';
+  await assert.rejects(openVault(JSON.stringify(bad), { passphrase: 'pw' }), new RegExp(NOTES_ERROR));
+  const noStrictFlag = await changeVault(await changeVault(text, key, { totp: null }), key, { strict: 'rc' }, FAST);
+  assert.equal(vaultRecipients(noStrictFlag).find((r) => r.type === 'recovery').code, undefined);
+});

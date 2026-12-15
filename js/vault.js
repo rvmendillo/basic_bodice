@@ -128,7 +128,7 @@ function unpack(plain) {
 
 const validServer = (v) => v === undefined || (!!v && typeof v.id === 'string' && typeof v.url === 'string' && v.url.startsWith('https://'));
 const validPin = (p) => p === undefined || (!!p && p.name === 'Argon2id' && validArgon(p));
-const validRecipient = (r) => !!r && typeof r.iv === 'string' && typeof r.wrapped === 'string'
+const validRecipient = (r) => !!r && typeof r.iv === 'string' && typeof r.wrapped === 'string' && (r.code === undefined || typeof r.code === 'boolean')
   && (r.type === 'tag' ? typeof r.id === 'string' && typeof r.name === 'string' && validPin(r.pin)
     : r.type === 'passkey' ? typeof r.id === 'string' && typeof r.name === 'string' && (r.pin === undefined || (!!r.pin && r.pin.name === 'Argon2id' && validArgon(r.pin))) && validServer(r.server) : ['passphrase', 'recovery'].includes(r.type) && !!r.kdf && validKdf(r.kdf));
 function parse(text) {
@@ -147,11 +147,11 @@ function parse(text) {
 export async function openVault(text, { passphrase, key } = {}) {
   try {
     const o = parse(text);
-    let raw = key && new Uint8Array(key);
+    let raw = key && new Uint8Array(key), via = key ? null : 'passphrase'; // which way in opened it: 'passphrase' | 'recovery' (null: a key given)
     if (!raw && o.v === 3) { // try each typed-secret recipient
       for (const r of o.recipients.filter((x) => x.kdf)) { // the passphrase and the recovery code
         raw = await unseal(await rawKey(passphrase, b64ToBytes(r.kdf.salt), r.kdf), r.iv, r.wrapped).catch(() => null);
-        if (raw) break;
+        if (raw) { via = r.type; break; }
       }
     }
     if (!raw) { // v1 and v2: the key comes straight from the passphrase
@@ -163,7 +163,7 @@ export async function openVault(text, { passphrase, key } = {}) {
     const plain = await unseal(raw, o.iv, o.data);
     const items = o.v === 1 ? JSON.parse(utf8(plain)).items : unpack(plain);
     if (!validItems(items)) throw new Error(NOTES_ERROR);
-    return { items: items.map(pick), key: raw };
+    return { items: items.map(pick), key: raw, via };
   } catch {
     throw new Error(NOTES_ERROR);
   }
@@ -175,12 +175,24 @@ export const openNotes = async (text, passphrase) => (await openVault(text, { pa
 export function vaultRecipients(text) {
   try {
     const o = parse(text);
-    return o.v === 3 ? o.recipients.map(({ type, name, id, kind, pin, server }) => ({ type, ...(name === undefined ? {} : { name, id, ...(kind ? { kind } : {}), ...(pin ? { pin: true } : {}), ...(server ? { server: true } : {}) }) })) : [];
+    return o.v === 3 ? o.recipients.map(({ type, name, id, kind, pin, server, code }) => ({ type, ...(name === undefined ? {} : { name, id, ...(kind ? { kind } : {}), ...(pin ? { pin: true } : {}), ...(server ? { server: true } : {}) }), ...(typeof code === 'boolean' ? { code } : {}) })) : [];
   } catch { return []; }
 }
 /** Whether the file asks for an authenticator code in the app after unlocking. */
 export function vaultHasTotp(text) {
   try { return parse(text).totp !== undefined; } catch { return false; }
+}
+/**
+ * Whether opening with way in `via` (a recipient id, or 'passphrase' / 'recovery') also needs the in-app code. While
+ * the file has a code secret, only "code": false lets a way in skip it (so 1.13 and 1.14 files ask every way in).
+ */
+export function needsCode(text, via) {
+  try {
+    const o = parse(text);
+    if (!o.totp) return false;
+    const r = (o.recipients ?? []).find((x) => x.id === via || (x.kdf && x.type === via));
+    return !!r && r.code !== false; // no flag yet (1.13/1.14 files, or a way in added before): the code is needed
+  } catch { return false; }
 }
 /** The in-app authenticator secret (base32) under data `key`, or null when the file has none. */
 export async function vaultTotp(text, key) {
@@ -196,7 +208,9 @@ export const tagRecipients = (text) => (vaultRecipients(text).length ? parse(tex
  * A changed copy of a v3 vault, opened with `key`: the files stay as they are, only the recipients change.
  * change: { addPasskey: recipient } | { addTag: recipient } | { remove: passkey or tag id } | { passphrase: new passphrase } (adds or replaces it)
  *       | { strict: recovery code } (drops the passphrase, adds or replaces the recovery code)
- *       | { totp: base32 secret | null } (sets or drops the in-app code check). Kdf options as sealVault.
+ *       | { totp: base32 secret | null } (sets or drops the in-app code check; set: every way in asks for it)
+ *       | { setCode: { ref: recipient id | 'passphrase' | 'recovery', on } } (that way in asks for the code, or not).
+ * Kdf options as sealVault.
  * The last way in can never be removed: a file must keep a passphrase or a recovery code.
  */
 export async function changeVault(text, key, change, opts = {}) {
@@ -205,16 +219,27 @@ export async function changeVault(text, key, change, opts = {}) {
   await openVault(text, { key }); // the key must open it
   if (change.totp !== undefined) {
     const { totp, ...rest } = o; // eslint-disable-line no-unused-vars
-    if (change.totp === null) return JSON.stringify(rest);
+    const unflag = ({ code, ...r }) => r; // eslint-disable-line no-unused-vars
+    if (change.totp === null) return JSON.stringify({ ...rest, recipients: rest.recipients.map(unflag) });
     const { iv, data } = await seal(new Uint8Array(key), new TextEncoder().encode(change.totp));
-    return JSON.stringify({ ...rest, totp: { iv, wrapped: data } });
+    return JSON.stringify({ ...rest, recipients: rest.recipients.map((r) => ({ ...r, code: true })), totp: { iv, wrapped: data } }); // every way in asks for it, until switched off one by one
   }
   let list = o.recipients;
-  if (change.addPasskey) list = [...list.filter((r) => r.id !== change.addPasskey.id), { type: 'passkey', ...change.addPasskey }];
+  if (change.setCode) {
+    const { ref, on } = change.setCode;
+    if (!list.some((r) => r.id === ref || (r.kdf && r.type === ref))) throw new Error('Notes: no such way in.');
+    list = list.map((r) => (r.id === ref || (r.kdf && r.type === ref) ? { ...r, code: !!on } : r));
+  } else if (change.addPasskey) list = [...list.filter((r) => r.id !== change.addPasskey.id), { type: 'passkey', ...change.addPasskey }];
   else if (change.addTag) list = [...list.filter((r) => r.id !== change.addTag.id), { ...change.addTag, type: 'tag' }];
   else if (change.remove) list = list.filter((r) => r.id !== change.remove);
-  else if (change.passphrase !== undefined) list = [...list.filter((r) => r.type !== 'passphrase'), await secretRecipient('passphrase', change.passphrase, key, opts)];
-  else if (change.strict !== undefined) list = [...list.filter((r) => !r.kdf), await secretRecipient('recovery', change.strict, key, opts)];
+  else if (change.passphrase !== undefined) {
+    const code = list.find((r) => r.kdf)?.code; // keeps the code setting of the passphrase (or recovery code) it replaces
+    list = [...list.filter((r) => r.type !== 'passphrase'), { ...(await secretRecipient('passphrase', change.passphrase, key, opts)), ...(code !== undefined ? { code } : {}) }];
+  }
+  else if (change.strict !== undefined) {
+    const code = list.find((r) => r.type === 'passphrase')?.code; // the recovery code keeps the passphrase's setting
+    list = [...list.filter((r) => !r.kdf), { ...(await secretRecipient('recovery', change.strict, key, opts)), ...(code !== undefined ? { code } : {}) }];
+  }
   else throw new TypeError('Notes: nothing to change.');
   return JSON.stringify({ ...o, recipients: list });
 }
