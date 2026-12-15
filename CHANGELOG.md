@@ -2,6 +2,10 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.14.1 (14 Dec)
+- Fix: the iPhone splash screen never showed. Every startup image asked for `prefers-color-scheme`, which iOS does not honour there, so none matched. Now one image per size, without it. Added the iPhone Air (420 × 912). A test checks each link's image and size.
+- To see it, remove the app from the Home Screen and add it again: iOS reads splash screens only when the app is added.
+
 ## 1.14.0 (14 Dec)
 - **NFC tags.** **Add an NFC tag** makes a new way in: a link with a random secret in its `#fragment`, to write to a tag (an NFC writer app on iPhone; **Write to the tag now** on Android Chrome). Holding the phone to the tag opens the notes; the secret is taken out of the address bar at once. A tag can have a PIN. On Android Chrome, **Scan an NFC tag** reads it in the page.
 - **Every OWASP list that applies** (`docs/security.md`): the Top 10 2025 (and 2021), the Mobile Top 10 2024, the Client-Side Top 10 and ASVS 5.0 Level 1, each item mapped to code and tests or marked N/A. New in the app:

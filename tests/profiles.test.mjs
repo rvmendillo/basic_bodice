@@ -229,3 +229,17 @@ test('mobile: the installed app stays in its own scope', async () => {
   assert.equal(m.scope, './');
   assert.equal(m.start_url, './index.html');
 });
+
+test('splash screens: every iPhone link has its image at the right size, and no color-scheme condition (iOS skips those)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const links = [...html.matchAll(/<link rel="apple-touch-startup-image" href="([^"]+)" media="([^"]+)">/g)];
+  assert.ok(links.length >= 22);
+  for (const [, href, media] of links) {
+    assert.doesNotMatch(media, /prefers-color-scheme/, href);
+    const [, pw, ph, d, o] = media.match(/device-width: (\d+)px\) and \(device-height: (\d+)px\) and \(-webkit-device-pixel-ratio: (\d)\) and \(orientation: (\w+)\)/);
+    const png = readFileSync(new URL(`../${href}`, import.meta.url));
+    const [w, h] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+    assert.deepEqual([w, h], o === 'portrait' ? [pw * d, ph * d] : [ph * d, pw * d], href);
+  }
+});

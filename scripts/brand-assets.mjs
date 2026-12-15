@@ -9,7 +9,8 @@ const { chromium } = require('playwright');
 const root = new URL('../', import.meta.url).pathname;
 
 // iPhone sizes (portrait; landscape screens are made from them) in CSS px and device pixel ratio.
-const PHONES = [[430, 932, 3], [393, 852, 3], [428, 926, 3], [390, 844, 3], [375, 812, 3], [414, 896, 2], [414, 896, 3], [375, 667, 2], [402, 874, 3], [440, 956, 3]];
+const PHONES = [[430, 932, 3], [393, 852, 3], [428, 926, 3], [390, 844, 3], [375, 812, 3], [414, 896, 2], [414, 896, 3], [375, 667, 2], [402, 874, 3], [440, 956, 3], [420, 912, 3]];
+// iOS ignores a startup image whose media query names prefers-color-scheme, so there is one (light) image per size.
 
 const page = (body, bg) => `<!DOCTYPE html><html><body style="margin:0;background:${bg};width:100vw;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:-apple-system,Helvetica,Arial,sans-serif">${body}</body></html>`;
 const maskable = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${BRAND.blue}"/><stop offset="1" stop-color="${BRAND.pink}"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><g transform="translate(50 50) scale(.72) translate(-50 -50)"><path d="${logoPathD()}" fill="#fff"/></g></svg>`;
@@ -33,12 +34,9 @@ const links = [];
 for (const [pw, ph, d] of PHONES) {
   for (const land of [false, true]) {
     const [w, h] = land ? [ph, pw] : [pw, ph];
-    for (const dark of [false, true]) {
-      const file = `icons/splash/${w * d}x${h * d}${dark ? '-dark' : ''}.png`;
-      const fg = dark ? '#fff' : '#000', sub = dark ? 'rgba(235,235,245,.6)' : 'rgba(60,60,67,.6)';
-      await shot(page(`${logoSVG({ size: 112, id: 's' })}<div style="margin-top:18px;font-size:22px;font-weight:700;color:${fg}">${BRAND.name}</div><div style="margin-top:4px;font-size:15px;color:${sub}">${BRAND.tagline}</div>`, dark ? '#000' : '#f2f2f7'), w, h, d, file);
-      links.push(`<link rel="apple-touch-startup-image" href="${file}" media="(device-width: ${pw}px) and (device-height: ${ph}px) and (-webkit-device-pixel-ratio: ${d}) and (orientation: ${land ? 'landscape' : 'portrait'}) and (prefers-color-scheme: ${dark ? 'dark' : 'light'})">`);
-    }
+    const file = `icons/splash/${w * d}x${h * d}.png`;
+    await shot(page(`${logoSVG({ size: 112, id: 's' })}<div style="margin-top:18px;font-size:22px;font-weight:700;color:#000">${BRAND.name}</div><div style="margin-top:4px;font-size:15px;color:rgba(60,60,67,.6)">${BRAND.tagline}</div>`, '#f2f2f7'), w, h, d, file);
+    links.push(`<link rel="apple-touch-startup-image" href="${file}" media="(device-width: ${pw}px) and (device-height: ${ph}px) and (-webkit-device-pixel-ratio: ${d}) and (orientation: ${land ? 'landscape' : 'portrait'})">`);
   }
 }
 await shot(page(`<div style="display:flex;align-items:center;gap:56px">${logoSVG({ size: 260, id: 'og' })}<div><div style="font-size:72px;font-weight:800;color:#000;letter-spacing:-1px">${BRAND.name}</div><div style="font-size:34px;color:#555;margin-top:14px">${BRAND.tagline}</div><div style="font-size:26px;color:#8e8e93;margin-top:26px">Every calculation · pattern to scale · full-size PDF</div></div></div>`, '#f2f2f7'), 1200, 630, 1, 'icons/og.png');
