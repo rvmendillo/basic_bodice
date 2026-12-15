@@ -1215,12 +1215,16 @@ try {
     live = NOTES;
     await lp.reload(); await lp.waitForSelector('#mtable tr', { state: 'attached' });
     await lp.click('#btn-about'); await lp.click('label:has(#lock-app)'); await lp.waitForSelector('#lock-setup', { state: 'visible' }); await lp.waitForTimeout(300);
-    await lp.fill('#lock-new-pass', 'e2e-pass-lock'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup: the lock passphrase (this device is not approved for Face ID).');
+    await lp.fill('#lock-new-pass', 'e2e-pass'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup: the lock passphrase (this device is not approved for Face ID).');
     await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
     ok('lock: passphrase-only lock: no Face ID button', await lp.isHidden('#lock-face-group'));
     await lp.evaluate(() => { document.getElementById('lock-face-group').hidden = false; });
     await lp.click('#lock-faceid'); await lp.waitForFunction(() => document.getElementById('lock-msg').textContent !== '');
     ok('lock: Face ID without a passkey in the record fails and stays locked', await lp.isVisible('#app-lock'));
+    await lp.fill('#lock-pass', 'e2e-pass'); await lp.click('#lock-unlock'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
+    await lp.waitForSelector('#mtable tr', { state: 'attached' });
+    await lp.click('#btn-notes'); await lmsg('Unlocked');
+    ok('lock: a lock passphrase that is also the notes passphrase opens the notes too', (await lp.$$('#notes-list img')).length === 2);
     await closeContext(lctx);
   }
 
