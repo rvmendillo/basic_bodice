@@ -29,6 +29,7 @@ async function demoVault() {
   const { text, key } = await sealVault([{ name: 'notes.md', caption: 'Class notes (typed)', type: 'text/markdown', data: Buffer.from(SAMPLE).toString('base64') }], { passphrase: DEMO_PASS, ...FAST });
   const dev = (id, name, extra) => ({ id, name, iv: 'AAAAAAAAAAAAAAAA', wrapped: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', registered: '2026-12-15', ...extra });
   let t = await changeVault(text, key, { totp: 'JBSWY3DPEHPK3PXP' });
+  t = await changeVault(t, key, { setCode: { ref: 'passphrase', on: false } }); // the demo passphrase opens it without a code
   t = await changeVault(t, key, { addPasskey: dev('QW5h', "Ana's iPhone", { owner: 'Ana', code: false }) });
   t = await changeVault(t, key, { addPasskey: dev('QmVh', "Bea's iPad", { owner: 'Bea', epk: { x: 'x', y: 'y' }, code: true }) });
   t = await changeVault(t, key, { addTag: { id: 'dGFnMTIzNDU2', name: 'Studio tag', iv: 'AAAAAAAAAAAAAAAA', wrapped: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', code: true } });
