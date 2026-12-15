@@ -322,3 +322,12 @@ body.app-veiled > *:not(#app-lock) { visibility: hidden; }
 .tile-c4 { background: linear-gradient(160deg, #ff9f0a, #ffd60a); } .tile-c5 { background: linear-gradient(160deg, #64d2ff, #30d158); }
 
 #edit-pin-action { border: 0; background: transparent; color: var(--blue); font: inherit; text-align: right; }
+
+/* Search in the typed notes */
+.search-nav { display: flex; gap: 4px; }
+.search-nav .nav-text { min-height: 44px; min-width: 44px; }
+#search-q { width: 100%; border: 0; background: transparent; font: inherit; color: inherit; }
+mark.hit { background: #ffd60a66; color: inherit; border-radius: 3px; }
+mark.hit.cur { background: #ffd60a; }
+#restore-how { border: 0; background: transparent; color: var(--blue); font: inherit; text-align: right; }
+#restore-file { max-width: 55%; font-size: 13px; }

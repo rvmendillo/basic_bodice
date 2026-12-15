@@ -128,6 +128,15 @@ About, **This device**: turn on **Lock the app at startup**, type a lock passphr
 
 From then on, opening the app on that device shows only the lock screen. **Unlock with Face ID**, or type the lock passphrase. The measurements and profiles saved on the device stay encrypted. After Face ID, the class notes open without asking again (unless that device needs a PIN or code for them); after the lock passphrase they open too if it is also the notes passphrase. Switching away for 5 minutes locks the app again. Turn the switch off to remove the lock. Forgetting the lock passphrase on a device without Face ID means clearing the app's data there.
 
+### Back up and restore
+
+About, **Backup**: type a backup passphrase (8 or more characters) and tap **Back up my profiles**; keep the file (for example in Files or iCloud Drive) and its passphrase. To restore, choose the file, type its passphrase, pick **Adding its profiles** or **Replacing mine**, and tap **Restore**. Back up before removing the app from the Home Screen: removing it can delete its data.
+
+### Search and auto-lock
+
+- **Search notes:** type at least two letters above the unlocked notes; **Prev** and **Next** (or Enter and Shift+Enter) move between matches.
+- **Lock after** (About): how long the app may stay in the background before the notes (or a locked app) lock again: 1, 5 or 15 minutes, or Never.
+
 ### What needs publishing
 
 Changes to the class notes file (approved devices, keys, tags, PINs, codes, the passphrase, the recovery code) work right away on the device where you made them, until you close the notes. To keep them, and for every other device, tap **Download updated vault** and send the file to Claude. Settings that live on a device (the app lock, users, Whole app or Notes only, profiles and measurements) never need publishing.

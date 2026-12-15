@@ -8,7 +8,9 @@ export const NAME_MAX = 40;
 export const MIN_IN = 1;
 export const MAX_IN = 120;
 export const SAMPLE_NAME = 'Size 8 (class sample)';
-export const DEFAULT_PREFS = Object.freeze({ paper: 'letter', labels: true, grid: true, guides: true, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false, authApp: 'microsoft' });
+export const DEFAULT_PREFS = Object.freeze({ paper: 'letter', labels: true, grid: true, guides: true, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false, authApp: 'microsoft', lockAfter: 5 });
+/** Minutes in the background before the notes (or a locked app) lock again; 0 = never. */
+export const LOCK_AFTER = Object.freeze([1, 5, 15, 0]);
 /** Authenticator apps the class-notes code setup gives steps for. */
 export const AUTH_APPS = Object.freeze(['microsoft', 'google', 'passwords', 'other']);
 
@@ -87,6 +89,7 @@ export function sanitize(raw) {
     forSale: bool(r.forSale, false),
     advancedOpen: bool(r.advancedOpen, false),
     authApp: AUTH_APPS.includes(r.authApp) ? r.authApp : 'microsoft',
+    lockAfter: LOCK_AFTER.includes(r.lockAfter) ? r.lockAfter : 5,
   };
   return { v: 2, current, profiles, prefs };
 }

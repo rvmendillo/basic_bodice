@@ -276,6 +276,20 @@
       <button class="cell cell-button" id="lock-enable">Turn on the lock <span class="chev">›</span></button>
     </div>
   </div>
+  <div class="group">
+    <div class="cell"><span class="cell-label">Lock after this long in the background</span></div>
+    <div class="cell"><div class="segmented segmented-full" id="seg-lockafter" role="group" aria-label="Lock after"><button data-v="1">1 min</button><button data-v="5">5 min</button><button data-v="15">15 min</button><button data-v="0">Never</button></div></div>
+  </div>
+  <div class="group-title">Backup</div>
+  <div class="group">
+    <label class="cell"><span class="cell-label">Backup passphrase</span><input type="password" id="backup-pass" autocomplete="new-password" placeholder="8 or more characters"></label>
+    <button class="cell cell-button" id="backup-go">Back up my profiles <span class="chev">›</span></button>
+    <label class="cell"><span class="cell-label">Backup file</span><input type="file" id="restore-file" accept="application/json,.json"></label>
+    <label class="cell"><span class="cell-label">Its passphrase</span><input type="password" id="restore-pass" autocomplete="off"></label>
+    <label class="cell"><span class="cell-label">Restore by</span><select id="restore-how"><option value="add">Adding its profiles</option><option value="replace">Replacing mine</option></select></label>
+    <button class="cell cell-button" id="restore-go">Restore <span class="chev">›</span></button>
+  </div>
+  <p class="footnote">A backup is one encrypted file with your profiles, measurements and settings on this device (never the class notes). Keep it, for example in Files or iCloud Drive, before removing the app from the Home Screen.</p>
   <div id="users-panel" hidden>
     <div class="group-title" id="users-title">Users on this device</div>
     <div class="group" id="users-list" role="group" aria-labelledby="users-title"></div>
@@ -441,6 +455,10 @@
       <p class="footnote">Not published yet: this change to the notes file works here until you close the notes. To keep it, and for every other device, download the updated file and send it to Claude to publish. (Settings for this device only, like the app lock and users, never need publishing.)</p>
       <div class="group"><button class="cell cell-button" id="vault-download">Download updated vault <span class="chev">›</span></button></div>
     </div>
+  </div>
+  <div class="group search-bar" id="notes-search" hidden>
+    <label class="cell"><span class="sr-only">Search the typed notes</span><input type="search" id="search-q" placeholder="Search notes" autocomplete="off" enterkeyhint="search"></label>
+    <div class="cell"><span class="muted small" id="search-n" role="status"></span><span class="search-nav"><button class="nav-text" id="search-prev" aria-label="Previous match">‹ Prev</button><button class="nav-text" id="search-next" aria-label="Next match">Next ›</button></span></div>
   </div>
   <div class="notes-list" id="notes-list" role="region" aria-label="Unlocked notes" tabindex="-1"></div>
 </dialog>

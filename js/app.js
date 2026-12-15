@@ -6,6 +6,7 @@ import { assemble, fitPage, tiledPages, textPages, tilePlan, patternBounds } fro
 import { pngWithDpi } from './png.js';
 import { VERSION } from './version.js';
 import { BRAND, logoSVG } from './brand.js';
+import { makeBackup, readBackup, restoreInto } from './backup.js';
 import { readJSON, writeJSON, storageAvailable, protect, unprotect, prime, removeKey } from './store.js';
 import { LOCK_KEY, LOCK_ERROR, USERS_KEY, loadUsers, newUserId, cleanUserName, makeLock, openLock, openLocal, sealLocal, isOpenUser, needsLockScreen, rewrapPass } from './applock.js';
 import { openVault, changeVault, vaultRecipients, passkeyRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
@@ -947,7 +948,7 @@ let enrolling = null; // { url, id } of a code-server entry waiting for its firs
 const codeServer = () => window.__codeServer === true;
 // OWASP Mobile M6 / ASVS V14: notes on show are veiled while the app is in the background (the app switcher takes a
 // picture), and locked after 5 minutes there; a copied secret is wiped from the clipboard after 60 seconds.
-const LOCK_HIDDEN_MS = () => window.__lockAfterMs ?? 5 * 60 * 1000;
+const LOCK_HIDDEN_MS = () => window.__lockAfterMs ?? (data?.prefs.lockAfter ?? 5) * 60 * 1000; // 0: never
 const CLEAR_CLIPBOARD_MS = () => window.__clipboardMs ?? 60 * 1000;
 let hiddenTimer = 0, clipTimer = 0;
 function veilNotes() {
@@ -955,7 +956,7 @@ function veilNotes() {
   document.body.classList.toggle('app-veiled', !!lockRec && document.visibilityState === 'hidden');
   if (document.visibilityState === 'hidden') {
     sheet.classList.add('veiled');
-    if (lockRec) hiddenTimer = setTimeout(() => location.reload(), LOCK_HIDDEN_MS()); // the app locks again: everything is dropped
+    if (!LOCK_HIDDEN_MS()) { /* Never: veiled, not locked */ } else if (lockRec) hiddenTimer = setTimeout(() => location.reload(), LOCK_HIDDEN_MS()); // the app locks again: everything is dropped
     else if (notesKey) hiddenTimer = setTimeout(() => closeSheet('#sheet-notes'), LOCK_HIDDEN_MS());
   } else {
     sheet.classList.remove('veiled');
@@ -1012,6 +1013,7 @@ function lockNotes() {
   notesBusy(false);
   $('#notes-pass').value = ''; $('#notes-pin').value = ''; $('#faceid-pin').value = ''; $('#notes-code').value = '';
   enrolling = null; totpSecret = ''; tagRead = null;
+  $('#notes-search').hidden = true; $('#search-q').value = ''; $('#search-n').textContent = ''; hits = []; hitAt = -1;
   $('#notes-tag').hidden = true; $('#tag-new').hidden = true; $('#tag-url').value = '';
   for (const id of ['code-token', 'code-first', 'totp-first']) $(`#${id}`).value = '';
   $('#code-server-on').checked = false; $('#code-server').hidden = true; $('#code-enroll').hidden = true; $('#totp-setup').hidden = true; $('#totp-key').textContent = '';
@@ -1133,6 +1135,7 @@ async function unlockNotes(how = false) {
   $('#notes-lock').hidden = true;
   const shown = [...(texts.length ? ['typed notes'] : []), ...(photos.length ? [`${photos.length} ${photos.length === 1 ? 'photo' : 'photos'}`] : [])];
   $('#notes-msg').textContent = `Unlocked: ${shown.join(' and ')}.`;
+  $('#notes-search').hidden = !texts.length;
   list.focus({ preventScroll: true });
   syncFaceId();
 }
@@ -1818,7 +1821,73 @@ function syncScope() {
   $$('#seg-scope button').forEach((b) => { const on = (b.dataset.v === 'app') === whole; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
   $('#scope-pass-cell').hidden = whole;
 }
+// ---------- Search in the typed notes: <mark> wrappers made with the DOM; n of m; next and previous ----------
+let hits = [], hitAt = -1;
+function clearMarks() {
+  for (const m of $$('#notes-list mark.hit')) m.replaceWith(document.createTextNode(m.textContent));
+  $('#notes-list').normalize();
+  hits = []; hitAt = -1;
+}
+function searchNotes(q) {
+  clearMarks();
+  const needle = q.trim().toLowerCase();
+  if (needle.length < 2) { $('#search-n').textContent = ''; return; }
+  const walker = document.createTreeWalker($('#notes-list'), NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest('.typed') && !n.parentElement.closest('summary') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
+  const nodes = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
+  for (const n of nodes) {
+    let node = n, i;
+    while ((i = node.textContent.toLowerCase().indexOf(needle)) >= 0) {
+      const match = node.splitText(i), rest = match.splitText(needle.length);
+      const m = document.createElement('mark'); m.className = 'hit'; m.textContent = match.textContent;
+      match.replaceWith(m); hits.push(m); node = rest;
+    }
+  }
+  if (hits.length) stepHit(1); else $('#search-n').textContent = 'No matches';
+}
+function stepHit(dir) {
+  if (!hits.length) return;
+  hits[hitAt]?.classList.remove('cur');
+  hitAt = (hitAt + dir + hits.length) % hits.length;
+  const m = hits[hitAt];
+  m.classList.add('cur');
+  for (let d = m.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+  m.scrollIntoView({ block: 'center' });
+  $('#search-n').textContent = `${hitAt + 1} of ${hits.length}`;
+}
+// ---------- Backup and restore of this device's profiles and settings (encrypted file) ----------
+async function backupNow() {
+  const pass = $('#backup-pass').value;
+  try {
+    const text = await makeBackup(data, pass);
+    $('#backup-pass').value = '';
+    await deliver(new Blob([text], { type: 'application/json' }), `basic-bodice-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    toast('Backup saved. Keep it with its passphrase: without it, the file cannot be opened.');
+  } catch (err) { toast(err.message); }
+}
+async function restoreNow() {
+  const file = $('#restore-file').files[0];
+  if (!file) { toast('Choose a backup file first.'); return; }
+  try {
+    const back = await readBackup(await file.text(), $('#restore-pass').value);
+    const how = $('#restore-how').value;
+    if (how === 'replace' && !window.confirm(`Replace your ${data.profiles.length} profile(s) on this device with the ${back.profiles.length} in the backup?`)) return;
+    data = restoreInto(data, back, how);
+    if (!data.profiles.some((p) => p.id === data.current)) data.current = data.profiles[0].id;
+    writeJSON(DATA_KEY, data);
+    $('#restore-pass').value = ''; $('#restore-file').value = '';
+    applyProfile(); renderProfileHeader(); buildFields(); buildCurves(); update();
+    toast(how === 'replace' ? `Restored ${back.profiles.length} profile(s) from the backup.` : `Added ${back.profiles.length} profile(s) from the backup.`);
+  } catch (err) { toast(err.message); }
+}
 function bindAppLock() {
+  $('#search-q').addEventListener('input', (e) => searchNotes(e.target.value));
+  $('#search-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); stepHit(e.shiftKey ? -1 : 1); } });
+  $('#search-next').onclick = () => stepHit(1);
+  $('#search-prev').onclick = () => stepHit(-1);
+  $('#backup-go').onclick = backupNow;
+  $('#restore-go').onclick = restoreNow;
+  segmented('#seg-lockafter', () => data.prefs.lockAfter, (v) => { data.prefs.lockAfter = Number(v); save(); });
   $('#btn-about').addEventListener('click', () => { $('#lock-setup').hidden = true; renderUsers(); if (users.length || $('#lock-app').checked) fetchLockIds(); });
   $('#lock-app').onchange = async (e) => {
     if (!e.target.checked) {

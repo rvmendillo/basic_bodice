@@ -66,7 +66,7 @@ test('sanitize: corrupt values fall back one by one, never throws', () => {
   assert.notEqual(b.id, a.id, 'duplicate ids are made unique');
   assert.equal(b.name, 'Untitled');
   assert.equal(d.current, a.id);
-  assert.deepEqual(d.prefs, { paper: 'a4', labels: false, grid: true, guides: false, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false, authApp: 'microsoft' });
+  assert.deepEqual(d.prefs, { paper: 'a4', labels: false, grid: true, guides: false, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false, authApp: 'microsoft', lockAfter: 5 });
 });
 
 test('v1 data migrates into one profile with its checkmarks', () => {
@@ -249,4 +249,11 @@ test('prefs: the authenticator app is one of the known ones, Microsoft by defaul
   const base = defaultData();
   for (const app of ['microsoft', 'google', 'passwords', 'other']) assert.equal(sanitize({ ...base, prefs: { authApp: app } }).prefs.authApp, app);
   assert.equal(sanitize({ ...base, prefs: { authApp: '<script>' } }).prefs.authApp, 'microsoft');
+});
+
+test('prefs: lock after 1, 5, 15 minutes or never (0); anything else is 5', async () => {
+  const { sanitize, defaultData } = await import('../js/profiles.js');
+  const base = defaultData();
+  for (const v of [1, 5, 15, 0]) assert.equal(sanitize({ ...base, prefs: { lockAfter: v } }).prefs.lockAfter, v);
+  for (const v of [2, '5', null, -1]) assert.equal(sanitize({ ...base, prefs: { lockAfter: v } }).prefs.lockAfter, 5);
 });

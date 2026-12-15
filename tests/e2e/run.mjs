@@ -370,7 +370,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.21.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.22.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -733,6 +733,23 @@ try {
       inline: [q('.md > p strong'), q('.md > p em'), q('.md > p code'), q('li strong'), q('blockquote em')], links: d.querySelectorAll('a').length, text: d.textContent, markup: d.querySelectorAll('img, script').length };
   });
   ok('V6 typed notes first, open, summary the caption', typed.first === 'DETAILS' && typed.cls === 'typed' && typed.open && typed.summary.startsWith('Class notes (typed)'), JSON.stringify(typed));
+  // Search in the typed notes.
+  ok('search: the search bar shows with typed notes', !(await vp.isHidden('#notes-search')));
+  await vp.fill('#search-q', 'a');
+  ok('search: one letter does not search', (await vp.textContent('#search-n')) === '' && (await vp.$$('#notes-list mark.hit')).length === 0);
+  await vp.fill('#search-q', 'item');
+  const nHits = await vp.$$eval('#notes-list mark.hit', (l) => l.length);
+  ok('search: matches are marked, case ignored, and counted', nHits >= 2 && (await vp.textContent('#search-n')) === `1 of ${nHits}`, String(nHits));
+  await vp.click('#search-next');
+  ok('search: Next moves to the next match', (await vp.textContent('#search-n')) === `2 of ${nHits}` && (await vp.$$('#notes-list mark.hit.cur')).length === 1);
+  await vp.click('#search-prev'); await vp.click('#search-prev');
+  ok('search: Previous wraps around', (await vp.textContent('#search-n')) === `${nHits} of ${nHits}`);
+  await vp.press('#search-q', 'Enter'); await vp.press('#search-q', 'Shift+Enter');
+  await axe(vp, 'class notes, search');
+  await vp.fill('#search-q', 'zzqx');
+  ok('search: no match says so and leaves no marks', (await vp.textContent('#search-n')) === 'No matches' && (await vp.$$('#notes-list mark.hit')).length === 0);
+  ok('search: the notes text is intact after marking and clearing', (await vp.textContent('#notes-list .typed')).includes('First item'));
+  await vp.fill('#search-q', '');
   ok('V6 headings start at h3 (the sheet title is h2)', typed.h3.join() === 'Sample notes' && typed.h4.join() === 'Part one', JSON.stringify([typed.h3, typed.h4]));
   ok('V6 nested lists; a numbered list keeps its start', typed.deep.join() === 'deeper' && typed.ol.join() === '3,2', JSON.stringify([typed.deep, typed.ol]));
   ok('V6 tables: header row, a plain corner cell, a sideways-scrolling region each', typed.head.join() === 'Left,Right' && typed.corner === 'TD' && typed.cells.join() === 'Row A,1 1/2,2 1/4'
@@ -840,6 +857,12 @@ try {
   await fp.waitForFunction(() => !document.querySelector('#sheet-notes[open]'));
   ok('owasp: left in the background past the delay: locked and closed', (await fState()).imgs === 0);
   await fp.evaluate(() => { delete window.__lockAfterMs; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await fp.click('#btn-notes'); await byPass('e2e-pass');
+  await fp.evaluate(() => { window.__lockAfterMs = 0; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await fp.waitForTimeout(300);
+  ok('lock after Never: veiled in the background, but still unlocked', (await fState()).imgs === 2 && await fp.evaluate(() => document.getElementById('sheet-notes').classList.contains('veiled')));
+  await fp.evaluate(() => { delete window.__lockAfterMs; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await fp.click('#sheet-notes [data-close]');
   await fp.click('#btn-notes'); fs = await byPass('e2e-pass');
   await fp.fill('#faceid-name', 'Ana'); await fp.click('#faceid-add'); await msgStarts('Approved: Ana.');
   await fp.click('#faceid-add'); await msgStarts('Approved: Device 2.');
@@ -1209,6 +1232,28 @@ try {
     // Turn the lock on in About.
     await lp.click('#btn-about');
     ok('lock: off by default on a device', !(await lp.isChecked('#lock-app')) && await lp.isHidden('#lock-setup'));
+    // Backup: save, then restore (add, then replace) into a fresh profile set.
+    await lp.fill('#backup-pass', 'short'); await lp.click('#backup-go'); await toastHas('Use a lock passphrase of at least 8 characters.');
+    await lp.fill('#backup-pass', 'backup-pass-1');
+    const [bdl] = await Promise.all([lp.waitForEvent('download'), lp.click('#backup-go')]); await toastHas('Backup saved.');
+    const backupPath = await bdl.path(), backupText = readFileSync(backupPath, 'utf8');
+    ok('backup: an encrypted file of this device\'s profiles (no plain names)', /^basic-bodice-backup-\d{4}-\d\d-\d\d\.json$/.test(bdl.suggestedFilename()) && !backupText.includes('Secret Sam') && JSON.parse(backupText).kind === 'bodice-backup');
+    await axe(lp, 'about, backup');
+    await lp.click('#restore-go'); await toastHas('Choose a backup file first.');
+    await lp.setInputFiles('#restore-file', backupPath); await lp.fill('#restore-pass', 'wrong-pass-1'); await lp.click('#restore-go'); await toastHas('Wrong passphrase, or not a backup');
+    await lp.fill('#restore-pass', 'backup-pass-1'); await lp.click('#restore-go'); await toastHas('Added 1 profile(s) from the backup.');
+    ok('backup: restoring by adding keeps both, the copy renamed', await lp.evaluate(() => JSON.parse(localStorage.getItem('bodice.v2')).profiles.map((p) => p.name).join()) === 'Secret Sam,Secret Sam (2)');
+    lp.once('dialog', (d) => d.dismiss());
+    await lp.setInputFiles('#restore-file', backupPath); await lp.fill('#restore-pass', 'backup-pass-1'); await lp.selectOption('#restore-how', 'replace'); await lp.click('#restore-go');
+    await lp.waitForTimeout(400);
+    ok('backup: replacing asks first; Cancel keeps everything', await lp.evaluate(() => JSON.parse(localStorage.getItem('bodice.v2')).profiles.length) === 2);
+    lp.once('dialog', (d) => d.accept());
+    await lp.setInputFiles('#restore-file', backupPath); await lp.fill('#restore-pass', 'backup-pass-1'); await lp.click('#restore-go'); await toastHas('Restored 1 profile(s) from the backup.');
+    ok('backup: replacing restores exactly the backup', await lp.evaluate(() => JSON.parse(localStorage.getItem('bodice.v2')).profiles.map((p) => p.name).join()) === 'Secret Sam' && (await lp.inputValue('#profile-name')) === 'Secret Sam');
+    // Auto-lock time: saved, and Never veils but does not lock.
+    await lp.click('#seg-lockafter [data-v="0"]');
+    ok('lock after: the choice is saved', await lp.evaluate(() => JSON.parse(localStorage.getItem('bodice.v2')).prefs.lockAfter) === 0);
+    await lp.click('#seg-lockafter [data-v="5"]');
     await lp.click('label:has(#lock-app)'); await lp.waitForSelector('#lock-setup', { state: 'visible' });
     await lp.waitForTimeout(300); // the approved devices are fetched
     await lp.fill('#lock-new-pass', 'short'); await lp.click('#lock-enable'); await toastHas('Use a lock passphrase of at least 8 characters.');
