@@ -1011,7 +1011,7 @@ function lockNotes() {
   enrolling = null; totpSecret = ''; tagRead = null;
   $('#notes-tag').hidden = true; $('#tag-new').hidden = true; $('#tag-url').value = '';
   for (const id of ['code-token', 'code-first', 'totp-first']) $(`#${id}`).value = '';
-  $('#code-server-on').checked = false; $('#code-server').hidden = true; $('#code-enroll').hidden = true; $('#totp-setup').hidden = true;
+  $('#code-server-on').checked = false; $('#code-server').hidden = true; $('#code-enroll').hidden = true; $('#totp-setup').hidden = true; $('#totp-key').textContent = '';
   $('#notes-msg').textContent = '';
   $('#notes-lock').hidden = false;
 }
@@ -1248,8 +1248,17 @@ function openTagLink() {
 function startTotp() {
   totpSecret = newTotpSecret();
   showCode('totp', otpauthURI('Class notes (app)', totpSecret), totpSecret);
+  $('#totp-first-cell').hidden = false; $('#totp-apply').hidden = false;
   $('#totp-setup').hidden = false;
   syncFaceId();
+}
+/** The key the file already uses, to add it to another authenticator app (every app with it shows the same code). */
+async function showTotpKey() {
+  const secret = await vaultTotp(notesText, notesKey);
+  showCode('totp', otpauthURI('Class notes (app)', secret), secret);
+  $('#totp-first-cell').hidden = true; $('#totp-apply').hidden = true;
+  $('#totp-setup').hidden = false;
+  $('#notes-msg').textContent = 'This is the key the notes use. Add it to Microsoft Authenticator, then delete any other Basic Bodice Block entry.';
 }
 async function applyTotp() {
   if (!(await checkCode(totpSecret, $('#totp-first').value))) { $('#notes-msg').textContent = 'Wrong authenticator code: type the one the app shows now.'; return; }
@@ -1280,6 +1289,8 @@ function bindNotes() {
   $('#faceid-key').onclick = () => approveThisDevice(true);
   $('#code-server-on').onchange = (e) => { $('#code-server').hidden = !e.target.checked; if (!e.target.checked) { enrolling = null; $('#code-enroll').hidden = true; } };
   $('#totp-start').onclick = startTotp;
+  $('#totp-show').onclick = showTotpKey;
+  $('#totp-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret($('#totp-key').textContent.replace(/\s/g, ''))) ? 'Key copied (it is wiped from the clipboard in a minute). Paste it into the authenticator app.' : 'Could not copy: type the key into the app.'; };
   $('#tag-add').onclick = addTag;
   $('#tag-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret($('#tag-url').value)) ? 'Tag link copied. Paste it into the NFC writer app (it is wiped from the clipboard in a minute).' : 'Could not copy: select the link and copy it.'; };
   $('#tag-write').onclick = async () => {

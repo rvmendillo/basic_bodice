@@ -163,6 +163,8 @@ The code server keeps part of the key and gives it only for a live code. Each co
 
 **Code on open (in the app).** Tap **Ask for an authenticator code…**, add the entry to the authenticator app, type its code, and tap **Ask for the code from now on**. After that, every way in asks for a current code in **Authenticator code**.
 
+**Same code in every app.** Each app shows the same code only when it holds the same key. To add the key the notes already use to another app (for example Microsoft Authenticator after the link opened Passwords), unlock and tap **Show the key for authenticator apps**, then **Copy the key**. In Microsoft Authenticator: **+**, **Other account**, **Or enter code manually**, then paste. Delete any older Basic Bodice Block entry.
+
 **Choose per way in.** While the code is on, each entry under **Approved devices** (and a **Passphrase** row) has a **Code** switch. Turn it off for a way in that should open alone. For example:
 
 | Way in | Code switch off | Code switch on |

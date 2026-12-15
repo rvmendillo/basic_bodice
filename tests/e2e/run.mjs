@@ -370,7 +370,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.15.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.15.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -901,6 +901,12 @@ try {
   ok('code: a wrong code is refused', fs.msg === 'Wrong authenticator code.' && fs.imgs === 0, JSON.stringify(fs));
   await fp.fill('#notes-code', await totpCode(appSecret, stepNow())); await fp.fill('#notes-pass', 'e2e-pass'); await fp.press('#notes-code', 'Enter'); await fIdle(); fs = await fState();
   ok('code: the passphrase plus the right code opens the notes', fs.imgs === 2 && (await fp.inputValue('#notes-code')) === '', JSON.stringify(fs));
+  await fp.click('#totp-show'); await msgStarts('This is the key the notes use.');
+  ok('code: Show the key shows the key the file uses (the one from setup), without the setup fields', (await keyOf('#totp-key')) === appSecret
+    && await fp.isHidden('#totp-first-cell') && await fp.isHidden('#totp-apply'));
+  await fp.click('#totp-copy'); await msgStarts('Key copied');
+  ok('code: Copy the key puts it on the clipboard', (await fp.evaluate(() => navigator.clipboard.readText())) === appSecret);
+  await axe(fp, 'class notes, show the key');
   // Combinations: each way in alone or with the code.
   fs = await fState();
   ok('combos: with the code on, every way in has a Code switch, all on; the passphrase has its own row', fs.rows.join() === 'Device 2,Passphrase'

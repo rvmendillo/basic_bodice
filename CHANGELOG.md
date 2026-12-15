@@ -2,6 +2,10 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.15.1 (15 Dec)
+- **Show the key for authenticator apps.** While unlocked, shows the key the notes already use (QR code, link, key) so it can be added to Microsoft or Google Authenticator; every app with the same key shows the same code. **Copy the key** copies it (wiped from the clipboard after a minute).
+- The setup screen also has **Copy the key**, and says that iPhone opens the link in Passwords, with the steps for Microsoft and Google Authenticator.
+
 ## 1.15.0 (15 Dec)
 - **Any way in, alone or with the authenticator code.** Each approved device, security key, NFC tag and the passphrase (or recovery code) has its own **Code** switch in the list. So Face ID alone, Face ID + code, Face ID + PIN + code, tag + code or the passphrase alone are all possible. Turning the code on switches it on for every way in; new devices and tags follow **Also need the authenticator code**.
   - In the file: `"code": true` on a recipient. While the file has a code, a way in skips it only when its switch is off (`"code": false`), so 1.13 and 1.14 files ask every way in. Strict mode and a new passphrase keep the setting.

@@ -318,11 +318,16 @@
         <div class="cell qr-cell"><canvas class="qr" id="totp-qr" width="232" height="232" role="img" aria-label="QR code for the authenticator app"></canvas></div>
         <a class="cell cell-button" id="totp-link" href="#">Add to the authenticator app <span class="chev">›</span></a>
         <div class="cell"><span class="cell-label">Key</span><code class="recovery" id="totp-key"></code></div>
-        <label class="cell"><span class="cell-label">Code from the app</span><input type="text" id="totp-first" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
+        <button class="cell cell-button" id="totp-copy">Copy the key</button>
+        <label class="cell" id="totp-first-cell"><span class="cell-label">Code from the app</span><input type="text" id="totp-first" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
         <button class="cell cell-button" id="totp-apply">Ask for the code from now on</button>
       </div>
+      <p class="footnote">On iPhone the link opens Passwords. For Microsoft Authenticator, tap Copy the key, then in Microsoft Authenticator tap +, Other account, Or enter code manually, and paste it. For Google Authenticator: +, Enter a setup key, Time based. Every app with this key shows the same code.</p>
     </div>
-    <div class="group" id="totp-on" hidden><button class="cell cell-button destructive" id="totp-remove">Stop asking for the code</button></div>
+    <div class="group" id="totp-on" hidden>
+      <button class="cell cell-button" id="totp-show">Show the key for authenticator apps <span class="chev">›</span></button>
+      <button class="cell cell-button destructive" id="totp-remove">Stop asking for the code</button>
+    </div>
     <p class="footnote">The app checks this code itself after the notes are unlocked. It slows someone down, but anyone with the passphrase or an approved device and some know-how can skip it. For a code that really protects the notes, use the code server above.</p>
     <div class="group-title">Passphrase</div>
     <div class="group" id="strict-off"><button class="cell cell-button destructive" id="strict-start">Turn off the passphrase… <span class="chev">›</span></button></div>
