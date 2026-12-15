@@ -50,3 +50,22 @@ export async function openLock(record, { prf2, passphrase }) {
     return await unwrapKey(await pinSecret(passphrase, record.pass.kdf), record.pass);
   } catch { throw new Error(LOCK_ERROR); }
 }
+
+// Users on this device: each has a name and a lock record as above (their own saved data, passphrase and Face ID).
+// {"v":1,"users":[{"id","name", ...lock record}]}. A lock from 1.17.0 (LOCK_KEY) becomes the first user, "Owner".
+export const USERS_KEY = 'bodice.users.v1';
+const validUser = (u) => !!u && typeof u.id === 'string' && typeof u.name === 'string' && !!lockRecord(() => u);
+/** The users on this device ([] when the app is not locked). `move` writes the 1.17.0 lock over as the first user. */
+export function loadUsers(read = readJSON, move = null) {
+  const saved = read(USERS_KEY);
+  if (saved?.v === 1 && Array.isArray(saved.users)) return saved.users.filter(validUser);
+  const old = lockRecord(read);
+  if (!old) return [];
+  const users = [{ id: 'u1', name: 'Owner', ...old }];
+  move?.(users);
+  return users;
+}
+/** A short random id for a new user. */
+export const newUserId = () => `u${bytesToB64(rand(6)).replace(/[+/=]/g, '')}`;
+/** A user's name: trimmed, at most 30 characters, never empty. */
+export const cleanUserName = (s, fallback = 'User') => String(s ?? '').trim().replace(/\s+/g, ' ').slice(0, 30) || fallback;

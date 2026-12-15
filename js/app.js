@@ -7,7 +7,7 @@ import { pngWithDpi } from './png.js';
 import { VERSION } from './version.js';
 import { BRAND, logoSVG } from './brand.js';
 import { readJSON, writeJSON, storageAvailable, protect, unprotect, prime, removeKey } from './store.js';
-import { LOCK_KEY, LOCK_ERROR, lockRecord, makeLock, openLock, openLocal, sealLocal } from './applock.js';
+import { LOCK_KEY, LOCK_ERROR, USERS_KEY, loadUsers, newUserId, cleanUserName, makeLock, openLock, openLocal, sealLocal } from './applock.js';
 import { openVault, changeVault, vaultRecipients, passkeyRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
@@ -1582,15 +1582,24 @@ function init() {
 }
 
 window.__bodice = { state, compute, computeSkirt, pngBlob, stepsPdf, calculationsText, setZoom, setStep, fitZoom, data: () => data, toast, VERSION };
-// ---------- app lock (this device): Face ID or the lock passphrase before anything shows ----------
-let lockRec = null, lockWrites = Promise.resolve();
+// ---------- users and the app lock (this device): pick a user, then Face ID or their passphrase ----------
+const LAST_USER = 'bodice.lastUser'; // which user the lock screen picks first (names show there anyway)
+let users = []; // this device's users: { id, name, ...lock record }
+let lockRec = null, lockWrites = Promise.resolve(); // lockRec: the user who unlocked
 let preNotes = null; // { id, prf } or { phrase }: the startup unlock, kept to open the class notes without asking again
-let lockIds = []; // approved Face ID devices in the notes file, fetched when the lock is being turned on
-/** From now on the saved data is written encrypted under K, never in plain text. */
+let lockIds = []; // approved Face ID devices in the notes file, fetched when a user is being added
+const saveUsers = () => writeJSON(USERS_KEY, { v: 1, users });
+/** From now on the user's saved data is written encrypted under K, never in plain text. */
 function sealData(K) {
-  protect(DATA_KEY, (s) => { lockWrites = lockWrites.then(async () => { lockRec = { ...lockRec, ...(await sealLocal(K, s)) }; writeJSON(LOCK_KEY, lockRec); }); });
+  protect(DATA_KEY, (s) => {
+    lockWrites = lockWrites.then(async () => {
+      const enc = await sealLocal(K, s);
+      users = users.map((u) => (u.id === lockRec.id ? (lockRec = { ...u, ...enc }) : u));
+      saveUsers();
+    });
+  });
 }
-/** The class notes' key from the startup unlock: Face ID's notes secret, or the lock passphrase if it is also the notes passphrase. */
+/** The class notes' key from the startup unlock: Face ID's notes secret, or the passphrase if it is also the notes passphrase. */
 async function preNotesKey(text) {
   const p = preNotes;
   preNotes = null; // one try: if it does not open, the notes ask as usual
@@ -1598,18 +1607,29 @@ async function preNotesKey(text) {
   if (!by) throw new Error('Unlock the notes as usual: this device needs more for them.');
   return by;
 }
-/** The lock screen: resolves once Face ID or the lock passphrase opens the saved data. */
+/** The lock screen: resolves once a user opens their saved data with Face ID or their passphrase. */
 function appLock() {
   return new Promise((done) => {
     document.body.classList.add('app-locked');
     $('#app-lock').hidden = false;
-    $('#lock-face-group').hidden = !lockRec.passkey;
     $('#lock-logo').innerHTML = logoSVG({ size: 72, id: 'lglock' });
     const msg = (t) => { $('#lock-msg').textContent = t; };
+    const pick = (u) => {
+      lockRec = u;
+      $('#lock-face-group').hidden = !u.passkey;
+      $$('#lock-users button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === u.id)));
+      $$('#lock-users button').forEach((b) => b.classList.toggle('on', b.dataset.id === u.id));
+      msg('');
+    };
+    $('#lock-users').hidden = users.length < 2;
+    $('#lock-users').replaceChildren(...users.map((u) => { const b = elem('button', [txt(u.name)]); b.dataset.id = u.id; return b; }));
+    $('#lock-users').onclick = (e) => { const b = e.target.closest('button'); if (b) pick(users.find((u) => u.id === b.dataset.id)); };
+    pick(users.find((u) => u.id === readJSON(LAST_USER)) ?? users[0]);
     const finish = async (K, pre) => {
       prime(DATA_KEY, await openLocal(K, lockRec));
       sealData(K);
       preNotes = pre;
+      writeJSON(LAST_USER, lockRec.id);
       $('#lock-pass').value = '';
       document.body.classList.remove('app-locked');
       $('#app-lock').hidden = true;
@@ -1620,7 +1640,7 @@ function appLock() {
     };
     const byPass = async () => {
       const phrase = $('#lock-pass').value;
-      if (!phrase) { msg('Enter the lock passphrase.'); return; }
+      if (!phrase) { msg('Enter the passphrase.'); return; }
       msg('Unlocking…');
       try { await finish(await openLock(lockRec, { passphrase: phrase }), { phrase }); } catch { msg(LOCK_ERROR); $('#lock-pass').select(); }
     };
@@ -1628,39 +1648,82 @@ function appLock() {
     $('#lock-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); byPass(); } });
   });
 }
-/** About: the switch turns the lock on (passphrase, plus Face ID when this device is approved for the notes) or off. */
+/** The approved Face ID devices in the notes file (for new users and the lock), fetched before the tap that uses them. */
+async function fetchLockIds() {
+  const got = await fetchNotes();
+  lockIds = got.text ? passkeyRecipients(got.text).filter((r) => r.kind !== 'key' && !r.epk).map((r) => r.id) : [];
+}
+/** Face ID for a new user or lock, when this device is approved for the notes; else null (passphrase only). */
+async function faceForLock(passphrase) {
+  if (passphrase.length < 8 || !lockIds.length || !(await faceIdAvailable())) return null;
+  try { return await faceBoth(lockIds); } catch { return null; }
+}
+/** About: the lock and the users on this device. */
+function renderUsers() {
+  $('#lock-app').checked = users.length > 0;
+  $('#users-panel').hidden = !users.length;
+  $('#users-list').replaceChildren(...users.map((u) => {
+    const me = u.id === lockRec?.id;
+    const kids = [elem('span', [txt(u.name)], 'cell-label'), elem('span', [txt([me ? 'you' : '', u.passkey ? 'Face ID' : 'passphrase'].filter(Boolean).join(' · '))], 'cell-value muted')];
+    if (!me) { const b = elem('button', [txt('Remove')], 'nav-text user-remove'); b.dataset.id = u.id; b.setAttribute('aria-label', `Remove ${u.name}`); kids.push(b); }
+    return elem('div', kids, 'cell');
+  }));
+}
 function bindAppLock() {
-  const sync = () => { $('#lock-app').checked = !!lockRec; $('#lock-setup').hidden = true; };
-  $('#btn-about').addEventListener('click', sync);
+  $('#btn-about').addEventListener('click', () => { $('#lock-setup').hidden = true; renderUsers(); if (users.length) fetchLockIds(); });
   $('#lock-app').onchange = async (e) => {
     if (!e.target.checked) {
-      if (!lockRec) { $('#lock-setup').hidden = true; return; }
+      if (!users.length) { $('#lock-setup').hidden = true; return; }
+      if (users.length > 1) { e.target.checked = true; toast('Remove the other users first: their saved data would have no lock.'); return; }
       await lockWrites;
-      unprotect(DATA_KEY); removeKey(LOCK_KEY); lockRec = null; preNotes = null;
+      unprotect(DATA_KEY); removeKey(USERS_KEY); removeKey(LAST_USER); users = []; lockRec = null; preNotes = null;
       writeJSON(DATA_KEY, data);
+      renderUsers();
       toast('The app no longer locks on this device.');
       return;
     }
     $('#lock-setup').hidden = false;
-    const got = await fetchNotes(); // which devices can use Face ID: fetched now, so the tap on Turn on goes straight to Face ID
-    lockIds = got.text ? passkeyRecipients(got.text).filter((r) => r.kind !== 'key').map((r) => r.id) : [];
+    await fetchLockIds(); // fetched now, so the tap on Turn on goes straight to Face ID
   };
   $('#lock-enable').onclick = async () => {
     const passphrase = $('#lock-new-pass').value;
-    let face = null;
-    if (passphrase.length >= 8 && lockIds.length && await faceIdAvailable()) { try { face = await faceBoth(lockIds); } catch { /* the passphrase alone */ } }
+    const face = await faceForLock(passphrase);
     try {
       const { record, K } = await makeLock(JSON.stringify(data), { passphrase, face });
-      lockRec = record; writeJSON(LOCK_KEY, record); sealData(K);
-      $('#lock-new-pass').value = ''; $('#lock-setup').hidden = true;
-      toast(face ? 'The app now locks at startup: Face ID or the lock passphrase.' : 'The app now locks at startup: the lock passphrase (this device is not approved for Face ID).');
+      lockRec = { id: newUserId(), name: cleanUserName($('#lock-name').value, 'Owner'), ...record };
+      users = [lockRec]; saveUsers(); writeJSON(LAST_USER, lockRec.id); sealData(K);
+      $('#lock-new-pass').value = ''; $('#lock-name').value = ''; $('#lock-setup').hidden = true;
+      renderUsers();
+      toast(face ? 'The app now locks at startup: Face ID or the passphrase.' : 'The app now locks at startup: the passphrase (this device is not approved for Face ID).');
     } catch (err) { toast(err.message); }
   };
+  $('#user-add').onclick = async () => {
+    const passphrase = $('#user-pass').value, name = cleanUserName($('#user-name').value);
+    if (users.some((u) => u.name.toLowerCase() === name.toLowerCase())) { toast(`There is already a user called ${name}.`); return; }
+    const face = await faceForLock(passphrase);
+    try {
+      const { record } = await makeLock(JSON.stringify(defaultData()), { passphrase, face }); // a new user starts with their own empty profiles
+      users = [...users, { id: newUserId(), name, ...record }]; saveUsers();
+      $('#user-pass').value = ''; $('#user-name').value = '';
+      renderUsers();
+      toast(`Added ${name}. To use it, tap Switch user.`);
+    } catch (err) { toast(err.message); }
+  };
+  $('#users-list').addEventListener('click', (e) => {
+    const b = e.target.closest('.user-remove');
+    if (!b) return;
+    const u = users.find((x) => x.id === b.dataset.id);
+    if (!window.confirm(`Remove ${u.name} and their saved measurements on this device? This cannot be undone.`)) return;
+    users = users.filter((x) => x.id !== u.id); saveUsers();
+    renderUsers();
+    toast(`Removed ${u.name}.`);
+  });
+  $('#user-switch').onclick = async () => { await lockWrites; location.reload(); }; // back to the lock screen; nothing stays open
 }
-/** Start: the lock screen first when this device has one. */
+/** Start: the lock screen first when this device has users. A 1.17.0 lock becomes the first user. */
 async function boot() {
-  lockRec = lockRecord();
-  if (lockRec) await appLock();
+  users = loadUsers(readJSON, (list) => { writeJSON(USERS_KEY, { v: 1, users: list }); removeKey(LOCK_KEY); });
+  if (users.length) await appLock();
   init();
   bindAppLock();
 }

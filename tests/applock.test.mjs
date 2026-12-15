@@ -47,3 +47,21 @@ test('store: a protected key lives in memory only and its writes go to the seale
   assert.equal(readJSON('k.test'), null);
   assert.equal(LOCK_KEY, 'bodice.lock.v1');
 });
+
+test('users: a 1.17.0 lock becomes the first user; damaged users are skipped; names are cleaned', async () => {
+  const { loadUsers, USERS_KEY, newUserId, cleanUserName } = await import('../js/applock.js');
+  const { record } = await makeLock('{}', { passphrase: 'lock-pass-1', argon2: FAST });
+  const store = { [LOCK_KEY]: record };
+  const read = (k) => store[k] ?? null;
+  let moved = null;
+  const users = loadUsers(read, (u) => { moved = u; });
+  assert.equal(users.length, 1); assert.equal(users[0].name, 'Owner'); assert.equal(moved, users);
+  assert.deepEqual(loadUsers(read), users, 'no move callback: still read');
+  store[USERS_KEY] = { v: 1, users: [{ id: 'a', name: 'Ana', ...record }, { id: 'b', name: 'Bad' }, null] };
+  assert.deepEqual(loadUsers(read).map((u) => u.name), ['Ana']);
+  assert.deepEqual(loadUsers(() => null), []);
+  assert.match(newUserId(), /^u[A-Za-z0-9]{6,8}$/);
+  assert.equal(cleanUserName('  Ana   Cruz  '), 'Ana Cruz');
+  assert.equal(cleanUserName('   '), 'User');
+  assert.equal(cleanUserName('x'.repeat(40)).length, 30);
+});
