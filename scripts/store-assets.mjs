@@ -98,6 +98,7 @@ async function appPage(w, h, scale, dark = false, video = null) {
   const ctx = await browser.newContext({
     viewport: { width: w, height: h }, deviceScaleFactor: scale, isMobile: true, hasTouch: true,
     colorScheme: dark ? 'dark' : 'light', ...(video ? { recordVideo: video } : {}),
+    serviceWorkers: 'block', // so the demo vault below is the one fetched (a service worker would bypass the route)
   });
   // A clean first run, without the install hint.
   await ctx.addInitScript(() => {
