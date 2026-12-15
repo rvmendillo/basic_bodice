@@ -2,6 +2,12 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.18.0 (15 Dec)
+- **Users on one device.** With the lock on, About lists the **Users on this device**. **Add the user** gives someone their own name, passphrase (and Face ID when the device is approved for the notes) and their own empty profiles, kept encrypted apart from everyone else's. The lock screen asks who you are first. **Switch user** goes back to it; **Remove** deletes another user's data on this device. Everyone shares the class notes. A lock from 1.17.0 becomes the first user, "Owner".
+- **Register a device** (request and approve, no server). On a new device, Class notes, **New device? Register it**: name and owner, then Face ID. It makes its passkey and a key pair (the private key sealed by that passkey) and shows a request code to copy or share. On an approved device, **Approve a registration**: paste the code; the notes key is wrapped for that device alone (ECDH P-256 with an ephemeral key) and the entry records the owner and date. Publish the file as usual; the new device then opens the notes with Face ID.
+- Approving a device can record its **owner**; every new entry records the date. The list shows both.
+- **Store screenshots and videos** redone with the current app, with new screens and scenes for the class notes, devices and users (a made-up vault and made-up users only), and a male voiceover (Piper `en_US-ryan-high`).
+
 ## 1.17.0 (15 Dec)
 - **Lock the app at startup** (About, This device). On a device where it is on, opening the app shows only a lock screen until Face ID (from a device approved for the notes) or the lock passphrase opens it.
   - The saved measurements and profiles on that device are kept encrypted (AES-256-GCM under a random key, wrapped by the passkey's second PRF secret and by Argon2id of the lock passphrase); nothing is saved in plain text while the lock is on.

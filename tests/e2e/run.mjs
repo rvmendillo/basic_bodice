@@ -1282,11 +1282,14 @@ try {
     const newDev = await phone('register-new'), approver = await phone('register-approver');
     // New device: Face ID with no approval yet says so; then Register.
     await newDev.pg.click('#btn-notes'); await newDev.pg.click('#reg-box > summary');
+    await newDev.pg.evaluate(() => { navigator.share = async (d) => { window.__shared = d; }; });
     await newDev.pg.fill('#reg-name', 'Bea iPhone'); await newDev.pg.fill('#reg-owner', 'Bea'); await newDev.pg.click('#reg-go'); await msgOf(newDev.pg, 'Send this request');
     const request = await newDev.pg.inputValue('#reg-code');
     ok('register: the new device gets a request code (no secret in it), and keeps its sealed key', request.startsWith('BBREQ1.') && await newDev.pg.isHidden('#reg-form')
       && await newDev.pg.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('bodice.reg.v1'))).length === 1));
     await newDev.pg.click('#reg-copy'); await msgOf(newDev.pg, 'Request copied.');
+    await newDev.pg.click('#reg-share');
+    ok('register: Share sends the request code', (await newDev.pg.evaluate(() => window.__shared?.text)) === request);
     await axe(newDev.pg, 'class notes, register this device');
     // Approver: unlock, paste, approve, publish.
     await approver.pg.click('#btn-notes'); await approver.pg.fill('#notes-pass', 'e2e-pass'); await approver.pg.click('#notes-unlock'); await msgOf(approver.pg, 'Unlocked');

@@ -128,6 +128,16 @@ About, **This device**: turn on **Lock the app at startup**, type a lock passphr
 
 From then on, opening the app on that device shows only the lock screen. **Unlock with Face ID**, or type the lock passphrase. The measurements and profiles saved on the device stay encrypted. After Face ID, the class notes open without asking again (unless that device needs a PIN or code for them); after the lock passphrase they open too if it is also the notes passphrase. Switching away for 5 minutes locks the app again. Turn the switch off to remove the lock. Forgetting the lock passphrase on a device without Face ID means clearing the app's data there.
 
+### Users on one device
+
+With the lock on, About shows **Users on this device**. To add someone: type their name and a passphrase (8 characters or more) and tap **Add the user**; if this device is approved for the notes, Face ID is added for them too. Each user starts with empty profiles; their measurements are encrypted apart from everyone else's. Opening the app asks who you are (tap your name), then Face ID or your passphrase. **Switch user** goes back to that screen. **Remove** deletes another user and their saved data on this device (it cannot be undone). The lock can only be turned off when one user is left. Everyone shares the class notes.
+
+### Register a new device
+
+On the new device: open Class notes, tap **New device? Register it**, type the device name and its owner, and tap **Create a request (Face ID)**. Copy or share the request code it shows and send it to someone with an approved device.
+
+On the approved device: unlock the notes, paste the code under **Approve a registration**, and tap **Approve the device**. Download the updated vault and send it to Claude. Once it is published, the new device opens the notes with **Unlock with Face ID or key**. The request holds no secret: only the new device can open what the approval wraps for it.
+
 ### Privacy while the notes are open
 
 - When you switch away from the app, the notes are hidden at once, so the app switcher shows nothing. After 5 minutes away, they lock.
