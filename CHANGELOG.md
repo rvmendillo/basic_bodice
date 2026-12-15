@@ -4,7 +4,7 @@ All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) 
 
 ## 1.22.0 (15 Dec)
 - **Backup and restore** (About, Backup): **Back up my profiles** saves one encrypted file (Argon2id + AES-256-GCM, your backup passphrase) with this device's profiles, measurements and settings, never the class notes. **Restore** opens it and either adds its profiles (names kept unique) or replaces yours (after a confirm). Do it before removing the app from the Home Screen.
-- **Search the typed notes:** a search bar above the unlocked notes marks every match, shows "n of m", and Prev / Next (or Enter / Shift+Enter) jump between them, opening folded sections. Cleared on lock.
+- **Search the typed notes:** a search bar above the unlocked notes marks every match, shows "n of m", and Previous / Next (or Enter / Shift+Enter) jump between them, opening folded sections. Cleared on lock.
 - **Lock after** (About): 1, 5 or 15 minutes in the background, or Never (still hidden from the app switcher, but not locked). Default 5.
 
 ## 1.21.0 (15 Dec)

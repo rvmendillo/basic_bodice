@@ -134,7 +134,7 @@ About, **Backup**: type a backup passphrase (8 or more characters) and tap **Bac
 
 ### Search and auto-lock
 
-- **Search notes:** type at least two letters above the unlocked notes; **Prev** and **Next** (or Enter and Shift+Enter) move between matches.
+- **Search notes:** type at least two letters above the unlocked notes; **Previous** and **Next** (or Enter and Shift+Enter) move between matches.
 - **Lock after** (About): how long the app may stay in the background before the notes (or a locked app) lock again: 1, 5 or 15 minutes, or Never.
 
 ### What needs publishing
