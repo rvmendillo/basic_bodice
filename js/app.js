@@ -1673,10 +1673,13 @@ async function fetchLockIds() {
   lockIds = got.text ? passkeyRecipients(got.text).filter((r) => r.kind !== 'key' && !r.epk).map((r) => r.id) : [];
 }
 /** Face ID for a new user or lock, when this device is approved for the notes; else null (passphrase only). */
+let faceFailed = false; // Face ID was offered for the lock but cancelled or failed
 async function faceForLock(passphrase) {
+  faceFailed = false;
   if (passphrase.length < 8 || !lockIds.length || !(await faceIdAvailable())) return null;
-  try { return await faceBoth(lockIds); } catch { return null; }
+  try { return await faceBoth(lockIds); } catch { faceFailed = true; return null; }
 }
+const noFaceWhy = () => (faceFailed ? 'Face ID was cancelled or failed, so only the passphrase opens it' : 'this device is not approved for Face ID');
 /** About: the lock and the users on this device. */
 function renderUsers() {
   $('#lock-app').checked = users.length > 0;
@@ -1713,7 +1716,7 @@ function bindAppLock() {
       users = [lockRec]; saveUsers(); writeJSON(LAST_USER, lockRec.id); sealData(K);
       $('#lock-new-pass').value = ''; $('#lock-name').value = ''; $('#lock-setup').hidden = true;
       renderUsers();
-      toast(face ? 'The app now locks at startup: Face ID or the passphrase.' : 'The app now locks at startup: the passphrase (this device is not approved for Face ID).');
+      toast(face ? 'The app now locks at startup: Face ID or the passphrase.' : `The app now locks at startup: the passphrase (${noFaceWhy()}).`);
     } catch (err) { toast(err.message); }
   };
   $('#user-add').onclick = async () => {

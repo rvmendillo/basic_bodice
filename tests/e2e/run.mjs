@@ -1165,6 +1165,11 @@ try {
     await lp.click('label:has(#lock-app)'); await lp.waitForSelector('#lock-setup', { state: 'visible' });
     await lp.waitForTimeout(300); // the approved devices are fetched
     await lp.fill('#lock-new-pass', 'short'); await lp.click('#lock-enable'); await toastHas('Use a lock passphrase of at least 8 characters.');
+    await lp.evaluate(() => { window.__realGet = navigator.credentials.get.bind(navigator.credentials); navigator.credentials.get = async () => { throw new DOMException('no', 'NotAllowedError'); }; });
+    await lp.fill('#lock-new-pass', 'lock-pass-123'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup: the passphrase (Face ID was cancelled or failed');
+    await lp.evaluate(() => { navigator.credentials.get = window.__realGet; });
+    await lp.click('label:has(#lock-app)'); await toastHas('The app no longer locks on this device.');
+    await lp.click('label:has(#lock-app)'); await lp.waitForSelector('#lock-setup', { state: 'visible' }); await lp.waitForTimeout(300);
     await lp.fill('#lock-new-pass', 'lock-pass-123'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup: Face ID or the passphrase.');
     const stored = await lp.evaluate(() => ({ plain: localStorage.getItem('bodice.v2'), lock: localStorage.getItem('bodice.users.v1') }));
     ok('lock: on: no plain saved data; the lock record holds no profile name or passphrase', stored.plain === null && !!stored.lock
