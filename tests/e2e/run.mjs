@@ -370,7 +370,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.16.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.17.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -1137,6 +1137,91 @@ try {
     await saveCoverage(framer); await framer.close();
     await axe(fp, 'class notes, code server');
     await closeContext(sctx);
+  }
+
+  // ---------------- App lock: Face ID or the lock passphrase before anything shows; data encrypted; notes ready ----------------
+  {
+    const lctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true });
+    const lp = await newPage(lctx, 'applock');
+    let live = NOTES;
+    await lp.route('**/notes/notes.enc.json', (r) => notesJSON(live)(r));
+    const cdp = await lctx.newCDPSession(lp);
+    await cdp.send('WebAuthn.enable');
+    await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, hasPrf: true } });
+    await lp.goto(URL0); await lp.waitForSelector('#mtable tr', { state: 'attached' });
+    const lmsg = (t) => lp.waitForFunction((x) => document.getElementById('notes-msg').textContent.startsWith(x), t);
+    const toastHas = (t) => lp.waitForFunction((x) => (document.querySelector('.toast-msg')?.textContent ?? '').startsWith(x), t);
+    // Approve this device for the notes, and publish it.
+    await lp.click('#btn-notes'); await lp.fill('#notes-pass', 'e2e-pass'); await lp.click('#notes-unlock'); await lmsg('Unlocked');
+    await lp.fill('#faceid-name', 'Phone'); await lp.click('#faceid-add'); await lmsg('Approved: Phone.');
+    { const [dl] = await Promise.all([lp.waitForEvent('download'), lp.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); }
+    await lp.click('#sheet-notes [data-close]');
+    // Name the profile something to find later.
+    await lp.evaluate(() => { const d = JSON.parse(localStorage.getItem('bodice.v2')); d.profiles[0].name = 'Secret Sam'; localStorage.setItem('bodice.v2', JSON.stringify(d)); });
+    await lp.reload(); await lp.waitForSelector('#mtable tr', { state: 'attached' });
+    // Turn the lock on in About.
+    await lp.click('#btn-about');
+    ok('lock: off by default on a device', !(await lp.isChecked('#lock-app')) && await lp.isHidden('#lock-setup'));
+    await lp.click('label:has(#lock-app)'); await lp.waitForSelector('#lock-setup', { state: 'visible' });
+    await lp.waitForTimeout(300); // the approved devices are fetched
+    await lp.fill('#lock-new-pass', 'short'); await lp.click('#lock-enable'); await toastHas('Use a lock passphrase of at least 8 characters.');
+    await lp.fill('#lock-new-pass', 'lock-pass-123'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup: Face ID or the lock passphrase.');
+    const stored = await lp.evaluate(() => ({ plain: localStorage.getItem('bodice.v2'), lock: localStorage.getItem('bodice.lock.v1') }));
+    ok('lock: on: no plain saved data; the lock record holds no profile name or passphrase', stored.plain === null && !!stored.lock
+      && !stored.lock.includes('Secret Sam') && !stored.lock.includes('lock-pass-123') && JSON.parse(stored.lock).passkey?.id);
+    await axe(lp, 'about, app lock');
+    await lp.click('#sheet-about [data-close]');
+    // A change while locked is saved encrypted.
+    await lp.evaluate(() => { document.querySelector('#f-bust').value = '37'; document.querySelector('#f-bust').dispatchEvent(new Event('input', { bubbles: true })); });
+    await lp.waitForTimeout(300);
+    ok('lock: changes keep being saved encrypted', await lp.evaluate(() => localStorage.getItem('bodice.v2') === null && !localStorage.getItem('bodice.lock.v1').includes('Secret Sam')));
+    // Restart: only the lock screen shows.
+    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    ok('lock: at startup only the lock screen shows; the app is hidden', await lp.evaluate(() => document.body.classList.contains('app-locked')
+      && getComputedStyle(document.querySelector('.tabbar') ?? document.querySelector('main')).display === 'none') && !(await lp.isHidden('#lock-faceid')));
+    await axe(lp, 'app lock screen');
+    await lp.click('#lock-unlock'); await lp.waitForFunction(() => document.getElementById('lock-msg').textContent === 'Enter the lock passphrase.');
+    await lp.fill('#lock-pass', 'wrong-pass-1'); await lp.press('#lock-pass', 'Enter');
+    await lp.waitForFunction(() => document.getElementById('lock-msg').textContent === 'Wrong passphrase.');
+    ok('lock: a wrong passphrase keeps it locked', await lp.isVisible('#app-lock'));
+    await lp.click('#lock-faceid'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
+    await lp.waitForSelector('#mtable tr', { state: 'attached' });
+    ok('lock: Face ID opens the app with the saved data', (await lp.inputValue('#profile-name')) === 'Secret Sam' && (await lp.inputValue('#f-bust')).startsWith('37'));
+    await lp.click('#btn-notes'); await lmsg('Unlocked');
+    ok('lock: the same Face ID opened the class notes: no second unlock', (await lp.$$('#notes-list img')).length === 2);
+    await lp.click('#sheet-notes [data-close]');
+    // Background: veiled, then locked again after the delay.
+    await lp.evaluate(() => { window.__lockAfterMs = 100; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+    ok('lock: in the background the whole app is veiled', await lp.evaluate(() => document.body.classList.contains('app-veiled')));
+    await lp.waitForSelector('#app-lock', { state: 'visible' });
+    ok('lock: left in the background past the delay, it locks again', await lp.evaluate(() => document.body.classList.contains('app-locked')));
+    // The passphrase opens it too; it also opens the notes when it is the notes passphrase.
+    await lp.fill('#lock-pass', 'lock-pass-123'); await lp.click('#lock-unlock'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
+    await lp.waitForSelector('#mtable tr', { state: 'attached' });
+    await lp.click('#btn-notes'); await lmsg('Unlock the notes as usual');
+    ok('lock: a lock passphrase that is not the notes passphrase leaves the notes to unlock as usual', (await lp.$$('#notes-list img')).length === 0);
+    await lp.click('#sheet-notes [data-close]');
+    // Turn it off: plain saved data again, no lock record.
+    await lp.click('#btn-about'); ok('lock: the switch shows the lock is on', await lp.isChecked('#lock-app'));
+    await lp.click('label:has(#lock-app)'); await toastHas('The app no longer locks on this device.');
+    const off = await lp.evaluate(() => ({ plain: localStorage.getItem('bodice.v2'), lock: localStorage.getItem('bodice.lock.v1') }));
+    ok('lock: off: saved data back in plain storage, the lock record gone', off.lock === null && off.plain?.includes('Secret Sam'));
+    await lp.click('label:has(#lock-app)'); await lp.waitForSelector('#lock-setup', { state: 'visible' }); await lp.click('label:has(#lock-app)');
+    ok('lock: switching on then off before setting it up changes nothing', await lp.isHidden('#lock-setup') && (await lp.evaluate(() => localStorage.getItem('bodice.lock.v1'))) === null);
+    await lp.reload(); await lp.waitForSelector('#mtable tr', { state: 'attached' });
+    ok('lock: off: the app opens straight away', await lp.isHidden('#app-lock'));
+    // A device that is not approved gets the passphrase only; Face ID failing at the lock screen says so.
+    await lp.evaluate(() => localStorage.removeItem('bodice.v2'));
+    live = NOTES;
+    await lp.reload(); await lp.waitForSelector('#mtable tr', { state: 'attached' });
+    await lp.click('#btn-about'); await lp.click('label:has(#lock-app)'); await lp.waitForSelector('#lock-setup', { state: 'visible' }); await lp.waitForTimeout(300);
+    await lp.fill('#lock-new-pass', 'e2e-pass-lock'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup: the lock passphrase (this device is not approved for Face ID).');
+    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    ok('lock: passphrase-only lock: no Face ID button', await lp.isHidden('#lock-face-group'));
+    await lp.evaluate(() => { document.getElementById('lock-face-group').hidden = false; });
+    await lp.click('#lock-faceid'); await lp.waitForFunction(() => document.getElementById('lock-msg').textContent !== '');
+    ok('lock: Face ID without a passkey in the record fails and stays locked', await lp.isVisible('#app-lock'));
+    await closeContext(lctx);
   }
 
   // ---------------- Claude artifact host simulation ----------------

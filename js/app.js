@@ -6,13 +6,14 @@ import { assemble, fitPage, tiledPages, textPages, tilePlan, patternBounds } fro
 import { pngWithDpi } from './png.js';
 import { VERSION } from './version.js';
 import { BRAND, logoSVG } from './brand.js';
-import { readJSON, writeJSON, storageAvailable } from './store.js';
-import { openVault, changeVault, vaultRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
+import { readJSON, writeJSON, storageAvailable, protect, unprotect, prime, removeKey } from './store.js';
+import { LOCK_KEY, LOCK_ERROR, lockRecord, makeLock, openLock, openLocal, sealLocal } from './applock.js';
+import { openVault, changeVault, vaultRecipients, passkeyRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
 import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag } from './tag.js';
 import qrcode from '../vendor/qrcode/qrcode.js';
-import { faceIdAvailable, approveDevice, unlockWithFaceId, altFor } from './faceid.js';
+import { faceIdAvailable, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import {
   DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
@@ -951,9 +952,11 @@ const CLEAR_CLIPBOARD_MS = () => window.__clipboardMs ?? 60 * 1000;
 let hiddenTimer = 0, clipTimer = 0;
 function veilNotes() {
   const sheet = $('#sheet-notes');
+  document.body.classList.toggle('app-veiled', !!lockRec && document.visibilityState === 'hidden');
   if (document.visibilityState === 'hidden') {
     sheet.classList.add('veiled');
-    if (notesKey) hiddenTimer = setTimeout(() => closeSheet('#sheet-notes'), LOCK_HIDDEN_MS());
+    if (lockRec) hiddenTimer = setTimeout(() => location.reload(), LOCK_HIDDEN_MS()); // the app locks again: everything is dropped
+    else if (notesKey) hiddenTimer = setTimeout(() => closeSheet('#sheet-notes'), LOCK_HIDDEN_MS());
   } else {
     sheet.classList.remove('veiled');
     clearTimeout(hiddenTimer);
@@ -1067,13 +1070,13 @@ function typedNotes(it, n) {
 const faceError = (e) => (e.name === 'NotAllowedError' ? 'Face ID did not unlock the notes (cancelled or not recognised).' : e.message);
 /** Unlock with the passphrase (how = false), Face ID or a security key (true) or the NFC tag just read ('tag'). */
 async function unlockNotes(how = false) {
-  const face = how === true, tag = how === 'tag';
+  const face = how === true, tag = how === 'tag', pre = how === 'pre'; // pre: the app lock's Face ID or passphrase
   if ($('#notes-unlock').classList.contains('busy')) return;
   const pass = $('#notes-pass');
   const phrase = pass.value;
   const stop = framedElsewhere() ? 'For safety, the notes do not open inside another site. Open the app itself.'
     : !globalThis.crypto?.subtle ? 'Open the app over HTTPS to unlock the notes.' // Web Crypto needs a secure page
-    : !face && !tag && !phrase ? 'Enter the passphrase.' : ''; // nothing to try: no download
+    : !face && !tag && !pre && !phrase ? 'Enter the passphrase.' : ''; // nothing to try: no download
   if (stop) { $('#notes-msg').textContent = stop; pass.focus(); return; }
   const run = ++notesRun;
   notesBusy(true);
@@ -1084,11 +1087,11 @@ async function unlockNotes(how = false) {
   if (got.text != null) {
     try {
       const share = code ? (srv) => codeShare(srv.url, srv.id, code, notesFetch?.signal) : null;
-      const by = tag ? await unlockWithTag(tagRecipients(got.text), tagRead, $('#notes-pin').value)
+      const by = pre ? await preNotesKey(got.text) : tag ? await unlockWithTag(tagRecipients(got.text), tagRead, $('#notes-pin').value)
         : face ? await unlockWithFaceId(got.text, $('#notes-pin').value, share) : { passphrase: phrase };
       opened = await openVault(got.text, by);
       opened.via = by.id ?? opened.via; // the device, key or tag, or 'passphrase' / 'recovery'
-    } catch (e) { error = tag ? e.message : face ? faceError(e) : NOTES_ERROR; }
+    } catch (e) { error = tag || pre ? e.message : face ? faceError(e) : NOTES_ERROR; }
   }
   let askCode = false;
   // The in-app code: needed for a way in that asks for it; optional for the others, but a typed code is always checked.
@@ -1299,7 +1302,10 @@ async function applyStrict() {
   $('#recovery-code').textContent = '';
 }
 function bindNotes() {
-  const open = () => { closeSheet('#sheet-about'); openSheet('#sheet-notes'); syncFaceId(); };
+  const open = () => {
+    closeSheet('#sheet-about'); openSheet('#sheet-notes'); syncFaceId();
+    if (preNotes) unlockNotes('pre'); // unlocked at startup: the notes open without asking again
+  };
   $('#btn-notes').onclick = open;
   $('#btn-notes-about').onclick = open;
   $('#notes-unlock').onclick = () => unlockNotes();
@@ -1576,4 +1582,86 @@ function init() {
 }
 
 window.__bodice = { state, compute, computeSkirt, pngBlob, stepsPdf, calculationsText, setZoom, setStep, fitZoom, data: () => data, toast, VERSION };
-init();
+// ---------- app lock (this device): Face ID or the lock passphrase before anything shows ----------
+let lockRec = null, lockWrites = Promise.resolve();
+let preNotes = null; // { id, prf } or { phrase }: the startup unlock, kept to open the class notes without asking again
+let lockIds = []; // approved Face ID devices in the notes file, fetched when the lock is being turned on
+/** From now on the saved data is written encrypted under K, never in plain text. */
+function sealData(K) {
+  protect(DATA_KEY, (s) => { lockWrites = lockWrites.then(async () => { lockRec = { ...lockRec, ...(await sealLocal(K, s)) }; writeJSON(LOCK_KEY, lockRec); }); });
+}
+/** The class notes' key from the startup unlock: Face ID's notes secret, or the lock passphrase if it is also the notes passphrase. */
+async function preNotesKey(text) {
+  const p = preNotes;
+  preNotes = null; // one try: if it does not open, the notes ask as usual
+  const by = p.prf ? await notesKeyFromPrf(text, p.id, p.prf) : await openVault(text, { passphrase: p.phrase }).then((o) => ({ key: o.key, via: o.via }), () => null);
+  if (!by) throw new Error('Unlock the notes as usual: this device needs more for them.');
+  return by;
+}
+/** The lock screen: resolves once Face ID or the lock passphrase opens the saved data. */
+function appLock() {
+  return new Promise((done) => {
+    document.body.classList.add('app-locked');
+    $('#app-lock').hidden = false;
+    $('#lock-face-group').hidden = !lockRec.passkey;
+    $('#lock-logo').innerHTML = logoSVG({ size: 72, id: 'lglock' });
+    const msg = (t) => { $('#lock-msg').textContent = t; };
+    const finish = async (K, pre) => {
+      prime(DATA_KEY, await openLocal(K, lockRec));
+      sealData(K);
+      preNotes = pre;
+      $('#lock-pass').value = '';
+      document.body.classList.remove('app-locked');
+      $('#app-lock').hidden = true;
+      done();
+    };
+    $('#lock-faceid').onclick = async () => {
+      try { const r = await faceBoth([lockRec.passkey.id]); await finish(await openLock(lockRec, { prf2: r.prf2 }), { id: r.id, prf: r.prf }); } catch (e) { msg(faceError(e)); }
+    };
+    const byPass = async () => {
+      const phrase = $('#lock-pass').value;
+      if (!phrase) { msg('Enter the lock passphrase.'); return; }
+      msg('Unlocking…');
+      try { await finish(await openLock(lockRec, { passphrase: phrase }), { phrase }); } catch { msg(LOCK_ERROR); $('#lock-pass').select(); }
+    };
+    $('#lock-unlock').onclick = byPass;
+    $('#lock-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); byPass(); } });
+  });
+}
+/** About: the switch turns the lock on (passphrase, plus Face ID when this device is approved for the notes) or off. */
+function bindAppLock() {
+  const sync = () => { $('#lock-app').checked = !!lockRec; $('#lock-setup').hidden = true; };
+  $('#btn-about').addEventListener('click', sync);
+  $('#lock-app').onchange = async (e) => {
+    if (!e.target.checked) {
+      if (!lockRec) { $('#lock-setup').hidden = true; return; }
+      await lockWrites;
+      unprotect(DATA_KEY); removeKey(LOCK_KEY); lockRec = null; preNotes = null;
+      writeJSON(DATA_KEY, data);
+      toast('The app no longer locks on this device.');
+      return;
+    }
+    $('#lock-setup').hidden = false;
+    const got = await fetchNotes(); // which devices can use Face ID: fetched now, so the tap on Turn on goes straight to Face ID
+    lockIds = got.text ? passkeyRecipients(got.text).filter((r) => r.kind !== 'key').map((r) => r.id) : [];
+  };
+  $('#lock-enable').onclick = async () => {
+    const passphrase = $('#lock-new-pass').value;
+    let face = null;
+    if (passphrase.length >= 8 && lockIds.length && await faceIdAvailable()) { try { face = await faceBoth(lockIds); } catch { /* the passphrase alone */ } }
+    try {
+      const { record, K } = await makeLock(JSON.stringify(data), { passphrase, face });
+      lockRec = record; writeJSON(LOCK_KEY, record); sealData(K);
+      $('#lock-new-pass').value = ''; $('#lock-setup').hidden = true;
+      toast(face ? 'The app now locks at startup: Face ID or the lock passphrase.' : 'The app now locks at startup: the lock passphrase (this device is not approved for Face ID).');
+    } catch (err) { toast(err.message); }
+  };
+}
+/** Start: the lock screen first when this device has one. */
+async function boot() {
+  lockRec = lockRecord();
+  if (lockRec) await appLock();
+  init();
+  bindAppLock();
+}
+boot();

@@ -10,9 +10,21 @@ try {
 
 export const storageAvailable = () => !!ls;
 
+// Keys kept sealed by the app lock (js/applock.js): read from memory only, and each write goes to `onWrite` (which
+// encrypts it) instead of to storage in plain text.
+const sealed = new Map();
+export function protect(key, onWrite) {
+  sealed.set(key, onWrite);
+  try { ls?.removeItem(key); } catch { /* storage gone: nothing in plain text to remove */ }
+}
+export const unprotect = (key) => { sealed.delete(key); };
+/** Put a decrypted value in memory (after the app lock opens). */
+export const prime = (key, s) => { mem.set(key, s); };
+export const removeKey = (key) => { mem.delete(key); try { ls?.removeItem(key); } catch { /* nothing to remove */ } };
+
 export function readJSON(key, fallback = null) {
   try {
-    const s = ls ? ls.getItem(key) : mem.get(key);
+    const s = ls && !sealed.has(key) ? ls.getItem(key) : mem.get(key);
     return s == null ? fallback : JSON.parse(s);
   } catch { return fallback; }
 }
@@ -21,6 +33,7 @@ export function readJSON(key, fallback = null) {
 export function writeJSON(key, value) {
   const s = JSON.stringify(value);
   mem.set(key, s);
+  if (sealed.has(key)) { sealed.get(key)(s); return true; }
   if (!ls) return false;
   try { ls.setItem(key, s); return true; } catch { return false; }
 }

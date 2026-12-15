@@ -2,6 +2,13 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.17.0 (15 Dec)
+- **Lock the app at startup** (About, This device). On a device where it is on, opening the app shows only a lock screen until Face ID (from a device approved for the notes) or the lock passphrase opens it.
+  - The saved measurements and profiles on that device are kept encrypted (AES-256-GCM under a random key, wrapped by the passkey's second PRF secret and by Argon2id of the lock passphrase); nothing is saved in plain text while the lock is on.
+  - One Face ID gives both secrets (WebAuthn PRF evaluates two inputs), so the class notes open without asking again, when that device needs nothing more (no required PIN or code).
+  - In the background the whole app is veiled, and after 5 minutes it locks again. Turning the switch off puts the data back in plain storage.
+- Your published vault: the authenticator code turned off.
+
 ## 1.16.1 (15 Dec)
 - **Approved devices** scrolls sideways when a row (name, how it unlocks, Code switch, PIN and Remove buttons) is wider than the phone, instead of squeezing or wrapping it.
 

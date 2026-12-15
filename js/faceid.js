@@ -41,15 +41,30 @@ export function checkPin(pin) {
   if (pin && pin.length < 6) throw new RangeError('Use a PIN of at least 6 characters, or leave it empty.');
 }
 
-/** Ask the device for a face check with one of `ids`: { id, prf } of the passkey used. */
-async function signIn(ids) {
+export const STARTUP_INPUT = new TextEncoder().encode('Basic Bodice Block app lock v1'); // the app lock's own secret
+/**
+ * Ask the device for a face check with one of `ids`: { id, prf } of the passkey used. With `both`, one check gives two
+ * secrets: prf for the class notes and prf2 for the app lock (WebAuthn PRF evaluates two inputs at once).
+ */
+async function signIn(ids, both = false) {
   const cred = await navigator.credentials.get({ publicKey: {
     challenge: rand(32), userVerification: 'required', allowCredentials: ids.map((id) => ({ type: 'public-key', id: b64ToBytes(id) })),
-    extensions: { prf: { eval: { first: PRF_INPUT } } },
+    extensions: { prf: { eval: { first: PRF_INPUT, ...(both ? { second: STARTUP_INPUT } : {}) } } },
   } });
-  const prf = cred.getClientExtensionResults().prf?.results?.first;
-  if (!prf) throw new Error('This device gave no key for Face ID. It needs iOS 18 or later.');
-  return { id: bytesToB64(new Uint8Array(cred.rawId)), prf: new Uint8Array(prf) };
+  const res = cred.getClientExtensionResults().prf?.results;
+  if (!res?.first || (both && !res.second)) throw new Error('This device gave no key for Face ID. It needs iOS 18 or later.');
+  return { id: bytesToB64(new Uint8Array(cred.rawId)), prf: new Uint8Array(res.first), ...(both ? { prf2: new Uint8Array(res.second) } : {}) };
+}
+/** One face check for the app lock and the class notes: { id, prf, prf2 }. */
+export const faceBoth = (ids) => signIn(ids, true);
+/**
+ * The class notes' data key from a face check already made (the app lock's): { key, name, id }, or null when that
+ * device needs more (a required PIN, a code server) or is not approved in this file.
+ */
+export async function notesKeyFromPrf(text, id, prf) {
+  const entry = passkeyRecipients(text).find((r) => r.id === id);
+  if (!entry || entry.server || (entry.pin && !entry.alt)) return null;
+  try { return { key: await unwrapKey(prf, entry.pin ? entry.alt : entry), name: entry.name, id }; } catch { return null; }
 }
 
 /**

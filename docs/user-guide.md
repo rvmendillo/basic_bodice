@@ -122,6 +122,12 @@ Notes:
 - The first unlock needs internet. After that the encrypted file is kept for offline use, until the next app update. The first unlock after an update needs internet again.
 - [class-notes.md](class-notes.md) lists each step the app draws, without the notes' text.
 
+### Lock the app on a device
+
+About, **This device**: turn on **Lock the app at startup**, type a lock passphrase (8 characters or more) and tap **Turn on the lock**. If the device is approved for the class notes, Face ID asks once and is added.
+
+From then on, opening the app on that device shows only the lock screen. **Unlock with Face ID**, or type the lock passphrase. The measurements and profiles saved on the device stay encrypted. After Face ID, the class notes open without asking again (unless that device needs a PIN or code for them); after the lock passphrase they open too if it is also the notes passphrase. Switching away for 5 minutes locks the app again. Turn the switch off to remove the lock. Forgetting the lock passphrase on a device without Face ID means clearing the app's data there.
+
 ### Privacy while the notes are open
 
 - When you switch away from the app, the notes are hidden at once, so the app switcher shows nothing. After 5 minutes away, they lock.

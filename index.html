@@ -52,6 +52,17 @@
 <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
+<div class="app-lock" id="app-lock" hidden role="dialog" aria-modal="true" aria-labelledby="lock-title">
+  <span class="lock-logo" id="lock-logo" aria-hidden="true"></span>
+  <h1 id="lock-title">Basic Bodice Block</h1>
+  <p class="footnote">Locked on this device.</p>
+  <div class="group" id="lock-face-group"><button class="cell cell-button" id="lock-faceid">Unlock with Face ID <span class="chev">›</span></button></div>
+  <div class="group">
+    <label class="cell"><span class="cell-label">Lock passphrase</span><input type="password" id="lock-pass" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
+    <button class="cell cell-button" id="lock-unlock">Unlock <span class="chev">›</span></button>
+  </div>
+  <p class="footnote notes-msg" id="lock-msg" role="status"></p>
+</div>
 <main id="views">
   <!-- Measurements -->
   <section class="view active" role="tabpanel" id="view-measure" data-title="Measurements">
@@ -254,6 +265,15 @@
     <button class="cell cell-button" id="btn-notes-about">Class notes <span class="chev">›</span></button>
     <button class="cell cell-button" id="btn-install-about" hidden>Install the app</button>
   </div>
+  <div class="group-title">This device</div>
+  <div class="group">
+    <label class="cell"><span class="cell-label">Lock the app at startup</span><input type="checkbox" class="switch" id="lock-app"></label>
+    <div id="lock-setup" hidden>
+      <label class="cell"><span class="cell-label">Lock passphrase</span><input type="password" id="lock-new-pass" autocomplete="new-password" placeholder="8 or more characters"></label>
+      <button class="cell cell-button" id="lock-enable">Turn on the lock <span class="chev">›</span></button>
+    </div>
+  </div>
+  <p class="footnote">Only on this device: opening the app asks for Face ID (from an approved device) or the lock passphrase before anything shows, and the saved measurements here are kept encrypted. The same Face ID also gets the class notes ready. Forgetting the lock passphrase without Face ID means clearing the app's data.</p>
 </dialog>
 
 <dialog class="sheet" id="sheet-notes" aria-labelledby="ttl-notes">

@@ -293,3 +293,11 @@ html.fs-open { overflow: hidden; }
 #faceid-list .cell { width: max-content; min-width: 100%; }
 #faceid-list .cell > * { flex: none; white-space: nowrap; }
 #faceid-list .cell-label { flex: 1 0 auto; }
+
+/* App lock: only the lock screen shows until it opens; in the background the app is veiled */
+body.app-locked > *:not(#app-lock) { display: none !important; }
+.app-lock { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; align-items: stretch; text-align: center;
+  padding: calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); max-width: 480px; margin: 0 auto; }
+.app-lock h1 { font-size: 22px; margin: 12px 0 0; }
+.app-lock .group { text-align: left; }
+body.app-veiled > *:not(#app-lock) { visibility: hidden; }
