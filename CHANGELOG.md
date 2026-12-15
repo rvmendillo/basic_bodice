@@ -2,6 +2,9 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.16.1 (15 Dec)
+- **Approved devices** scrolls sideways when a row (name, how it unlocks, Code switch, PIN and Remove buttons) is wider than the phone, instead of squeezing or wrapping it.
+
 ## 1.16.0 (15 Dec)
 - **PIN optional.** A device, security key or NFC tag with a PIN can open with or without it. Turn on **PIN optional** when approving, or tap **PIN optional** on its row (one Face ID check; for a tag, while the notes were opened with that tag). **PIN required** undoes it. A typed PIN is still checked; a wrong one is refused. In the file: `"alt"`, the key wrapped without the PIN.
 - **Code optional.** A way in whose Code switch is off now reads "code (optional)": an empty code field is fine, but a typed code is checked and a wrong one is refused.

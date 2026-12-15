@@ -370,7 +370,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.16.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.16.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -934,6 +934,13 @@ try {
   ok('combos: with the code on, every way in has a Code switch, all on; the passphrase has its own row', fs.rows.join() === 'Device 2,Passphrase'
     && (await fp.$$eval('#faceid-list .code-toggle', (l) => l.map((x) => x.checked).join())) === 'true,true' && !(await fp.isHidden('#faceid-code-cell')), JSON.stringify(fs));
   await axe(fp, 'class notes, code per way in');
+  ok('approved devices: a row wider than the phone scrolls sideways, nothing wraps or is cut', await fp.evaluate(() => {
+    const l = document.getElementById('faceid-list');
+    l.querySelector('.cell-label').textContent = 'A very long device name for a phone screen';
+    const style = getComputedStyle(l), row = l.querySelector('.cell');
+    return style.overflowX === 'auto' && l.scrollWidth > l.clientWidth && row.scrollWidth <= row.clientWidth + 1
+      && [...row.children].every((c) => c.getBoundingClientRect().height <= 44);
+  }));
   await fp.click('#faceid-list .cell:first-child .code-toggle'); await msgStarts('No longer needs the authenticator code.');
   ok('combos: switching one off marks only that way in', (await fp.textContent('#faceid-list .cell:first-child .cell-value')) === 'Face ID + code (optional)'
     && (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'code');

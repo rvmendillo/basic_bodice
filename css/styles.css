@@ -288,3 +288,8 @@ html.fs-open { overflow: hidden; }
 
 /* In the background, the notes are veiled (the app switcher shows no notes) */
 #sheet-notes.veiled .notes-list, #sheet-notes.veiled #faceid-manage, #sheet-notes.veiled #tag-new { visibility: hidden; }
+/* Approved devices: a row (name, how it unlocks, switches, buttons) can be wider than a phone; the list scrolls sideways. */
+#faceid-list { overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+#faceid-list .cell { width: max-content; min-width: 100%; }
+#faceid-list .cell > * { flex: none; white-space: nowrap; }
+#faceid-list .cell-label { flex: 1 0 auto; }
