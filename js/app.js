@@ -1219,7 +1219,8 @@ async function approveThisDevice(securityKey = false) {
   await changeNotes(async () => {
     const code = $('#code-first').value;
     const server = useCode ? { ...enrolling, share: () => codeShare(enrolling.url, enrolling.id, code) } : undefined;
-    const whole = !securityKey && !$('#scope-pass-cell').hidden && $('#scope-pass').value.length >= 8; // "Whole app" chosen, passphrase typed
+    // "Whole app" chosen with a passphrase typed, or a whole-app user whose lock has no Face ID yet: the same face check adds it.
+    const whole = !securityKey && ((!$('#scope-pass-cell').hidden && $('#scope-pass').value.length >= 8) || (!!lockRec && !isOpenUser(lockRec) && !lockRec.passkey));
     const { lockFace, ...r } = await approveDevice(name, notesKey, { pin, securityKey, server, pinOptional: $('#faceid-pinopt').checked, owner: $('#faceid-owner').value.trim().slice(0, 40), both: whole });
     ok = true;
     if (lockFace) lockNote = await lockWithApproved(lockFace); // the app lock's secret never goes into the notes file
@@ -1712,7 +1713,6 @@ const noFaceWhy = () => (faceFailed ? 'Face ID was cancelled or failed, so only 
 async function enableLock(passphrase, face, name = 'Owner') {
   await lockWrites;
   if (lockRec && !isOpenUser(lockRec)) { // already locked: add Face ID with the key in memory
-    if (!face) throw new Error('Face ID is needed to add it to your lock.');
     replaceMe({ passkey: { id: face.id, ...(await wrapKey(face.prf2, curK)) } });
     return 'Face ID now also opens the app for you.';
   }
@@ -1827,7 +1827,8 @@ function bindAppLock() {
 /** After Approve this device with "Whole app": lock the app with that device's Face ID (same face check) and the fallback passphrase. */
 async function lockWithApproved(face) {
   const passphrase = $('#scope-pass').value;
-  if (!face || passphrase.length < 8 || (lockRec && !isOpenUser(lockRec) && lockRec.passkey)) return '';
+  const locked = !!lockRec && !isOpenUser(lockRec);
+  if (!face || (locked && lockRec.passkey) || (!locked && passphrase.length < 8)) return '';
   const said = await enableLock(passphrase, face);
   $('#scope-pass').value = '';
   syncScope();

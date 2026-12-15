@@ -1267,6 +1267,14 @@ try {
     ok('lock: Face ID without a passkey in the record fails and stays locked', await lp.isVisible('#app-lock'));
     await lp.fill('#lock-pass', 'e2e-pass'); await lp.click('#lock-unlock'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     await lp.waitForSelector('#mtable tr', { state: 'attached' });
+    await lp.click('#btn-notes'); await lp.click('#notes-unlock').catch(() => {}); await lmsg('Unlocked');
+    await lp.fill('#faceid-name', 'Lock phone'); await lp.click('#faceid-add'); await lmsg('Approved: Lock phone.');
+    ok('scope: a whole-app user with only a passphrase gains Face ID for the app lock in the same approval', (await lp.textContent('#notes-msg')).includes('Face ID now also opens the app for you.')
+      && await lp.evaluate(() => !!JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].passkey));
+    await lp.click('#sheet-notes [data-close]');
+    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    await lp.fill('#lock-pass', 'e2e-pass'); await lp.click('#lock-unlock'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
+    await lp.waitForSelector('#mtable tr', { state: 'attached' });
     await lp.click('#btn-notes'); await lmsg('Unlocked');
     ok('lock: a lock passphrase that is also the notes passphrase opens the notes too', (await lp.$$('#notes-list img')).length === 2);
     // A lock made by 1.18.0 becomes the first user, "Owner".
@@ -1286,6 +1294,9 @@ try {
     await lp.click('#lock-users button:nth-child(2)'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     await lp.waitForSelector('#mtable tr', { state: 'attached' });
     ok('scope: tapping a notes-only user opens the app at once, with their own profiles', (await lp.inputValue('#profile-name')) !== 'Secret Sam');
+    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    ok('scope: the last user (notes only) is picked at launch with an Open button, no Face ID or passphrase', !(await lp.isHidden('#lock-open')) && await lp.isHidden('#lock-pass-group'));
+    await lp.click('#lock-open'); await lp.waitForSelector('#app-lock', { state: 'hidden' }); await lp.waitForSelector('#mtable tr', { state: 'attached' });
     // As Cy: Class notes, Face ID opens: Whole app, then Approve this device: one face check locks the app for Cy too.
     await lp.click('#btn-notes'); await lp.fill('#notes-pass', 'e2e-pass'); await lp.click('#notes-unlock'); await lmsg('Unlocked');
     ok('scope: the Class notes control shows Notes only for a notes-only user', (await lp.getAttribute('#seg-scope [data-v=notes]', 'aria-pressed')) === 'true');

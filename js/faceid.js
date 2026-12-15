@@ -87,11 +87,10 @@ export async function approveDevice(name, key, { pin = '', securityKey = false, 
   if (!ext?.enabled) throw new Error(securityKey ? 'This security key cannot keep a key for the notes (it needs hmac-secret / PRF).' : 'This device cannot keep a key with Face ID. It needs iOS 18 or later.');
   // Some devices answer only on sign-in. With `both`, the app lock's secret comes in the same face check (prf2).
   const got = ext.results?.first && (!both || ext.results.second) ? { prf: new Uint8Array(ext.results.first), ...(both ? { prf2: new Uint8Array(ext.results.second) } : {}) } : await signIn([id], both);
-  const prf = got.prf;
   const pinKdf = pin ? { name: 'Argon2id', ...ARGON2, salt: bytesToB64(rand(16)) } : undefined;
   const share = server && await server.share(); // after the passkey: a network wait first would use up the tap that Safari needs
-  const wrapped = await wrapKey(prf, key, pinKdf && await pinSecret(pin, pinKdf), share);
-  const alt = pinKdf && pinOptional ? await wrapKey(prf, key, undefined, share) : undefined; // opens without the PIN too
+  const wrapped = await wrapKey(got.prf, key, pinKdf && await pinSecret(pin, pinKdf), share);
+  const alt = pinKdf && pinOptional ? await wrapKey(got.prf, key, undefined, share) : undefined; // opens without the PIN too
   return { id, name, ...(owner ? { owner } : {}), registered: today(), ...(securityKey ? { kind: 'key' } : {}), ...(pinKdf ? { pin: pinKdf } : {}), ...(alt ? { alt } : {}),
     ...(server ? { server: { url: server.url, id: server.id } } : {}), ...wrapped, ...(both ? { lockFace: { id, prf2: got.prf2 } } : {}) };
 }
