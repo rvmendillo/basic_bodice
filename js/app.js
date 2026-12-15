@@ -1674,7 +1674,6 @@ function appLock() {
       const kids = [av, elem('span', [txt(u.name)], 'tile-name')];
       if (!isOpenUser(u)) { const l = elem('span', [txt('Locked')], 'tile-lock'); kids.push(l); }
       const b = elem('button', kids, 'user-tile'); b.dataset.id = u.id;
-      b.setAttribute('aria-label', `${u.name}${isOpenUser(u) ? '' : ', locked'}`);
       return b;
     }));
     $('#lock-users').onclick = (e) => { const b = e.target.closest('button'); if (b) pick(users.find((u) => u.id === b.dataset.id), true); };
