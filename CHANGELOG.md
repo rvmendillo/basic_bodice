@@ -2,6 +2,13 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.20.0 (15 Dec)
+- **Edit an approved device, security key or NFC tag.** **Edit** on each row of Approved devices opens a panel:
+  - **Name** and **Owner**: saved straight away, no Face ID.
+  - **PIN**: keep, set a new one (6 or more characters) or remove it. The notes key is wrapped again for that entry, so it needs that device's Face ID (or, for a tag, the notes opened with that tag). PIN optional stays as it was.
+  - A registered device's PIN, the kind of entry and its key cannot be changed: remove it and approve again.
+- In the file: `changeVault` gains `edit` (name, owner) and `rewrap` (new wrap, PIN fields).
+
 ## 1.19.0 (15 Dec)
 - **Where Face ID asks, per device and per user.** Each user on a device chooses:
   - **Whole app:** opening the app from the Home Screen asks for Face ID (or their passphrase) before anything shows; their profiles are encrypted; the same Face ID also opens the class notes.

@@ -279,7 +279,7 @@ html.fs-open { overflow: hidden; }
 /* long labels in the first column wrap, so a two-column table keeps its values on screen */
 .md th:first-child, .md td:first-child { white-space: normal; min-width: 6em; max-width: 45vw; }
 .md th { background: var(--fill); font-weight: 600; }
-.faceid-remove, .pin-toggle { min-width: 44px; min-height: 44px; flex: none; }
+.faceid-remove, .pin-toggle, .faceid-edit { min-width: 44px; min-height: 44px; flex: none; }
 .cell-value { flex: none; font-size: 13px; margin-inline: 8px; }
 .recovery { font: 600 17px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .04em; user-select: all; overflow-wrap: anywhere; }
 
@@ -320,3 +320,5 @@ body.app-veiled > *:not(#app-lock) { visibility: hidden; }
 .tile-c0 { background: linear-gradient(160deg, #0a84ff, #5e5ce6); } .tile-c1 { background: linear-gradient(160deg, #ff375f, #ff9f0a); }
 .tile-c2 { background: linear-gradient(160deg, #30d158, #0a84ff); } .tile-c3 { background: linear-gradient(160deg, #bf5af2, #ff375f); }
 .tile-c4 { background: linear-gradient(160deg, #ff9f0a, #ffd60a); } .tile-c5 { background: linear-gradient(160deg, #64d2ff, #30d158); }
+
+#edit-pin-action { border: 0; background: transparent; color: var(--blue); font: inherit; text-align: right; }

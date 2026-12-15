@@ -370,7 +370,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.19.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.20.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -884,6 +884,26 @@ try {
   ok('pin optional: the right PIN opens it too', fs.imgs === 2, JSON.stringify(fs));
   await fp.click('#faceid-list .pin-toggle'); await msgStarts('Pinned needs its PIN again.');
   ok('pin optional: PIN required again drops the optional wrap', (await fp.textContent('#faceid-list .cell-value')) === 'Face ID + PIN');
+  // Edit an approved device: rename and owner (no Face ID); then the PIN: change, then remove (Face ID each time).
+  await fp.click('#faceid-list .faceid-edit');
+  ok('edit: the panel opens with the current name, owner and PIN choices', !(await fp.isHidden('#edit-panel')) && (await fp.inputValue('#edit-name')) === 'Pinned' && !(await fp.isHidden('#edit-pin-group')));
+  await axe(fp, 'class notes, edit a device');
+  await fp.click('#edit-cancel'); ok('edit: Cancel closes it', await fp.isHidden('#edit-panel'));
+  await fp.click('#faceid-list .faceid-edit'); await fp.fill('#edit-name', 'Ana phone'); await fp.fill('#edit-owner', 'Ana'); await fp.click('#edit-save'); await msgStarts('Saved Ana phone.');
+  ok('edit: renamed with an owner; the panel closes', (await fState()).rows.join() === 'Ana phone' && (await fp.textContent('#faceid-list .reg-who')) === 'Ana' && await fp.isHidden('#edit-panel'));
+  await fp.click('#faceid-list .faceid-edit'); await fp.selectOption('#edit-pin-action', 'set');
+  await fp.fill('#edit-pin', '12'); await fp.click('#edit-save'); await msgStarts('Use a PIN of at least 6 characters');
+  await fp.fill('#edit-pin', '135799'); await fp.click('#edit-save'); await msgStarts('Saved Ana phone (new PIN).');
+  await publish();
+  await reopen(); await fp.fill('#notes-pin', '432198'); fs = await byFace();
+  ok('edit: after a new PIN, the old PIN is refused', fs.msg === 'Wrong PIN for this device.' && fs.imgs === 0, JSON.stringify(fs));
+  await fp.fill('#notes-pin', '135799'); fs = await byFace();
+  ok('edit: the new PIN opens it', fs.imgs === 2, JSON.stringify(fs));
+  await fp.click('#faceid-list .faceid-edit'); await fp.selectOption('#edit-pin-action', 'remove'); await fp.click('#edit-save'); await msgStarts('Saved Ana phone (PIN removed).');
+  ok('edit: the row no longer shows a PIN', (await fp.textContent('#faceid-list .cell-value')) === 'Face ID');
+  await publish();
+  await reopen(); fs = await byFace();
+  ok('edit: with the PIN removed, Face ID alone opens it', fs.imgs === 2, JSON.stringify(fs));
   // A security key (cross-platform authenticator) as another approved device.
   const { authenticatorId: keyId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, transport: 'usb', hasPrf: true } });
   await fp.click('#faceid-key'); await msgStarts('Approved: Security key 2.');
@@ -1101,6 +1121,13 @@ try {
     await fp.evaluate((h) => { location.hash = h; }, new URL(pinUrl).hash);
     await fp.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('Unlocked'));
     ok('tag: with its PIN made optional (from the tag just read), the tag alone opens the notes', (await fState()).imgs === 2);
+    await fp.click('#faceid-list .cell:nth-last-child(2) .faceid-edit');
+    ok('edit: a tag not just read cannot have its PIN changed, and says so', await fp.isHidden('#edit-pin-group') && (await fp.textContent('#edit-note')).includes('open the notes with the tag first'));
+    await fp.click('#edit-cancel');
+    await fp.click('#faceid-list .cell:last-child .faceid-edit'); await fp.fill('#edit-name', 'Safe tag'); await fp.selectOption('#edit-pin-action', 'set'); await fp.fill('#edit-pin', '975310');
+    await fp.click('#edit-save'); await msgStarts('Saved Safe tag (new PIN).');
+    ok('edit: the tag just read gets a new PIN (still optional) and a new name', (await fp.textContent('#faceid-list .cell:last-child .cell-label')) === 'Safe tag'
+      && (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'NFC tag + PIN (optional)');
     live = JSON.stringify({ ...JSON.parse(live), recipients: JSON.parse(live).recipients.filter((r) => r.name !== 'Desk') });
     await fp.click('#sheet-notes [data-close]');
     await fp.goto(tagUrl); await fp.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('This NFC tag is not'));

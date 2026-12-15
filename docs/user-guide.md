@@ -128,6 +128,10 @@ About, **This device**: turn on **Lock the app at startup**, type a lock passphr
 
 From then on, opening the app on that device shows only the lock screen. **Unlock with Face ID**, or type the lock passphrase. The measurements and profiles saved on the device stay encrypted. After Face ID, the class notes open without asking again (unless that device needs a PIN or code for them); after the lock passphrase they open too if it is also the notes passphrase. Switching away for 5 minutes locks the app again. Turn the switch off to remove the lock. Forgetting the lock passphrase on a device without Face ID means clearing the app's data there.
 
+### Edit an approved device
+
+Unlock the notes and tap **Edit** on the device, key or tag. Change the **Name** or **Owner**, or the **PIN** (keep, set a new one, or remove it), and tap **Save**. A PIN change asks for that device's Face ID, so do it on that device (or another one that shares its passkey through iCloud Keychain); for an NFC tag, open the notes with that tag first. Then download the updated vault and send it to Claude.
+
 ### Where Face ID asks: the whole app, or the notes only
 
 Each person on each device chooses. In Class notes, under **Approved devices**, **Face ID opens**:

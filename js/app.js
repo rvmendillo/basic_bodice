@@ -11,9 +11,9 @@ import { LOCK_KEY, LOCK_ERROR, USERS_KEY, loadUsers, newUserId, cleanUserName, m
 import { openVault, changeVault, vaultRecipients, passkeyRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
-import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag } from './tag.js';
+import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag, rewrapTag } from './tag.js';
 import qrcode from '../vendor/qrcode/qrcode.js';
-import { faceIdAvailable, wrapKey, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest } from './faceid.js';
+import { faceIdAvailable, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import {
   DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
@@ -1156,7 +1156,8 @@ async function syncFaceId() {
     const pinBtn = d.pin && (d.pinOptional || canOpt) ? elem('button', [txt(d.pinOptional ? 'PIN required' : 'PIN optional')], 'nav-text pin-toggle') : null;
     if (pinBtn) { pinBtn.dataset.id = d.id; pinBtn.dataset.on = d.pinOptional ? '1' : ''; pinBtn.setAttribute('aria-label', `${d.name}: make the PIN ${d.pinOptional ? 'required' : 'optional'}`); }
     const who = [d.owner, d.registered].filter(Boolean).join(', '); // registered devices: owner and date
-    return elem('div', [elem('span', [txt(d.name)], 'cell-label'), ...(who ? [elem('span', [txt(who)], 'muted small reg-who')] : []), elem('span', [txt(tags)], 'cell-value muted'), ...(totp ? [codeSwitch(d.id, d.name, d.code !== false)] : []), ...(pinBtn ? [pinBtn] : []), remove], 'cell');
+    const edit = elem('button', [txt('Edit')], 'nav-text faceid-edit'); edit.dataset.id = d.id; edit.setAttribute('aria-label', `Edit ${d.name}`);
+    return elem('div', [elem('span', [txt(d.name)], 'cell-label'), ...(who ? [elem('span', [txt(who)], 'muted small reg-who')] : []), elem('span', [txt(tags)], 'cell-value muted'), ...(totp ? [codeSwitch(d.id, d.name, d.code !== false)] : []), ...(pinBtn ? [pinBtn] : []), edit, remove], 'cell');
   });
   const typed = rs.find((x) => x.type === 'passphrase') ?? rs.find((x) => x.type === 'recovery');
   if (totp && typed) { // the passphrase (or recovery code) can ask for the code too
@@ -1188,7 +1189,8 @@ function codeSwitch(ref, name, on) {
 async function changeNotes(make, done) {
   let msg = done;
   try {
-    notesText = await changeVault(notesText, notesKey, await make());
+    const change = await make(); // a change, or (from several steps) the changed file itself
+    notesText = typeof change === 'string' ? change : await changeVault(notesText, notesKey, change);
     notesPending = true;
   } catch (e) { msg = faceError(e); }
   await syncFaceId(); // the list first, then the message: the message says the change is done
@@ -1234,6 +1236,45 @@ async function approveThisDevice(securityKey = false) {
 }
 /** A new way in asks for the code as the approve switch says, while the file has one. */
 const withCode = (r) => (vaultHasTotp(notesText) ? { ...r, code: $('#faceid-code').checked } : r);
+// ---------- Edit an approved device, key or tag: name and owner (no key needed); the PIN (a new wrap of the key) ----------
+let editId = null;
+function openEdit(id) {
+  const d = vaultRecipients(notesText).find((x) => x.id === id);
+  if (!d) return;
+  editId = id;
+  $('#edit-title').textContent = `Edit ${d.name}`;
+  $('#edit-name').value = d.name; $('#edit-owner').value = d.owner ?? '';
+  $('#edit-pin-action').value = 'keep'; $('#edit-pin').value = ''; $('#edit-pin-cell').hidden = true;
+  $('#edit-pin-action').querySelector('[value=remove]').disabled = !d.pin;
+  const canPin = !d.epk && !d.server && (d.type === 'passkey' || tagRead?.id === d.id);
+  $('#edit-pin-group').hidden = !canPin;
+  $('#edit-note').textContent = canPin
+    ? (d.type === 'tag' ? 'A new PIN uses the tag you just opened the notes with.' : 'A new or removed PIN asks for Face ID with this device (or a device that shares its passkey).')
+    : d.type === 'tag' ? 'To change this tag\'s PIN, open the notes with the tag first.' : d.epk ? 'A registered device\'s PIN cannot be changed here: remove it and register it again.' : 'This entry\'s PIN cannot be changed here.';
+  $('#edit-panel').hidden = false;
+  $('#edit-panel').scrollIntoView({ block: 'nearest' });
+  $('#edit-name').focus();
+}
+function closeEdit() { editId = null; $('#edit-panel').hidden = true; $('#edit-pin').value = ''; }
+async function saveEdit() {
+  const id = editId, d = vaultRecipients(notesText).find((x) => x.id === id);
+  if (!d) { closeEdit(); return; }
+  const action = $('#edit-pin-action').value, pin = $('#edit-pin').value;
+  const name = $('#edit-name').value, owner = $('#edit-owner').value;
+  let done = false;
+  await changeNotes(async () => {
+    let t = await changeVault(notesText, notesKey, { edit: { id, name, owner } });
+    if (action !== 'keep') {
+      const full = [...passkeyRecipients(notesText), ...tagRecipients(notesText)].find((r) => r.id === id);
+      const opts = { pin: action === 'remove' ? '' : pin, pinOptional: !!full.alt && action !== 'remove' };
+      const w = full.type === 'tag' ? await rewrapTag(tagRead, notesKey, opts) : await rewrapEntry(full, notesKey, opts);
+      t = await changeVault(t, notesKey, { rewrap: w });
+    }
+    done = true;
+    return t;
+  }, `Saved ${name.trim() || d.name}${action === 'remove' ? ' (PIN removed)' : action === 'set' ? ' (new PIN)' : ''}. ${pendingNote}`);
+  if (done) closeEdit();
+}
 async function addTag() {
   const n = vaultRecipients(notesText).filter((x) => x.type === 'passkey' || x.type === 'tag').length + 1;
   const name = $('#faceid-name').value.trim().slice(0, 40) || `NFC tag ${n}`;
@@ -1327,6 +1368,9 @@ function bindNotes() {
   $('#totp-show').onclick = showTotpKey;
   $('#totp-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret($('#totp-key').textContent.replace(/\s/g, ''))) ? 'Key copied (it is wiped from the clipboard in a minute). Paste it into the authenticator app.' : 'Could not copy: type the key into the app.'; };
   $('#tag-add').onclick = addTag;
+  $('#edit-save').onclick = saveEdit;
+  $('#edit-cancel').onclick = closeEdit;
+  $('#edit-pin-action').onchange = (e) => { $('#edit-pin-cell').hidden = e.target.value !== 'set'; };
   // Registration: the new device makes a request; an approved device approves it (then the file is published as usual).
   $('#reg-go').onclick = async () => {
     const name = $('#reg-name').value.trim().slice(0, 40) || 'Device', owner = $('#reg-owner').value.trim().slice(0, 40);
@@ -1363,6 +1407,8 @@ function bindNotes() {
     if (b) changeNotes(() => ({ remove: b.dataset.id }), `Removed. ${pendingNote}`);
   });
   $('#faceid-list').addEventListener('click', (e) => {
+    const ed = e.target.closest('.faceid-edit');
+    if (ed) { openEdit(ed.dataset.id); return; }
     const b = e.target.closest('.pin-toggle');
     if (!b) return;
     const { id } = b.dataset, d = vaultRecipients(notesText).find((x) => x.id === id);

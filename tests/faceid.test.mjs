@@ -69,3 +69,15 @@ test('registration: a request is read strictly; the approved entry opens only wi
   const noOwner = await approveRequest(REQUEST_PREFIX + url64(JSON.stringify({ v: 1, id: 'b', x, y })), key);
   assert.equal(noOwner.owner, undefined);
 });
+
+test('wrapFields: a new wrap with or without a PIN (and an optional-PIN alt); short PINs refused', async () => {
+  const { wrapFields } = await import('../js/faceid.js');
+  const { pinSecret } = await import('../js/vault.js');
+  const secret = crypto.getRandomValues(new Uint8Array(32)), key = crypto.getRandomValues(new Uint8Array(32));
+  const plain = await wrapFields(secret, key);
+  assert.equal(plain.pin, undefined); assert.deepEqual(await unwrapKey(secret, plain), key);
+  const withPin = await wrapFields(secret, key, { pin: '246813', pinOptional: true });
+  assert.deepEqual(await unwrapKey(secret, withPin, await pinSecret('246813', withPin.pin)), key);
+  assert.deepEqual(await unwrapKey(secret, withPin.alt), key, 'optional: opens without the PIN too');
+  await assert.rejects(wrapFields(secret, key, { pin: '12' }), /at least 6 characters/);
+});

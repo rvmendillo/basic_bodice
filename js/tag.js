@@ -4,7 +4,7 @@
 // Argon2id over a PIN, when the tag has one), wraps the vault's data key in a "tag" recipient:
 // {"type":"tag","id","name","iv","wrapped","pin"?}. Anyone who reads an unprotected tag can open the notes: use a PIN.
 import { bytesToB64, b64ToBytes, pinSecret, ARGON2 } from './vault.js';
-import { wrapKey, unwrapKey, checkPin, PIN_ERROR } from './faceid.js';
+import { wrapKey, unwrapKey, checkPin, wrapFields, PIN_ERROR } from './faceid.js';
 
 const url64 = (bytes) => bytesToB64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const from64 = (s) => b64ToBytes(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4));
@@ -36,6 +36,8 @@ export async function unlockWithTag(recipients, { id, secret }, pin = '') {
   } catch { throw new Error(entry.pin ? PIN_ERROR : 'This NFC tag did not open the notes.'); }
 }
 
+/** Edit a tag's PIN, from the tag just read: a new wrap ({ id, iv, wrapped, pin?, alt? }). */
+export const rewrapTag = (read, key, opts) => wrapFields(read.secret, key, opts).then((w) => ({ id: read.id, ...w }));
 /** Make a tag's PIN optional, from the tag just read: the key wrapped by the tag's secret alone. */
 export const altForTag = ({ secret }, key) => wrapKey(secret, key);
 

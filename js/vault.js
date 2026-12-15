@@ -213,7 +213,8 @@ export const tagRecipients = (text) => (vaultRecipients(text).length ? parse(tex
  *       | { strict: recovery code } (drops the passphrase, adds or replaces the recovery code)
  *       | { totp: base32 secret | null } (sets or drops the in-app code check; set: every way in asks for it)
  *       | { setCode: { ref: recipient id | 'passphrase' | 'recovery', on } } (that way in asks for the code, or not)
- *       | { setAlt: { id, alt: { iv, wrapped } } } | { dropAlt: id } (a PIN entry's PIN becomes optional, or required again).
+ *       | { setAlt: { id, alt: { iv, wrapped } } } | { dropAlt: id } (a PIN entry's PIN becomes optional, or required again)
+ *       | { edit: { id, name?, owner? } } | { rewrap: { id, iv, wrapped, pin?, alt? } } (rename; a new wrap, e.g. a new PIN).
  * Kdf options as sealVault.
  * The last way in can never be removed: a file must keep a passphrase or a recovery code.
  */
@@ -229,7 +230,24 @@ export async function changeVault(text, key, change, opts = {}) {
     return JSON.stringify({ ...rest, recipients: rest.recipients.map((r) => ({ ...r, code: true })), totp: { iv, wrapped: data } }); // every way in asks for it, until switched off one by one
   }
   let list = o.recipients;
-  if (change.setAlt || change.dropAlt) { // a PIN entry that also opens without its PIN (alt: the key wrapped by the device or tag alone)
+  if (change.edit) { // name and owner: plain fields, no key needed
+    const { id, name, owner } = change.edit, clean = (t) => String(t ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
+    if (!list.some((r) => r.id === id)) throw new Error('Notes: no such way in.');
+    list = list.map((r) => {
+      if (r.id !== id) return r;
+      const { owner: _o, ...rest } = r; // eslint-disable-line no-unused-vars
+      const o = owner === undefined ? r.owner : clean(owner);
+      return { ...rest, name: name === undefined ? r.name : clean(name) || r.name, ...(o ? { owner: o } : {}) };
+    });
+  } else if (change.rewrap) { // a new wrap of the key for this entry (PIN set, changed or removed)
+    const { id, iv, wrapped, pin, alt } = change.rewrap;
+    if (!list.some((r) => r.id === id && (r.type === 'passkey' || r.type === 'tag')) || !validAlt({ iv, wrapped }) || !validPin(pin) || !validAlt(alt)) throw new Error('Notes: no such way in.');
+    list = list.map((r) => {
+      if (r.id !== id) return r;
+      const { pin: _p, alt: _a, ...rest } = r; // eslint-disable-line no-unused-vars
+      return { ...rest, iv, wrapped, ...(pin ? { pin } : {}), ...(alt ? { alt } : {}) };
+    });
+  } else if (change.setAlt || change.dropAlt) { // a PIN entry that also opens without its PIN (alt: the key wrapped by the device or tag alone)
     const id = change.setAlt?.id ?? change.dropAlt;
     if (!list.some((r) => r.id === id && r.pin) || (change.setAlt && !(change.setAlt.alt && validAlt(change.setAlt.alt)))) throw new Error('Notes: no such entry with a PIN.');
     list = list.map((r) => { if (r.id !== id) return r; const { alt, ...rest } = r; return change.setAlt ? { ...rest, alt: change.setAlt.alt } : rest; }); // eslint-disable-line no-unused-vars

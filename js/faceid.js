@@ -165,6 +165,19 @@ async function regUnwrap(prf, entry) {
   return unwrapKey(await ecdhBits(priv, entry.epk.x, entry.epk.y), entry);
 }
 
+/** The wrap fields for `key` under `secret` (a passkey's PRF or a tag's secret), with a new `pin` (empty: none). */
+export async function wrapFields(secret, key, { pin = '', pinOptional = false } = {}) {
+  checkPin(pin);
+  const pinKdf = pin ? { name: 'Argon2id', ...ARGON2, salt: bytesToB64(rand(16)) } : undefined;
+  const wrapped = await wrapKey(secret, key, pinKdf && await pinSecret(pin, pinKdf));
+  return { ...wrapped, ...(pinKdf ? { pin: pinKdf } : {}), ...(pinKdf && pinOptional ? { alt: await wrapKey(secret, key) } : {}) };
+}
+/** Edit an approved passkey's PIN: one face check with that passkey, then a new wrap ({ id, iv, wrapped, pin?, alt? }). */
+export async function rewrapEntry(entry, key, opts) {
+  checkPin(opts?.pin ?? '');
+  return { id: entry.id, ...(await wrapFields((await signIn([entry.id])).prf, key, opts)) };
+}
+
 /** Make an existing PIN entry's PIN optional: one face check with that passkey, then the key wrapped without the PIN. */
 export async function altFor(id, key) {
   return wrapKey((await signIn([id])).prf, key);

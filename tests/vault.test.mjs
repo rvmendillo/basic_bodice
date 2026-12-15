@@ -505,3 +505,23 @@ test('vault v3: registered entries keep owner, date and epk; their shapes are ch
     await assert.rejects(openVault(JSON.stringify(o), { passphrase: 'pw' }), new RegExp(NOTES_ERROR), JSON.stringify(bad));
   }
 });
+
+test('vault v3: edit renames and sets or clears the owner; rewrap replaces the wrap and the PIN fields', async () => {
+  const { text, key } = await sealVault(ITEMS, { passphrase: 'pw', ...FAST });
+  const pin = { name: 'Argon2id', m: 64, t: 1, p: 1, salt: 'AAAAAAAAAAAAAAAAAAAAAA==' };
+  let t = await changeVault(text, key, { addPasskey: { id: 'aWQx', name: 'Ana', owner: 'Ana', iv: 'AAAA', wrapped: 'AAAA', pin, alt: { iv: 'BBBB', wrapped: 'BBBB' } } });
+  t = await changeVault(t, key, { edit: { id: 'aWQx', name: '  Ana   iPhone ', owner: ' Bea ' } });
+  assert.deepEqual([vaultRecipients(t).at(-1).name, vaultRecipients(t).at(-1).owner], ['Ana iPhone', 'Bea']);
+  t = await changeVault(t, key, { edit: { id: 'aWQx', name: '   ', owner: '' } });
+  assert.equal(vaultRecipients(t).at(-1).name, 'Ana iPhone', 'an empty name keeps the old one');
+  assert.equal(vaultRecipients(t).at(-1).owner, undefined, 'an empty owner clears it');
+  assert.equal(JSON.parse(await changeVault(t, key, { edit: { id: 'aWQx' } })).recipients.at(-1).name, 'Ana iPhone', 'nothing given: unchanged');
+  await assert.rejects(changeVault(t, key, { edit: { id: 'nope', name: 'x' } }), /no such way in/);
+  const r = await changeVault(t, key, { rewrap: { id: 'aWQx', iv: 'CCCC', wrapped: 'CCCC' } });
+  const e = JSON.parse(r).recipients.at(-1);
+  assert.deepEqual([e.iv, e.wrapped, e.pin, e.alt], ['CCCC', 'CCCC', undefined, undefined], 'PIN removed');
+  const r2 = JSON.parse(await changeVault(r, key, { rewrap: { id: 'aWQx', iv: 'DDDD', wrapped: 'DDDD', pin, alt: { iv: 'EEEE', wrapped: 'EEEE' } } })).recipients.at(-1);
+  assert.deepEqual([r2.pin.name, r2.alt.iv], ['Argon2id', 'EEEE']);
+  await assert.rejects(changeVault(t, key, { rewrap: { id: 'aWQx', iv: 1, wrapped: 'x' } }), /no such way in/);
+  await assert.rejects(changeVault(t, key, { rewrap: { id: 'passphrase', iv: 'AAAA', wrapped: 'AAAA' } }), /no such way in/, 'only devices, keys and tags');
+});
