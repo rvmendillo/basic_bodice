@@ -301,3 +301,8 @@ body.app-locked > *:not(#app-lock) { display: none !important; }
 .app-lock h1 { font-size: 22px; margin: 12px 0 0; }
 .app-lock .group { text-align: left; }
 body.app-veiled > *:not(#app-lock) { visibility: hidden; }
+
+/* Device registration: the request code */
+.reg-box > summary { list-style: none; }
+.reg-box > summary::-webkit-details-marker { display: none; }
+.reg-code-cell textarea { width: 100%; min-height: 66px; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; border: 0; background: transparent; color: inherit; resize: vertical; word-break: break-all; }

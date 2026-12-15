@@ -495,3 +495,13 @@ test('vault v3: a PIN entry can carry an alt wrap (PIN optional), set and droppe
   const bad = JSON.parse(t); bad.recipients.at(-1).alt = { iv: 1 };
   await assert.rejects(openVault(JSON.stringify(bad), { passphrase: 'pw' }), new RegExp(NOTES_ERROR));
 });
+
+test('vault v3: registered entries keep owner, date and epk; their shapes are checked', async () => {
+  const { text, key } = await sealVault(ITEMS, { passphrase: 'pw', ...FAST });
+  const t = await changeVault(text, key, { addPasskey: { id: 'aWQx', name: 'Bea', owner: 'Bea', registered: '2026-12-15', epk: { x: 'a', y: 'b' }, iv: 'AAAA', wrapped: 'AAAA' } });
+  assert.deepEqual(vaultRecipients(t).at(-1), { type: 'passkey', name: 'Bea', id: 'aWQx', owner: 'Bea', registered: '2026-12-15', epk: true });
+  for (const bad of [{ owner: 1 }, { registered: 5 }, { epk: { x: 1 } }]) {
+    const o = JSON.parse(t); Object.assign(o.recipients.at(-1), bad);
+    await assert.rejects(openVault(JSON.stringify(o), { passphrase: 'pw' }), new RegExp(NOTES_ERROR), JSON.stringify(bad));
+  }
+});

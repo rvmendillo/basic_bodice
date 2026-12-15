@@ -370,7 +370,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.17.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.18.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -1256,12 +1256,63 @@ try {
     await lp.waitForSelector('#mtable tr', { state: 'attached' });
     await lp.click('#btn-notes'); await lmsg('Unlocked');
     ok('lock: a lock passphrase that is also the notes passphrase opens the notes too', (await lp.$$('#notes-list img')).length === 2);
-    // A lock made by 1.17.0 becomes the first user, "Owner".
+    // A lock made by 1.18.0 becomes the first user, "Owner".
     await lp.evaluate(() => { const u = JSON.parse(localStorage.getItem('bodice.users.v1')).users[0]; delete u.id; delete u.name; localStorage.setItem('bodice.lock.v1', JSON.stringify(u)); localStorage.removeItem('bodice.users.v1'); });
     await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
-    ok('users: a 1.17.0 lock becomes the user Owner; the old record is moved', await lp.evaluate(() => localStorage.getItem('bodice.lock.v1') === null && JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].name === 'Owner'));
+    ok('users: a 1.18.0 lock becomes the user Owner; the old record is moved', await lp.evaluate(() => localStorage.getItem('bodice.lock.v1') === null && JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].name === 'Owner'));
     await lp.fill('#lock-pass', 'e2e-pass'); await lp.click('#lock-unlock'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     await closeContext(lctx);
+  }
+
+  // ---------------- Device registration: the new device asks, an approved device approves ----------------
+  {
+    let live = NOTES;
+    const phone = async (tag) => {
+      const ctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
+      const pg = await newPage(ctx, tag);
+      await pg.route('**/notes/notes.enc.json', (r) => notesJSON(live)(r));
+      const c = await ctx.newCDPSession(pg);
+      await c.send('WebAuthn.enable');
+      await c.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, hasPrf: true } });
+      await pg.goto(URL0); await pg.waitForSelector('#mtable tr', { state: 'attached' });
+      return { ctx, pg };
+    };
+    const msgOf = (pg, t) => pg.waitForFunction((x) => document.getElementById('notes-msg').textContent.startsWith(x), t);
+    const imgs = async (pg) => (await pg.$$('#notes-list img')).length;
+    const newDev = await phone('register-new'), approver = await phone('register-approver');
+    // New device: Face ID with no approval yet says so; then Register.
+    await newDev.pg.click('#btn-notes'); await newDev.pg.click('#reg-box > summary');
+    await newDev.pg.fill('#reg-name', 'Bea iPhone'); await newDev.pg.fill('#reg-owner', 'Bea'); await newDev.pg.click('#reg-go'); await msgOf(newDev.pg, 'Send this request');
+    const request = await newDev.pg.inputValue('#reg-code');
+    ok('register: the new device gets a request code (no secret in it), and keeps its sealed key', request.startsWith('BBREQ1.') && await newDev.pg.isHidden('#reg-form')
+      && await newDev.pg.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('bodice.reg.v1'))).length === 1));
+    await newDev.pg.click('#reg-copy'); await msgOf(newDev.pg, 'Request copied.');
+    await axe(newDev.pg, 'class notes, register this device');
+    // Approver: unlock, paste, approve, publish.
+    await approver.pg.click('#btn-notes'); await approver.pg.fill('#notes-pass', 'e2e-pass'); await approver.pg.click('#notes-unlock'); await msgOf(approver.pg, 'Unlocked');
+    await approver.pg.fill('#reg-paste', 'not a request'); await approver.pg.click('#reg-approve'); await msgOf(approver.pg, 'That is not a registration request from this app.');
+    await approver.pg.fill('#reg-paste', request); await approver.pg.click('#reg-approve'); await msgOf(approver.pg, 'Approved: Bea iPhone (Bea).');
+    ok('register: the list shows the device with its owner and date', (await approver.pg.textContent('#faceid-list .cell-label')) === 'Bea iPhone'
+      && /^Bea, \d{4}-\d\d-\d\d$/.test(await approver.pg.textContent('#faceid-list .reg-who')));
+    await axe(approver.pg, 'class notes, approve a registration');
+    { const [dl] = await Promise.all([approver.pg.waitForEvent('download'), approver.pg.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); }
+    const entry = JSON.parse(live).recipients.find((r) => r.name === 'Bea iPhone');
+    ok('register: the file entry has the owner, date and an ephemeral key, never the notes key in the clear', entry?.owner === 'Bea' && !!entry.epk?.x && !!entry.registered);
+    // New device: Face ID now opens the notes.
+    await newDev.pg.click('#sheet-notes [data-close]'); await newDev.pg.click('#btn-notes');
+    await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Unlocked');
+    ok('register: once approved and published, the new device opens the notes with Face ID', await imgs(newDev.pg) === 2);
+    // Its sealed key is needed: without it, Face ID says the device was registered elsewhere.
+    await newDev.pg.click('#sheet-notes [data-close]');
+    await newDev.pg.evaluate(() => localStorage.removeItem('bodice.reg.v1'));
+    await newDev.pg.click('#btn-notes'); await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Bea iPhone was registered on another device');
+    ok('register: without its sealed key the device cannot open the notes', await imgs(newDev.pg) === 0);
+    // A Face ID that fails during registration says so.
+    await newDev.pg.click('#sheet-notes [data-close]'); await newDev.pg.click('#btn-notes');
+    await newDev.pg.evaluate(() => { document.getElementById('reg-box').open = true; document.getElementById('reg-form').hidden = false; navigator.credentials.create = async () => { throw new DOMException('no', 'NotAllowedError'); }; });
+    await newDev.pg.click('#reg-go'); await msgOf(newDev.pg, 'Face ID did not unlock');
+    ok('register: a cancelled Face ID leaves no request', true);
+    await closeContext(newDev.ctx); await closeContext(approver.ctx);
   }
 
   // ---------------- Claude artifact host simulation ----------------

@@ -6,6 +6,8 @@ import { mkdirSync, rmSync, readdirSync, renameSync, writeFileSync } from 'node:
 import { execFileSync } from 'node:child_process';
 import { serve } from '../tests/e2e/server.mjs';
 import { BRAND, logoSVG } from '../js/brand.js';
+import { sealVault, changeVault } from '../js/vault.js';
+import { makeLock } from '../js/applock.js';
 
 const require = createRequire(process.env.NODE_PATH ? `${process.env.NODE_PATH}/` : import.meta.url);
 const { chromium } = require('playwright');
@@ -18,6 +20,22 @@ const VIDEO_ONLY = process.env.STORE_ONLY === 'video';
 const PIPER = process.env.PIPER, PIPER_VOICE = process.env.PIPER_VOICE;
 rmSync(VIDEO_ONLY ? `${out}video/` : out, { recursive: true, force: true });
 mkdirSync(tmp, { recursive: true });
+
+// Class notes and users for the screens: a made-up vault and made-up users only (never the real notes or a real passphrase).
+const FAST = { argon2: { m: 64, t: 1, p: 1 } };
+const SAMPLE = `# Sample class notes\n\nThese are **sample** notes for the screenshots.\n\n- Step 1: square the paper\n- Step 2: mark the bust line\n\n| Measure | Inches |\n|---|---|\n| Bust | 35 1/2 |\n| Waist | 28 |\n`;
+const DEMO_PASS = 'demo-store-pass';
+async function demoVault() {
+  const { text, key } = await sealVault([{ name: 'notes.md', caption: 'Class notes (typed)', type: 'text/markdown', data: Buffer.from(SAMPLE).toString('base64') }], { passphrase: DEMO_PASS, ...FAST });
+  const dev = (id, name, extra) => ({ id, name, iv: 'AAAAAAAAAAAAAAAA', wrapped: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', registered: '2026-12-15', ...extra });
+  let t = await changeVault(text, key, { totp: 'JBSWY3DPEHPK3PXP' });
+  t = await changeVault(t, key, { addPasskey: dev('QW5h', "Ana's iPhone", { owner: 'Ana', code: false }) });
+  t = await changeVault(t, key, { addPasskey: dev('QmVh', "Bea's iPad", { owner: 'Bea', epk: { x: 'x', y: 'y' }, code: true }) });
+  t = await changeVault(t, key, { addTag: { id: 'dGFnMTIzNDU2', name: 'Studio tag', iv: 'AAAAAAAAAAAAAAAA', wrapped: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', code: true } });
+  return t;
+}
+const VAULT = await demoVault();
+const USERS = { v: 1, users: await Promise.all(['Ana', 'Bea'].map(async (name, i) => ({ id: `u${i}`, name, ...(await makeLock('{"v":2,"prefs":{"installHint":false}}', { passphrase: DEMO_PASS, ...FAST })).record }))) };
 
 // [folder, width, height, css viewport w, h, scale, landscape?]
 const DEVICES = [
@@ -38,13 +56,37 @@ const SHOTS = [
   ['07-cutting', 'Seam allowance and grainline', 'Cut 2 back, cut 1 front on the fold.', async (p) => { await p.click('#seg-seam button[data-v="0.625"]'); await tab(p, 'view-pattern'); await p.selectOption('#step-select', ''); }],
   ['08-export', 'Print full size or share', 'Tiled 1:1 PDF, PNG, SVG and the full calculation sheet.', async (p) => { await tab(p, 'view-export'); }],
   ['09-profiles', 'One app for every client', 'Save, duplicate and share measurements by link.', async (p) => { await tab(p, 'view-measure'); await p.click('#btn-profiles'); }],
+  ['10-notes', 'Your class notes, sealed', 'Open them with Face ID, a PIN, an NFC tag or a 6-digit code.', async (p) => { await tab(p, 'view-measure'); await openNotes(p); }],
+  ['11-devices', 'Share them with your devices', 'Register a new phone, approve it, choose what each one needs.', async (p) => { await tab(p, 'view-measure'); await openNotes(p, true); }],
+  ['12-users', 'Everyone keeps their own', 'Users on one device, each with their own profiles and lock.', async (p) => { await lockScreen(p); }],
 ];
+
+// The notes sheet: locked (the ways in), or unlocked with the demo passphrase and scrolled to the approved devices.
+async function openNotes(p, unlocked = false) {
+  await p.click('#btn-notes');
+  if (!unlocked) return;
+  await p.fill('#notes-pass', DEMO_PASS); await p.click('#notes-unlock');
+  await p.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('Unlocked'));
+  await p.evaluate(() => document.getElementById('faceid-title').scrollIntoView({ block: 'start' }));
+}
+// The lock screen with two users: shown in place, then put back.
+async function lockScreen(p) {
+  await p.evaluate((users) => {
+    const lock = document.getElementById('app-lock');
+    document.body.classList.add('app-locked'); lock.hidden = false;
+    const logo = document.querySelector('.brand-logo[data-size="72"] svg'); if (logo) document.getElementById('lock-logo').replaceChildren(logo.cloneNode(true));
+    const bar = document.getElementById('lock-users'); bar.hidden = false;
+    bar.replaceChildren(...users.map((n, i) => { const b = document.createElement('button'); b.textContent = n; b.className = i ? '' : 'on'; b.setAttribute('aria-pressed', String(!i)); return b; }));
+  }, USERS.users.map((u) => u.name));
+}
+const unlockScreen = (p) => p.evaluate(() => { document.body.classList.remove('app-locked'); document.getElementById('app-lock').hidden = true; });
 
 // Seam allowance back to None without clicking a hidden control.
 const resetSeam = (p) => p.evaluate(() => document.querySelector('#seg-seam button[data-v="0"]')?.click());
 
 async function tab(p, id) {
   await p.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+  await unlockScreen(p);
   await p.click(`.tab[data-view=${id}]`);
   await p.evaluate(() => window.scrollTo(0, 0));
 }
@@ -62,6 +104,7 @@ async function appPage(w, h, scale, dark = false, video = null) {
     if (!localStorage.getItem('bodice.v2')) localStorage.setItem('bodice.v2', JSON.stringify({ v: 2, prefs: { installHint: false } }));
   });
   const p = await ctx.newPage();
+  await p.route('**/notes/notes.enc.json', (r) => r.fulfill({ contentType: 'application/json', body: VAULT })); // the demo vault, never the real one
   await p.goto(srv.url);
   await p.waitForSelector('#pattern-canvas', { state: 'attached' });
   return { ctx, p };
@@ -164,6 +207,8 @@ const LINES = [
   'Add seam allowance and grainlines. It is ready to cut.',
   'Here is your finished pattern, exactly as you save it.',
   'Print it full size at home, or save it as a P D F.',
+  'Your class notes stay sealed. Open them with Face ID, a PIN, an N F C tag, or a six digit code.',
+  'Share them with your other devices, and give everyone their own profiles behind their own lock.',
   'Basic Bodice Block. Free, and it works offline.',
 ];
 // Voiceover lines first, so each scene can last as long as its line.
@@ -171,7 +216,7 @@ const voice = [];
 if (PIPER && PIPER_VOICE) {
   for (const [i, text] of LINES.entries()) {
     const file = `${tmp}vo-${i}.wav`;
-    execFileSync(PIPER, ['-m', PIPER_VOICE, '-f', file, '--length_scale', '0.95', '--sentence_silence', '0.15'], { input: text, stdio: ['pipe', 'ignore', 'ignore'] });
+    execFileSync(PIPER, ['-m', PIPER_VOICE, '-f', file, '--length-scale', '0.95', '--sentence-silence', '0.15'], { input: text, stdio: ['pipe', 'ignore', 'ignore'] });
     const dur = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).toString());
     voice.push({ file, dur });
   }
@@ -268,7 +313,21 @@ async function record(name, VW, VH, scale) {
       await p.evaluate(() => document.getElementById('ad-png')?.remove());
       await tab(p, 'view-export');
     }],
+    ['Your class notes stay sealed. Open them with Face ID, a PIN, an N F C tag, or a six digit code.', async () => {
+      await caption('Class notes, sealed');
+      await openNotes(p); await p.waitForTimeout(900);
+      await p.fill('#notes-pass', ''); await p.focus('#notes-pass'); await p.keyboard.type(DEMO_PASS, { delay: 45 }); await p.click('#notes-unlock');
+      await p.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('Unlocked'));
+    }],
+    ['Share them with your other devices, and give everyone their own profiles behind their own lock.', async () => {
+      await caption('Devices and users');
+      await p.evaluate(() => document.getElementById('faceid-title').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      await p.waitForTimeout(2200);
+      await p.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+      await lockScreen(p);
+    }],
     ['Basic Bodice Block. Free, and it works offline.', async () => {
+      await unlockScreen(p);
       await p.evaluate(() => document.getElementById('ad-cap')?.remove());
       await showCard('Free. Works offline.', BRAND.url.replace('https://', '')); await p.waitForTimeout(2600);
     }],

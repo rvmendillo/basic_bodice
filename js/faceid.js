@@ -4,6 +4,7 @@
 // recipient entry. The website cannot tell faces apart: the device only says yes or no. On iPhone, iCloud Keychain syncs
 // passkeys, so every device on the same Apple ID can use an approved passkey.
 import { bytesToB64, b64ToBytes, passkeyRecipients, pinSecret, ARGON2 } from './vault.js';
+import { readJSON, writeJSON } from './store.js';
 
 const PRF_INPUT = new TextEncoder().encode('Basic Bodice Block class notes v1'); // the same for every passkey
 const rand = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -64,7 +65,7 @@ export const faceBoth = (ids) => signIn(ids, true);
 export async function notesKeyFromPrf(text, id, prf) {
   const entry = passkeyRecipients(text).find((r) => r.id === id);
   if (!entry || entry.server || (entry.pin && !entry.alt)) return null;
-  try { return { key: await unwrapKey(prf, entry.pin ? entry.alt : entry), name: entry.name, id }; } catch { return null; }
+  try { return { key: entry.epk ? await regUnwrap(prf, entry) : await unwrapKey(prf, entry.pin ? entry.alt : entry), name: entry.name, id }; } catch { return null; }
 }
 
 /**
@@ -72,7 +73,7 @@ export async function notesKeyFromPrf(text, id, prf) {
  * wraps the data `key`; with a `pin`, the PIN is needed as well; with `server` ({ url, id, share: async () => bytes }), a code-server share
  * too (an authenticator code each time). The passkey recipient for the vault file.
  */
-export async function approveDevice(name, key, { pin = '', securityKey = false, server, pinOptional = false } = {}) {
+export async function approveDevice(name, key, { pin = '', securityKey = false, server, pinOptional = false, owner = '' } = {}) {
   checkPin(pin);
   const cred = await navigator.credentials.create({ publicKey: {
     rp: { name: 'Basic Bodice Block' }, user: { id: rand(16), name, displayName: name }, challenge: rand(32),
@@ -89,8 +90,78 @@ export async function approveDevice(name, key, { pin = '', securityKey = false, 
   const share = server && await server.share(); // after the passkey: a network wait first would use up the tap that Safari needs
   const wrapped = await wrapKey(prf, key, pinKdf && await pinSecret(pin, pinKdf), share);
   const alt = pinKdf && pinOptional ? await wrapKey(prf, key, undefined, share) : undefined; // opens without the PIN too
-  return { id, name, ...(securityKey ? { kind: 'key' } : {}), ...(pinKdf ? { pin: pinKdf } : {}), ...(alt ? { alt } : {}),
+  return { id, name, ...(owner ? { owner } : {}), registered: today(), ...(securityKey ? { kind: 'key' } : {}), ...(pinKdf ? { pin: pinKdf } : {}), ...(alt ? { alt } : {}),
     ...(server ? { server: { url: server.url, id: server.id } } : {}), ...wrapped };
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+// ---------- Registering a device by request: the new device asks, an approved device approves ----------
+// The new device makes its passkey and an ECDH P-256 key pair. The private key is kept on the device, sealed by the
+// passkey's secret (so only Face ID opens it); the public key goes in a request code. An approved device (unlocked)
+// derives a shared secret with an ephemeral key pair and wraps the notes' data key with it: the entry carries the
+// ephemeral public key ("epk"). The new device opens it with Face ID, its sealed private key and that epk. No server.
+export const REG_KEY = 'bodice.reg.v1';
+export const REQUEST_PREFIX = 'BBREQ1.';
+const REG_INFO = new TextEncoder().encode('Basic Bodice Block device registration v1');
+const url64 = (b) => bytesToB64(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const from64 = (s) => b64ToBytes(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4));
+const ECDH = { name: 'ECDH', namedCurve: 'P-256' };
+async function regKey(prf) {
+  const base = await crypto.subtle.importKey('raw', prf, 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: REG_INFO }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+const ecdhBits = async (priv, x, y) => new Uint8Array(await crypto.subtle.deriveBits(
+  { name: 'ECDH', public: await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x, y, ext: true }, ECDH, true, []) }, priv, 256));
+
+/** New device: a passkey (Face ID) plus a sealed key pair; the request code to send to someone with an approved device. */
+export async function registerDevice(name, owner = '') {
+  const cred = await navigator.credentials.create({ publicKey: {
+    rp: { name: 'Basic Bodice Block' }, user: { id: rand(16), name, displayName: name }, challenge: rand(32),
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'required', userVerification: 'required' },
+    extensions: { prf: { eval: { first: PRF_INPUT } } },
+  } });
+  const id = bytesToB64(new Uint8Array(cred.rawId));
+  const ext = cred.getClientExtensionResults().prf;
+  if (!ext?.enabled) throw new Error('This device cannot keep a key with Face ID. It needs iOS 18 or later.');
+  const prf = ext.results?.first ? new Uint8Array(ext.results.first) : (await signIn([id])).prf;
+  const pair = await crypto.subtle.generateKey(ECDH, true, ['deriveBits']);
+  const priv = new TextEncoder().encode(JSON.stringify(await crypto.subtle.exportKey('jwk', pair.privateKey)));
+  const iv = rand(12);
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await regKey(prf), priv));
+  writeJSON(REG_KEY, { ...(readJSON(REG_KEY) ?? {}), [id]: { iv: bytesToB64(iv), sealed: bytesToB64(sealed) } });
+  const { x, y } = await crypto.subtle.exportKey('jwk', pair.publicKey);
+  return REQUEST_PREFIX + url64(new TextEncoder().encode(JSON.stringify({ v: 1, id, name, owner, x, y, at: today() })));
+}
+
+/** A request code read back: { id, name, owner, x, y, at }, or an error that says what is wrong. */
+export function readRequest(code) {
+  const s = String(code ?? '').trim();
+  let r;
+  try { r = JSON.parse(new TextDecoder().decode(from64(s.slice(REQUEST_PREFIX.length)))); } catch { r = null; }
+  const b64u = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v);
+  if (!s.startsWith(REQUEST_PREFIX) || !r || r.v !== 1 || typeof r.id !== 'string' || !b64u(r.x) || !b64u(r.y)) throw new Error('That is not a registration request from this app.');
+  const clean = (t) => String(t ?? '').trim().slice(0, 40);
+  return { id: r.id, name: clean(r.name) || 'Device', owner: clean(r.owner), x: r.x, y: r.y, at: typeof r.at === 'string' ? r.at.slice(0, 10) : today() };
+}
+
+/** Approver (notes unlocked with `key`): the passkey entry for a request, the data key wrapped for that device only. */
+export async function approveRequest(code, key) {
+  const r = readRequest(code);
+  const eph = await crypto.subtle.generateKey(ECDH, true, ['deriveBits']);
+  const { x, y } = await crypto.subtle.exportKey('jwk', eph.publicKey);
+  const wrapped = await wrapKey(await ecdhBits(eph.privateKey, r.x, r.y), key);
+  return { id: r.id, name: r.name, ...(r.owner ? { owner: r.owner } : {}), registered: today(), epk: { x, y }, ...wrapped };
+}
+
+/** The data key from a registered device's entry: Face ID's secret opens the sealed private key, then ECDH with epk. */
+async function regUnwrap(prf, entry) {
+  const rec = readJSON(REG_KEY)?.[entry.id];
+  if (!rec) throw new Error(`${entry.name} was registered on another device: its key is not on this one.`);
+  const jwk = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(rec.iv) }, await regKey(prf), b64ToBytes(rec.sealed))));
+  const priv = await crypto.subtle.importKey('jwk', jwk, ECDH, false, ['deriveBits']);
+  return unwrapKey(await ecdhBits(priv, entry.epk.x, entry.epk.y), entry);
 }
 
 /** Make an existing PIN entry's PIN optional: one face check with that passkey, then the key wrapped without the PIN. */
@@ -107,6 +178,7 @@ export async function unlockWithFaceId(text, pin = '', share = null) {
   if (!approved.length) throw new Error('No device is approved yet. Unlock with the passphrase, then approve this device.');
   const { id, prf } = await signIn(approved.map((r) => r.id));
   const entry = approved.find((r) => r.id === id);
+  if (entry.epk) return { key: await regUnwrap(prf, entry), name: entry.name, id };
   if (entry.pin && !pin && !entry.alt) throw new Error(`${entry.name} also needs its PIN: enter it, then try again.`);
   if (entry.server && !share) throw new Error(`${entry.name} also needs an authenticator code: enter it, then try again.`);
   const s = entry.server ? await share(entry.server) : undefined; // a wrong code throws here, with the server's reason

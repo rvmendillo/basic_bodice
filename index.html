@@ -303,6 +303,19 @@
       <button class="cell cell-button" id="notes-tag" hidden>Unlock with the NFC tag <span class="chev">›</span></button>
       <button class="cell cell-button" id="notes-scan" hidden>Scan an NFC tag <span class="chev">›</span></button>
     </div>
+    <details class="group reg-box" id="reg-box">
+      <summary class="cell cell-button">New device? Register it <span class="chev">›</span></summary>
+      <div id="reg-form">
+        <label class="cell"><span class="cell-label">Device name</span><input type="text" id="reg-name" maxlength="40" autocomplete="off" placeholder="e.g. Bea's iPhone"></label>
+        <label class="cell"><span class="cell-label">Owner</span><input type="text" id="reg-owner" maxlength="40" autocomplete="off" placeholder="Your name"></label>
+        <button class="cell cell-button" id="reg-go">Create a request (Face ID) <span class="chev">›</span></button>
+      </div>
+      <div id="reg-out" hidden>
+        <label class="cell reg-code-cell"><span class="sr-only">Request code</span><textarea id="reg-code" readonly rows="3" spellcheck="false"></textarea></label>
+        <button class="cell cell-button" id="reg-copy">Copy the request</button>
+        <button class="cell cell-button" id="reg-share" hidden>Share the request</button>
+      </div>
+    </details>
     <p class="footnote">No passphrase is needed with Face ID, a key or an NFC tag. Or use the passphrase:</p>
     <div class="group">
       <label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="notes-pass" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" autofocus></label>
@@ -315,6 +328,7 @@
     <div class="group" id="faceid-list" role="group" aria-labelledby="faceid-title" tabindex="0"></div>
     <div class="group">
       <label class="cell"><span class="cell-label">Name</span><input type="text" id="faceid-name" maxlength="40" autocomplete="off" placeholder="e.g. Ana's iPhone"></label>
+      <label class="cell"><span class="cell-label">Owner (optional)</span><input type="text" id="faceid-owner" maxlength="40" autocomplete="off" placeholder="Who uses it"></label>
       <label class="cell"><span class="cell-label">PIN (optional)</span><input type="password" id="faceid-pin" inputmode="numeric" autocomplete="new-password" maxlength="64" placeholder="Also needed to unlock"></label>
       <label class="cell"><span class="cell-label">PIN optional (opens with or without it)</span><input type="checkbox" class="switch" id="faceid-pinopt"></label>
       <label class="cell" id="faceid-code-cell" hidden><span class="cell-label">Also need the authenticator code</span><input type="checkbox" class="switch" id="faceid-code" checked></label>
@@ -332,6 +346,11 @@
       <button class="cell cell-button" id="faceid-add">Approve this device <span class="chev">›</span></button>
       <button class="cell cell-button" id="faceid-key">Approve a security key <span class="chev">›</span></button>
       <button class="cell cell-button" id="tag-add">Add an NFC tag <span class="chev">›</span></button>
+    </div>
+    <div class="group-title" id="reg-title">Approve a registration</div>
+    <div class="group">
+      <label class="cell reg-code-cell"><span class="sr-only">Registration request</span><textarea id="reg-paste" rows="3" spellcheck="false" placeholder="Paste the request code from the new device"></textarea></label>
+      <button class="cell cell-button" id="reg-approve">Approve the device <span class="chev">›</span></button>
     </div>
     <div id="tag-new" hidden>
       <p class="footnote">Write this link to the NFC tag. On iPhone, use an NFC writer app (for example NFC Tools: Write, Add a record, URL), then hold the phone to the tag to open the notes. Anyone who reads the tag can open the notes unless it has a PIN, so keep it safe.</p>

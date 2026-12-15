@@ -67,10 +67,11 @@ Inside the artifact frame, downloads go through the artifact's download capabili
 Everything goes into `store/` (see `store/README.md`). It needs `ffmpeg`. Narration uses [Piper](https://github.com/rhasspy/piper); without it the videos get a silent track.
 
 ```bash
-PIPER=/path/to/piper PIPER_VOICE=/path/to/en_US-ljspeech-high.onnx npm run store
+pip install piper-tts   # the piper command (Python package)
+PIPER=$(which piper) PIPER_VOICE=/path/to/en_US-ryan-high.onnx npm run store
 ```
 
-The videos type the Size 8 values, show the pattern full screen, and end on the exact image the PNG export saves. Do not commit `store/` while a run is still writing it.
+The voice is the male `en_US-ryan-high` (from rhasspy/piper-voices; keep its `.onnx.json` next to it). The videos type the Size 8 values, show the pattern full screen, and the exact image the PNG export saves, then the class notes, devices and users. The notes, devices and users on screen come from a made-up vault and made-up users built in the script; the real notes are never used. Do not commit `store/` while a run is still writing it.
 
 Icons, favicon, splash screens and the social image come from the logo in `js/brand.js`:
 

@@ -45,3 +45,27 @@ test('faceid: with a code-server share, the passkey and the share are both neede
   assert.deepEqual(await unwrapKey(prf, w, undefined, share), key);
   await assert.rejects(unwrapKey(prf, w), 'the passkey alone is not enough');
 });
+
+test('registration: a request is read strictly; the approved entry opens only with the new device\'s private key', async () => {
+  const { readRequest, approveRequest, REQUEST_PREFIX } = await import('../js/faceid.js');
+  const url64 = (s) => Buffer.from(s).toString('base64url');
+  const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const { x, y } = await crypto.subtle.exportKey('jwk', pair.publicKey);
+  const code = REQUEST_PREFIX + url64(JSON.stringify({ v: 1, id: 'aWQx', name: '  Bea iPhone  ', owner: 'Bea', x, y, at: '2026-12-15T10:00' }));
+  assert.deepEqual(readRequest(code), { id: 'aWQx', name: 'Bea iPhone', owner: 'Bea', x, y, at: '2026-12-15' });
+  assert.equal(readRequest(REQUEST_PREFIX + url64(JSON.stringify({ v: 1, id: 'a', x, y }))).name, 'Device');
+  for (const bad of ['', 'hello', REQUEST_PREFIX + 'notjson', REQUEST_PREFIX + url64(JSON.stringify({ v: 2, id: 'a', x, y })), REQUEST_PREFIX + url64(JSON.stringify({ v: 1, id: 'a', x: 'short', y }))]) {
+    assert.throws(() => readRequest(bad), /not a registration request/, bad.slice(0, 20));
+  }
+  const key = crypto.getRandomValues(new Uint8Array(32));
+  const entry = await approveRequest(code, key);
+  assert.equal(entry.owner, 'Bea'); assert.match(entry.registered, /^\d{4}-\d\d-\d\d$/); assert.ok(entry.epk.x && entry.epk.y);
+  const epk = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: entry.epk.x, y: entry.epk.y }, { name: 'ECDH', namedCurve: 'P-256' }, true, []);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: epk }, pair.privateKey, 256));
+  assert.deepEqual(await unwrapKey(bits, entry), key, 'the new device\'s private key opens it');
+  const other = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const wrong = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: epk }, other.privateKey, 256));
+  await assert.rejects(unwrapKey(wrong, entry), 'any other key does not');
+  const noOwner = await approveRequest(REQUEST_PREFIX + url64(JSON.stringify({ v: 1, id: 'b', x, y })), key);
+  assert.equal(noOwner.owner, undefined);
+});

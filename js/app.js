@@ -13,7 +13,7 @@ import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
 import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag } from './tag.js';
 import qrcode from '../vendor/qrcode/qrcode.js';
-import { faceIdAvailable, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf } from './faceid.js';
+import { faceIdAvailable, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import {
   DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
@@ -1155,7 +1155,8 @@ async function syncFaceId() {
     const canOpt = d.pin && !d.pinOptional && !d.server && (d.type === 'passkey' || tagRead?.id === d.id);
     const pinBtn = d.pin && (d.pinOptional || canOpt) ? elem('button', [txt(d.pinOptional ? 'PIN required' : 'PIN optional')], 'nav-text pin-toggle') : null;
     if (pinBtn) { pinBtn.dataset.id = d.id; pinBtn.dataset.on = d.pinOptional ? '1' : ''; pinBtn.setAttribute('aria-label', `${d.name}: make the PIN ${d.pinOptional ? 'required' : 'optional'}`); }
-    return elem('div', [elem('span', [txt(d.name)], 'cell-label'), elem('span', [txt(tags)], 'cell-value muted'), ...(totp ? [codeSwitch(d.id, d.name, d.code !== false)] : []), ...(pinBtn ? [pinBtn] : []), remove], 'cell');
+    const who = [d.owner, d.registered].filter(Boolean).join(', '); // registered devices: owner and date
+    return elem('div', [elem('span', [txt(d.name)], 'cell-label'), ...(who ? [elem('span', [txt(who)], 'muted small reg-who')] : []), elem('span', [txt(tags)], 'cell-value muted'), ...(totp ? [codeSwitch(d.id, d.name, d.code !== false)] : []), ...(pinBtn ? [pinBtn] : []), remove], 'cell');
   });
   const typed = rs.find((x) => x.type === 'passphrase') ?? rs.find((x) => x.type === 'recovery');
   if (totp && typed) { // the passphrase (or recovery code) can ask for the code too
@@ -1215,13 +1216,13 @@ async function approveThisDevice(securityKey = false) {
   await changeNotes(async () => {
     const code = $('#code-first').value;
     const server = useCode ? { ...enrolling, share: () => codeShare(enrolling.url, enrolling.id, code) } : undefined;
-    const r = await approveDevice(name, notesKey, { pin, securityKey, server, pinOptional: $('#faceid-pinopt').checked });
+    const r = await approveDevice(name, notesKey, { pin, securityKey, server, pinOptional: $('#faceid-pinopt').checked, owner: $('#faceid-owner').value.trim().slice(0, 40) });
     ok = true;
     return { addPasskey: withCode(r) };
   }, `Approved: ${name}${pin ? ' (with PIN)' : ''}${useCode ? ' (with authenticator code)' : ''}. ${pendingNote}`);
   $('#code-first').value = '';
   if (!ok) return; // the message says why; the entry and the fields stay for another try
-  $('#faceid-name').value = ''; $('#faceid-pin').value = ''; $('#faceid-pinopt').checked = false;
+  $('#faceid-name').value = ''; $('#faceid-pin').value = ''; $('#faceid-pinopt').checked = false; $('#faceid-owner').value = '';
   enrolling = null; $('#code-enroll').hidden = true; $('#code-server-on').checked = false; $('#code-server').hidden = true; $('#code-token').value = '';
 }
 /** A new way in asks for the code as the approve switch says, while the file has one. */
@@ -1319,6 +1320,24 @@ function bindNotes() {
   $('#totp-show').onclick = showTotpKey;
   $('#totp-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret($('#totp-key').textContent.replace(/\s/g, ''))) ? 'Key copied (it is wiped from the clipboard in a minute). Paste it into the authenticator app.' : 'Could not copy: type the key into the app.'; };
   $('#tag-add').onclick = addTag;
+  // Registration: the new device makes a request; an approved device approves it (then the file is published as usual).
+  $('#reg-go').onclick = async () => {
+    const name = $('#reg-name').value.trim().slice(0, 40) || 'Device', owner = $('#reg-owner').value.trim().slice(0, 40);
+    try {
+      $('#reg-code').value = await registerDevice(name, owner);
+      $('#reg-out').hidden = false; $('#reg-form').hidden = true;
+      $('#reg-share').hidden = typeof navigator.share !== 'function';
+      $('#notes-msg').textContent = 'Send this request to someone with an approved device. Once they approve it and the notes file is published, this device opens the notes with Face ID.';
+    } catch (e) { $('#notes-msg').textContent = faceError(e); }
+  };
+  $('#reg-copy').onclick = async () => { $('#notes-msg').textContent = (await copyText($('#reg-code').value)) ? 'Request copied.' : 'Could not copy: select the request and copy it.'; };
+  $('#reg-share').onclick = () => navigator.share({ title: 'Basic Bodice Block: device registration', text: $('#reg-code').value }).catch(() => {});
+  $('#reg-approve').onclick = async () => {
+    let r;
+    try { r = await approveRequest($('#reg-paste').value, notesKey); } catch (e) { $('#notes-msg').textContent = e.message; return; }
+    await changeNotes(() => ({ addPasskey: withCode(r) }), `Approved: ${r.name}${r.owner ? ` (${r.owner})` : ''}. ${pendingNote}`);
+    $('#reg-paste').value = '';
+  };
   $('#tag-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret($('#tag-url').value)) ? 'Tag link copied. Paste it into the NFC writer app (it is wiped from the clipboard in a minute).' : 'Could not copy: select the link and copy it.'; };
   $('#tag-write').onclick = async () => {
     $('#notes-msg').textContent = 'Hold the tag to the back of the phone…';

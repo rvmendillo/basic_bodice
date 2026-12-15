@@ -129,7 +129,9 @@ function unpack(plain) {
 const validServer = (v) => v === undefined || (!!v && typeof v.id === 'string' && typeof v.url === 'string' && v.url.startsWith('https://'));
 const validPin = (p) => p === undefined || (!!p && p.name === 'Argon2id' && validArgon(p));
 const validAlt = (a) => a === undefined || (!!a && typeof a.iv === 'string' && typeof a.wrapped === 'string');
-const validRecipient = (r) => !!r && typeof r.iv === 'string' && typeof r.wrapped === 'string' && (r.code === undefined || typeof r.code === 'boolean') && validAlt(r.alt)
+const optStr = (v) => v === undefined || typeof v === 'string';
+const validEpk = (e) => e === undefined || (!!e && typeof e.x === 'string' && typeof e.y === 'string');
+const validRecipient = (r) => !!r && typeof r.iv === 'string' && typeof r.wrapped === 'string' && (r.code === undefined || typeof r.code === 'boolean') && validAlt(r.alt) && optStr(r.owner) && optStr(r.registered) && validEpk(r.epk)
   && (r.type === 'tag' ? typeof r.id === 'string' && typeof r.name === 'string' && validPin(r.pin)
     : r.type === 'passkey' ? typeof r.id === 'string' && typeof r.name === 'string' && (r.pin === undefined || (!!r.pin && r.pin.name === 'Argon2id' && validArgon(r.pin))) && validServer(r.server) : ['passphrase', 'recovery'].includes(r.type) && !!r.kdf && validKdf(r.kdf));
 function parse(text) {
@@ -176,7 +178,7 @@ export const openNotes = async (text, passphrase) => (await openVault(text, { pa
 export function vaultRecipients(text) {
   try {
     const o = parse(text);
-    return o.v === 3 ? o.recipients.map(({ type, name, id, kind, pin, server, code, alt }) => ({ type, ...(name === undefined ? {} : { name, id, ...(kind ? { kind } : {}), ...(pin ? { pin: true } : {}), ...(server ? { server: true } : {}), ...(alt ? { pinOptional: true } : {}) }), ...(typeof code === 'boolean' ? { code } : {}) })) : [];
+    return o.v === 3 ? o.recipients.map(({ type, name, id, kind, pin, server, code, alt, owner, registered, epk }) => ({ type, ...(name === undefined ? {} : { name, id, ...(kind ? { kind } : {}), ...(pin ? { pin: true } : {}), ...(server ? { server: true } : {}), ...(alt ? { pinOptional: true } : {}), ...(owner ? { owner } : {}), ...(registered ? { registered } : {}), ...(epk ? { epk: true } : {}) }), ...(typeof code === 'boolean' ? { code } : {}) })) : [];
   } catch { return []; }
 }
 /** Whether the file asks for an authenticator code in the app after unlocking. */
