@@ -58,7 +58,8 @@
   <p class="footnote">Locked on this device.</p>
   <div class="user-tiles" id="lock-users" role="group" aria-label="Who is sewing?" hidden></div>
   <div class="group" id="lock-open-group" hidden><button class="cell cell-button" id="lock-open">Open <span class="chev">›</span></button></div>
-  <div class="group" id="lock-face-group"><button class="cell cell-button" id="lock-faceid">Unlock with Face ID <span class="chev">›</span></button></div>
+  <div class="group" id="lock-face-group">
+    <label class="cell" id="lock-pin-cell" hidden><span class="cell-label">PIN</span><input type="password" id="lock-pin" inputmode="numeric" autocomplete="off"></label><button class="cell cell-button" id="lock-faceid">Unlock with Face ID <span class="chev">›</span></button></div>
   <div class="group" id="lock-pass-group">
     <label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="lock-pass" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
     <button class="cell cell-button" id="lock-unlock">Unlock <span class="chev">›</span></button>
@@ -195,6 +196,7 @@
       <div class="group">
         <button class="cell cell-button" id="ex-png">Pattern as PNG <span class="chev">›</span></button>
         <button class="cell cell-button" id="ex-svg">Pattern as SVG <span class="chev">›</span></button>
+        <button class="cell cell-button" id="ex-dxf">For CLO3D / Style3D (DXF-AAMA) <span class="chev">›</span></button>
       </div>
       <div class="group-title">PDF</div>
       <div class="group">
@@ -272,7 +274,8 @@
     <label class="cell"><span class="cell-label">Lock the app at startup</span><input type="checkbox" class="switch" id="lock-app"></label>
     <div id="lock-setup" hidden>
       <label class="cell"><span class="cell-label">Your name</span><input type="text" id="lock-name" maxlength="30" autocomplete="off" placeholder="Owner"></label>
-      <label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="lock-new-pass" autocomplete="new-password" placeholder="8 or more characters"></label>
+      <label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="lock-new-pass" autocomplete="new-password" placeholder="Empty: Face ID only"></label>
+      <label class="cell"><span class="cell-label">PIN with Face ID</span><input type="password" id="lock-new-pin" inputmode="numeric" autocomplete="new-password" placeholder="Optional, 6+"></label>
       <button class="cell cell-button" id="lock-enable">Turn on the lock <span class="chev">›</span></button>
     </div>
   </div>
@@ -373,7 +376,8 @@
       <label class="cell"><span class="cell-label">Name</span><input type="text" id="faceid-name" maxlength="40" autocomplete="off" placeholder="e.g. Ana's iPhone"></label>
       <div class="cell scope-cell"><span class="cell-label">Face ID opens</span><div class="segmented" id="seg-scope" role="group" aria-label="Face ID opens"><button data-v="notes">Notes only</button><button data-v="app">Whole app</button></div></div>
       <div id="scope-pass-cell" hidden>
-        <label class="cell"><span class="cell-label">Fallback passphrase</span><input type="password" id="scope-pass" autocomplete="new-password" placeholder="8 or more characters"></label>
+        <label class="cell"><span class="cell-label">Fallback passphrase</span><input type="password" id="scope-pass" autocomplete="new-password" placeholder="Empty: Face ID only"></label>
+        <label class="cell"><span class="cell-label">PIN with Face ID</span><input type="password" id="scope-pin" inputmode="numeric" autocomplete="new-password" placeholder="Optional, 6+"></label>
         <button class="cell cell-button" id="scope-apply">Lock the whole app (approved device) <span class="chev">›</span></button>
       </div>
       <label class="cell"><span class="cell-label">Owner (optional)</span><input type="text" id="faceid-owner" maxlength="40" autocomplete="off" placeholder="Who uses it"></label>

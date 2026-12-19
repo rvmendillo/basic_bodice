@@ -1,0 +1,58 @@
+// DXF-AAMA export: the drafted pieces in the format CLO3D, Style3D and most pattern CAD import.
+// ASCII DXF (R12 entities), inches. One BLOCK per piece, inserted at the origin, on the AAMA layers:
+// 1 cut line (boundary), 14 sew line (when there is seam allowance), 7 grain line, 6 mirror line (the fold),
+// 15 annotation text (piece name, size, quantity). Pure: works in the browser and in Node.
+import { pieceOutlines, offsetOutline } from './draw.js';
+
+export const AAMA = Object.freeze({ CUT: 1, MIRROR: 6, GRAIN: 7, SEW: 14, TEXT: 15 });
+const n = (v) => (Math.round(v * 10000) / 10000).toString(); // 4 decimals, no exponent
+const pair = (code, value) => `${code}\n${value}`;
+
+function polyline(pts, layer) {
+  const out = [pair(0, 'POLYLINE'), pair(8, layer), pair(66, 1), pair(70, 1)];
+  for (const p of pts) out.push(pair(0, 'VERTEX'), pair(8, layer), pair(10, n(p.x)), pair(20, n(p.y)));
+  out.push(pair(0, 'SEQEND'));
+  return out;
+}
+const line = (a, b, layer) => [pair(0, 'LINE'), pair(8, layer), pair(10, n(a.x)), pair(20, n(a.y)), pair(11, n(b.x)), pair(21, n(b.y))];
+const text = (at, s, layer, h = 0.25) => [pair(0, 'TEXT'), pair(8, layer), pair(10, n(at.x)), pair(20, n(at.y)), pair(40, n(h)), pair(1, String(s).replace(/[\r\n]/g, ' '))];
+
+/** The pieces to export: [{ name, qty, cut, sew?, fold? }], points in inches, Y up. */
+export function dxfPieces(c) {
+  const names = c.garment === 'skirt' ? ['Skirt back', 'Skirt front', 'Waist band'] : ['Bodice back', 'Bodice front'];
+  return pieceOutlines(c).map((piece, i) => {
+    const seamed = c.seam > 0 && piece.sa.some((a) => a > 0);
+    const fold = piece.sa[0] === 0 && piece.sa.some((a) => a > 0) ? [piece.pts[0], piece.pts[1]] : null; // CF on the fold
+    return { name: names[i], qty: fold ? 1 : 2, cut: seamed ? offsetOutline(piece) : piece.pts, ...(seamed ? { sew: piece.pts } : {}), ...(fold ? { fold } : {}) };
+  });
+}
+
+/** The DXF-AAMA text for computed block `c`; `size` (e.g. "8") and `style` name the pieces. */
+export function toDXF(c, { size = '', style = 'Basic Bodice Block' } = {}) {
+  const blocks = [], inserts = [];
+  for (const [i, p] of dxfPieces(c).entries()) {
+    const id = `P${i + 1}`;
+    const xs = p.cut.map((q) => q.x), ys = p.cut.map((q) => q.y);
+    const mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 }, h = Math.max(...ys) - Math.min(...ys);
+    const body = [
+      pair(0, 'BLOCK'), pair(8, 0), pair(2, id), pair(70, 0), pair(10, 0), pair(20, 0),
+      ...polyline(p.cut, AAMA.CUT),
+      ...(p.sew ? polyline(p.sew, AAMA.SEW) : []),
+      ...line({ x: mid.x, y: mid.y - h * 0.3 }, { x: mid.x, y: mid.y + h * 0.3 }, AAMA.GRAIN), // straight grain: along the centre lines
+      ...(p.fold ? line(p.fold[0], p.fold[1], AAMA.MIRROR) : []),
+      ...text({ x: mid.x - 1, y: mid.y + 0.6 }, `Piece Name: ${p.name}`, AAMA.TEXT),
+      ...text({ x: mid.x - 1, y: mid.y + 0.2 }, `Size: ${size || '-'}`, AAMA.TEXT),
+      ...text({ x: mid.x - 1, y: mid.y - 0.2 }, `Quantity: ${p.qty}`, AAMA.TEXT),
+      ...text({ x: mid.x - 1, y: mid.y - 0.6 }, `Style Name: ${style}`, AAMA.TEXT),
+      pair(0, 'ENDBLK'), pair(8, 0),
+    ];
+    blocks.push(...body);
+    inserts.push(pair(0, 'INSERT'), pair(8, 0), pair(2, id), pair(10, 0), pair(20, 0));
+  }
+  return [
+    pair(0, 'SECTION'), pair(2, 'HEADER'), pair(9, '$ACADVER'), pair(1, 'AC1009'), pair(9, '$MEASUREMENT'), pair(70, 0), pair(9, '$INSUNITS'), pair(70, 1), pair(0, 'ENDSEC'),
+    pair(0, 'SECTION'), pair(2, 'BLOCKS'), ...blocks, pair(0, 'ENDSEC'),
+    pair(0, 'SECTION'), pair(2, 'ENTITIES'), ...inserts, pair(0, 'ENDSEC'),
+    pair(0, 'EOF'),
+  ].join('\n') + '\n';
+}

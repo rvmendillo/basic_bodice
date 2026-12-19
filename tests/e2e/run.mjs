@@ -393,6 +393,9 @@ try {
   const [shareDl] = await Promise.all([pg.waitForEvent('download'), pg.click('#ex-svg')]);
   await exportDone();
   ok('iPhone export: a failed share downloads the file instead', shareDl.suggestedFilename().startsWith('bodice-pattern2-ana-') && (await pg.textContent('#toast .toast-msg')).startsWith('Saved bodice-'));
+  const [dxfDl] = await Promise.all([pg.waitForEvent('download'), pg.click('#ex-dxf')]);
+  const dxfText = readFileSync(await dxfDl.path(), 'utf8');
+  ok('export: For CLO3D / Style3D downloads a DXF-AAMA file with the two bodice pieces', /\.dxf$/.test(dxfDl.suggestedFilename()) && dxfText.includes('Piece Name: Bodice back') && dxfText.includes('Piece Name: Bodice front') && dxfText.endsWith('EOF\n'), dxfDl.suggestedFilename());
   await pg.evaluate(() => navigator.serviceWorker.ready); await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
   // updates: a new worker taking over a controlled page offers Reload; back in the foreground, look for updates
   ok('page controlled by the service worker', await pg.evaluate(() => !!navigator.serviceWorker.controller));
@@ -952,7 +955,7 @@ try {
   ok('app picker: Passwords shows the link', !(await fp.isHidden('#totp-link')) && (await fp.textContent('#totp-steps')).startsWith('Passwords (iPhone):'));
   await fp.click('#seg-auth [data-v=other]');
   ok('app picker: Other shows the link and general steps; the choice is saved', !(await fp.isHidden('#totp-link'))
-    && (await fp.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => localStorage.getItem(k).includes('authApp')))).prefs.authApp)) === 'other');
+    && (await fp.evaluate(() => JSON.parse(localStorage.getItem('bodice.v2'))?.prefs.authApp)) === 'other', await fp.evaluate(() => JSON.stringify(Object.keys(localStorage))));
   await fp.click('#seg-auth [data-v=microsoft]');
   ok('app picker: tap targets >= 44px', (await fp.evaluate(smallTargets)).length === 0, (await fp.evaluate(smallTargets)).join(' '));
   await axe(fp, 'class notes, authenticator code setup');
@@ -1256,7 +1259,7 @@ try {
     await lp.click('#seg-lockafter [data-v="5"]');
     await lp.click('label:has(#lock-app)'); await lp.waitForSelector('#lock-setup', { state: 'visible' });
     await lp.waitForTimeout(300); // the approved devices are fetched
-    await lp.fill('#lock-new-pass', 'short'); await lp.click('#lock-enable'); await toastHas('Use a lock passphrase of at least 8 characters.');
+    await lp.fill('#lock-new-pass', 'short'); await lp.click('#lock-enable'); await toastHas('Use a lock passphrase of at least 8 characters');
     await lp.evaluate(() => { window.__realGet = navigator.credentials.get.bind(navigator.credentials); navigator.credentials.get = async () => { throw new DOMException('no', 'NotAllowedError'); }; });
     await lp.fill('#lock-new-pass', 'lock-pass-123'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup for you: the passphrase (Face ID was cancelled or failed');
     await lp.evaluate(() => { navigator.credentials.get = window.__realGet; });
@@ -1402,7 +1405,7 @@ try {
     await axe(lp, 'class notes, Face ID scope');
     await lp.click('#seg-scope [data-v=notes]'); await lmsg('Cy now opens without a lock');
     ok('scope: Notes only from Class notes turns Cy back to no lock', (await lp.getAttribute('#seg-scope [data-v=notes]', 'aria-pressed')) === 'true');
-    await lp.click('#seg-scope [data-v=app]'); await lp.fill('#scope-pass', 'short'); await lp.click('#scope-apply'); await lmsg('Use a fallback passphrase of at least 8 characters.');
+    await lp.click('#seg-scope [data-v=app]'); await lp.fill('#scope-pass', 'short'); await lp.click('#scope-apply'); await lmsg('Use a fallback passphrase of at least 8 characters');
     await lp.fill('#scope-pass', 'cy-pass-1234'); await lp.click('#scope-apply'); await lmsg('The app now locks at startup for you: Face ID');
     ok('scope: an approved device locks the whole app from Class notes (Face ID + fallback passphrase)', (await lp.getAttribute('#seg-scope [data-v=app]', 'aria-pressed')) === 'true');
     await lp.click('#seg-scope [data-v=app]'); // already whole app: nothing changes
@@ -1426,7 +1429,25 @@ try {
     await lp.click('#btn-about'); await lp.click('#users-list .user-edit'); await lp.click('label:has(#ue-face)'); await lp.click('#ue-save'); await toastHas('Saved Cyd.');
     ok('user edit: Face ID added back to the lock', await lp.evaluate(() => !!JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].passkey));
     await lp.click('#users-list .user-edit'); await lp.fill('#ue-name', 'Cyd'); await lp.click('#ue-save'); await toastHas('Saved Cyd.');
+    // Face ID + PIN only, no passphrase.
+    await lp.click('label:has(#lock-app)'); await toastHas('The app no longer locks on this device.');
+    await lp.click('label:has(#lock-app)'); await lp.waitForSelector('#lock-setup', { state: 'visible' }); await lp.waitForTimeout(300);
+    await lp.fill('#lock-new-pass', 'short'); await lp.click('#lock-enable'); await toastHas('Use a lock passphrase of at least 8 characters, or leave it empty');
+    await lp.fill('#lock-new-pass', ''); await lp.fill('#lock-new-pin', '135790'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup for you: Face ID and your PIN only.');
+    ok('face only: the record has Face ID with a PIN and no passphrase; the toast says to make a backup', await lp.evaluate(() => { const u = JSON.parse(localStorage.getItem('bodice.users.v1')).users[0]; return !u.pass && !!u.passkey?.pin; })
+      && (await lp.textContent('.toast-msg')).includes('only a backup restores'));
+    await lp.click('#users-list .user-edit'); await lp.click('label:has(#ue-face)'); await lp.click('#ue-save'); await toastHas('Set a passphrase first');
+    ok('face only: Face ID cannot be removed while it is the only way in', await lp.evaluate(() => !!JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].passkey));
+    await lp.click('#ue-cancel');
     await lp.click('#sheet-about [data-close]');
+    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    ok('face only: the launch screen shows Face ID and a PIN field, no passphrase', await lp.isHidden('#lock-pass-group') && !(await lp.isHidden('#lock-pin-cell')));
+    await axe(lp, 'app lock, Face ID + PIN');
+    await lp.click('#lock-faceid'); await lp.waitForFunction(() => document.getElementById('lock-msg').textContent.startsWith('Enter your PIN'));
+    await lp.fill('#lock-pin', '000000'); await lp.click('#lock-faceid'); await lp.waitForFunction(() => document.getElementById('lock-msg').textContent === 'Wrong PIN.');
+    ok('face only: Face ID without the PIN, or with a wrong one, stays locked', await lp.isVisible('#app-lock'));
+    await lp.fill('#lock-pin', '135790'); await lp.click('#lock-faceid'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
+    ok('face only: Face ID and the right PIN open the app; the PIN field is cleared', (await lp.inputValue('#lock-pin')) === '');
     await closeContext(lctx);
   }
 

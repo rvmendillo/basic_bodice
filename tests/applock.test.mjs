@@ -74,3 +74,21 @@ test('rewrapPass: the new passphrase opens the lock, the old one does not; short
   await assert.rejects(openLock(next, { passphrase: 'old-pass-123' }), new RegExp(LOCK_ERROR));
   await assert.rejects(rewrapPass(K, 'short', FAST), /at least 8 characters/);
 });
+
+test('lock with Face ID only, or Face ID + PIN, no passphrase; at least one way in', async () => {
+  const { PIN_NEEDED, LOCK_PIN_ERROR } = await import('../js/applock.js');
+  const prf2 = crypto.getRandomValues(new Uint8Array(32));
+  await assert.rejects(makeLock('{}', { argon2: FAST }), /at least 8 characters/, 'no way in');
+  await assert.rejects(makeLock('{}', { passphrase: 'short', face: { id: 'a', prf2 }, argon2: FAST }), /at least 8 characters/, 'a short passphrase is still refused');
+  const solo = await makeLock('{"x":1}', { face: { id: 'aWQx', prf2 }, argon2: FAST });
+  assert.equal(solo.record.pass, undefined); assert.ok(lockRecord(() => solo.record), 'a Face ID-only record is valid');
+  assert.deepEqual(await openLock(solo.record, { prf2 }), solo.K);
+  await assert.rejects(openLock(solo.record, { passphrase: 'anything-1' }), new RegExp(LOCK_ERROR));
+  const withPin = await makeLock('{}', { face: { id: 'aWQx', prf2 }, pin: '246813', argon2: FAST });
+  assert.equal(withPin.record.passkey.pin.name, 'Argon2id');
+  await assert.rejects(openLock(withPin.record, { prf2 }), new RegExp(PIN_NEEDED.slice(0, 15)));
+  await assert.rejects(openLock(withPin.record, { prf2, pin: '000000' }), new RegExp(LOCK_PIN_ERROR));
+  assert.deepEqual(await openLock(withPin.record, { prf2, pin: '246813' }), withPin.K);
+  await assert.rejects(makeLock('{}', { face: { id: 'a', prf2 }, pin: '12', argon2: FAST }), /at least 6 characters/);
+  for (const bad of [{ ...solo.record, passkey: undefined }, { ...withPin.record, passkey: { ...withPin.record.passkey, pin: { name: 'PBKDF2' } } }]) assert.equal(lockRecord(() => bad), null);
+});
