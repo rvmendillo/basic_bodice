@@ -234,6 +234,26 @@ try {
   await pg.setViewportSize(devices['iPhone 13'].viewport);
   await pg.screenshot({ path: `${OUT}/m-3d.png` });
   await pg.click('#sheet-3d [data-close]');
+  { // failures say so and leave the buttons usable: a module that does not load, a worker that does not start
+    const fp3 = await newPage(ctx, 'fail3d');
+    await fp3.addInitScript(() => { window.Worker = class { constructor() { setTimeout(() => this.onerror?.(new ErrorEvent('error', { message: 'no worker here' })), 20); } postMessage() {} terminate() {} }; });
+    await fp3.route('**/js/view3d.js', (r) => r.abort());
+    await fp3.goto(URL0); await fp3.waitForSelector('#mtable tr', { state: 'attached' });
+    await fp3.click('.tab[data-view=view-pattern]'); await fp3.waitForSelector('#pattern-canvas svg');
+    await fp3.click('#view-3d');
+    await fp3.waitForFunction(() => /could not be made/.test(document.getElementById('view3d-status').textContent));
+    ok('3D: a view module that does not load says so', (await fp3.textContent('#view3d-status')).startsWith('The 3D view could not be made: '));
+    await fp3.click('#sheet-3d [data-close]');
+    await fp3.unroute('**/js/view3d.js');
+    await fp3.click('#view-3d');
+    await fp3.waitForFunction(() => /no worker here/.test(document.getElementById('view3d-status').textContent));
+    ok('3D: a worker that does not start says so', (await fp3.textContent('#view3d-status')) === 'The 3D view could not be made: no worker here');
+    await fp3.click('#sheet-3d [data-close]');
+    await fp3.click('#cad-run');
+    await fp3.waitForFunction(() => /no worker here/.test(document.getElementById('cad-out').textContent));
+    ok('CAD check: a worker that does not start says so; the button works again', !(await fp3.isDisabled('#cad-run')) && (await fp3.textContent('#cad-out')).includes('could not run: no worker here'));
+    provoked.add('fail3d: Failed to load resource: net::ERR_FAILED @ /js/view3d.js');
+  }
   await pg.click('#zoom-fit');
   const fz = await pg.evaluate(() => window.__bodice.state.zoom);
   ok('5.1 Fit fits the drawing in the canvas', await pg.$eval('#pattern-canvas', (w) => w.scrollWidth <= w.clientWidth + 1 && w.scrollHeight <= w.clientHeight + 1));

@@ -296,12 +296,17 @@ async function renderGeometry(c) {
 
 // Full CAD check: OpenCascade and ezdxf in a worker (js/cadworker.js), loaded only when asked (about 17 MB once).
 let cadWorker = null, cadFor = null;
+/** Why a worker or a module did not load or stopped (offline before it was stored, out of memory), in words. */
+const stopped = (e) => e?.message || 'it stopped (no connection, or not enough memory)';
 async function runCadCheck() {
-  const { cadPieces } = await geometry();
   const c = state.result, out = $('#cad-out'), btn = $('#cad-run');
+  const fail = (e) => { btn.disabled = false; cadWorker?.terminate(); cadWorker = null; out.replaceChildren(elem('li', [txt(`The CAD check could not run: ${stopped(e)}`)], 'geo-bad')); };
   btn.disabled = true; cadFor = c;
   out.replaceChildren(elem('li', [txt('Loading the CAD engines (the first time: about 17 MB)…')]));
+  let cadPieces;
+  try { ({ cadPieces } = await geometry()); } catch (e) { fail(e); return; }
   cadWorker ??= new Worker(new URL('./cadworker.js', import.meta.url), { type: 'module' });
+  cadWorker.onerror = (e) => { e.preventDefault?.(); fail(e); };
   cadWorker.onmessage = ({ data: r }) => {
     if (r.stage) { out.replaceChildren(elem('li', [txt(`Checking with ${r.stage}…`)])); return; }
     btn.disabled = false;
@@ -320,10 +325,11 @@ async function showOffline() {
 async function getOffline() {
   const bar = $('#offline-progress'), btn = $('#offline-get');
   btn.disabled = true; bar.hidden = false; bar.value = 0;
-  await navigator.storage?.persist?.(); // ask the browser to keep it (not cleared under storage pressure)
-  const { ok, failed } = await downloadAll(location.href, { onProgress: (d, t) => { bar.value = d / t; } });
-  btn.disabled = false; bar.hidden = true;
-  toast(ok ? `Stored for offline: everything (about ${OFFLINE_MB} MB).` : `${OFFLINE_FILES.length - failed.length} of ${OFFLINE_FILES.length} stored. Connect to the internet and try again.`);
+  try {
+    await navigator.storage?.persist?.().catch(() => false); // ask the browser to keep it (not cleared under storage pressure)
+    const { ok, failed } = await downloadAll(location.href, { onProgress: (d, t) => { bar.value = d / t; } });
+    toast(ok ? `Stored for offline: everything (about ${OFFLINE_MB} MB).` : `${OFFLINE_FILES.length - failed.length} of ${OFFLINE_FILES.length} stored. Connect to the internet and try again.`);
+  } finally { btn.disabled = false; bar.hidden = true; }
   await showOffline();
 }
 
@@ -333,9 +339,10 @@ async function open3D() {
   openSheet('#sheet-3d');
   const status = $('#view3d-status');
   status.hidden = false; status.textContent = 'Sewing the pattern and draping it on the body…';
-  const { createView } = await import('./view3d.js');
-  view3d ??= createView($('#view3d-stage'));
+  const fail = (e) => { drapeWorker?.terminate(); drapeWorker = null; status.textContent = `The 3D view could not be made: ${stopped(e)}`; };
+  try { const { createView } = await import('./view3d.js'); view3d ??= createView($('#view3d-stage')); } catch (e) { fail(e); return; }
   drapeWorker ??= new Worker(new URL('./drapeworker.js', import.meta.url), { type: 'module' });
+  drapeWorker.onerror = (e) => { e.preventDefault?.(); fail(e); };
   drapeWorker.onmessage = ({ data: r }) => {
     if (r.error) { status.textContent = `The 3D view could not be made: ${r.error}`; return; }
     status.hidden = true;
