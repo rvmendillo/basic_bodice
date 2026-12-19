@@ -40,3 +40,17 @@ test('class notes give each step its title exactly as the app shows it', () => {
     assert.ok(titles.has(title), `${g}:${n} "${title}" (the app: ${[...titles].join(' / ')})`);
   }
 });
+
+test('process: the Spec Kit constitution exists; every OpenSpec change has a proposal, tasks and delta specs', async () => {
+  const { readFileSync, readdirSync, existsSync } = await import('node:fs');
+  const root = new URL('../', import.meta.url);
+  const constitution = readFileSync(new URL('.specify/memory/constitution.md', root), 'utf8');
+  assert.match(constitution, /class notes stay private/i);
+  assert.doesNotMatch(constitution, /\[PRINCIPLE_|\[PROJECT_NAME\]/, 'no template placeholders left');
+  const changes = readdirSync(new URL('openspec/changes/', root), { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== 'archive').map((d) => d.name);
+  for (const c of changes) {
+    for (const f of ['proposal.md', 'tasks.md']) assert.ok(existsSync(new URL(`openspec/changes/${c}/${f}`, root)), `${c}/${f}`);
+    assert.ok(existsSync(new URL(`openspec/changes/${c}/specs/`, root)), `${c}/specs`);
+  }
+  for (const s of readdirSync(new URL('openspec/specs/', root))) assert.match(readFileSync(new URL(`openspec/specs/${s}/spec.md`, root), 'utf8'), /^## Requirements$/m, s);
+});

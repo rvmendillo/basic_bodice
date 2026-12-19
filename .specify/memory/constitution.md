@@ -1,0 +1,33 @@
+# Basic Bodice Block Constitution
+
+Rules every change must meet. They come from the decisions recorded in `docs/decisions.md`, CLAUDE.md and the release checklist in `docs/deploy.md`. A plan, spec or task list that breaks one of these is wrong and is changed before any code is written.
+
+## Core Principles
+
+### I. The class notes stay private (NON-NEGOTIABLE)
+The notes, the photos of them and any text from them are never published in plain form: not in the repository, GitHub Pages, the Claude artifact, store assets, videos, logs or tests. They live only in `notes/notes.enc.json`, encrypted (vault v3). Demos and tests use made-up notes. Base64 alone is never used without encryption. Passphrases, recovery codes, PINs and keys are never written to the repository, CI or chat logs beyond what the owner asked for.
+
+### II. Every line and function of `js/` is tested
+`npm run check` (lint, unit and browser tests, `npm audit`) must pass, with 100% of lines and functions covered in every `js/` file. New code comes with its tests in the same change. Vendored code in `vendor/` is pinned by SHA-256 and excluded from coverage.
+
+### III. The measurements follow the class notes exactly
+Calculations follow the Size 8 class notes and the book they cite, step by step, to the eighth of an inch. A change to a formula needs a step id in `docs/class-notes.md` and a unit test with the class values.
+
+### IV. Works on a phone, offline, in both orientations
+iPhone first. Portrait and landscape, with the compact landscape tab bar. Tap targets 44 px or more, axe-clean. Works offline once loaded (service worker precache). No third-party scripts, a strict CSP with Trusted Types.
+
+### V. Security by OWASP
+Every feature is mapped in `docs/security.md` (Top 10 2025, Mobile Top 10, Client-Side Top 10, ASVS L1). Secrets are encrypted with AES-256-GCM; typed secrets go through Argon2id; Face ID through WebAuthn PRF and HKDF. Anything that fails, fails closed.
+
+## Process
+
+- **BMAD** owns the product level: PRD, architecture, epics and stories (`docs/`, `_bmad-output/`).
+- **OpenSpec** owns each change: `openspec/changes/<id>/` (proposal, delta specs, tasks), archived into the living specs in `openspec/specs/` when it ships.
+- **Spec Kit** owns this constitution and, for a larger feature, the spec → plan → tasks flow (`specs/<feature>/`).
+- Code review: `low` for core features, `max` only for improvement passes (CLAUDE.md).
+
+## Release gates
+
+Version in 4 places (`js/version.js`, `sw.js`, `package.json`, `tests/e2e/run.mjs`); CHANGELOG and decisions updated; privacy checks (no images outside `icons/` and `store/`, no passphrase in the repository); then commit, push, deploy to `gh-pages` and check the live version.
+
+**Version**: 1.0.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-19
