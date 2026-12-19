@@ -24,6 +24,7 @@ jobs:
       # Known-vulnerable dependencies fail the build (OWASP A06).
       - run: npm audit --audit-level=moderate
       - run: npm run lint
+      - run: python3 -m pip install ezdxf==1.4.2 # DXF audit in tests/dxf-audit.test.mjs
       - run: npx playwright install --with-deps chromium
       # unit and browser tests together; fails unless every js/ file has 100% of lines and functions
       - run: npm run coverage

@@ -58,3 +58,15 @@ test('the report puts errors first', () => {
   const orig = checkPattern(bad);
   assert.ok(orig.every((x) => x.ok));
 });
+
+test('JTS validity and Clipper2 seam allowance checks', async () => {
+  const { ogcCheck, seamCheck } = await import('../js/geometry.js');
+  assert.deepEqual(ogcCheck(sq), { valid: true, why: '', area: 4 });
+  const bow = ogcCheck([{ x: 0, y: 0 }, { x: 2, y: 2 }, { x: 2, y: 0 }, { x: 0, y: 2 }]);
+  assert.equal(bow.valid, false);
+  assert.match(bow.why, /Self-intersection/);
+  const grow = (d) => [{ x: -d, y: -d }, { x: 2 + d, y: -d }, { x: 2 + d, y: 2 + d }, { x: -d, y: 2 + d }];
+  assert.deepEqual(seamCheck(sq, grow(0.5), 0.5), { covers: true, within: true });
+  assert.deepEqual(seamCheck(sq, grow(1), 0.5), { covers: true, within: false }); // wider than set
+  assert.deepEqual(seamCheck(sq, grow(-0.25), 0.5), { covers: false, within: true }); // cuts into the piece
+});

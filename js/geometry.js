@@ -3,6 +3,27 @@
 // Exact lengths and crossings of the lines and Bezier curves come from FreeSewing's core (vendor/freesewing).
 import { pieceOutlines, offsetOutline } from './draw.js';
 import { Point, Path } from '../vendor/freesewing/core.js';
+import { Clipper, FillRule, JoinType, EndType } from '../vendor/clipper2/clipper.js';
+import { GeometryFactory, Coordinate, IsValidOp } from '../vendor/jsts/jsts.js';
+
+const gf = new GeometryFactory();
+/** OGC validity (JTS): a closed ring with no self-intersection. Returns { valid, why, area }. */
+export function ogcCheck(pts) {
+  const ring = [...pts, pts[0]].map((q) => new Coordinate(q.x, q.y));
+  const poly = gf.createPolygon(gf.createLinearRing(ring)), op = new IsValidOp(poly);
+  const valid = op.isValid();
+  return { valid, why: valid ? '' : String(op.getValidationError()), area: poly.getArea() };
+}
+const AREA_TOL = 0.01; // square inches
+/**
+ * Seam allowance checked with Clipper2: the cutting line must surround the piece (nothing of the piece outside it)
+ * and must not reach past the piece grown by the allowance (mitred corners, limit 3 as in the app).
+ */
+export function seamCheck(pts, cut, seam) {
+  const out = (a, b) => Math.abs(Clipper.areaD(Clipper.differenceD([a], [b], FillRule.NonZero)[0] ?? []));
+  const grown = Clipper.inflatePathsD([pts], seam, JoinType.Miter, EndType.Polygon, 3, 6)[0];
+  return { covers: out(pts, cut) <= AREA_TOL, within: out(cut, grown) <= AREA_TOL };
+}
 
 const TOL = 1 / 8; // a seam may differ by at most 1/8" (ease)
 const LEG_TOL = 1 / 8; // dart legs are trued to within 1/8" when sewn
@@ -72,9 +93,14 @@ export function checkPattern(c) {
     add(`area-${i}`, `${n}: has area`, finite && Math.abs(area(pc.pts)) > 1, `${Math.abs(area(pc.pts)).toFixed(1)} sq in`);
     const x = edgeCrossings(pc.paths);
     add(`simple-${i}`, `${n}: outline does not cross itself`, x.length === 0, x.length ? `${x.length} crossing(s)` : '');
+    const ogc = ogcCheck(pc.pts);
+    add(`ogc-${i}`, `${n}: valid shape (JTS, OGC rules)`, ogc.valid, ogc.why);
+    add(`area-match-${i}`, `${n}: area agrees (JTS)`, Math.abs(ogc.area - Math.abs(area(pc.pts))) <= AREA_TOL, `${ogc.area.toFixed(2)} sq in`);
     if (c.seam && pc.sa.some((a) => a > 0)) {
-      const y = selfCrossings(offsetOutline(pc));
+      const cut = offsetOutline(pc), y = selfCrossings(cut), sc = seamCheck(pc.pts, cut, c.seam);
       add(`seam-${i}`, `${n}: seam allowance does not cross itself`, y.length === 0, y.length ? `${y.length} crossing(s)` : '');
+      add(`seam-covers-${i}`, `${n}: seam allowance surrounds the piece (Clipper2)`, sc.covers);
+      add(`seam-within-${i}`, `${n}: seam allowance no wider than ${c.seam}" (Clipper2)`, sc.within);
     }
   });
   for (const [k, d] of Object.entries(c.darts)) {

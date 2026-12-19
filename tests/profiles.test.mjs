@@ -195,6 +195,8 @@ const VENDOR = {
   'vendor/noble-hashes/blake2.js': 'a522dd81e452c1c69c589832fb5d59c15bf5139d6f006c85b92cc26dfee9ef39',
   'vendor/noble-hashes/utils.js': '5b3845842f4fb7c85cf33eb1071ed1d8db73a7405a72e17223c1d74b6e78f212',
   'vendor/qrcode/qrcode.js': 'ea91d7118a5395289170da848b7c6758b996163bfbccf312591ab65a4911b7c0',
+  'vendor/clipper2/clipper.js': '963f228d82f71baeb57bbf38c864efc7adaf9bcabe0aedc5448d53e3f7fb9732',
+  'vendor/jsts/jsts.js': '8ba6c6ea56c37d527772c22060ee1daa28a2712cf79e1e45e0c9ce370d25b929',
   'vendor/freesewing/core.js': 'd7503adb63602931cec30a8d2bf5c40e097548d2a266cde5cf425a94dc16986c',
   'vendor/three/three.js': '116bc58d6c86e42a8c1d4fd92f803f10b68a72f0dbc9e8973daf72d8f8a7a03e',
 };
