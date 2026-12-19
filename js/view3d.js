@@ -13,7 +13,7 @@ function geometry(positions, indices, normals) {
   return g;
 }
 
-/** A view in `host` (an element): returns { show(body, garment), colour(name), seams(on), look(side), dispose() }. */
+/** A view in `host` (an element), kept for the session: returns { show(body, garment), colour(name), seams(on), look(side) }. */
 export function createView(host) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); // kept: screenshots and tests read it
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
@@ -63,6 +63,5 @@ export function createView(host) {
     colour(name) { fabric.color.set(FABRICS[name]); request(); },
     seams(on) { if (seamLines) seamLines.visible = on; request(); },
     look,
-    dispose() { ro.disconnect(); controls.dispose(); renderer.dispose(); renderer.domElement.remove(); },
   };
 }

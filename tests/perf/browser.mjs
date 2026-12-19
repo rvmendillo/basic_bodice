@@ -58,6 +58,13 @@ try {
   });
   check('a measurement changed: drafted, checked and drawn', redraw, 300);
 
+  // The 3D view: three.js, the body and the drape, on the slowed phone.
+  const v0 = Date.now();
+  await pg.click('#view-3d');
+  await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 120000 });
+  check('3D view ready (body shaped, bodice sewn and draped, CPU 4x slower)', Date.now() - v0, 8000);
+  await pg.click('#sheet-3d [data-close]');
+
   // The Full CAD check, engines downloaded once on a fast network.
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 50e6 / 8, uploadThroughput: 10e6 / 8 });

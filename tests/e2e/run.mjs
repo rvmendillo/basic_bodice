@@ -201,6 +201,39 @@ try {
   const cadDone = await pg.waitForFunction(() => document.querySelectorAll('#cad-out li.geo-ok, #cad-out li.geo-bad').length >= 3, null, { timeout: 180000 }).then(() => true, () => false);
   const cadLines = await pg.$$eval('#cad-out li', (l) => l.map((x) => x.className + ' ' + x.textContent));
   ok('CAD check in the app: OpenCascade rebuilds both pieces and ezdxf audits the DXF clean (worker, engines loaded on demand)', cadDone && cadLines.length === 3 && cadLines.every((l) => l.startsWith('geo-ok ✓')) && cadLines[2].includes('R12'), cadLines.join(' | '));
+  // 3D view: the body shaped to the measurements, the bodice sewn and draped; turn, colour, seams; portrait and landscape.
+  await pg.click('#view-3d');
+  const draped = await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 }).then(() => true, () => false);
+  await pg.waitForTimeout(400);
+  const pixels = () => pg.evaluate(() => { // what the canvas shows: how many pixels are skin-like, fabric-like and background
+    const cv = document.querySelector('#view3d-stage canvas'), c = document.createElement('canvas');
+    c.width = 60; c.height = 80; const g = c.getContext('2d'); g.drawImage(cv, 0, 0, 60, 80);
+    const d = g.getImageData(0, 0, 60, 80).data; let skin = 0, fabric = 0;
+    for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 10) continue; if (d[i] > 150 && d[i + 1] > 110 && d[i + 2] > 80 && d[i] - d[i + 2] > 40) skin++; else if (d[i] > 120 && d[i + 1] < 110 && d[i + 2] < 140) fabric++; }
+    return { skin, fabric };
+  });
+  const px = await pixels();
+  ok('3D: the body and the draped bodice are drawn (WebGL)', draped && px.skin > 150 && px.fabric > 150, JSON.stringify(px));
+  await pg.click('#seg-look [data-v=side]');
+  ok('3D: Side turns the view and is pressed', (await pg.getAttribute('#seg-look [data-v=side]', 'aria-pressed')) === 'true');
+  await pg.click('#seg-look [data-v=back]'); await pg.click('#seg-look [data-v=front]');
+  await pg.click('#swatches [data-v=denim]'); await pg.waitForTimeout(200);
+  const blue = await pg.evaluate(() => { const cv = document.querySelector('#view3d-stage canvas'), c = document.createElement('canvas'); c.width = 60; c.height = 80; const g = c.getContext('2d'); g.drawImage(cv, 0, 0, 60, 80); const d = g.getImageData(0, 0, 60, 80).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 2] > d[i] + 20 && d[i + 3] > 10) n++; return n; });
+  ok('3D: a fabric colour recolours the garment', blue > 150 && (await pg.getAttribute('#swatches [data-v=denim]', 'aria-pressed')) === 'true', String(blue));
+  await pg.click('label:has(#view3d-seams)');
+  ok('3D: seams switch off', !(await pg.isChecked('#view3d-seams')));
+  await pg.click('label:has(#view3d-seams)');
+  const drag = await pg.locator('#view3d-stage canvas').boundingBox();
+  await pg.mouse.move(drag.x + drag.width / 2, drag.y + drag.height / 2); await pg.mouse.down(); await pg.mouse.move(drag.x + drag.width / 2 + 80, drag.y + drag.height / 2); await pg.mouse.up();
+  await axe(pg, '3D view');
+  ok('3D: tap targets >= 44px', (await pg.evaluate(smallTargets)).length === 0, (await pg.evaluate(smallTargets)).join(' '));
+  await pg.setViewportSize({ width: 844, height: 390 }); await pg.waitForTimeout(300);
+  const land = await pg.evaluate(() => { const s = document.getElementById('view3d-stage').getBoundingClientRect(), b = document.querySelector('.view3d-bar').getBoundingClientRect(); return { stageW: s.width, barLeft: b.left, stageRight: s.right }; });
+  ok('3D: landscape puts the controls beside the view', land.barLeft >= land.stageRight - 1 && land.stageW > 500, JSON.stringify(land));
+  await pg.screenshot({ path: `${OUT}/m-3d-landscape.png` });
+  await pg.setViewportSize(devices['iPhone 13'].viewport);
+  await pg.screenshot({ path: `${OUT}/m-3d.png` });
+  await pg.click('#sheet-3d [data-close]');
   await pg.click('#zoom-fit');
   const fz = await pg.evaluate(() => window.__bodice.state.zoom);
   ok('5.1 Fit fits the drawing in the canvas', await pg.$eval('#pattern-canvas', (w) => w.scrollWidth <= w.clientWidth + 1 && w.scrollHeight <= w.clientHeight + 1));
@@ -379,7 +412,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.22.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.23.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');

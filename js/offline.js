@@ -6,13 +6,14 @@ import { WHEELS } from './cad.js';
 export const OFFLINE_FILES = Object.freeze([
   'notes/notes.enc.json',
   'js/cad.js', 'js/cadworker.js',
+  'assets/avatar.bin', 'vendor/three/three.js', // the 3D view
   'vendor/opencascade/replicad_single.js', 'vendor/opencascade/replicad_single.wasm',
   'vendor/pyodide/pyodide.mjs', 'vendor/pyodide/pyodide.asm.mjs', 'vendor/pyodide/pyodide.asm.wasm',
   'vendor/pyodide/python_stdlib.zip', 'vendor/pyodide/pyodide-lock.json',
   ...WHEELS.map((w) => `vendor/pyodide/wheels/${w}`),
 ]);
 /** About how much space it takes, in MB (checked against the files by tests/offline.test.mjs). */
-export const OFFLINE_MB = 48;
+export const OFFLINE_MB = 49;
 
 /**
  * Fetch every file (through the service worker, which stores it). `onProgress(done, total)` after each file.

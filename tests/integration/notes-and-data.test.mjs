@@ -48,14 +48,14 @@ test('notes file: sealed, given a second way in, voiced under the same key; ever
 });
 
 test('device data: profiles to a backup and back, added or replacing, give the same patterns', async () => {
-  const mine = { ...defaultData(), profiles: [makeProfile('Ana', { ...DEFAULTS, bust: 38 }), { ...makeProfile('Bea', DEFAULTS), garment: 'skirt' }] };
+  const mine = { ...defaultData(), profiles: [makeProfile('Ana Cruz', { ...DEFAULTS, bust: 38 }), { ...makeProfile('Bea Lim', DEFAULTS), garment: 'skirt' }] };
   const file = await makeBackup(mine, 'backup-pass-1', FAST);
-  assert.ok(!file.includes('Ana') && !file.includes('Bea'), 'names are encrypted');
+  assert.ok(!file.includes('Ana Cruz') && !file.includes('Bea Lim'), 'names are encrypted (a space never appears in base64)');
   const back = await readBackup(file, 'backup-pass-1');
   const draft = (p) => (p.garment === 'skirt' ? computeSkirt : compute)(p.m, {});
   assert.deepEqual(back.profiles.map((p) => draft(p).pts), mine.profiles.map((p) => draft(p).pts));
   const added = restoreInto(back, back, 'add');
-  assert.deepEqual(added.profiles.map((p) => p.name), ['Ana', 'Bea', 'Ana (2)', 'Bea (2)']);
+  assert.deepEqual(added.profiles.map((p) => p.name), ['Ana Cruz', 'Bea Lim', 'Ana Cruz (2)', 'Bea Lim (2)']);
   assert.equal(restoreInto(mine, back, 'replace'), back);
   await assert.rejects(readBackup(file, 'wrong-pass-1'), /Wrong passphrase/);
 });

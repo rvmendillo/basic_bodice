@@ -84,6 +84,13 @@ Back is blue, front is red, guides are dashed, and the current step is orange.
   - **Guides:** off leaves only the outline, darts and points;
   - **Line lengths:** writes the length of every pattern line.
 
+### 3D view
+**View in 3D** (Pattern tab) shows the pattern sewn and draped on a body shaped to your bust, waist, hip and back waist length:
+- the bodice hangs from the shoulders; the skirt from its waist band;
+- **Front**, **Side** and **Back**, or drag to turn and pinch to zoom;
+- four fabric colours, and **Seams** to show or hide the seam lines.
+It is a quick look at the shape. For fabric, ease and fit studies, export **For CLO3D / Style3D (DXF-AAMA)** and use those apps. The body file (about 0.6 MB) and the 3D library load only when the view opens, and work offline once stored (About › Offline).
+
 ### Geometry check
 Under the pattern, one line says whether every piece passed:
 - **Error:** a piece cannot be cut as drawn (an outline that is not closed, edges that cross, a seam allowance that cuts into the piece or is wider than set, a waist band too short). Check the measurements.

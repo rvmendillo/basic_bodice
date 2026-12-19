@@ -2,7 +2,8 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
-## Unreleased (1.23.0)
+## 1.23.0 (19 Dec)
+- **3D view** (Pattern tab, View in 3D): a realistic body (Anny, Apache-2.0, on MakeHuman CC0 assets) shaped to your bust, waist, hip and back waist length (within 1/4"), with the bodice or the skirt sewn and draped on it, as CLO3D and Style3D do: pieces meshed with the darts cut out, mirrored halves, side seams, shoulders, centre back, darts and the waist band sewn, then settled with position-based dynamics against the body. Front, Side, Back, drag to turn, pinch to zoom, four fabric colours, seams on or off. Portrait and landscape. About 1 to 3 s.
 - **App lock with Face ID and PIN only:** no passphrase needed. Without one, only a backup restores your profiles if Face ID is lost.
 - **For CLO3D / Style3D (DXF-AAMA)** export: one block per piece (cut, sew, grain, fold lines; piece name and size), in inches.
 - **Geometry check** under every pattern, with FreeSewing (exact curve lengths, edge crossings), JSTS (OGC validity, area) and Clipper2 (the seam allowance surrounds the piece and is no wider than set). Errors mean a piece cannot be cut; warnings are lengths to true (side seams, dart legs within 1/8").

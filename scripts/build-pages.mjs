@@ -11,7 +11,7 @@ const out = join(root, process.argv[2] ?? '_site');
 const walk = (d) => readdirSync(join(root, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
 // Served: the page, its manifest and service worker, code, styles, icons, vendor code with its licences, the sealed notes.
 const SERVED = ['index.html', 'manifest.webmanifest', 'sw.js', ...walk('js'), ...walk('css'), ...walk('icons'),
-  ...walk('vendor').filter((f) => !f.endsWith('README.md')), 'notes/notes.enc.json'];
+  ...walk('vendor').filter((f) => !f.endsWith('README.md')), 'assets/avatar.bin', 'assets/avatar.LICENSE', 'notes/notes.enc.json'];
 
 /** Minified text, or the file as it is. */
 function shrink(file, text) {

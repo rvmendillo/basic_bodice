@@ -6,4 +6,4 @@
 - [x] 1.5 scripts/build-pages.mjs: minified site without repository-only files; CI deploy uses it
 - [x] 1.6 Trim vendor bundles (FreeSewing without its plugins)
 - [x] 1.7 Docs: user guide, architecture, decisions, changelog
-- [ ] 1.8 npm run check at 100%; deploy check
+- [x] 1.8 npm run check at 100%; deploy check

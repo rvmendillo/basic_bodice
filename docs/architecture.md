@@ -31,6 +31,12 @@ A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` br
 - `js/geometry.js`, on every pattern: FreeSewing core (exact Bezier lengths, edge crossings), JSTS (OGC validity, area), Clipper2 (seam allowance coverage and width). `pieceOutlines` (js/draw.js) gives each piece's points and exact edge paths.
 - `js/cad.js` + `js/cadworker.js`, on demand: a module Web Worker loads OpenCascade (vendor/opencascade, 23 MB WebAssembly) and Pyodide with ezdxf (vendor/pyodide, wheels pinned to Pyodide's lock). The page's CSP does not apply inside the worker, which only receives plain geometry and DXF text. The service worker keeps these files in their own cache (`bodice-engines-…`), cache first, kept across app updates.
 
+## 3D view
+- `scripts/avatar.py` (offline, Python): Anny's female body in its A-pose, simplified to 12k triangles with the same collapses replayed on ten shape targets (bust, waist, hip, back waist length, weight, each up and down), the targets' effect on the body's measurements (cm, from torso slices without the arms), and an arm mask. Writes `assets/avatar.bin` (quantized, sparse targets).
+- `js/avatar.js`: parses it, solves the target weights for a profile's measurements (coordinate descent), morphs and computes normals.
+- `js/drape.js`: each half piece meshed (resampled outline runs, a hex grid inside, Delaunay, darts cut out as holes with legs to sew); halves mirrored; seams paired point for point (runs given equal counts); pieces arranged around the torso; then position-based dynamics: stretch and bend from the pattern's lengths, tethers against stretch, seams closed first with no gravity, then held as stitches; the body as a signed distance field (voxels by ray parity, chamfer distances) pushing out vertices and edge midpoints, with friction; the skirt's band tacked at the waist. Strip triangles close the seams on screen.
+- `js/drapeworker.js` runs it off the page; `js/view3d.js` draws it with three.js (OrbitControls), on demand.
+
 ## Class notes ebook
 - `js/ebook.js` splits the typed notes into chapters and pages (a page per `###` heading or per "(app step N)" paragraph) and turns a page into spoken text. The book view draws a step page with `buildOps(c, { upto })` and animates the highlighted (new) lines with the Web Animations API.
 - `scripts/notes-book.mjs` makes the voice (Piper, AAC .m4a) and re-seals the notes with `changeVault(text, key, { items })`: the same data key, so the recipients are unchanged.
