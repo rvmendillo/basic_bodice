@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src blob:; font-src 'self'; connect-src 'self' https://*.workers.dev; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; require-trusted-types-for 'script'; trusted-types default">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Bodice">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="format-detection" content="telephone=no">
+<title>Basic Bodice Block</title>
+<meta name="description" content="Draft a basic bodice block from your measurements: every calculation, step by step, with full-size printable patterns.">
+<meta property="og:title" content="Basic Bodice Block">
+<meta property="og:description" content="Draft your block, step by step: every calculation, a pattern to scale, full-size PDF pages.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://rvmendillo.github.io/basic_bodice/">
+<meta property="og:image" content="https://rvmendillo.github.io/basic_bodice/icons/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="claude:search" content="A pattern-drafting calculator for a basic bodice block. Enter body measurements in inches and it works through each drafting step, then draws the back and front bodice to scale. Export the pattern as PNG, SVG or PDF, including full-size tiled pages.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+
+<link rel="apple-touch-startup-image" href="icons/splash/1290x2796.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="icons/splash/2796x1290.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="icons/splash/1179x2556.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="icons/splash/2556x1179.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="icons/splash/1284x2778.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="icons/splash/2778x1284.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="icons/splash/1170x2532.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="icons/splash/2532x1170.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="icons/splash/1125x2436.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="icons/splash/2436x1125.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="icons/splash/828x1792.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="icons/splash/1792x828.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="icons/splash/1242x2688.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="icons/splash/2688x1242.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="icons/splash/750x1334.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="icons/splash/1334x750.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="icons/splash/1206x2622.png" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="icons/splash/2622x1206.png" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="icons/splash/1320x2868.png" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="icons/splash/2868x1320.png" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="icons/splash/1260x2736.png" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+<link rel="apple-touch-startup-image" href="icons/splash/2736x1260.png" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div class="app-lock" id="app-lock" hidden role="dialog" aria-modal="true" aria-labelledby="lock-title">
+<span class="lock-logo" id="lock-logo" aria-hidden="true"></span>
+<h1 id="lock-title">Basic Bodice Block</h1>
+<p class="footnote">Locked on this device.</p>
+<div class="user-tiles" id="lock-users" role="group" aria-label="Who is sewing?" hidden></div>
+<div class="group" id="lock-open-group" hidden><button class="cell cell-button" id="lock-open">Open <span class="chev">›</span></button></div>
+<div class="group" id="lock-face-group">
+<label class="cell" id="lock-pin-cell" hidden><span class="cell-label">PIN</span><input type="password" id="lock-pin" inputmode="numeric" autocomplete="off"></label><button class="cell cell-button" id="lock-faceid">Unlock with Face ID <span class="chev">›</span></button></div>
+<div class="group" id="lock-pass-group">
+<label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="lock-pass" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
+<button class="cell cell-button" id="lock-unlock">Unlock <span class="chev">›</span></button>
+</div>
+<p class="footnote notes-msg" id="lock-msg" role="status"></p>
+</div>
+<main id="views">
+
+<section class="view active" role="tabpanel" id="view-measure" data-title="Measurements">
+<header class="nav"><div class="nav-bar"><span class="nav-small">Measurements</span></div></header><h1 class="large-title">Measurements</h1>
+<div class="content">
+<div class="segmented segmented-full" id="seg-garment" role="group" aria-label="Garment"><button data-v="bodice" class="on">Bodice</button><button data-v="skirt">Skirt</button></div>
+<div class="brand-card">
+<span class="brand-logo" data-size="44"></span>
+<div class="brand-text"><div class="brand-name">Basic Bodice Block</div><div class="brand-tag" id="brand-tag">Draft your bodice block, step by step.</div></div>
+<div class="brand-actions">
+<button class="info-btn notes-btn" id="btn-notes" aria-label="Class notes" title="Class notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.6 3.5 5v13.2c3.5-.4 6.5.1 8.5 1.6 2-1.5 5-2 8.5-1.6V5C17 4.6 14 5 12 6.5zM12 6.5v13.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button>
+<button class="info-btn" id="btn-about" aria-label="About this app">i</button>
+</div>
+</div>
+<div class="install-hint" id="install-hint" hidden>
+<p id="install-text"></p>
+<button class="pill" id="btn-install" hidden>Install</button>
+<button class="install-close" id="install-close" aria-label="Hide install tip">×</button>
+</div>
+<div class="group-title">Profile</div>
+<div class="group">
+<label class="cell"><span class="cell-label">Name</span><input type="text" id="profile-name" maxlength="40" autocomplete="off" enterkeyhint="done"></label>
+<button class="cell cell-button" id="btn-profiles">All profiles <span class="muted"><span id="profile-count"></span> <span class="chev">›</span></span></button>
+<button class="cell cell-button" id="btn-share-m">Share measurements <span class="chev">›</span></button>
+</div>
+<div class="group-title">Body measurements</div>
+<div class="group" id="fields"></div>
+<p class="footnote" id="field-hint">Inches: <b>35 4/8</b>, <b>35.5</b> or <b>35½</b>. Centimetres work too: <b>90 cm</b>. Defaults are the Size 8 sheet.</p>
+<p class="field-msg" id="field-msg" role="alert"></p>
+<div class="group-title">Options</div>
+<div class="group">
+<div class="cell">
+<span class="cell-label">Round to</span>
+<div class="segmented" id="seg-den"><button data-v="8" class="on">1/8"</button><button data-v="16">1/16"</button></div>
+</div>
+<div class="cell">
+<span class="cell-label">Pattern</span>
+<div class="segmented" id="seg-pattern" aria-label="Pattern"><button data-v="1">1 · 2 darts</button><button data-v="2" class="on">2 · 1 dart</button></div>
+</div>
+<div class="cell">
+<span class="cell-label">Seam allowance</span>
+<div class="segmented" id="seg-seam" aria-label="Seam allowance"><button data-v="0" class="on">None</button><button data-v="0.375">3/8"</button><button data-v="0.5">1/2"</button><button data-v="0.625">5/8"</button></div>
+</div>
+</div>
+<p class="footnote" id="pattern-note">Pattern 1: large bust. Pattern 2: most figures.</p>
+<div id="error" class="error" role="alert" hidden></div>
+<details class="advanced" id="advanced">
+<summary class="adv-summary">Advanced <span class="chev" aria-hidden="true">›</span></summary>
+<div class="group-title" id="curves-title">Curves</div>
+<div class="group" id="curves" role="group" aria-labelledby="curves-title"></div>
+<div class="group"><button class="cell cell-button" id="btn-curves-reset">Use standard curves</button></div>
+<p class="footnote" id="curve-msg" role="status" aria-live="polite"></p>
+<p class="footnote" id="curves-note">Standard: armhole passes 1 2/8" (back) and 1" (front) out along a 45° line from the underarm corner; roundness 0.33 (armhole), 0.55 (neckline, quarter ellipse); hip curve 0.45.</p>
+<div class="group">
+<button class="cell cell-button destructive" id="btn-reset">Reset to Size 8</button>
+</div>
+<div class="group-title">Measurement table</div>
+<div class="group table-wrap" tabindex="0" role="region" aria-label="Measurement table"><table class="mtable" id="mtable"></table></div>
+<p class="footnote" id="table-note">F = ¼ + 2/8 and B = ¼ − 2/8 for bust and waist; hip is reversed (F −2/8, B +2/8), as on the sheet.</p>
+</details>
+</div>
+</section>
+
+<section class="view" role="tabpanel" id="view-steps" data-title="Steps">
+<header class="nav"><div class="nav-bar"><span class="nav-small" data-g="steps">Bodice steps</span></div></header><h1 class="large-title" data-g="steps">Bodice steps</h1>
+<div class="content" id="steps-list"></div>
+</section>
+
+<section class="view" role="tabpanel" id="view-pattern" data-title="Pattern">
+<header class="nav"><div class="nav-bar"><span class="nav-small" data-g="pattern">Bodice pattern</span><button class="nav-btn" id="btn-share-top">Export</button></div></header><h1 class="large-title" data-g="pattern">Bodice pattern</h1>
+<div class="content">
+<div class="group stepper-group">
+<div class="stepper">
+<button id="step-prev" aria-label="Previous step">‹</button>
+<select id="step-select" aria-label="Show the pattern as it stands after a step"></select>
+<button id="step-next" aria-label="Next step">›</button>
+</div>
+<div class="step-caption" id="step-caption" aria-live="polite"></div>
+</div>
+<div class="legend"><span class="sw back"></span>Back <span class="sw front"></span>Front <span id="legend-guide"><span class="sw guide"></span>Guide</span> <span class="sw hl"></span>This step</div>
+<div class="canvas-box" id="canvas-box">
+<div class="fs-bar" id="fs-bar" hidden>
+<button id="fs-prev" aria-label="Previous step">‹</button>
+<span class="fs-cap" id="fs-cap" aria-live="polite"></span>
+<button id="fs-next" aria-label="Next step">›</button>
+<button id="fs-close" class="fs-close">Close</button>
+</div>
+<div class="canvas-wrap" id="pattern-canvas" tabindex="0" role="region" aria-label="Pattern drawing"></div>
+</div>
+<div class="zoom"><button id="zoom-out" aria-label="Zoom out">−</button><span id="zoom-v" aria-live="polite">100%</span><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-fit" class="zoom-txt">Fit</button><button id="btn-full" class="zoom-txt" aria-label="Full screen">Full screen</button></div>
+<p class="footnote">Pinch or double-tap to zoom. Swipe the step text or use ← → to step.</p>
+<p class="footnote" id="geo-check" aria-live="polite"></p>
+<div class="group"><button class="cell cell-button" id="view-3d">View in 3D: on a body with your measurements <span class="chev">›</span></button></div>
+<div class="group"><button class="cell cell-button" id="cad-run">Full CAD check: OpenCascade and ezdxf <span class="chev">›</span></button></div>
+<p class="footnote">Rebuilds every piece in a CAD kernel and audits the DXF file. The first check downloads about 17 MB, then it works offline.</p>
+<ul class="cad-out" id="cad-out" aria-live="polite"></ul>
+<div class="group">
+<label class="cell">
+<span class="cell-label">Labels</span>
+<input type="checkbox" class="switch" id="opt-labels" checked>
+</label>
+<label class="cell">
+<span class="cell-label">Grid (1")</span>
+<input type="checkbox" class="switch" id="opt-grid" checked>
+</label>
+<label class="cell">
+<span class="cell-label">Guides<span class="hint block">Off: outline, darts and points only, also in exports</span></span>
+<input type="checkbox" class="switch" id="opt-guides" checked>
+</label>
+<label class="cell">
+<span class="cell-label">Line lengths<span class="hint block">Length of every pattern line, also in exports</span></span>
+<input type="checkbox" class="switch" id="opt-lengths">
+</label>
+</div>
+</div>
+</section>
+
+<section class="view" role="tabpanel" id="view-export" data-title="Export">
+<header class="nav"><div class="nav-bar"><span class="nav-small">Export</span></div></header><h1 class="large-title">Export</h1>
+<div class="content">
+<div class="group-title">For sale</div>
+<div class="group">
+<label class="cell"><span class="cell-label">For sale<span class="hint block">Lines and size only, no labels or calculations</span></span>
+<input type="checkbox" class="switch" id="opt-sale"></label>
+<label class="cell" id="sale-size-cell" hidden><span class="cell-label">Size</span>
+<input type="text" id="sale-size" maxlength="40" autocomplete="off" spellcheck="false"></label>
+</div>
+<p class="footnote" id="sale-preview" aria-live="polite"></p>
+<div class="group-title">Image</div>
+<div class="group">
+<button class="cell cell-button" id="ex-png">Pattern as PNG <span class="chev">›</span></button>
+<button class="cell cell-button" id="ex-svg">Pattern as SVG <span class="chev">›</span></button>
+<button class="cell cell-button" id="ex-dxf">For CLO3D / Style3D (DXF-AAMA) <span class="chev">›</span></button>
+</div>
+<div class="group-title">PDF</div>
+<div class="group">
+<div class="cell">
+<span class="cell-label">Paper</span>
+<div class="segmented" id="seg-paper"><button data-v="letter" class="on">Letter</button><button data-v="a4">A4</button></div>
+</div>
+<button class="cell cell-button" id="ex-pdf-fit">One page, scaled to fit <span class="chev">›</span></button>
+<button class="cell cell-button" id="ex-pdf-tiled">Full size 1:1, tiled pages <span class="chev">›</span></button>
+<button class="cell cell-button" id="ex-pdf-steps">Steps & calculations <span class="chev">›</span></button>
+<button class="cell cell-button" id="ex-pdf-all">Complete: steps, pattern and full-size pages <span class="chev">›</span></button>
+</div>
+<p class="footnote" id="tile-info"></p>
+<p class="footnote">Print the 1:1 PDF at 100% (“Actual size”). Check the 1 inch test square on the cover page before cutting.</p>
+<div class="group-title">Text</div>
+<div class="group">
+<button class="cell cell-button" id="ex-copy">Copy all calculations <span class="chev">›</span></button>
+</div>
+</div>
+</section>
+</main>
+<nav class="tabbar" aria-label="Sections"><div class="tabs" role="tablist">
+<button class="tab active" role="tab" aria-selected="true" aria-controls="view-measure" data-view="view-measure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v10H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 7v4M11 7v6M15 7v4M19 7v6" stroke="currentColor" stroke-width="1.6"/></svg><span>Measure</span></button>
+<button class="tab" role="tab" aria-selected="false" aria-controls="view-steps" data-view="view-steps"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="4.5" cy="6" r="1.5" fill="currentColor"/><circle cx="4.5" cy="12" r="1.5" fill="currentColor"/><circle cx="4.5" cy="18" r="1.5" fill="currentColor"/></svg><span>Steps</span></button>
+<button class="tab" role="tab" aria-selected="false" aria-controls="view-pattern" data-view="view-pattern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V9l3-4h3l1 2 1-2h3l3 4v11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20l1-6 1 6M14 20l1-6 1 6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span>Pattern</span></button>
+<button class="tab" role="tab" aria-selected="false" aria-controls="view-export" data-view="view-export"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 11H5v10h14V11h-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>Export</span></button>
+</div></nav>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="sr-only" id="ex-status" role="status" aria-live="polite"></div>
+<dialog class="sheet" id="sheet-profiles" aria-labelledby="ttl-profiles">
+<div class="sheet-head"><h2 id="ttl-profiles">Profiles</h2><button class="nav-text" data-close>Done</button></div>
+<div class="group" id="profile-list"></div>
+<div class="group">
+<button class="cell cell-button" id="btn-new">New profile with Size 8 values</button>
+<button class="cell cell-button" id="btn-dup">Duplicate</button>
+<button class="cell cell-button destructive" id="btn-del">Delete</button>
+</div>
+<p class="footnote">Each profile keeps its own measurements, rounding, dart option and step checkmarks, on this device only.</p>
+</dialog>
+<dialog class="sheet" id="sheet-share" aria-labelledby="ttl-share">
+<div class="sheet-head"><h2 id="ttl-share">Shared measurements</h2><button class="nav-text" data-close>Cancel</button></div>
+<p class="sheet-sub" id="share-name"></p>
+<div class="group" id="share-values"></div>
+<div class="group"><button class="cell cell-button" id="btn-share-add">Add as a new profile</button></div>
+<p class="footnote">Nothing changes in your other profiles.</p>
+</dialog>
+<dialog class="sheet" id="sheet-link" aria-labelledby="ttl-link">
+<div class="sheet-head"><h2 id="ttl-link">Share link</h2><button class="nav-text" data-close>Done</button></div>
+<div class="group"><label class="cell"><span class="sr-only">Link</span><input type="text" id="link-out" readonly class="link-out"></label>
+<button class="cell cell-button" id="btn-link-copy">Copy link</button></div>
+<p class="footnote">Send this link. Opening it offers to add the measurements as a new profile.</p>
+</dialog>
+<dialog class="sheet" id="sheet-about" aria-labelledby="ttl-about">
+<div class="sheet-head"><h2 id="ttl-about">About</h2><button class="nav-text" data-close>Done</button></div>
+<div class="about-hero"><span class="brand-logo" data-size="72"></span><div class="brand-name">Basic Bodice Block</div><div class="brand-tag">Draft your block, step by step.</div><div class="muted small" id="about-version"></div></div>
+<div class="group about-text">
+<p>Works through the Basic Bodice Block class notes (steps 1 to 20, removing the second front dart, darts below the waist, and a 3" gap between front and back) with your measurements, then draws the pattern to scale for printing.</p>
+<p><b>Private:</b> measurements stay on this device. Nothing is uploaded and there is no tracking.</p>
+<p id="about-storage" hidden><b>Note:</b> this browser does not allow saving, so changes last until the page is closed.</p>
+</div>
+<div class="group">
+<a class="cell cell-button" href="https://rvmendillo.github.io/basic_bodice/" target="_blank" rel="noopener">Open the web app <span class="chev">›</span></a>
+<a class="cell cell-button" href="https://github.com/rvmendillo/basic_bodice" target="_blank" rel="noopener">Source code <span class="chev">›</span></a>
+<button class="cell cell-button" id="btn-notes-about">Class notes <span class="chev">›</span></button>
+<button class="cell cell-button" id="btn-install-about" hidden>Install the app</button>
+</div>
+<div class="group-title">This device</div>
+<div class="group">
+<label class="cell"><span class="cell-label">Lock the app at startup</span><input type="checkbox" class="switch" id="lock-app"></label>
+<div id="lock-setup" hidden>
+<label class="cell"><span class="cell-label">Your name</span><input type="text" id="lock-name" maxlength="30" autocomplete="off" placeholder="Owner"></label>
+<label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="lock-new-pass" autocomplete="new-password" placeholder="Empty: Face ID only"></label>
+<label class="cell"><span class="cell-label">PIN with Face ID</span><input type="password" id="lock-new-pin" inputmode="numeric" autocomplete="new-password" placeholder="Optional, 6+"></label>
+<button class="cell cell-button" id="lock-enable">Turn on the lock <span class="chev">›</span></button>
+</div>
+</div>
+<div class="group">
+<div class="cell"><span class="cell-label">Lock after this long in the background</span></div>
+<div class="cell"><div class="segmented segmented-full" id="seg-lockafter" role="group" aria-label="Lock after"><button data-v="1">1 min</button><button data-v="5">5 min</button><button data-v="15">15 min</button><button data-v="0">Never</button></div></div>
+</div>
+<div class="group-title">Offline</div>
+<div class="group">
+<div class="cell"><span class="cell-label">Stored for offline</span><span class="cell-value" id="offline-state" role="status"></span></div>
+<button class="cell cell-button" id="offline-get">Download everything for offline <span class="chev">›</span></button>
+</div>
+<progress class="offline-progress" id="offline-progress" max="1" value="0" aria-label="Download progress" hidden></progress>
+<p class="footnote" id="offline-note">The app always works offline. This also stores the Full CAD check's engines and the class notes (still encrypted), about 48 MB, so they work without internet. Use Wi-Fi.</p>
+<div class="group-title">Backup</div>
+<div class="group">
+<label class="cell"><span class="cell-label">Backup passphrase</span><input type="password" id="backup-pass" autocomplete="new-password" placeholder="8 or more characters"></label>
+<button class="cell cell-button" id="backup-go">Back up my profiles <span class="chev">›</span></button>
+<label class="cell"><span class="cell-label">Backup file</span><input type="file" id="restore-file" accept="application/json,.json"></label>
+<label class="cell"><span class="cell-label">Its passphrase</span><input type="password" id="restore-pass" autocomplete="off"></label>
+<label class="cell"><span class="cell-label">Restore by</span><select id="restore-how"><option value="add">Adding its profiles</option><option value="replace">Replacing mine</option></select></label>
+<button class="cell cell-button" id="restore-go">Restore <span class="chev">›</span></button>
+</div>
+<p class="footnote">A backup is one encrypted file with your profiles, measurements and settings on this device (never the class notes). Keep it, for example in Files or iCloud Drive, before removing the app from the Home Screen.</p>
+<div id="users-panel" hidden>
+<div class="group-title" id="users-title">Users on this device</div>
+<div class="group" id="users-list" role="group" aria-labelledby="users-title"></div>
+<div id="user-edit" hidden>
+<div class="group-title" id="user-edit-title">Edit user</div>
+<div class="group">
+<label class="cell"><span class="cell-label">Name</span><input type="text" id="ue-name" maxlength="30" autocomplete="off"></label>
+<div id="ue-mine">
+<label class="cell" id="ue-pass-cell"><span class="cell-label">New passphrase</span><input type="password" id="ue-pass" autocomplete="new-password" placeholder="Leave empty to keep"></label>
+<label class="cell" id="ue-face-cell"><span class="cell-label">Face ID opens the app</span><input type="checkbox" class="switch" id="ue-face"></label>
+</div>
+<button class="cell cell-button" id="ue-save">Save <span class="chev">›</span></button>
+<button class="cell cell-button" id="ue-cancel">Cancel</button>
+</div>
+</div>
+<div class="group">
+<label class="cell"><span class="cell-label">New user</span><input type="text" id="user-name" maxlength="30" autocomplete="off" placeholder="Name"></label>
+<label class="cell"><span class="cell-label">Face ID asks for</span><select id="user-scope"><option value="app">The whole app</option><option value="notes">Class notes only</option></select></label>
+<label class="cell"><span class="cell-label">Their passphrase</span><input type="password" id="user-pass" autocomplete="new-password" placeholder="8 or more characters"></label>
+<button class="cell cell-button" id="user-add">Add the user <span class="chev">›</span></button>
+<button class="cell cell-button" id="user-switch">Switch user <span class="chev">›</span></button>
+</div>
+</div>
+<p class="footnote">Only on this device: opening the app asks who you are, then Face ID (from a device approved for the notes) or your passphrase, before anything shows. Each user has their own profiles and measurements, kept encrypted; everyone shares the class notes. The same Face ID also gets the notes ready. Forgetting a passphrase without Face ID means losing that user's saved data.</p>
+</dialog>
+<dialog class="sheet" id="sheet-notes" aria-labelledby="ttl-notes">
+<div class="sheet-head"><h2 id="ttl-notes">Class notes</h2><button class="nav-text" data-close>Done</button></div>
+<div id="notes-lock">
+<p class="footnote">The class notes, typed out and as photos, are encrypted. Open them with any way in you set up: Face ID, a security key, an NFC tag or the passphrase, each alone or with its PIN and the authenticator code.</p>
+<div class="group">
+<label class="cell"><span class="cell-label">Authenticator code</span><input type="text" id="notes-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="If set"></label>
+</div>
+<div class="group" id="notes-faceid-group" hidden>
+<label class="cell"><span class="cell-label">Device PIN</span><input type="password" id="notes-pin" inputmode="numeric" autocomplete="off" placeholder="If set"></label>
+<button class="cell cell-button" id="notes-faceid">Unlock with Face ID or key <span class="chev">›</span></button>
+</div>
+<div class="group" id="notes-tag-group" hidden>
+<button class="cell cell-button" id="notes-tag" hidden>Unlock with the NFC tag <span class="chev">›</span></button>
+<button class="cell cell-button" id="notes-scan" hidden>Scan an NFC tag <span class="chev">›</span></button>
+</div>
+<details class="group reg-box" id="reg-box">
+<summary class="cell cell-button">New device? Register it <span class="chev">›</span></summary>
+<div id="reg-form">
+<label class="cell"><span class="cell-label">Device name</span><input type="text" id="reg-name" maxlength="40" autocomplete="off" placeholder="e.g. Bea's iPhone"></label>
+<label class="cell"><span class="cell-label">Owner</span><input type="text" id="reg-owner" maxlength="40" autocomplete="off" placeholder="Your name"></label>
+<button class="cell cell-button" id="reg-go">Create a request (Face ID) <span class="chev">›</span></button>
+</div>
+<div id="reg-out" hidden>
+<label class="cell reg-code-cell"><span class="sr-only">Request code</span><textarea id="reg-code" readonly rows="3" spellcheck="false"></textarea></label>
+<button class="cell cell-button" id="reg-copy">Copy the request</button>
+<button class="cell cell-button" id="reg-share" hidden>Share the request</button>
+</div>
+</details>
+<p class="footnote">No passphrase is needed with Face ID, a key or an NFC tag. Or use the passphrase:</p>
+<div class="group">
+<label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="notes-pass" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" autofocus></label>
+<button class="cell cell-button" id="notes-unlock">Unlock <span class="chev">›</span></button>
+</div>
+</div>
+<p class="footnote notes-msg" id="notes-msg" role="status"></p>
+<div id="faceid-manage" hidden>
+<div class="group-title" id="faceid-title">Approved devices</div>
+<div class="group" id="faceid-list" role="group" aria-labelledby="faceid-title" tabindex="0"></div>
+<div id="edit-panel" hidden>
+<div class="group-title" id="edit-title">Edit</div>
+<div class="group">
+<label class="cell"><span class="cell-label">Name</span><input type="text" id="edit-name" maxlength="40" autocomplete="off"></label>
+<label class="cell"><span class="cell-label">Owner</span><input type="text" id="edit-owner" maxlength="40" autocomplete="off" placeholder="Who uses it"></label>
+<div id="edit-pin-group">
+<label class="cell"><span class="cell-label">PIN</span><select id="edit-pin-action"><option value="keep">Keep as is</option><option value="set">Set a new PIN</option><option value="remove">Remove the PIN</option></select></label>
+<label class="cell" id="edit-pin-cell" hidden><span class="cell-label">New PIN</span><input type="password" id="edit-pin" inputmode="numeric" autocomplete="new-password" maxlength="64" placeholder="6 or more characters"></label>
+</div>
+<button class="cell cell-button" id="edit-tag-link" hidden>Show the tag link again</button>
+<button class="cell cell-button" id="edit-save">Save <span class="chev">›</span></button>
+<button class="cell cell-button" id="edit-cancel">Cancel</button>
+</div>
+<p class="footnote" id="edit-note"></p>
+</div>
+<div class="group">
+<label class="cell"><span class="cell-label">Name</span><input type="text" id="faceid-name" maxlength="40" autocomplete="off" placeholder="e.g. Ana's iPhone"></label>
+<div class="cell scope-cell"><span class="cell-label">Face ID opens</span><div class="segmented" id="seg-scope" role="group" aria-label="Face ID opens"><button data-v="notes">Notes only</button><button data-v="app">Whole app</button></div></div>
+<div id="scope-pass-cell" hidden>
+<label class="cell"><span class="cell-label">Fallback passphrase</span><input type="password" id="scope-pass" autocomplete="new-password" placeholder="Empty: Face ID only"></label>
+<label class="cell"><span class="cell-label">PIN with Face ID</span><input type="password" id="scope-pin" inputmode="numeric" autocomplete="new-password" placeholder="Optional, 6+"></label>
+<button class="cell cell-button" id="scope-apply">Lock the whole app (approved device) <span class="chev">›</span></button>
+</div>
+<label class="cell"><span class="cell-label">Owner (optional)</span><input type="text" id="faceid-owner" maxlength="40" autocomplete="off" placeholder="Who uses it"></label>
+<label class="cell"><span class="cell-label">PIN (optional)</span><input type="password" id="faceid-pin" inputmode="numeric" autocomplete="new-password" maxlength="64" placeholder="Also needed to unlock"></label>
+<label class="cell"><span class="cell-label">PIN optional (opens with or without it)</span><input type="checkbox" class="switch" id="faceid-pinopt"></label>
+<label class="cell" id="faceid-code-cell" hidden><span class="cell-label">Also need the authenticator code</span><input type="checkbox" class="switch" id="faceid-code" checked></label>
+<label class="cell" id="code-server-cell" hidden><span class="cell-label">Also need an authenticator code</span><input type="checkbox" class="switch" id="code-server-on"></label>
+<div id="code-server" hidden>
+<label class="cell"><span class="cell-label">Code server</span><input type="url" id="code-url" autocomplete="off" placeholder="https://….workers.dev"></label>
+<label class="cell"><span class="cell-label">Setup token</span><input type="password" id="code-token" autocomplete="off"></label>
+</div>
+<div id="code-enroll" hidden>
+<div class="cell qr-cell"><canvas class="qr" id="code-qr" width="232" height="232" role="img" aria-label="QR code for the authenticator app"></canvas></div>
+<a class="cell cell-button" id="code-link" href="#">Add to the authenticator app <span class="chev">›</span></a>
+<div class="cell"><span class="cell-label">Key</span><code class="recovery" id="code-key"></code></div>
+<label class="cell"><span class="cell-label">Code from the app</span><input type="text" id="code-first" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
+</div>
+<button class="cell cell-button" id="faceid-add">Approve this device <span class="chev">›</span></button>
+<button class="cell cell-button" id="faceid-key">Approve a security key <span class="chev">›</span></button>
+<button class="cell cell-button" id="tag-add">Add an NFC tag <span class="chev">›</span></button>
+</div>
+<div class="group-title" id="reg-title">Approve a registration</div>
+<div class="group">
+<label class="cell reg-code-cell"><span class="sr-only">Registration request</span><textarea id="reg-paste" rows="3" spellcheck="false" placeholder="Paste the request code from the new device"></textarea></label>
+<button class="cell cell-button" id="reg-approve">Approve the device <span class="chev">›</span></button>
+</div>
+<div id="tag-new" hidden>
+<p class="footnote">Write this link to the NFC tag. On iPhone, use an NFC writer app (for example NFC Tools: Write, Add a record, URL), then hold the phone to the tag to open the notes. Anyone who reads the tag can open the notes unless it has a PIN, so keep it safe.</p>
+<div class="group">
+<label class="cell"><span class="cell-label">Tag link</span><input type="text" id="tag-url" readonly autocomplete="off" spellcheck="false"></label>
+<button class="cell cell-button" id="tag-copy">Copy the link</button>
+<button class="cell cell-button" id="tag-write" hidden>Write to the tag now</button>
+<button class="cell cell-button" id="tag-done">Done, clear the link</button>
+</div>
+</div>
+<p class="footnote">An approved device unlocks with Face ID (or its passcode), without the passphrase. With a PIN, it needs Face ID and the PIN. A security key (such as a YubiKey) unlocks with a touch, on any device. Its passkey is listed in the notes file itself, so a change only counts once the updated file is published.</p>
+<p class="footnote" id="code-server-note" hidden>With <b>Also need an authenticator code</b>, a code server (see worker/README.md) keeps part of the key and gives it only for a live code from Microsoft or Google Authenticator.</p>
+<div class="group-title">Code on open (in the app)</div>
+<div class="group" id="totp-off"><button class="cell cell-button" id="totp-start">Ask for an authenticator code… <span class="chev">›</span></button></div>
+<div id="totp-setup" hidden>
+<div class="segmented segmented-full" id="seg-auth" role="group" aria-label="Authenticator app"><button data-v="microsoft">Microsoft</button><button data-v="google">Google</button><button data-v="passwords">Passwords</button><button data-v="other">Other</button></div>
+<div class="group">
+<div class="cell qr-cell"><canvas class="qr" id="totp-qr" width="232" height="232" role="img" aria-label="QR code for the authenticator app"></canvas></div>
+<a class="cell cell-button" id="totp-link" href="#">Add to the authenticator app <span class="chev">›</span></a>
+<div class="cell"><span class="cell-label">Key</span><code class="recovery" id="totp-key"></code></div>
+<button class="cell cell-button" id="totp-copy">Copy the key</button>
+<label class="cell" id="totp-first-cell"><span class="cell-label">Code from the app</span><input type="text" id="totp-first" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
+<button class="cell cell-button" id="totp-apply">Ask for the code from now on</button>
+</div>
+<p class="footnote" id="totp-steps"></p>
+<p class="footnote">Every app with this key shows the same code. On iPhone, links like Add to the authenticator app open the app chosen in Settings, General, AutoFill &amp; Passwords, Set Up Codes In (Passwords unless you change it).</p>
+</div>
+<div class="group" id="totp-on" hidden>
+<button class="cell cell-button" id="totp-show">Show the key for authenticator apps <span class="chev">›</span></button>
+<button class="cell cell-button destructive" id="totp-remove">Stop asking for the code</button>
+</div>
+<p class="footnote">The app checks this code itself after the notes are unlocked. It slows someone down, but anyone with the passphrase or an approved device and some know-how can skip it. For a code that really protects the notes, use the code server above.</p>
+<div class="group-title">Passphrase</div>
+<div class="group" id="strict-off"><button class="cell cell-button destructive" id="strict-start">Turn off the passphrase… <span class="chev">›</span></button></div>
+<div id="strict-confirm" hidden>
+<p class="footnote">Your recovery code. Write it down or copy it, and keep it offline: with the passphrase off it is the only way in if every approved device is lost.</p>
+<div class="group">
+<div class="cell"><code class="recovery" id="recovery-code"></code></div>
+<button class="cell cell-button" id="recovery-copy">Copy the code</button>
+<label class="cell"><span class="cell-label">I saved the recovery code</span><input type="checkbox" class="switch" id="recovery-saved"></label>
+<button class="cell cell-button destructive" id="strict-apply" disabled>Turn off the passphrase</button>
+</div>
+</div>
+<div class="group" id="pass-change" hidden>
+<label class="cell"><span class="cell-label">New passphrase</span><input type="password" id="change-pass" autocomplete="new-password" placeholder="8 or more characters"></label>
+<button class="cell cell-button" id="pass-change-apply">Change the passphrase</button>
+</div>
+<div class="group" id="recovery-renew" hidden><button class="cell cell-button" id="recovery-new">Make a new recovery code… <span class="chev">›</span></button></div>
+<div class="group" id="strict-on" hidden>
+<label class="cell"><span class="cell-label">New passphrase</span><input type="password" id="new-pass" autocomplete="new-password"></label>
+<button class="cell cell-button" id="pass-apply">Turn the passphrase back on</button>
+</div>
+<div id="vault-pending" hidden>
+<p class="footnote">Not published yet: this change to the notes file works here until you close the notes. To keep it, and for every other device, download the updated file and send it to Claude to publish. (Settings for this device only, like the app lock and users, never need publishing.)</p>
+<div class="group"><button class="cell cell-button" id="vault-download">Download updated vault <span class="chev">›</span></button></div>
+</div>
+</div>
+<div class="group" id="book-open-g" hidden><button class="cell cell-button" id="book-open">Read as a book: contents, animated steps, voice <span class="chev">›</span></button></div>
+<div class="group search-bar" id="notes-search" hidden>
+<label class="cell"><span class="sr-only">Search the typed notes</span><input type="search" id="search-q" placeholder="Search notes" autocomplete="off" enterkeyhint="search"></label>
+<div class="cell"><span class="muted small" id="search-n" role="status"></span><span class="search-nav"><button class="nav-text" id="search-prev">‹ Previous</button><button class="nav-text" id="search-next">Next ›</button></span></div>
+</div>
+<div class="notes-list" id="notes-list" role="region" aria-label="Unlocked notes" tabindex="-1"></div>
+</dialog>
+<dialog class="sheet view3d" id="sheet-3d" aria-labelledby="ttl-3d">
+<div class="sheet-head"><span></span><h2 id="ttl-3d">3D view</h2><button class="nav-text" data-close>Done</button></div>
+<div class="view3d-stage" id="view3d-stage"><p class="view3d-status" id="view3d-status" role="status"></p></div>
+<div class="view3d-bar">
+<div class="segmented" id="seg-look" role="group" aria-label="Turn to"><button data-v="front" class="on" aria-pressed="true">Front</button><button data-v="side" aria-pressed="false">Side</button><button data-v="back" aria-pressed="false">Back</button></div>
+<div class="swatches" id="swatches" role="group" aria-label="Fabric colour"><button data-v="rose" aria-label="Rose" aria-pressed="true"></button><button data-v="denim" aria-label="Denim" aria-pressed="false"></button><button data-v="linen" aria-label="Linen" aria-pressed="false"></button><button data-v="sage" aria-label="Sage" aria-pressed="false"></button></div>
+<label class="view3d-seams"><input type="checkbox" class="switch" id="view3d-seams" checked><span>Seams</span></label>
+</div>
+<p class="footnote view3d-note">The body is shaped to your bust, waist, hip and back waist length; the pattern is sewn and draped on it. Drag to turn, pinch to zoom. A quick look: for fabric and fit studies, use the DXF in CLO3D or Style3D.</p>
+</dialog>
+<dialog class="sheet book" id="sheet-book" aria-labelledby="ttl-book">
+<div class="sheet-head"><button class="nav-text" id="book-toc-btn" aria-expanded="false" aria-controls="book-toc">Contents</button><h2 id="ttl-book">Class notes</h2><button class="nav-text" data-close>Done</button></div>
+<nav class="book-toc" id="book-toc" aria-label="Table of contents" hidden></nav>
+<article class="book-page" id="book-page" tabindex="0" aria-label="Page">
+<p class="book-chapter" id="book-chapter"></p>
+<h3 class="book-title" id="book-title" aria-live="polite"></h3>
+<figure class="book-art" id="book-art" hidden><div id="book-svg"></div><figcaption id="book-art-cap"></figcaption></figure>
+<div class="md" id="book-text"></div>
+</article>
+<div class="book-bar">
+<button class="book-nav" id="book-prev" aria-label="Previous page">‹</button>
+<button class="book-play" id="book-play">Play</button>
+<span class="book-n" id="book-n" role="status"></span>
+<label class="book-auto"><input type="checkbox" class="switch" id="book-auto" checked><span>Read on</span></label>
+<button class="book-nav" id="book-next" aria-label="Next page">›</button>
+</div>
+<audio id="book-audio" preload="none"></audio>
+</dialog>
+<noscript><p class="noscript">This app needs JavaScript.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
