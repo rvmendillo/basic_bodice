@@ -33,4 +33,5 @@ for (const f of SERVED) {
   if (text === null) copyFileSync(join(root, f), to); else writeFileSync(to, text);
   after += statSync(to).size;
 }
+writeFileSync(join(out, '.nojekyll'), ''); // GitHub Pages: serve files as they are (Jekyll would drop names starting with _, like vendor/noble-hashes/_md.js)
 console.log(`${SERVED.length} files: ${(before / 1024).toFixed(0)} KB -> ${(after / 1024).toFixed(0)} KB in ${relative(root, out)}/`);

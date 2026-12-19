@@ -61,3 +61,10 @@ test('download sizes: the app shell, the on-demand engines, the notes file', () 
   const notesMB = statSync(new URL('notes/notes.enc.json', root)).size / 1048576;
   assert.ok(notesMB <= 8, `notes file: ${notesMB.toFixed(1)} MB, budget 8 MB`);
 });
+
+test('the published site turns off Jekyll, which would drop files named with a leading underscore', async () => {
+  const { existsSync, readdirSync } = await import('node:fs');
+  execFileSync(process.execPath, [new URL('scripts/build-pages.mjs', root).pathname], { stdio: 'ignore' });
+  assert.ok(existsSync(new URL('_site/.nojekyll', root)));
+  assert.ok(readdirSync(new URL('_site/vendor/noble-hashes/', root)).some((f) => f.startsWith('_')), 'files starting with _ are published');
+});
