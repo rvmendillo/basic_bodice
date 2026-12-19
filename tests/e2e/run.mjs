@@ -37,6 +37,10 @@ const NOTES = await seal([...PHOTOS, TYPED]); // typed notes last here: the app 
 const NOTES_PHOTOS = await seal(PHOTOS);
 const NOTES_ONE = await seal(PHOTOS.slice(0, 1));
 const NOTES_TEXT = await seal([TYPED]);
+// The ebook: made-up notes with two drafting steps and a voice page (0.6 s of silence, MP3).
+const BOOK_MD = ['# Demo book', '', 'Welcome.', '', '## 1. Basic Bodice Block', '', '**1. Square** (app step 1): Draw a square.', '', '**2.** (app step 2): Mark the new centre back.', '', '## 2. Extra', '', 'The end.'].join('\n');
+const SILENT_MP3 = 'SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjYwLjE2LjEwMAAAAAAAAAAAAAAA//NwwAAAAAAAAAAAAEluZm8AAAAPAAAAGQAACuoAGhoaIyMjIy0tLS02NjY2QEBAQEpKSkpTU1NTXV1dXWZmZmZwcHBweXl5eYODg4ONjY2NlpaWlqCgoKCpqamps7Ozs729vb3GxsbG0NDQ0NnZ2dnj4+Pj7Ozs7Pb29vb/////AAAAAExhdmM2MC4zMQAAAAAAAAAAAAAAACQCUgAAAAAAAArqJwTg6QAAAAAAAAAAAAAAAAD/80DEAAAAA0gAAAAATEFNRTMuMTAwVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQsRbAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQMSkAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NCxKMAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NAxKQAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80LEowAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80DEpAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQsSjAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQMSkAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NCxKMAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NAxKQAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80LEowAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80DEpAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQsSjAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQMSkAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NCxKMAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NAxKQAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80LEowAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80DEpAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQsSjAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQMSkAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NCxKMAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NAxKQAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80LEowAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80DEpAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVQ==';
+const NOTES_BOOK = await seal([{ ...TYPED, data: Buffer.from(BOOK_MD).toString('base64') }, { name: 'voice/2-step-1-square.mp3', caption: 'Step 1', type: 'audio/mpeg', data: SILENT_MP3 }]);
 const notesJSON = (body) => (route) => route.fulfill({ contentType: 'application/json', body });
 /** The vault with one base64 character of the ciphertext changed. */
 const changedByte = (text) => { const o = JSON.parse(text); o.data = o.data.slice(0, 20) + (o.data[20] === 'A' ? 'B' : 'A') + o.data.slice(21); return JSON.stringify(o); };
@@ -774,6 +778,46 @@ try {
   ok('V5 close: blob URLs revoked, typed notes and images removed, passphrase cleared', await vp.evaluate((u) => u.every((x) => window.__revoked.includes(x))
     && !document.getElementById('notes-list').childElementCount && document.getElementById('notes-pass').value === '' && document.getElementById('notes-msg').textContent === ''
     && !document.getElementById('notes-lock').hidden, urls));
+  // The notes as an ebook: contents, a drafting step animated, its voice, read on to the next page; closed and cleared on lock.
+  notesReply = notesJSON(NOTES_BOOK);
+  await vp.click('#btn-notes'); st = await unlock('e2e-pass');
+  ok('book: unlocked typed notes offer Read as a book', !(await vp.isHidden('#book-open')) && st.msg === 'Unlocked: typed notes.', JSON.stringify(st));
+  await vp.click('#book-open');
+  const bookState = () => vp.evaluate(() => ({ title: document.getElementById('book-title').textContent, n: document.getElementById('book-n').textContent,
+    art: !document.getElementById('book-art').hidden, svg: !!document.querySelector('#book-svg svg'), play: !document.getElementById('book-play').disabled }));
+  let bs = await bookState();
+  ok('book: opens on the first page; no drawing or voice for a text page', bs.title === 'Introduction' && bs.n === '1 of 4' && !bs.art && !bs.play, JSON.stringify(bs));
+  await vp.click('#book-toc-btn');
+  const toc = await vp.$$eval('#book-toc .toc-item', (b) => b.map((x) => x.textContent));
+  ok('book: the contents list every page by chapter, with the app step titles', toc.join('|') === 'Introduction|Step 1: Square|Step 2: New Center Back|Extra', toc.join('|'));
+  await vp.click('#book-toc .toc-item >> nth=1');
+  bs = await bookState();
+  const anims = await vp.evaluate(() => document.getAnimations().length);
+  ok('book: a step page draws the app pattern up to that step, its new lines animated', bs.title === 'Step 1: Square' && bs.art && bs.svg && bs.play && anims > 0
+    && await vp.isHidden('#book-toc') && (await vp.getAttribute('#book-toc .toc-item >> nth=1', 'aria-current')) === 'page', JSON.stringify({ bs, anims }));
+  await vp.click('#book-play');
+  const ended = await vp.waitForFunction(() => document.getElementById('book-title').textContent === 'Step 2: New Center Back', null, { timeout: 8000 }).then(() => true, () => false);
+  ok('book: the voice plays, then the next page follows (Read on)', ended && (await vp.textContent('#book-n')) === '3 of 4');
+  ok('book: a page without its voice cannot play', await vp.isDisabled('#book-play'));
+  await vp.click('#book-prev');
+  await vp.evaluate(() => { const real = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { HTMLMediaElement.prototype.play = real; return Promise.reject(new DOMException('no', 'NotAllowedError')); }; });
+  await vp.click('#book-play');
+  ok('book: a voice the browser refuses to play says so and stays on Play', await vp.waitForFunction(() => document.querySelector('.toast-msg')?.textContent === 'The voice could not play. Tap Play again.').then(() => true, () => false)
+    && (await vp.textContent('#book-play')) === 'Play');
+  await vp.click('#book-next');
+  await vp.keyboard.press('ArrowRight');
+  ok('book: arrow keys turn pages; the last page has no Next', (await vp.textContent('#book-title')) === 'Extra' && await vp.isDisabled('#book-next'));
+  await vp.click('#book-prev');
+  ok('book: Previous', (await vp.textContent('#book-title')) === 'Step 2: New Center Back');
+  await vp.setViewportSize({ width: 844, height: 390 });
+  await axe(vp, 'class notes book (landscape)');
+  ok('book: tap targets >= 44px', (await vp.evaluate(smallTargets)).length === 0, (await vp.evaluate(smallTargets)).join(' '));
+  await vp.setViewportSize(devices['iPhone 13'].viewport);
+  await vp.click('#sheet-book [data-close]');
+  await vp.click('#sheet-notes [data-close]');
+  ok('book: locking the notes closes and clears the book', await vp.evaluate(() => !document.querySelector('#sheet-book[open]') && !document.getElementById('book-text').childElementCount
+    && document.getElementById('book-open-g').hidden && !document.getElementById('book-audio').getAttribute('src')));
+  notesReply = notesJSON(NOTES);
   // a tap on the dimmed backdrop closes the sheet (and locks it); inside the sheet it does not
   await vp.click('#btn-notes'); await vp.click('#ttl-notes');
   await vp.evaluate(() => { const d = document.getElementById('sheet-notes'), r = d.getBoundingClientRect();

@@ -19,7 +19,7 @@
 import { argon2idAsync } from '../vendor/noble-hashes/argon2.js';
 
 export const NOTES_ERROR = 'Wrong passphrase or damaged file';
-export const NOTE_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'text/markdown']);
+export const NOTE_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'text/markdown', 'audio/mpeg']); // audio: the ebook's voiceover
 const MAX_ITERATIONS = 10_000_000; // a damaged count must not lock up the page
 
 /** Bytes -> base64, in chunks: spreading a whole photo into String.fromCharCode would overflow the call stack. */
@@ -228,6 +228,10 @@ export async function changeVault(text, key, change, opts = {}) {
     if (change.totp === null) return JSON.stringify({ ...rest, recipients: rest.recipients.map(unflag) });
     const { iv, data } = await seal(new Uint8Array(key), new TextEncoder().encode(change.totp));
     return JSON.stringify({ ...rest, recipients: rest.recipients.map((r) => ({ ...r, code: true })), totp: { iv, wrapped: data } }); // every way in asks for it, until switched off one by one
+  }
+  if (change.items) { // new contents under the same data key: every way in (passphrase, devices, tags) still opens it
+    if (!validItems(change.items)) throw new TypeError('Notes: give at least one { name, caption, type, data } item.');
+    return JSON.stringify({ ...o, ...(await seal(new Uint8Array(key), pack(change.items))) });
   }
   let list = o.recipients;
   if (change.edit) { // name and owner: plain fields, no key needed

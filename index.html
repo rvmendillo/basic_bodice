@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://*.workers.dev; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; require-trusted-types-for 'script'; trusted-types default">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src blob:; font-src 'self'; connect-src 'self' https://*.workers.dev; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; require-trusted-types-for 'script'; trusted-types default">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -461,11 +461,31 @@
       <div class="group"><button class="cell cell-button" id="vault-download">Download updated vault <span class="chev">›</span></button></div>
     </div>
   </div>
+  <div class="group" id="book-open-g" hidden><button class="cell cell-button" id="book-open">Read as a book: contents, animated steps, voice <span class="chev">›</span></button></div>
   <div class="group search-bar" id="notes-search" hidden>
     <label class="cell"><span class="sr-only">Search the typed notes</span><input type="search" id="search-q" placeholder="Search notes" autocomplete="off" enterkeyhint="search"></label>
     <div class="cell"><span class="muted small" id="search-n" role="status"></span><span class="search-nav"><button class="nav-text" id="search-prev">‹ Previous</button><button class="nav-text" id="search-next">Next ›</button></span></div>
   </div>
   <div class="notes-list" id="notes-list" role="region" aria-label="Unlocked notes" tabindex="-1"></div>
+</dialog>
+
+<dialog class="sheet book" id="sheet-book" aria-labelledby="ttl-book">
+  <div class="sheet-head"><button class="nav-text" id="book-toc-btn" aria-expanded="false" aria-controls="book-toc">Contents</button><h2 id="ttl-book">Class notes</h2><button class="nav-text" data-close>Done</button></div>
+  <nav class="book-toc" id="book-toc" aria-label="Table of contents" hidden></nav>
+  <article class="book-page" id="book-page" tabindex="0" aria-label="Page">
+    <p class="book-chapter" id="book-chapter"></p>
+    <h3 class="book-title" id="book-title" aria-live="polite"></h3>
+    <figure class="book-art" id="book-art" hidden><div id="book-svg"></div><figcaption id="book-art-cap"></figcaption></figure>
+    <div class="md" id="book-text"></div>
+  </article>
+  <div class="book-bar">
+    <button class="book-nav" id="book-prev" aria-label="Previous page">‹</button>
+    <button class="book-play" id="book-play">Play</button>
+    <span class="book-n" id="book-n" role="status"></span>
+    <label class="book-auto"><input type="checkbox" class="switch" id="book-auto" checked><span>Read on</span></label>
+    <button class="book-nav" id="book-next" aria-label="Next page">›</button>
+  </div>
+  <audio id="book-audio" preload="none"></audio>
 </dialog>
 
 <noscript><p class="noscript">This app needs JavaScript.</p></noscript>

@@ -1,5 +1,6 @@
-import { geometryReport } from './geometry.js';
 import './tt.js'; // first: the Trusted Types policy must exist before any innerHTML
+import { geometryReport } from './geometry.js';
+import { bookChapters, bookPages, voiceName } from './ebook.js';
 import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
 import { computeSkirt } from './skirt.js';
 import { buildOps, saleOps, saleSizeLine, toSVG, contentBounds, placeLabels, applyPlacement, withLabelsPlaced, helveticaEm, FONT_STACK } from './draw.js';
@@ -827,6 +828,7 @@ function closeSheet(id) {
   const d = $(id);
   if (!(d.open || d.hasAttribute('open'))) return;
   if (d.close) d.close(); else { d.removeAttribute('open'); d.dispatchEvent(new Event('close')); } // without <dialog>: the attribute, and close fired by hand
+  if (id === '#sheet-book') stopBook();
   if (id === '#sheet-notes') lockNotes(); // at once: "close" comes a moment later, after a new unlock may have started
 }
 
@@ -1027,6 +1029,7 @@ function lockNotes() {
   for (const u of noteURLs) URL.revokeObjectURL(u);
   noteURLs = [];
   $('#notes-list').replaceChildren();
+  closeBook();
   notesBusy(false);
   $('#notes-pass').value = ''; $('#notes-pin').value = ''; $('#faceid-pin').value = ''; $('#notes-code').value = '';
   enrolling = null; totpSecret = ''; tagRead = null;
@@ -1085,6 +1088,118 @@ function typedNotes(it, n) {
   d.open = true;
   return d;
 }
+// ---------- the notes as an ebook: contents, pages, the app's drafting of each step animated, the sealed voiceover ----------
+let book = null; // while unlocked: { chapters, pages, voice: Map(name -> base64), at, url }
+const bookPattern = {}; // Size 8 drafts, as in the notes
+const draftFor = (garment) => (bookPattern[garment] ??= garment === 'skirt' ? computeSkirt({ ...DEFAULTS }, {}) : compute({ ...DEFAULTS }, {}));
+function prepareBook(texts, items) {
+  const md = texts.map((it) => new TextDecoder().decode(b64ToBytes(it.data))).join('\n\n');
+  const titles = (c) => Object.fromEntries(c.steps.map((s) => [s.n, s.title]));
+  const chapters = bookChapters(md, { bodice: titles(draftFor('bodice')), skirt: titles(draftFor('skirt')) });
+  book = { chapters, pages: bookPages(chapters), voice: new Map(items.filter((it) => it.type === 'audio/mpeg').map((it) => [it.name, it.data])), at: 0, url: null };
+  $('#book-open-g').hidden = !book.pages.length;
+  $('#book-toc').replaceChildren(...chapters.map((ch, ci) => elem('section', [elem('h3', [txt(ch.title)]),
+    elem('ol', book.pages.map((p, i) => [p, i]).filter(([p]) => p.chapter === ci).map(([p, i]) => {
+      const b = elem('button', [txt(p.title)], 'toc-item');
+      b.dataset.i = String(i);
+      return elem('li', [b]);
+    }))])));
+}
+/** The step's drawing, its new lines drawn in (stroke animation) and its new labels faded in; still if reduced motion is asked. */
+function drawBookArt(p) {
+  const c = p.step && draftFor(p.garment);
+  const fig = $('#book-art');
+  fig.hidden = !(c && c.steps.some((s) => s.n === p.step));
+  if (fig.hidden) { $('#book-svg').replaceChildren(); return; }
+  const S = 20, textIn = screenText(S);
+  const all = buildOps(c, { labels: true, guides: true, all: true });
+  const placement = placeLabels(all, textIn, { drop: true, measure: screenEm });
+  const bounds = contentBounds(applyPlacement(all, placement), textIn, 0.3, screenEm);
+  $('#book-svg').innerHTML = toSVG(applyPlacement(buildOps(c, { labels: true, guides: true, upto: p.step }), placement), bounds, { pxPerIn: S, textIn, strokeScale: 1, grid: true });
+  const svg = $('#book-svg svg');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `${p.garment === 'skirt' ? 'Skirt' : 'Bodice'} pattern after step ${p.step}`);
+  $('#book-art-cap').textContent = `Step ${p.step}, drawn by the app for Size 8. The new lines are orange.`;
+  animateBookArt();
+}
+function animateBookArt(total = 3000) {
+  const svg = $('#book-svg svg');
+  if (!svg || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const hl = [...svg.querySelectorAll('[stroke="#ff9500"], [fill="#ff9500"]')];
+  hl.forEach((el, i) => {
+    const delay = (total * i) / hl.length, duration = Math.max(600, total / hl.length);
+    if (el.getAttribute('stroke') === '#ff9500') {
+      const L = el.getTotalLength();
+      el.animate([{ strokeDasharray: `${L} ${L}`, strokeDashoffset: L }, { strokeDasharray: `${L} ${L}`, strokeDashoffset: 0 }], { duration, delay, fill: 'backwards', easing: 'ease-in-out' });
+    } else el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400, delay: delay + duration * 0.6, fill: 'backwards' });
+  });
+}
+function showBookPage(i, play = false) {
+  book.at = Math.max(0, Math.min(i, book.pages.length - 1));
+  const p = book.pages[book.at];
+  $('#book-chapter').textContent = book.chapters[p.chapter].title;
+  $('#book-title').textContent = p.title;
+  const blocks = parseMarkdown(p.md), top = Math.min(6, ...blocks.filter((b) => b.type === 'heading').map((b) => b.level));
+  $('#book-text').replaceChildren(...blockNodes(blocks, 4 - top, { tables: 0 }));
+  $('#book-n').textContent = `${book.at + 1} of ${book.pages.length}`;
+  $('#book-prev').disabled = book.at === 0;
+  $('#book-next').disabled = book.at === book.pages.length - 1;
+  $$('#book-toc .toc-item').forEach((b) => (Number(b.dataset.i) === book.at ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+  stopBook();
+  const voice = book.voice.get(voiceName(p.id));
+  $('#book-play').disabled = !voice;
+  if (voice) {
+    book.url = URL.createObjectURL(new Blob([b64ToBytes(voice)], { type: 'audio/mpeg' }));
+    $('#book-audio').src = book.url;
+  }
+  drawBookArt(p);
+  $('#book-page').scrollTop = 0;
+  if (play && voice) playVoice();
+}
+/** Play the page's voice; a refusal (no sound allowed yet, a broken file) leaves the button on Play and says so. */
+function playVoice() {
+  $('#book-audio').play().catch(() => { $('#book-play').textContent = 'Play'; toast('The voice could not play. Tap Play again.'); });
+}
+/** Voice stopped and its blob URL let go. */
+function stopBook() {
+  const a = $('#book-audio');
+  a.pause(); a.removeAttribute('src');
+  if (book?.url) { URL.revokeObjectURL(book.url); book.url = null; }
+  $('#book-play').textContent = 'Play';
+}
+function closeBook() {
+  closeSheet('#sheet-book');
+  stopBook();
+  book = null;
+  $('#book-open-g').hidden = true;
+  $('#book-toc').replaceChildren(); $('#book-text').replaceChildren(); $('#book-svg').replaceChildren();
+}
+function bindBook() {
+  const a = $('#book-audio');
+  $('#book-open').onclick = () => { openSheet('#sheet-book'); showBookPage(book.at); $('#book-page').focus(); };
+  $('#book-prev').onclick = () => showBookPage(book.at - 1, !a.paused);
+  $('#book-next').onclick = () => showBookPage(book.at + 1, !a.paused);
+  $('#book-toc-btn').onclick = () => {
+    const open = $('#book-toc').hidden;
+    $('#book-toc').hidden = !open;
+    $('#book-toc-btn').setAttribute('aria-expanded', String(open));
+  };
+  $('#book-toc').addEventListener('click', (e) => {
+    const b = e.target.closest('.toc-item');
+    if (!b) return;
+    $('#book-toc').hidden = true; $('#book-toc-btn').setAttribute('aria-expanded', 'false');
+    showBookPage(Number(b.dataset.i));
+  });
+  $('#book-play').onclick = () => { if (a.paused) { playVoice(); animateBookArt(); } else a.pause(); };
+  a.onplay = () => { $('#book-play').textContent = 'Pause'; };
+  a.onpause = () => { $('#book-play').textContent = 'Play'; };
+  a.onended = () => { if ($('#book-auto').checked && book.at < book.pages.length - 1) showBookPage(book.at + 1, true); };
+  document.addEventListener('keydown', (e) => { // while the book is open, wherever the focus is (a disabled button drops it)
+    if (!$('#sheet-book').open || e.target.closest?.('input, .toc-item')) return;
+    if (e.key === 'ArrowRight' && !$('#book-next').disabled) showBookPage(book.at + 1);
+    if (e.key === 'ArrowLeft' && !$('#book-prev').disabled) showBookPage(book.at - 1);
+  });
+}
 /** Face ID's errors in words: a cancelled or failed check, or the device's own reason. */
 const faceError = (e) => (e.name === 'NotAllowedError' ? 'Face ID did not unlock the notes (cancelled or not recognised).' : e.message);
 /** Unlock with the passphrase (how = false), Face ID or a security key (true) or the NFC tag just read ('tag'). */
@@ -1134,7 +1249,7 @@ async function unlockNotes(how = false) {
   const items = opened.items;
   pass.value = ''; $('#notes-pin').value = ''; $('#notes-code').value = '';
   const list = $('#notes-list');
-  const texts = items.filter((it) => it.type === MARKDOWN), photos = items.filter((it) => it.type !== MARKDOWN);
+  const texts = items.filter((it) => it.type === MARKDOWN), photos = items.filter((it) => it.type.startsWith('image/')); // audio: the book's voice
   const counter = { tables: 0 };
   list.append(...texts.map((it) => typedNotes(it, counter))); // typed notes first
   for (const it of photos) {
@@ -1153,6 +1268,7 @@ async function unlockNotes(how = false) {
   const shown = [...(texts.length ? ['typed notes'] : []), ...(photos.length ? [`${photos.length} ${photos.length === 1 ? 'photo' : 'photos'}`] : [])];
   $('#notes-msg').textContent = `Unlocked: ${shown.join(' and ')}.`;
   $('#notes-search').hidden = !texts.length;
+  prepareBook(texts, items);
   list.focus({ preventScroll: true });
   syncFaceId();
 }
@@ -2043,5 +2159,6 @@ async function boot() {
   else if (users.length) await enterAs(users[0], null, null);
   init();
   bindAppLock();
+  bindBook();
 }
 boot();
