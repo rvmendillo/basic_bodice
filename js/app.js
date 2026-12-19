@@ -1,3 +1,4 @@
+import { geometryReport } from './geometry.js';
 import './tt.js'; // first: the Trusted Types policy must exist before any innerHTML
 import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
 import { computeSkirt } from './skirt.js';
@@ -258,6 +259,7 @@ function renderPattern() {
   renderStepper();
   if (!c) {
     wrap.innerHTML = `<div class="error">${esc($('#error').textContent)}</div>`;
+    $('#geo-check').textContent = '';
     state.view = null;
     return;
   }
@@ -269,7 +271,19 @@ function renderPattern() {
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', state.upto ? `Pattern after step ${state.upto}` : `Finished ${state.garment} block pattern`);
   state.view = { bounds, S };
+  renderGeometry(c);
   $('#zoom-v').textContent = Math.round(state.zoom * 100) + '%';
+}
+
+const geoCache = new WeakMap();
+/** Geometry check of the drafted pieces (js/geometry.js), shown under the pattern. */
+function renderGeometry(c) {
+  if (!geoCache.has(c)) geoCache.set(c, geometryReport(c));
+  const { ok, failed } = geoCache.get(c);
+  const el = $('#geo-check');
+  el.classList.toggle('geo-bad', !ok);
+  el.textContent = !failed.length ? 'Geometry check: every piece is closed, nothing crosses, seams and dart legs match.'
+    : `Geometry check: ${failed.map((x) => `${x.level === 'error' ? 'Error' : 'True before cutting'}: ${x.label} (${x.detail})`).join('; ')}.`;
 }
 
 let captionHTML = null; // what #step-caption holds, so zooming or toggling the grid does not re-announce it

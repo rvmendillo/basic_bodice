@@ -24,7 +24,7 @@ Every feature is mapped in `docs/security.md` (Top 10 2025, Mobile Top 10, Clien
 - **BMAD** owns the product level: PRD, architecture, epics and stories (`docs/`, `_bmad-output/`).
 - **OpenSpec** owns each change: `openspec/changes/<id>/` (proposal, delta specs, tasks), archived into the living specs in `openspec/specs/` when it ships.
 - **Spec Kit** owns this constitution and, for a larger feature, the spec → plan → tasks flow (`specs/<feature>/`).
-- Code review: `low` for core features, `max` only for improvement passes (CLAUDE.md).
+- Code review: `low` only; the `max` code review is not used (CLAUDE.md).
 
 ## Release gates
 

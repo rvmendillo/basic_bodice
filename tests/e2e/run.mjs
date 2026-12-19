@@ -192,6 +192,7 @@ try {
   ok('5.1 canvas about 70% of the viewport (portrait)', await pg.$eval('#pattern-canvas', (w) => Math.abs(w.clientHeight / window.innerHeight - 0.7) < 0.03));
   ok('5.1 Pattern titles name the garment', (await pg.textContent('#view-pattern .large-title')) === 'Bodice pattern');
   ok('5.1 tap targets >= 44px (pattern)', (await pg.evaluate(smallTargets)).length === 0, (await pg.evaluate(smallTargets)).join(' '));
+  ok('geometry: the Size 8 pattern passes the geometry check', (await pg.textContent('#geo-check')).startsWith('Geometry check: every piece is closed'));
   await pg.click('#zoom-fit');
   const fz = await pg.evaluate(() => window.__bodice.state.zoom);
   ok('5.1 Fit fits the drawing in the canvas', await pg.$eval('#pattern-canvas', (w) => w.scrollWidth <= w.clientWidth + 1 && w.scrollHeight <= w.clientHeight + 1));
