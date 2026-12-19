@@ -5,16 +5,18 @@
   "description": "Basic Bodice Block: pattern-drafting PWA",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test tests/*.test.mjs tests/integration/*.test.mjs",
     "lint": "eslint .",
     "e2e": "node tests/e2e/run.mjs",
-    "coverage": "c8 --reporter=none node --test tests/*.test.mjs && COV_DIR=coverage/tmp node tests/e2e/run.mjs && c8 report --all --src . --include 'js/**' --per-file --check-coverage --lines 100 --functions 100 --reporter=text --reporter=html",
+    "coverage": "c8 --reporter=none node --test tests/*.test.mjs tests/integration/*.test.mjs && COV_DIR=coverage/tmp node tests/e2e/run.mjs && c8 report --all --src . --include 'js/**' --per-file --check-coverage --lines 100 --functions 100 --reporter=text --reporter=html",
     "check": "npm run lint && npm run coverage",
     "pages": "node scripts/build-pages.mjs",
     "e2e:pages": "node scripts/build-pages.mjs && E2E_ROOT=_site node tests/e2e/run.mjs",
     "store": "node scripts/store-assets.mjs",
     "brand": "node scripts/brand-assets.mjs",
-    "walkthrough": "node scripts/walkthrough.mjs"
+    "walkthrough": "node scripts/walkthrough.mjs",
+    "test:integration": "node --test tests/integration/*.test.mjs",
+    "perf": "node --test tests/perf/*.test.mjs && node scripts/build-pages.mjs && node tests/perf/browser.mjs"
   },
   "engines": {
     "node": "^20.19.0 || ^22.13.0 || >=24"

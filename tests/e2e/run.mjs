@@ -196,7 +196,7 @@ try {
   ok('5.1 canvas about 70% of the viewport (portrait)', await pg.$eval('#pattern-canvas', (w) => Math.abs(w.clientHeight / window.innerHeight - 0.7) < 0.03));
   ok('5.1 Pattern titles name the garment', (await pg.textContent('#view-pattern .large-title')) === 'Bodice pattern');
   ok('5.1 tap targets >= 44px (pattern)', (await pg.evaluate(smallTargets)).length === 0, (await pg.evaluate(smallTargets)).join(' '));
-  ok('geometry: the Size 8 pattern passes the geometry check', (await pg.textContent('#geo-check')).startsWith('Geometry check: every piece is closed'));
+  ok('geometry: the Size 8 pattern passes the geometry check (libraries loaded with the first pattern)', await pg.waitForFunction(() => document.getElementById('geo-check').textContent.startsWith('Geometry check: every piece is closed')).then(() => true, () => false));
   await pg.click('#cad-run');
   const cadDone = await pg.waitForFunction(() => document.querySelectorAll('#cad-out li.geo-ok, #cad-out li.geo-bad').length >= 3, null, { timeout: 180000 }).then(() => true, () => false);
   const cadLines = await pg.$$eval('#cad-out li', (l) => l.map((x) => x.className + ' ' + x.textContent));
@@ -439,6 +439,22 @@ try {
   ok('class notes open offline once loaded', (await pg.$$('#notes-list img')).length === 2);
   await pg.click('#sheet-notes [data-close]');
   await ctx.setOffline(false);
+  // Download everything for offline (About): the CAD engines and the notes file, then the Full CAD check runs offline.
+  await pg.click('#btn-about');
+  await pg.waitForFunction(() => /files|Everything/.test(document.getElementById('offline-state').textContent));
+  ok('offline: About says how much is stored, and the space used', /^(\d+ of \d+ files|Everything), \d+ MB used$/.test(await pg.textContent('#offline-state')), await pg.textContent('#offline-state'));
+  await pg.click('#offline-get');
+  const stored = await pg.waitForFunction(() => document.querySelector('.toast-msg')?.textContent.startsWith('Stored for offline: everything'), null, { timeout: 180000 }).then(() => true, () => false);
+  await pg.waitForFunction(() => document.getElementById('offline-state').textContent.startsWith('Everything'));
+  ok('offline: Download everything stores every file (engines and notes) and says so', stored && (await pg.textContent('#offline-state')).startsWith('Everything') && await pg.isHidden('#offline-progress'), await pg.textContent('#offline-state'));
+  await axe(pg, 'about, offline');
+  await pg.click('#sheet-about [data-close]');
+  await ctx.setOffline(true); await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
+  await pg.click('.tab[data-view=view-pattern]'); await pg.click('#cad-run');
+  const offCad = await pg.waitForFunction(() => document.querySelectorAll('#cad-out li.geo-ok').length >= 3, null, { timeout: 180000 }).then(() => true, () => false);
+  ok('offline: the Full CAD check runs with no internet once stored', offCad, await pg.$$eval('#cad-out li', (l) => l.map((x) => x.textContent).join(' | ')));
+  await ctx.setOffline(false);
+  await pg.click('.tab[data-view=view-measure]');
   ok('no CSP violations (iPhone)', (await pg.evaluate(() => window.__csp.length)) === 0, await pg.evaluate(() => window.__csp.join(',')));
 
   // dark mode

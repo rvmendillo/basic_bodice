@@ -28,6 +28,7 @@ jobs:
       # unit and browser tests together; fails unless every js/ file has 100% of lines and functions
       - run: npm run coverage
       - run: npm run e2e:pages # the published, minified build passes the same browser tests
+      - run: npm run perf # time and size budgets: Node, then the built site on an emulated, slowed iPhone
 
   deploy:
     # Publish to GitHub Pages (gh-pages branch) only from the default branch, and only after the tests pass.

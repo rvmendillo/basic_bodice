@@ -1,6 +1,6 @@
 # Testing
 
-Three layers. CI runs all of them on every push and deploys only when they pass.
+Five layers: unit, integration, end to end (browser), the published build, and performance. CI runs all of them on every push and deploys only when they pass.
 
 Before the first run on a new machine, download the browser:
 
@@ -14,7 +14,33 @@ npx playwright install chromium
 | `npm test` | Unit tests (`node --test tests/*.test.mjs`). |
 | `npm run e2e` | Browser tests: Playwright with Chromium, plus axe accessibility checks. |
 | `npm run coverage` | Unit tests and browser tests together under coverage. Fails if any file in `js/` is below 100% of lines or functions. |
-| `npm run check` | `lint`, then `coverage`. What CI runs. |
+| `npm run test:integration` | Integration tests (`tests/integration/`): modules chained as the app chains them, with the real CAD engines. |
+| `npm run e2e:pages` | Builds the published site (`_site/`, minified) and runs the whole browser suite on it. |
+| `npm run perf` | Performance budgets: Node timings and download sizes (`tests/perf/budgets.test.mjs`), then the built site on an emulated iPhone 13 with the CPU slowed 4x (`tests/perf/browser.mjs`). |
+| `npm run check` | `lint`, then `coverage` (unit, integration and browser tests). CI also runs `e2e:pages` and `perf`. |
+
+## Integration tests (`tests/integration/`)
+- `pattern-pipeline`: for the bodice and the skirt, three figures each: share link, then profile, draft, drawing, SVG, PDF (fit and tiled), DXF, geometry check, and the Full CAD check (OpenCascade and ezdxf). The same pattern must come out on both ends of the link, and every check must pass.
+- `notes-and-data` (made-up notes only): seal, switch to strict mode, add the voice under the same key, open by each way in, and check every book page has its voice and, for a step, its drawing; profiles through an encrypted backup and back, added or replacing.
+
+## Performance (`tests/perf/`)
+Budgets with a wide margin over today's numbers, so a real slowdown fails and noise does not.
+
+| Budget | Limit | Today |
+|---|---|---|
+| Bodice draft / skirt draft | 5 ms | under 0.1 ms |
+| Geometry check (bodice) | 60 ms | about 9 ms |
+| PDF fit / tiled | 80 ms | about 10 ms |
+| App shell, precached (gzipped) | 320 KB | about 280 KB |
+| CAD engines, on demand (gzipped) | 20 MB | about 17 MB |
+| Notes file | 8 MB | 7.3 MB |
+| iPhone 13, CPU 4x slower: first contentful paint | 1.8 s | about 0.3 s |
+| Largest contentful paint | 2.5 s | about 1.1 s |
+| First load transfer (gzipped) | 300 KB | about 234 KB |
+| A measurement changed: drafted, checked, drawn | 300 ms | about 90 ms |
+| Full CAD check, first time (50 Mbit/s) / again | 30 s / 3 s | about 9 s / 0.1 s |
+
+The test server gzips like GitHub Pages, so transfer sizes are real.
 
 ## Unit tests (`tests/*.test.mjs`)
 

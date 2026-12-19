@@ -1,6 +1,6 @@
 import './tt.js'; // first: the Trusted Types policy must exist before any innerHTML
-import { geometryReport, cadPieces } from './geometry.js';
 import { cadReport } from './cad.js';
+import { OFFLINE_FILES, OFFLINE_MB, downloadAll, offlineStatus } from './offline.js';
 import { bookChapters, bookPages, voiceName, VOICE_TYPE } from './ebook.js';
 import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
 import { computeSkirt } from './skirt.js';
@@ -278,8 +278,13 @@ function renderPattern() {
 }
 
 const geoCache = new WeakMap();
+// The geometry libraries (FreeSewing, JSTS, Clipper2: about 95 KB gzipped) load with the first pattern, not at startup.
+let geoModule = null;
+const geometry = () => (geoModule ??= import('./geometry.js'));
 /** Geometry check of the drafted pieces (js/geometry.js), shown under the pattern. */
-function renderGeometry(c) {
+async function renderGeometry(c) {
+  const { geometryReport } = await geometry();
+  if (c !== state.result) return; // a newer pattern came meanwhile
   if (!geoCache.has(c)) geoCache.set(c, geometryReport(c));
   const { ok, failed } = geoCache.get(c);
   const el = $('#geo-check');
@@ -291,7 +296,8 @@ function renderGeometry(c) {
 
 // Full CAD check: OpenCascade and ezdxf in a worker (js/cadworker.js), loaded only when asked (about 17 MB once).
 let cadWorker = null, cadFor = null;
-function runCadCheck() {
+async function runCadCheck() {
+  const { cadPieces } = await geometry();
   const c = state.result, out = $('#cad-out'), btn = $('#cad-run');
   btn.disabled = true; cadFor = c;
   out.replaceChildren(elem('li', [txt('Loading the CAD engines (the first time: about 17 MB)…')]));
@@ -303,6 +309,22 @@ function runCadCheck() {
       : cadReport(r).map((l) => elem('li', [txt(`${l.ok ? '✓' : '✗'} ${l.text}`)], l.ok ? 'geo-ok' : 'geo-bad'))));
   };
   cadWorker.postMessage({ pieces: cadPieces(c), dxf: toDXF(c, { size: state.saleSize || current().name }) });
+}
+
+// Offline: everything the app can download (js/offline.js), stored by the service worker.
+async function showOffline() {
+  const { stored, total } = await offlineStatus(location.href);
+  const used = (await navigator.storage?.estimate?.())?.usage;
+  $('#offline-state').textContent = `${stored === total ? 'Everything' : `${stored} of ${total} files`}${used ? `, ${Math.round(used / 1048576)} MB used` : ''}`;
+}
+async function getOffline() {
+  const bar = $('#offline-progress'), btn = $('#offline-get');
+  btn.disabled = true; bar.hidden = false; bar.value = 0;
+  await navigator.storage?.persist?.(); // ask the browser to keep it (not cleared under storage pressure)
+  const { ok, failed } = await downloadAll(location.href, { onProgress: (d, t) => { bar.value = d / t; } });
+  btn.disabled = false; bar.hidden = true;
+  toast(ok ? `Stored for offline: everything (about ${OFFLINE_MB} MB).` : `${OFFLINE_FILES.length - failed.length} of ${OFFLINE_FILES.length} stored. Connect to the internet and try again.`);
+  await showOffline();
 }
 
 let captionHTML = null; // what #step-caption holds, so zooming or toggling the grid does not re-announce it
@@ -1639,7 +1661,8 @@ function bindChrome() {
   $$('.brand-logo').forEach((el) => { el.innerHTML = logoSVG({ size: el.dataset.size || 44, id: `lg${el.dataset.size || 44}` }); });
   $('#about-version').textContent = `Version ${VERSION}`;
   $('#about-storage').hidden = storageAvailable();
-  $('#btn-about').onclick = () => openSheet('#sheet-about');
+  $('#btn-about').onclick = () => { openSheet('#sheet-about'); showOffline(); };
+  $('#offline-get').onclick = getOffline;
   $$('dialog').forEach((d) => {
     d.addEventListener('click', (e) => { // a tap on the dimmed backdrop: the dialog is the target, the point is outside its box
       const r = d.getBoundingClientRect();

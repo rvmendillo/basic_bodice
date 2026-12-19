@@ -184,6 +184,9 @@ After unlocking, **Read as a book** opens the typed notes one page at a time:
 - **Play** reads the page aloud; with **Read on**, the next page opens and plays when one ends. ‹ and › (or the arrow keys) turn pages.
 - The voice is inside the encrypted notes file, like the photos, so it opens with the same Face ID, tag or passphrase, and works offline. Closing the notes closes the book.
 
+### Everything offline
+The app itself always works offline once installed. **About › Offline › Download everything for offline** also stores the Full CAD check's engines and the class notes (still encrypted), about 48 MB, so they work with no internet too. It shows how much is stored and the space used. Use Wi-Fi. The browser is asked to keep this storage; app updates keep the engines.
+
 ## Privacy while the notes are open
 
 - When you switch away from the app, the notes are hidden at once, so the app switcher shows nothing. After 5 minutes away, they lock.

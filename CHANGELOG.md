@@ -9,6 +9,9 @@ All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) 
 - **Full CAD check** (Pattern tab): OpenCascade rebuilds every piece as an exact CAD face and ezdxf audits the DXF file, in a background worker. The first check downloads about 17 MB; then it works offline, and app updates keep it.
 - **Class notes as an ebook:** Read as a book, with contents, pages, the app's drawing of each step animated, and a male voice reading every page (Read on turns the page). The voice is sealed in the notes file with the same key.
 - **Smaller files:** the published site is minified and holds only the served files (store videos, docs and tests stay in the repository); icons optimised losslessly (2.0 MB to 1.2 MB); FreeSewing trimmed to the two classes used (176 KB to 51 KB); voice in AAC (the notes file 8.7 MB to 7.3 MB).
+- **Download everything for offline** (About): the CAD engines and the notes file stored with progress, the space used shown, and persistent storage asked for.
+- **Faster start:** the geometry libraries load with the first pattern, not at startup (first load 234 KB gzipped).
+- **Tests:** integration tests (modules chained, real CAD engines), the whole browser suite on the published build, offline end to end (download everything, then the CAD check with no internet), and performance budgets (timings and sizes in Node; paint and response times on an emulated, slowed iPhone).
 - **Process:** Spec Kit and OpenSpec next to BMAD; the `max` code review is no longer used (`low` only).
 
 ## 1.22.0 (15 Dec)

@@ -1,0 +1,63 @@
+// Performance budgets in Node: how long the work behind each tap may take (median of many runs, with a wide margin over
+// today's times, so a real slowdown fails and noise does not), and how large the downloads may be.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { gzipSync } from 'node:zlib';
+import { readFileSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { DEFAULTS, compute } from '../../js/calc.js';
+import { computeSkirt } from '../../js/skirt.js';
+import { buildOps, toSVG, withLabelsPlaced, contentBounds } from '../../js/draw.js';
+import { geometryReport, cadPieces } from '../../js/geometry.js';
+import { toDXF } from '../../js/dxf.js';
+import { pdfFit, pdfTiled } from '../../js/pdf.js';
+import { bookChapters, bookPages, speakable } from '../../js/ebook.js';
+import { OFFLINE_FILES } from '../../js/offline.js';
+
+const root = new URL('../../', import.meta.url);
+const median = (f, n = 25) => {
+  f(); // warm up
+  const t = [];
+  for (let i = 0; i < n; i++) { const a = performance.now(); f(); t.push(performance.now() - a); }
+  return t.sort((x, y) => x - y)[n >> 1];
+};
+const within = (what, ms, budget) => assert.ok(ms <= budget, `${what}: ${ms.toFixed(2)} ms, budget ${budget} ms`);
+
+test('drafting and drawing (each tap on Measure, Steps, Pattern)', () => {
+  const c = compute({ ...DEFAULTS }, { seam: 0.5 });
+  within('bodice draft', median(() => compute({ ...DEFAULTS }, {})), 5);
+  within('skirt draft', median(() => computeSkirt({ ...DEFAULTS }, {})), 5);
+  within('drawing ops', median(() => buildOps(c, { labels: true, guides: true })), 10);
+  const placed = withLabelsPlaced(buildOps(c, {}), 0.18);
+  within('labels placed and SVG', median(() => toSVG(withLabelsPlaced(buildOps(c, {}), 0.18), contentBounds(placed, 0.18), { pxPerIn: 40, textIn: 0.18 })), 60);
+});
+
+test('checks and files (geometry line, exports)', () => {
+  const c = compute({ ...DEFAULTS }, { seam: 0.5 }), s = computeSkirt({ ...DEFAULTS }, { seam: 0.5 });
+  within('geometry check, bodice', median(() => geometryReport(c), 9), 60);
+  within('geometry check, skirt', median(() => geometryReport(s), 9), 40);
+  within('CAD pieces', median(() => cadPieces(c)), 30);
+  within('DXF', median(() => toDXF(c, {})), 10);
+  within('PDF fit', median(() => pdfFit(buildOps(c, {}), 'x'), 9), 80);
+  within('PDF tiled', median(() => pdfTiled(buildOps(c, {}), 'x'), 9), 80);
+});
+
+test('the notes book (pages and spoken text of a long made-up notes file)', () => {
+  const md = Array.from({ length: 40 }, (_, i) => `## ${i}. Chapter\n\n### Part\n\nText 8 4/8 by 19 2/8, NCB and CB.\n\n**${i}.** (app step ${i}) Mark ½ of 7.`).join('\n\n');
+  within('chapters and pages', median(() => bookPages(bookChapters(md))), 10);
+  within('spoken text', median(() => bookPages(bookChapters(md)).map((p) => speakable(p.md))), 20);
+});
+
+test('download sizes: the app shell, the on-demand engines, the notes file', () => {
+  execFileSync(process.execPath, [new URL('scripts/build-pages.mjs', root).pathname], { stdio: 'ignore' });
+  const sw = readFileSync(new URL('sw.js', root), 'utf8'); // the list; the sizes are the published (minified) files
+  const shell = [...sw.match(/const ASSETS = \[([\s\S]*?)\];/)[1].matchAll(/'\.\/([^']*)'/g)].map((m) => m[1] || 'index.html');
+  const gz = (f) => gzipSync(readFileSync(new URL(`_site/${f}`, root)), { level: 9 }).length;
+  const shellKB = shell.reduce((n, f) => n + gz(f), 0) / 1024;
+  assert.ok(shell.length > 30 && shellKB <= 320, `app shell (precached at install): ${shellKB.toFixed(0)} KB gzipped, budget 320 KB`);
+  const engines = OFFLINE_FILES.filter((f) => f.startsWith('vendor/'));
+  const engMB = engines.reduce((n, f) => n + gz(f), 0) / 1048576;
+  assert.ok(engMB <= 20, `CAD engines (on demand): ${engMB.toFixed(1)} MB gzipped, budget 20 MB`);
+  const notesMB = statSync(new URL('notes/notes.enc.json', root)).size / 1048576;
+  assert.ok(notesMB <= 8, `notes file: ${notesMB.toFixed(1)} MB, budget 8 MB`);
+});
