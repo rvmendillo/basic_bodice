@@ -6,3 +6,6 @@ coverage/
 notes-private/
 notes-small/
 _site/
+_d.json
+_b.json
+.snap.mjs

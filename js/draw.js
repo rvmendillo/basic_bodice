@@ -514,8 +514,9 @@ export function pieceOutlines(c) {
   const { pts: p, curves: cv } = c;
   const u = c.stages.frontUSL;
   const edges = (list) => {
-    const pts = [], sa = [], paths = list.map(([d]) => d); // paths: each edge's exact path data (lines and curves)
+    const pts = [], sa = [], paths = list.map(([d]) => d), starts = []; // paths: each edge's exact path data; starts: its first point
     for (const [d, a] of list) {
+      starts.push(Math.max(0, pts.length - 1));
       const f = flatten(d);
       const start = pts.length ? 1 : 0; // shared joint
       if (start) sa[sa.length - 1] = a; // the joint's leaving segment belongs to this edge
@@ -526,7 +527,7 @@ export function pieceOutlines(c) {
       }
     }
     pts.pop(); sa.pop(); // closed: the last point is the first
-    return { pts, sa, paths };
+    return { pts, sa, paths, starts };
   };
   const S = c.seam;
   const back = edges([
@@ -556,8 +557,9 @@ function skirtOutlines(c) {
   const S = c.seam;
   const { backW, frontW } = skirtWaists(c);
   const edges = (list) => {
-    const pts = [], sa = [], paths = list.map(([d]) => d); // paths: each edge's exact path data (lines and curves)
+    const pts = [], sa = [], paths = list.map(([d]) => d), starts = []; // paths: each edge's exact path data; starts: its first point
     for (const [d, a] of list) {
+      starts.push(Math.max(0, pts.length - 1));
       const f = flatten(d);
       const start = pts.length ? 1 : 0;
       if (start) sa[sa.length - 1] = a;
@@ -568,7 +570,7 @@ function skirtOutlines(c) {
       }
     }
     pts.pop(); sa.pop();
-    return { pts, sa, paths };
+    return { pts, sa, paths, starts };
   };
   const back = edges([
     [[{ M: p.CBHemN }, { L: p.sideHem }], S],
@@ -585,7 +587,7 @@ function skirtOutlines(c) {
     [frontW, S],
   ]);
   const bp = [p.bandTL, p.bandTR, p.bandBR, p.bandBL];
-  const band = { pts: bp, sa: [0, 0, 0, 0], paths: bp.map((q, i) => [{ M: q }, { L: bp[(i + 1) % 4] }]) };
+  const band = { pts: bp, sa: [0, 0, 0, 0], paths: bp.map((q, i) => [{ M: q }, { L: bp[(i + 1) % 4] }]), starts: [0, 1, 2, 3] };
   return [back, front, band];
 }
 /** Offset a closed outline outward, each edge by its own allowance; corners mitred (limited to 3x). */

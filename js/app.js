@@ -327,6 +327,35 @@ async function getOffline() {
   await showOffline();
 }
 
+// 3D view: three.js, the body and the drape load only when it opens (js/view3d.js, js/drapeworker.js).
+let view3d = null, drapeWorker = null;
+async function open3D() {
+  openSheet('#sheet-3d');
+  const status = $('#view3d-status');
+  status.hidden = false; status.textContent = 'Sewing the pattern and draping it on the body…';
+  const { createView } = await import('./view3d.js');
+  view3d ??= createView($('#view3d-stage'));
+  drapeWorker ??= new Worker(new URL('./drapeworker.js', import.meta.url), { type: 'module' });
+  drapeWorker.onmessage = ({ data: r }) => {
+    if (r.error) { status.textContent = `The 3D view could not be made: ${r.error}`; return; }
+    status.hidden = true;
+    view3d.show(r.body, r.garment);
+    view3d.seams($('#view3d-seams').checked);
+    pressOnly('#seg-look', 'front');
+  };
+  drapeWorker.postMessage({ garment: state.garment, m: { ...state.m }, opts: { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves } });
+}
+/** One button of a group pressed. */
+function pressOnly(group, v) {
+  $$(`${group} button`).forEach((b) => { const on = b.dataset.v === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+}
+function bind3D() {
+  $('#view-3d').onclick = open3D;
+  $('#seg-look').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && view3d) { view3d.look(b.dataset.v); pressOnly('#seg-look', b.dataset.v); } });
+  $('#swatches').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && view3d) { view3d.colour(b.dataset.v); pressOnly('#swatches', b.dataset.v); } });
+  $('#view3d-seams').onchange = (e) => view3d?.seams(e.target.checked);
+}
+
 let captionHTML = null; // what #step-caption holds, so zooming or toggling the grid does not re-announce it
 function setCaption(cap, html) {
   if (html === captionHTML) return;
@@ -2202,5 +2231,6 @@ async function boot() {
   init();
   bindAppLock();
   bindBook();
+  bind3D();
 }
 boot();

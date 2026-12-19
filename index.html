@@ -160,6 +160,7 @@
       <div class="zoom"><button id="zoom-out" aria-label="Zoom out">−</button><span id="zoom-v" aria-live="polite">100%</span><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-fit" class="zoom-txt">Fit</button><button id="btn-full" class="zoom-txt" aria-label="Full screen">Full screen</button></div>
       <p class="footnote">Pinch or double-tap to zoom. Swipe the step text or use ← → to step.</p>
       <p class="footnote" id="geo-check" aria-live="polite"></p>
+      <div class="group"><button class="cell cell-button" id="view-3d">View in 3D: on a body with your measurements <span class="chev">›</span></button></div>
       <div class="group"><button class="cell cell-button" id="cad-run">Full CAD check: OpenCascade and ezdxf <span class="chev">›</span></button></div>
       <p class="footnote">Rebuilds every piece in a CAD kernel and audits the DXF file. The first check downloads about 17 MB, then it works offline.</p>
       <ul class="cad-out" id="cad-out" aria-live="polite"></ul>
@@ -477,6 +478,17 @@
     <div class="cell"><span class="muted small" id="search-n" role="status"></span><span class="search-nav"><button class="nav-text" id="search-prev">‹ Previous</button><button class="nav-text" id="search-next">Next ›</button></span></div>
   </div>
   <div class="notes-list" id="notes-list" role="region" aria-label="Unlocked notes" tabindex="-1"></div>
+</dialog>
+
+<dialog class="sheet view3d" id="sheet-3d" aria-labelledby="ttl-3d">
+  <div class="sheet-head"><span></span><h2 id="ttl-3d">3D view</h2><button class="nav-text" data-close>Done</button></div>
+  <div class="view3d-stage" id="view3d-stage"><p class="view3d-status" id="view3d-status" role="status"></p></div>
+  <div class="view3d-bar">
+    <div class="segmented" id="seg-look" role="group" aria-label="Turn to"><button data-v="front" class="on" aria-pressed="true">Front</button><button data-v="side" aria-pressed="false">Side</button><button data-v="back" aria-pressed="false">Back</button></div>
+    <div class="swatches" id="swatches" role="group" aria-label="Fabric colour"><button data-v="rose" aria-label="Rose" aria-pressed="true"></button><button data-v="denim" aria-label="Denim" aria-pressed="false"></button><button data-v="linen" aria-label="Linen" aria-pressed="false"></button><button data-v="sage" aria-label="Sage" aria-pressed="false"></button></div>
+    <label class="view3d-seams"><input type="checkbox" class="switch" id="view3d-seams" checked><span>Seams</span></label>
+  </div>
+  <p class="footnote view3d-note">The body is shaped to your bust, waist, hip and back waist length; the pattern is sewn and draped on it. Drag to turn, pinch to zoom. A quick look: for fabric and fit studies, use the DXF in CLO3D or Style3D.</p>
 </dialog>
 
 <dialog class="sheet book" id="sheet-book" aria-labelledby="ttl-book">
