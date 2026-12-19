@@ -195,6 +195,7 @@ const VENDOR = {
   'vendor/noble-hashes/blake2.js': 'a522dd81e452c1c69c589832fb5d59c15bf5139d6f006c85b92cc26dfee9ef39',
   'vendor/noble-hashes/utils.js': '5b3845842f4fb7c85cf33eb1071ed1d8db73a7405a72e17223c1d74b6e78f212',
   'vendor/qrcode/qrcode.js': 'ea91d7118a5395289170da848b7c6758b996163bfbccf312591ab65a4911b7c0',
+  'vendor/freesewing/core.js': 'd7503adb63602931cec30a8d2bf5c40e097548d2a266cde5cf425a94dc16986c',
   'vendor/three/three.js': '116bc58d6c86e42a8c1d4fd92f803f10b68a72f0dbc9e8973daf72d8f8a7a03e',
 };
 test('vendored libraries match their pinned SHA-256', async () => {

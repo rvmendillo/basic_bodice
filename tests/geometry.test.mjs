@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULTS, compute } from '../js/calc.js';
 import { computeSkirt } from '../js/skirt.js';
-import { area, selfCrossings, pathLength, checkPattern, geometryReport } from '../js/geometry.js';
+import { area, selfCrossings, fsPath, exactLength, edgeCrossings, checkPattern, geometryReport } from '../js/geometry.js';
 
 const sq = [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 2 }, { x: 0, y: 2 }];
 
@@ -12,9 +12,16 @@ test('area, crossings and path length on simple shapes', () => {
   assert.deepEqual(selfCrossings(sq), []);
   const bow = [{ x: 0, y: 0 }, { x: 2, y: 2 }, { x: 2, y: 0 }, { x: 0, y: 2 }]; // a bow tie crosses itself
   assert.deepEqual(selfCrossings(bow), [[0, 2]]);
-  assert.equal(pathLength(sq, sq[1], sq[3]), 4);
-  assert.equal(pathLength(sq, sq[3], sq[1]), 4); // wraps past the first point
-  assert.throws(() => pathLength(sq, { x: 9, y: 9 }, sq[0]), /not on the outline/);
+});
+
+test('FreeSewing paths: exact curve length and crossings between edges', () => {
+  const quarter = [{ M: { x: 1, y: 0 } }, { C: [{ x: 1, y: 0.5523 }, { x: 0.5523, y: 1 }, { x: 0, y: 1 }] }]; // a quarter circle
+  assert.ok(Math.abs(exactLength(quarter) - Math.PI / 2) < 1e-3);
+  assert.equal(exactLength([{ M: sq[0] }, { L: sq[1] }], [{ M: sq[1] }, { L: sq[2] }]), 4);
+  assert.equal(fsPath(quarter).ops.length, 2);
+  const edges = (pts) => pts.map((q, i) => [{ M: q }, { L: pts[(i + 1) % pts.length] }]);
+  assert.deepEqual(edgeCrossings(edges(sq)), []);
+  assert.deepEqual(edgeCrossings(edges([{ x: 0, y: 0 }, { x: 2, y: 2 }, { x: 2, y: 0 }, { x: 0, y: 2 }])), [[0, 2]]);
 });
 
 test('Size 8 bodice and skirt pass every check', () => {
@@ -43,7 +50,6 @@ test('no broken piece over a range of figures; lengths to true are warnings', ()
 
 test('the report puts errors first', () => {
   const c = compute({ ...DEFAULTS }, {});
-  c.pts.sideHip = { x: c.pts.sideHip.x, y: c.pts.sideHip.y }; // unchanged copy: still found on the outline
   c.darts.front1 = { ...c.darts.front1, apex: { x: c.darts.front1.apex.x + 1, y: c.darts.front1.apex.y } }; // uneven legs: a warning
   const r = geometryReport(c);
   assert.equal(r.ok, true);

@@ -514,7 +514,7 @@ export function pieceOutlines(c) {
   const { pts: p, curves: cv } = c;
   const u = c.stages.frontUSL;
   const edges = (list) => {
-    const pts = [], sa = [];
+    const pts = [], sa = [], paths = list.map(([d]) => d); // paths: each edge's exact path data (lines and curves)
     for (const [d, a] of list) {
       const f = flatten(d);
       const start = pts.length ? 1 : 0; // shared joint
@@ -526,7 +526,7 @@ export function pieceOutlines(c) {
       }
     }
     pts.pop(); sa.pop(); // closed: the last point is the first
-    return { pts, sa };
+    return { pts, sa, paths };
   };
   const S = c.seam;
   const back = edges([
@@ -556,7 +556,7 @@ function skirtOutlines(c) {
   const S = c.seam;
   const { backW, frontW } = skirtWaists(c);
   const edges = (list) => {
-    const pts = [], sa = [];
+    const pts = [], sa = [], paths = list.map(([d]) => d); // paths: each edge's exact path data (lines and curves)
     for (const [d, a] of list) {
       const f = flatten(d);
       const start = pts.length ? 1 : 0;
@@ -568,7 +568,7 @@ function skirtOutlines(c) {
       }
     }
     pts.pop(); sa.pop();
-    return { pts, sa };
+    return { pts, sa, paths };
   };
   const back = edges([
     [[{ M: p.CBHemN }, { L: p.sideHem }], S],
@@ -584,7 +584,8 @@ function skirtOutlines(c) {
     [reversePath([{ M: p.FSSr }, { C: hipCurve(p.FSSr, p.sideHipF, cv.hip) }]), S],
     [frontW, S],
   ]);
-  const band = { pts: [p.bandTL, p.bandTR, p.bandBR, p.bandBL], sa: [0, 0, 0, 0] };
+  const bp = [p.bandTL, p.bandTR, p.bandBR, p.bandBL];
+  const band = { pts: bp, sa: [0, 0, 0, 0], paths: bp.map((q, i) => [{ M: q }, { L: bp[(i + 1) % 4] }]) };
   return [back, front, band];
 }
 /** Offset a closed outline outward, each edge by its own allowance; corners mitred (limited to 3x). */
