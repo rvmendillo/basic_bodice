@@ -27,6 +27,17 @@ A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` br
   - `summary`.
 - `buildOps()` produces drawing ops tagged with the step that introduces them (`s`) and the step that supersedes them (`u`). The pattern view and every export draw from the same ops.
 
+## Geometry validation
+- `js/geometry.js`, on every pattern: FreeSewing core (exact Bezier lengths, edge crossings), JSTS (OGC validity, area), Clipper2 (seam allowance coverage and width). `pieceOutlines` (js/draw.js) gives each piece's points and exact edge paths.
+- `js/cad.js` + `js/cadworker.js`, on demand: a module Web Worker loads OpenCascade (vendor/opencascade, 23 MB WebAssembly) and Pyodide with ezdxf (vendor/pyodide, wheels pinned to Pyodide's lock). The page's CSP does not apply inside the worker, which only receives plain geometry and DXF text. The service worker keeps these files in their own cache (`bodice-engines-…`), cache first, kept across app updates.
+
+## Class notes ebook
+- `js/ebook.js` splits the typed notes into chapters and pages (a page per `###` heading or per "(app step N)" paragraph) and turns a page into spoken text. The book view draws a step page with `buildOps(c, { upto })` and animates the highlighted (new) lines with the Web Animations API.
+- `scripts/notes-book.mjs` makes the voice (Piper, AAC .m4a) and re-seals the notes with `changeVault(text, key, { items })`: the same data key, so the recipients are unchanged.
+
+## Published site
+- `scripts/build-pages.mjs` writes `_site/`: only served files, code and CSS minified by esbuild (modules kept as modules), the manifest and markup trimmed. `npm run e2e:pages` runs the full browser suite on it; `scripts/deploy-pages.sh` publishes it as gh-pages.
+
 ## Data (localStorage `bodice.v2`)
 ```
 { v: 2, current,

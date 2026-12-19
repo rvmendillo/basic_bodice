@@ -84,6 +84,13 @@ Back is blue, front is red, guides are dashed, and the current step is orange.
   - **Guides:** off leaves only the outline, darts and points;
   - **Line lengths:** writes the length of every pattern line.
 
+### Geometry check
+Under the pattern, one line says whether every piece passed:
+- **Error:** a piece cannot be cut as drawn (an outline that is not closed, edges that cross, a seam allowance that cuts into the piece or is wider than set, a waist band too short). Check the measurements.
+- **True before cutting:** the back and front side seams, or a dart's two legs, differ by more than 1/8". Walk the seam and even them out when you cut.
+
+**Full CAD check** goes further: OpenCascade, a CAD kernel used by engineering tools, rebuilds each piece from its exact curves, and ezdxf audits the DXF file the export makes. The first time it downloads about 17 MB (use Wi-Fi); after that it works offline, also after app updates. Each line shows ✓ or ✗.
+
 ## Export
 
 - **Image:**
@@ -170,7 +177,14 @@ On the new device: open Class notes, tap **New device? Register it**, type the d
 
 On the approved device: unlock the notes, paste the code under **Approve a registration**, and tap **Approve the device**. Download the updated vault and send it to Claude. Once it is published, the new device opens the notes with **Unlock with Face ID or key**. The request holds no secret: only the new device can open what the approval wraps for it.
 
-### Privacy while the notes are open
+#### Read as a book
+After unlocking, **Read as a book** opens the typed notes one page at a time:
+- **Contents** lists every page by chapter. Tap one to open it.
+- A page for a drafting step shows the app's drawing of that step for Size 8; the new lines are drawn in, in orange. (With Reduce Motion on, the drawing is still.)
+- **Play** reads the page aloud; with **Read on**, the next page opens and plays when one ends. ‹ and › (or the arrow keys) turn pages.
+- The voice is inside the encrypted notes file, like the photos, so it opens with the same Face ID, tag or passphrase, and works offline. Closing the notes closes the book.
+
+## Privacy while the notes are open
 
 - When you switch away from the app, the notes are hidden at once, so the app switcher shows nothing. After 5 minutes away, they lock.
 - A copied recovery code or tag link is wiped from the clipboard after a minute.

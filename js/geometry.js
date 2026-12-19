@@ -132,3 +132,9 @@ export function geometryReport(c) {
   const failed = checkPattern(c).filter((x) => !x.ok).sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1));
   return { ok: !failed.some((x) => x.level === 'error'), failed };
 }
+
+/** The pieces as the Full CAD check (js/cad.js) takes them: name, exact edge paths, the drawing's area and edge lengths. */
+export function cadPieces(c) {
+  const names = NAMES[c.garment === 'skirt' ? 'skirt' : 'bodice'];
+  return pieceOutlines(c).map((pc, i) => ({ name: names[i], paths: pc.paths, flatArea: Math.abs(area(pc.pts)), lengths: pc.paths.map((d) => exactLength(d)) }));
+}

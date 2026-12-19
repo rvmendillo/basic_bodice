@@ -48,7 +48,7 @@ test('chapters and pages: headings, steps, garments, titles from the app', () =>
   assert.equal(pages.length, 7);
   assert.equal(new Set(pages.map((p) => p.id)).size, pages.length);
   assert.deepEqual([pages[0].chapter, pages.at(-1).chapter], [0, 3]);
-  assert.equal(voiceName(pages[3].id), `voice/${pages[3].id}.mp3`);
+  assert.equal(voiceName(pages[3].id), `voice/${pages[3].id}.m4a`);
   assert.equal(bookChapters('').length, 0);
   assert.deepEqual(bookChapters('## A\n### B\n### B\nx').map((c) => c.pages.map((p) => p.id)), [['1-b']]);
   assert.deepEqual(bookChapters('## A\ntext\n## A2\n### !!\ny')[1].pages.map((p) => p.id), ['2-page'], 'a title with no letters');
@@ -71,7 +71,7 @@ test('vault: the voiceover is sealed under the same key; every way in still open
   assert.ok(NOTE_TYPES.includes(VOICE_TYPE));
   const md = { name: 'n.md', caption: 'Notes', type: 'text/markdown', data: Buffer.from('# x').toString('base64') };
   const { text, key } = await sealVault([md], { passphrase: 'demo-pass', iterations: 1000 });
-  const voice = { name: 'voice/1-x.mp3', caption: 'x', type: VOICE_TYPE, data: Buffer.from([0xff, 0xfb, 0x90, 0x00]).toString('base64') };
+  const voice = { name: 'voice/1-x.m4a', caption: 'x', type: VOICE_TYPE, data: Buffer.from([0xff, 0xfb, 0x90, 0x00]).toString('base64') };
   const out = await changeVault(text, key, { items: [md, voice] });
   const a = JSON.parse(text), b = JSON.parse(out);
   assert.deepEqual(b.recipients, a.recipients);

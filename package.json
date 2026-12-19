@@ -10,6 +10,8 @@
     "e2e": "node tests/e2e/run.mjs",
     "coverage": "c8 --reporter=none node --test tests/*.test.mjs && COV_DIR=coverage/tmp node tests/e2e/run.mjs && c8 report --all --src . --include 'js/**' --per-file --check-coverage --lines 100 --functions 100 --reporter=text --reporter=html",
     "check": "npm run lint && npm run coverage",
+    "pages": "node scripts/build-pages.mjs",
+    "e2e:pages": "node scripts/build-pages.mjs && E2E_ROOT=_site node tests/e2e/run.mjs",
     "store": "node scripts/store-assets.mjs",
     "brand": "node scripts/brand-assets.mjs",
     "walkthrough": "node scripts/walkthrough.mjs"
@@ -21,10 +23,10 @@
     "@eslint/js": "10.0.1",
     "axe-core": "4.14.1",
     "c8": "12.0.0",
+    "esbuild": "0.25.12",
     "eslint": "10.17.0",
     "globals": "17.15.0",
-    "playwright": "1.63.0",
-    "replicad-opencascadejs": "1.2.1"
+    "playwright": "1.63.0"
   },
   "overrides": {
     "glob": "15.0.5",

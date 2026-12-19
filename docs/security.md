@@ -86,6 +86,10 @@ An item that does not apply says why.
 | V16 Security Logging and Error Handling | Fails closed with generic vault errors; Worker event logs contain no secrets. |
 | V17 WebRTC | N/A. |
 
+## Vendored engines (Full CAD check)
+- OpenCascade (LGPL-2.1, replicad build), Pyodide (MPL-2.0) and its wheels (numpy, fonttools, pyparsing, typing_extensions, ezdxf) are vendored and SHA-256 pinned with the other libraries (`tests/profiles.test.mjs`); the wheels' hashes match Pyodide's lock file.
+- They run only in a dedicated worker that receives the pattern's geometry and the DXF text, never the class notes or keys, and are loaded only when the user asks for the check.
+
 ## NFC tags
 
 A tag holds a link with a random 32-byte secret in the `#fragment`. Browsers never send the fragment to a server, and

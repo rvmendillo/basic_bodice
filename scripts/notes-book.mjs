@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The ebook's voiceover: reads every page of the typed notes with Piper (offline neural voice), encodes it as MP3 and
+// The ebook's voiceover: reads every page of the typed notes with Piper (offline neural voice), encodes it as AAC (.m4a) and
 // seals it in the notes file under the same data key, so every way in (passphrase, devices, tags) keeps working.
 // NOTES_PASSPHRASE=… PIPER=/path/piper PIPER_VOICE=/path/en_US-ryan-high.onnx node scripts/notes-book.mjs [vault=notes/notes.enc.json]
 // The passphrase is read from the environment only; the audio exists in plain form only in a temporary folder, removed after.
@@ -28,15 +28,15 @@ const voice = [];
 try {
   for (const [i, p] of pages.entries()) {
     const words = `${speakable(p.title)} ${speakable(p.md)}`;
-    const wav = join(dir, 'p.wav'), mp3 = join(dir, 'p.mp3');
+    const wav = join(dir, 'p.wav'), m4a = join(dir, 'p.m4a');
     execFileSync(PIPER, ['-m', PIPER_VOICE, '-f', wav, '--length-scale', '1.0', '--sentence-silence', '0.35'], { input: words, stdio: ['pipe', 'ignore', 'ignore'] });
-    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', wav, '-ac', '1', '-codec:a', 'libmp3lame', '-b:a', '40k', mp3]);
-    voice.push({ name: voiceName(p.id), caption: p.title, type: VOICE_TYPE, data: bytesToB64(readFileSync(mp3)) });
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', wav, '-ac', '1', '-ar', '22050', '-codec:a', 'aac', '-b:a', '32k', '-movflags', '+faststart', m4a]); // AAC-LC
+    voice.push({ name: voiceName(p.id), caption: p.title, type: VOICE_TYPE, data: bytesToB64(readFileSync(m4a)) });
     process.stderr.write(`\r${i + 1}/${pages.length} pages`);
   }
 } finally { rmSync(dir, { recursive: true, force: true }); }
 process.stderr.write('\n');
-const kept = items.filter((it) => it.type !== VOICE_TYPE); // an earlier voiceover is replaced
+const kept = items.filter((it) => !it.type.startsWith('audio/')); // an earlier voiceover (MP3 or AAC) is replaced
 const out = await changeVault(text, key, { items: [...kept, ...voice] });
 writeFileSync(`${file}.tmp`, out);
 renameSync(`${file}.tmp`, file);

@@ -2,9 +2,9 @@
 // text (for the voiceover) and, for a drafting step, the app step it animates. Pure: used by the app and by
 // scripts/notes-book.mjs, which makes the voiceover, so both name the same pages.
 
-/** The voiceover item of a page: `voice/<page id>.mp3`, sealed in the notes file with the rest. */
-export const voiceName = (id) => `voice/${id}.mp3`;
-export const VOICE_TYPE = 'audio/mpeg';
+/** The voiceover item of a page: `voice/<page id>.m4a`, sealed in the notes file with the rest. */
+export const voiceName = (id) => `voice/${id}.m4a`;
+export const VOICE_TYPE = 'audio/mp4'; // AAC-LC, 32 kbps mono: what every iPhone plays, the smallest at this quality
 
 const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'page';
 const STEP = /\(app step ([0-9A-Z]+[a-z]?)\)/;

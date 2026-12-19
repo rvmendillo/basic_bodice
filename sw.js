@@ -1,8 +1,12 @@
 const VERSION = '1.22.0'; // keep in step with js/version.js and package.json
 const CACHE = `bodice-${VERSION}`;
+// The Full CAD check's engines (about 60 MB unpacked, 17 MB to download) are not precached: fetched when first used, then
+// kept in their own cache, which app updates leave alone. A new name only when an engine's version changes.
+const ENGINES = 'bodice-engines-occt-1.2.1-pyodide-314.0.8';
+const isEngine = (url) => /\/vendor\/(opencascade|pyodide)\//.test(new URL(url).pathname);
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
-  './js/app.js', './js/calc.js', './js/skirt.js', './js/draw.js', './js/pdf.js', './js/png.js', './js/version.js', './js/store.js', './js/profiles.js', './js/brand.js', './js/vault.js', './js/md.js', './js/faceid.js', './js/totp.js', './js/codeserver.js', './js/tag.js', './js/tt.js', './js/applock.js', './js/backup.js', './js/dxf.js', './js/geometry.js', './js/ebook.js', './vendor/freesewing/core.js', './vendor/clipper2/clipper.js', './vendor/jsts/jsts.js',
+  './js/app.js', './js/calc.js', './js/skirt.js', './js/draw.js', './js/pdf.js', './js/png.js', './js/version.js', './js/store.js', './js/profiles.js', './js/brand.js', './js/vault.js', './js/md.js', './js/faceid.js', './js/totp.js', './js/codeserver.js', './js/tag.js', './js/tt.js', './js/applock.js', './js/backup.js', './js/dxf.js', './js/geometry.js', './js/ebook.js', './js/cad.js', './js/cadworker.js', './vendor/freesewing/core.js', './vendor/clipper2/clipper.js', './vendor/jsts/jsts.js',
   './vendor/noble-hashes/argon2.js', './vendor/noble-hashes/blake2.js', './vendor/noble-hashes/_blake.js', './vendor/noble-hashes/_md.js',
   './vendor/noble-hashes/_u64.js', './vendor/noble-hashes/utils.js', './vendor/qrcode/qrcode.js',
   './icons/favicon.svg',
@@ -12,12 +16,19 @@ self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== ENGINES).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 // Network first (so updates arrive), cache fallback (so it works offline). The class notes (notes/notes.enc.json) are not
 // precached: they are cached here once fetched. Offline, only a page load falls back to the app; a missing file fails.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  if (isEngine(e.request.url)) { // cache first: these files never change under the same name
+    e.respondWith(caches.open(ENGINES).then((c) => c.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
+      if (res.status === 200 && res.type === 'basic') e.waitUntil(c.put(e.request, res.clone()));
+      return res;
+    }))));
+    return;
+  }
   e.respondWith(
     fetch(e.request).then((res) => {
       // Cache only complete, successful same-origin responses: a 404/5xx must never replace the offline copy.

@@ -197,13 +197,25 @@ const VENDOR = {
   'vendor/qrcode/qrcode.js': 'ea91d7118a5395289170da848b7c6758b996163bfbccf312591ab65a4911b7c0',
   'vendor/clipper2/clipper.js': '963f228d82f71baeb57bbf38c864efc7adaf9bcabe0aedc5448d53e3f7fb9732',
   'vendor/jsts/jsts.js': '8ba6c6ea56c37d527772c22060ee1daa28a2712cf79e1e45e0c9ce370d25b929',
-  'vendor/freesewing/core.js': 'd7503adb63602931cec30a8d2bf5c40e097548d2a266cde5cf425a94dc16986c',
+  'vendor/freesewing/core.js': '119521ee089258c769b41f2673ff99711b2e25b3cf52e0a95f71a7856ad9c552',
+  'vendor/opencascade/replicad_single.js': '465b68c209b416396857fad30a6e33e7f5407907373cfe240c194af6d80c4a1d',
+  'vendor/opencascade/replicad_single.wasm': 'a9335919fa64bfeaee3e241d3139ad134022682429c6688e20d8ca12093d33d9',
+  'vendor/pyodide/pyodide-lock.json': '5dc2fc119108bc148c7457dc86e7675b5c87e1cafd420b9c34c1eaef7b36c010',
+  'vendor/pyodide/pyodide.asm.mjs': '22514b8be6980e28a02c8b1d6387ce8dfe666fc4edf8d547cff5dce29ff4d972',
+  'vendor/pyodide/pyodide.asm.wasm': 'e14d49ceca9b4a0e274ea918f3a898de2d3880b6e5573a6cfe1a2267ecc70329',
+  'vendor/pyodide/pyodide.mjs': 'f126304e074782d62ef847d3f2d6c4e89872fa265b6d0e5ec8abdcb0699caf3d',
+  'vendor/pyodide/python_stdlib.zip': '2bd3394a145bfbbe5bbc9d9d6ab9136abbb986c6fef6c142b3a2962227aa5c28',
+  'vendor/pyodide/wheels/ezdxf-1.4.2-py3-none-any.whl': '86c9dd9102f7c2ce9e3fb5a31ca7785f563290b8a00372742687f658aff575a0',
+  'vendor/pyodide/wheels/fonttools-4.62.1-py3-none-any.whl': '0d1516e073fd0a8d8e6d9af46417b6a26209a42518024a18f7085e72d2599605',
+  'vendor/pyodide/wheels/numpy-2.4.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl': 'a292c1f5d7d8a2208cd5e94fc467604c131cabcd2fc14fed6eefde121e7fabdf',
+  'vendor/pyodide/wheels/pyparsing-3.3.2-py3-none-any.whl': 'f0dd8225b5f8e945980b400bd465b4b90cb0498a2eede0d9dbea98372f6110c5',
+  'vendor/pyodide/wheels/typing_extensions-4.15.0-py3-none-any.whl': '4fec68770a05408e668a4fa53d6bf4f0f684b9dacf820c7c5d6e97d3ad225e29',
   'vendor/three/three.js': '116bc58d6c86e42a8c1d4fd92f803f10b68a72f0dbc9e8973daf72d8f8a7a03e',
 };
 test('vendored libraries match their pinned SHA-256', async () => {
   const { createHash } = await import('node:crypto');
   const { readFileSync, readdirSync } = await import('node:fs');
-  const found = readdirSync(new URL('../vendor/', import.meta.url), { recursive: true }).filter((f) => f.endsWith('.js')).map((f) => `vendor/${f}`).sort();
+  const found = readdirSync(new URL('../vendor/', import.meta.url), { recursive: true }).filter((f) => /\.(js|mjs|wasm|zip|whl|json)$/.test(f)).map((f) => `vendor/${f}`).sort(); // code, WebAssembly, Python wheels, lock file
   assert.deepEqual(found, Object.keys(VENDOR).sort(), 'no vendored file added or removed without a pinned hash');
   for (const [f, h] of Object.entries(VENDOR)) assert.equal(createHash('sha256').update(readFileSync(new URL(`../${f}`, import.meta.url))).digest('hex'), h, f);
 });

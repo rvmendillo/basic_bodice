@@ -1,6 +1,7 @@
 import './tt.js'; // first: the Trusted Types policy must exist before any innerHTML
-import { geometryReport } from './geometry.js';
-import { bookChapters, bookPages, voiceName } from './ebook.js';
+import { geometryReport, cadPieces } from './geometry.js';
+import { cadReport } from './cad.js';
+import { bookChapters, bookPages, voiceName, VOICE_TYPE } from './ebook.js';
 import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
 import { computeSkirt } from './skirt.js';
 import { buildOps, saleOps, saleSizeLine, toSVG, contentBounds, placeLabels, applyPlacement, withLabelsPlaced, helveticaEm, FONT_STACK } from './draw.js';
@@ -282,9 +283,26 @@ function renderGeometry(c) {
   if (!geoCache.has(c)) geoCache.set(c, geometryReport(c));
   const { ok, failed } = geoCache.get(c);
   const el = $('#geo-check');
+  if (cadFor && cadFor !== c) { cadFor = null; $('#cad-out').replaceChildren(); } // a new pattern: an old CAD result no longer applies
   el.classList.toggle('geo-bad', !ok);
   el.textContent = !failed.length ? 'Geometry check: every piece is closed, nothing crosses, seams and dart legs match.'
     : `Geometry check: ${failed.map((x) => `${x.level === 'error' ? 'Error' : 'True before cutting'}: ${x.label} (${x.detail})`).join('; ')}.`;
+}
+
+// Full CAD check: OpenCascade and ezdxf in a worker (js/cadworker.js), loaded only when asked (about 17 MB once).
+let cadWorker = null, cadFor = null;
+function runCadCheck() {
+  const c = state.result, out = $('#cad-out'), btn = $('#cad-run');
+  btn.disabled = true; cadFor = c;
+  out.replaceChildren(elem('li', [txt('Loading the CAD engines (the first time: about 17 MB)…')]));
+  cadWorker ??= new Worker(new URL('./cadworker.js', import.meta.url), { type: 'module' });
+  cadWorker.onmessage = ({ data: r }) => {
+    if (r.stage) { out.replaceChildren(elem('li', [txt(`Checking with ${r.stage}…`)])); return; }
+    btn.disabled = false;
+    out.replaceChildren(...(r.error ? [elem('li', [txt(`The CAD check could not run: ${r.error}`)], 'geo-bad')]
+      : cadReport(r).map((l) => elem('li', [txt(`${l.ok ? '✓' : '✗'} ${l.text}`)], l.ok ? 'geo-ok' : 'geo-bad'))));
+  };
+  cadWorker.postMessage({ pieces: cadPieces(c), dxf: toDXF(c, { size: state.saleSize || current().name }) });
 }
 
 let captionHTML = null; // what #step-caption holds, so zooming or toggling the grid does not re-announce it
@@ -759,6 +777,7 @@ function bindExports() {
   $('#ex-png').onclick = guard(async () => deliver(await pngBlob(), `${state.garment}-${slug()}-${stamp()}.png`));
   $('#ex-svg').onclick = guard(async () => deliver(svgBlob(), `${state.garment}-${slug()}-${stamp()}.svg`));
   // DXF-AAMA for CLO3D, Style3D and pattern CAD: the pieces with cut and sew lines, grain, fold and piece text.
+  $('#cad-run').onclick = runCadCheck;
   $('#ex-dxf').onclick = guard(async () => deliver(new Blob([toDXF(state.result, { size: state.saleSize || current().name })], { type: 'application/dxf' }), `${state.garment}-${slug()}-${stamp()}.dxf`));
   $('#ex-pdf-fit').onclick = guard(async () =>
     deliver(pdfBlob(assemble([fitPage(ops(), title(), state.paper, summaryLines(), { sale: state.forSale })])), `${state.garment}-fit-${slug()}-${stamp()}.pdf`));
@@ -1096,7 +1115,7 @@ function prepareBook(texts, items) {
   const md = texts.map((it) => new TextDecoder().decode(b64ToBytes(it.data))).join('\n\n');
   const titles = (c) => Object.fromEntries(c.steps.map((s) => [s.n, s.title]));
   const chapters = bookChapters(md, { bodice: titles(draftFor('bodice')), skirt: titles(draftFor('skirt')) });
-  book = { chapters, pages: bookPages(chapters), voice: new Map(items.filter((it) => it.type === 'audio/mpeg').map((it) => [it.name, it.data])), at: 0, url: null };
+  book = { chapters, pages: bookPages(chapters), voice: new Map(items.filter((it) => it.type === VOICE_TYPE).map((it) => [it.name, it.data])), at: 0, url: null };
   $('#book-open-g').hidden = !book.pages.length;
   $('#book-toc').replaceChildren(...chapters.map((ch, ci) => elem('section', [elem('h3', [txt(ch.title)]),
     elem('ol', book.pages.map((p, i) => [p, i]).filter(([p]) => p.chapter === ci).map(([p, i]) => {
@@ -1149,7 +1168,7 @@ function showBookPage(i, play = false) {
   const voice = book.voice.get(voiceName(p.id));
   $('#book-play').disabled = !voice;
   if (voice) {
-    book.url = URL.createObjectURL(new Blob([b64ToBytes(voice)], { type: 'audio/mpeg' }));
+    book.url = URL.createObjectURL(new Blob([b64ToBytes(voice)], { type: VOICE_TYPE }));
     $('#book-audio').src = book.url;
   }
   drawBookArt(p);

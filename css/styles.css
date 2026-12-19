@@ -359,3 +359,6 @@ mark.hit.cur { background: #ffd60a; }
   .book-chapter, .book-title { grid-column: 1 / -1; }
   .book-art svg { max-height: 60dvh; }
 }
+.cad-out { list-style: none; margin: 0 16px 14px; padding: 0; font-size: 13px; color: var(--label2); }
+.cad-out li { margin: 4px 0; }
+.cad-out .geo-bad { color: var(--red, #d70015); }

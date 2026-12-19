@@ -24,10 +24,10 @@ jobs:
       # Known-vulnerable dependencies fail the build (OWASP A06).
       - run: npm audit --audit-level=moderate
       - run: npm run lint
-      - run: python3 -m pip install ezdxf==1.4.2 # DXF audit in tests/dxf-audit.test.mjs
       - run: npx playwright install --with-deps chromium
       # unit and browser tests together; fails unless every js/ file has 100% of lines and functions
       - run: npm run coverage
+      - run: npm run e2e:pages # the published, minified build passes the same browser tests
 
   deploy:
     # Publish to GitHub Pages (gh-pages branch) only from the default branch, and only after the tests pass.
@@ -39,4 +39,9 @@ jobs:
     concurrency: pages
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: git push --force origin HEAD:refs/heads/gh-pages
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: scripts/deploy-pages.sh

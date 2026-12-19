@@ -2,6 +2,15 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## Unreleased (1.23.0)
+- **App lock with Face ID and PIN only:** no passphrase needed. Without one, only a backup restores your profiles if Face ID is lost.
+- **For CLO3D / Style3D (DXF-AAMA)** export: one block per piece (cut, sew, grain, fold lines; piece name and size), in inches.
+- **Geometry check** under every pattern, with FreeSewing (exact curve lengths, edge crossings), JSTS (OGC validity, area) and Clipper2 (the seam allowance surrounds the piece and is no wider than set). Errors mean a piece cannot be cut; warnings are lengths to true (side seams, dart legs within 1/8").
+- **Full CAD check** (Pattern tab): OpenCascade rebuilds every piece as an exact CAD face and ezdxf audits the DXF file, in a background worker. The first check downloads about 17 MB; then it works offline, and app updates keep it.
+- **Class notes as an ebook:** Read as a book, with contents, pages, the app's drawing of each step animated, and a male voice reading every page (Read on turns the page). The voice is sealed in the notes file with the same key.
+- **Smaller files:** the published site is minified and holds only the served files (store videos, docs and tests stay in the repository); icons optimised losslessly (2.0 MB to 1.2 MB); FreeSewing trimmed to the two classes used (176 KB to 51 KB); voice in AAC (the notes file 8.7 MB to 7.3 MB).
+- **Process:** Spec Kit and OpenSpec next to BMAD; the `max` code review is no longer used (`low` only).
+
 ## 1.22.0 (15 Dec)
 - **Backup and restore** (About, Backup): **Back up my profiles** saves one encrypted file (Argon2id + AES-256-GCM, your backup passphrase) with this device's profiles, measurements and settings, never the class notes. **Restore** opens it and either adds its profiles (names kept unique) or replaces yours (after a confirm). Do it before removing the app from the Home Screen.
 - **Search the typed notes:** a search bar above the unlocked notes marks every match, shows "n of m", and Previous / Next (or Enter / Shift+Enter) jump between them, opening folded sections. Cleared on lock.
