@@ -33,7 +33,8 @@ export function createView(host) {
   const skin = new T.MeshStandardMaterial({ color: SKIN, roughness: 0.65 });
   const seamMat = new T.LineBasicMaterial({ color: '#2b2b2b' });
   const group = new T.Group(); scene.add(group);
-  let seamLines = null, centre = new T.Vector3(), frame = 0;
+  const centre = new T.Vector3();
+  let seamLines = null, frame = 0;
   const draw = () => { frame = 0; renderer.render(scene, camera); };
   const request = () => { frame ||= requestAnimationFrame(draw); };
   controls.addEventListener('change', request);
@@ -44,7 +45,7 @@ export function createView(host) {
   const ro = new ResizeObserver(size); ro.observe(host); size();
 
   const look = (side = 'front') => {
-    const d = 3.2, a = { front: -Math.PI / 2, side: 0, back: Math.PI / 2 }[side];
+    const d = 3.6, a = { front: -Math.PI / 2, side: 0, back: Math.PI / 2 }[side];
     camera.position.set(centre.x + d * Math.cos(a), centre.y + d * Math.sin(a), centre.z + 0.15);
     controls.target.copy(centre); controls.update(); request();
   };
@@ -55,8 +56,8 @@ export function createView(host) {
       group.add(new T.Mesh(geometry(garment.positions, garment.indices, garment.normals), fabric));
       const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.BufferAttribute(garment.seams, 3));
       seamLines = new T.LineSegments(sg, seamMat); group.add(seamLines);
-      const box = new T.Box3().setFromBufferAttribute(new T.BufferAttribute(garment.positions, 3));
-      box.getCenter(centre);
+      const box = new T.Box3().setFromBufferAttribute(new T.BufferAttribute(body.positions, 3));
+      box.getCenter(centre); // the whole body in view, the garment in front of it
       look('front');
     },
     colour(name) { fabric.color.set(FABRICS[name]); request(); },
