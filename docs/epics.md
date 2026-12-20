@@ -95,7 +95,7 @@ As a user, I want my data kept safely, so a storage problem never loses or break
 - 7.1 A realistic, customizable person (female or male), face matched from a photo with a checker (1.25.0).
 ## Epic 8: Style library
 - 8.1 Style picker and the first skirt styles (one dart, A-line ×3, pencil, yoke, panel, godet, wrap) (1.27.0).
-- 8.2 Skirts II: ball, trumpet, serpentina, mermaid, culottes, circle skirts, pleats, circle variations.
+- 8.2 Skirts II: ball, trumpet, serpentina, mermaid, culottes, circle skirts, pleats, circle variations (1.28.0).
 - 8.3 Bodice styles 2–5, blazer, sleeves, collars.
 - 8.4 Comic ebook with an original mentor and student; new pages sealed in the notes.
 

@@ -3,6 +3,8 @@
 // style is the block's result (so its steps, table and waist band stay) plus `style` and its laid-out `pieces`.
 import { computeSkirt } from '../skirt.js';
 import { SKIRT_STYLES, draftSkirtStyle } from './skirts.js';
+import { SKIRT_STYLES_2 } from './skirts2.js';
+import { styleMeasures } from './skirts.js';
 import { shift, bounds } from './ops.js';
 
 export const FAMILIES = Object.freeze([['bodice', 'Bodice'], ['skirt', 'Skirt']]);
@@ -11,6 +13,7 @@ export const STYLES = Object.freeze([
   { id: 'bodice-basic', family: 'bodice', name: 'Basic bodice block', fromNotes: true, block: true },
   { id: 'skirt-basic', family: 'skirt', name: 'Basic skirt block', fromNotes: true, block: true },
   ...SKIRT_STYLES.map((s) => ({ ...s, family: 'skirt' })),
+  ...SKIRT_STYLES_2.map((s) => ({ ...s, family: 'skirt' })),
 ]);
 export const styleById = (id) => STYLES.find((s) => s.id === id) ?? null;
 /** The style for an id, or the block of a garment family ('bodice' | 'skirt') for an unknown id. */
@@ -27,7 +30,7 @@ export function layOut(pieces, top) {
     const dx = x - b.minX, dy = top - b.maxY, mv = (q) => ({ x: q.x + dx, y: q.y + dy });
     const pts = shift(pc.pts, dx, dy);
     x += b.maxX - b.minX + PIECE_GAP;
-    return { ...pc, pts, darts: (pc.darts ?? []).map((d) => ({ l: mv(d.l), apex: mv(d.apex), r: mv(d.r) })), notches: (pc.notches ?? []).map(mv) };
+    return { ...pc, pts, darts: (pc.darts ?? []).map((d) => ({ l: mv(d.l), apex: mv(d.apex), r: mv(d.r) })), notches: (pc.notches ?? []).map(mv), lines: (pc.lines ?? []).map(([a, c]) => [mv(a), mv(c)]) };
   });
 }
 
@@ -35,8 +38,8 @@ export function layOut(pieces, top) {
 export function draftStyle(id, m, opt = {}) {
   const s = styleById(id);
   if (!s || s.block) throw new Error(`Not a style: ${id}`);
-  const r = draftSkirtStyle(id, m, opt);
-  const base = computeSkirt(m, { ...opt, pattern: 1 });
+  const r = draftSkirtStyle(id, m, opt, [...SKIRT_STYLES, ...SKIRT_STYLES_2]);
+  const base = computeSkirt(styleMeasures(s, m), { ...opt, pattern: 1 });
   const top = base.bottom - 3; // below the block and its waist band
   const pieces = layOut(r.pieces, top);
   const b = bounds(pieces.map((p) => p.pts));

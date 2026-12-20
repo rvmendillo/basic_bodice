@@ -69,3 +69,19 @@ test('process: each Spec Kit feature has a spec, a plan and tasks, with no templ
   }
   assert.match(readFileSync(new URL('CLAUDE.md', root), 'utf8'), /BMAD only/);
 });
+
+test('process: BMAD, Spec Kit and OpenSpec work side by side without colliding', async () => {
+  const { readdirSync, readFileSync, existsSync } = await import('node:fs');
+  const root = new URL('../', import.meta.url), at = (p) => new URL(p, root);
+  const skills = readdirSync(at('.claude/skills/'));
+  assert.equal(new Set(skills).size, skills.length, 'skill names are unique');
+  for (const prefix of ['bmad-', 'speckit-', 'openspec-']) assert.ok(skills.some((s) => s.startsWith(prefix)), `${prefix} skills installed`);
+  // each keeps to its own folders: BMAD _bmad/, _bmad-output/, docs/stories/; Spec Kit .specify/, specs/; OpenSpec openspec/
+  for (const d of ['_bmad', '_bmad-output', 'docs/stories', '.specify', 'specs', 'openspec']) assert.ok(existsSync(at(d)), d);
+  assert.match(readFileSync(at('_bmad/config.toml'), 'utf8'), /output_folder = "\{project-root\}\/_bmad-output"/, 'BMAD writes only to _bmad-output');
+  assert.ok(!existsSync(at('openspec/specs/specs')) && !existsSync(at('specs/openspec')), 'OpenSpec living specs and Spec Kit features never nest');
+  // they link up: every OpenSpec change (open or archived) names its BMAD story or the request; every Spec Kit feature names a story
+  const changes = [...readdirSync(at('openspec/changes/')).filter((d) => d !== 'archive'), ...readdirSync(at('openspec/changes/archive/'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => `archive/${d.name}`)];
+  for (const c of changes) assert.match(readFileSync(at(`openspec/changes/${c}/proposal.md`), 'utf8'), /Story|story|request/, `${c} links its story`);
+  for (const f of readdirSync(at('specs/'))) assert.match(readFileSync(at(`specs/${f}/spec.md`), 'utf8'), /Story|Stor(y|ies)\*\*/, `${f} names its story`);
+});

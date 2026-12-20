@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-style-library-skirts-1. Update Purpose after archive.
+A library of garment styles chosen in a picker (families, search, live drawings), each drafted from its block, with pieces exported and checked, kept per profile and in share links.
 
 ## Requirements
 

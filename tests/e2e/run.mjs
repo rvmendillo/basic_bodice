@@ -526,7 +526,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.27.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.28.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -842,10 +842,15 @@ try {
   // Style library (story 8.1): the picker, a style drafted, its steps, pieces, export and persistence
   await p2.click('#btn-style'); await p2.waitForSelector('#sheet-style[open] .style-card');
   const cards = await p2.$$eval('#style-grid .style-card', (l) => l.map((b) => [b.dataset.id, !!b.querySelector('svg path'), b.getAttribute('aria-pressed')]));
-  ok('styles: the skirt family lists the block and every skirt style, each drawn from the measurements', cards.length === 10 && cards.every(([, svg]) => svg) && cards.find(([id]) => id === 'skirt-basic')[2] === 'true', JSON.stringify(cards.map(([id]) => id)));
+  ok('styles: the skirt family lists the block and every skirt style, each drawn from the measurements', cards.length === 30 && cards.every(([, svg]) => svg) && cards.find(([id]) => id === 'skirt-basic')[2] === 'true', JSON.stringify(cards.map(([id]) => id)));
   await axe(p2, 'style picker');
   await p2.fill('#style-search', 'penc');
   ok('styles: search narrows the list', (await p2.$$eval('#style-grid .style-card', (l) => l.map((b) => b.dataset.id))).join() === 'skirt-pencil');
+  await p2.fill('#style-search', 'circle');
+  const circ = await p2.$$eval('#style-grid .style-card', (l) => l.map((b) => [b.dataset.id, b.querySelector('.style-from').textContent]));
+  ok('styles: the circle skirts (notes) and the circle variations (standard practice, marked)', circ.some(([id, f]) => id === 'skirt-circle-full' && f === 'From the class notes') && circ.length >= 4, JSON.stringify(circ));
+  await p2.fill('#style-search', 'peplum');
+  ok('styles: a variation is marked standard practice', (await p2.textContent('#style-grid .style-from')) === 'Standard practice');
   await p2.fill('#style-search', 'zzz');
   ok('styles: no match says so', await p2.isVisible('#style-empty'));
   await p2.fill('#style-search', '');

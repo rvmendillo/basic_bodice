@@ -134,3 +134,32 @@ export function bounds(polys) {
 export const polyLen = (pts) => pts.slice(1).reduce((s, q, i) => s + dist(pts[i], q), 0);
 /** A quarter circle of `radius` about `c`, from angle a0 to a1 (radians), as `n` + 1 points. */
 export const arc = (c, radius, a0, a1, n = 24) => Array.from({ length: n + 1 }, (_, i) => { const t = a0 + (a1 - a0) * i / n; return P(c.x + radius * Math.cos(t), c.y + radius * Math.sin(t)); });
+
+/**
+ * The run of an outline from point `a` to point `b` (both in it) that is not the direct edge a-b: the piece's outline
+ * on one side of a cut made between them.
+ */
+export function pathBetween(poly, a, b) {
+  const n = poly.length, i = poly.findIndex((q) => near(q, a, 1e-6)), j = poly.findIndex((q) => near(q, b, 1e-6));
+  if (i < 0 || j < 0) throw new Error('pathBetween: point not on the outline');
+  if (i === j) throw new Error('pathBetween: the two points are the same');
+  const fwd = [], back = [];
+  for (let k = i; ; k = (k + 1) % n) { fwd.push(poly[k]); if (k === j) break; }
+  for (let k = i; ; k = (k - 1 + n) % n) { back.push(poly[k]); if (k === j) break; }
+  return fwd.length >= back.length ? fwd : back;
+}
+/** Catmull–Rom through `pts` (`n` points a span): a smooth curve through every point. */
+export function smooth(pts, n = 8) {
+  if (pts.length < 3) return pts.slice();
+  const get = (k) => pts[Math.max(0, Math.min(pts.length - 1, k))], out = [];
+  for (let k = 0; k < pts.length - 1; k++) {
+    const p0 = get(k - 1), p1 = get(k), p2 = get(k + 1), p3 = get(k + 2);
+    for (let s = 0; s < n; s++) {
+      const t = s / n, t2 = t * t, t3 = t2 * t;
+      const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push(P(f(p0.x, p1.x, p2.x, p3.x), f(p0.y, p1.y, p2.y, p3.y)));
+    }
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}

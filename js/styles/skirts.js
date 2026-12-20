@@ -2,6 +2,7 @@
 // close darts, slash and spread, cut panels, taper, add gores. Coordinates as the block: inches, y up, Waist at 0.
 // Each style returns pieces (closed outlines with the kind of each edge, for the sewing allowances) and its steps.
 import { computeSkirt } from '../skirt.js';
+import { fmt } from '../calc.js';
 import { P, dist, spreadAngle, pivot, closeDart, splitAtX, clip, atCurve, trueHem, hemIndexes, dedupe, polyLen, area } from './ops.js';
 
 const bez = (p0, c1, c2, p3, n = 12) => Array.from({ length: n + 1 }, (_, i) => {
@@ -82,12 +83,12 @@ export function extractDarts(pts) {
   });
   return { pts: keep, darts };
 }
-const piece = (name, pts0, opts, cut, color) => {
+export const piece = (name, pts0, opts, cut, color) => {
   const { pts, darts } = extractDarts(pts0);
   const kinds = edgeKinds(pts, opts);
   return { name, pts, kinds, cut, color, darts, notches: [] };
 };
-const BACK = 'back', FRONT = 'front';
+export const BACK = 'back', FRONT = 'front';
 
 /** Remove the second front dart (notes: FSS in 4/8 and curve to hip; 1st dart opening +1/8 each side; depth +1"). */
 export function oneDartFront(b) {
@@ -104,10 +105,10 @@ export function oneDartFront(b) {
   return { front: pts, dart };
 }
 
-const step = (n, title, text) => ({ n, title, text, lines: [] });
+export const step = (n, title, text) => ({ n, title, text, lines: [] });
 
 /** A-line series: 'semi', 'medium', 'full' (notes, A-LINE SERIES). */
-function aline(b, kind) {
+export function aline(b, kind) {
   const steps = [];
   let back = b.back, front = b.front;
   const { front1: d1, front2: d2, back: db } = b.darts;
@@ -318,7 +319,8 @@ function wrap(b) {
     steps, allowances: ALLOWANCES.wrap,
   };
 }
-const fmtIn = (v) => `${Math.round(v * 8) / 8}"`;
+/** Inches in eighths, as the notes write them (10 4/8"). */
+export const fmtIn = (v) => `${fmt(v, 8)}"`;
 
 export const SKIRT_STYLES = Object.freeze([
   { id: 'skirt-one-dart', name: 'Skirt with 1 front dart', base: 'skirt-basic', fromNotes: true, make: (b) => { const o = oneDartFront(b); return { pieces: [piece('Skirt back', b.back, { cbX: -0.25, hemY: b.hemY }, 'Cut 2', BACK), piece('Skirt front', o.front, { foldX: b.cfX, hemY: b.hemY }, 'Cut 1 on fold', FRONT)], steps: [panels(b).steps[0]], allowances: ALLOWANCES.basic }; } },
@@ -333,11 +335,17 @@ export const SKIRT_STYLES = Object.freeze([
 ]);
 
 /** Draft a skirt style: the block, then the style's moves. Pieces carry their allowances. */
-export function draftSkirtStyle(id, m, opt = {}) {
-  const s = SKIRT_STYLES.find((x) => x.id === id);
+/** Waist to floor for Size 8 when not measured (standard practice). */
+export const FLOOR_DEFAULT = 40;
+/** The measurements a style drafts with: a floor-length style uses the floor length as its skirt length. */
+export const styleMeasures = (s, m) => (s.floor ? { ...m, skirtLength: m.floorLength ?? FLOOR_DEFAULT } : m);
+export function draftSkirtStyle(id, m, opt = {}, list = SKIRT_STYLES) {
+  const s = list.find((x) => x.id === id);
   if (!s) throw new Error(`Unknown skirt style: ${id}`);
-  const b = blockPieces(m, opt);
-  const r = s.make(b, m);
+  const mm = styleMeasures(s, m);
+  const b = blockPieces(mm, opt);
+  const r = s.make(b, mm);
+  if (s.floor && m.floorLength == null) r.steps = [step('FL', 'Floor length', `Floor length not measured: ${FLOOR_DEFAULT}" (Size 8) is used. Enter yours on Measure.`), ...r.steps];
   const pieces = r.pieces.map((pc) => ({ ...pc, sa: (opt.seam ? pc.kinds.map((k) => (k === 'fold' ? 0 : r.allowances[k] ?? r.allowances.side)) : pc.kinds.map(() => 0)), area: Math.abs(area(pc.pts)) }));
   return { style: s.id, name: s.name, fromNotes: s.fromNotes, base: b.base, pieces, steps: r.steps, allowances: r.allowances, hemY: b.hemY, ...(r.godetStart ? { godetStart: r.godetStart } : {}) };
 }

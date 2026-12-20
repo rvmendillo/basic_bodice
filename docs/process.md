@@ -20,3 +20,15 @@ Three spec-driven frameworks work together. Each owns one layer, and all three a
 7. **Archive.** `openspec-archive-change` merges the delta specs into `openspec/specs/` and moves the change to `openspec/changes/archive/`.
 
 The tools themselves are not dependencies of the app. To refresh them: `uvx --from git+https://github.com/github/spec-kit.git specify init --here --force --non-interactive --integration claude --script sh --ignore-agent-tools` and `npx @fission-ai/openspec@2.4.1 init --tools claude --scope project`. Read what they change before committing.
+
+## Side by side, not colliding
+
+Each framework keeps to its own files, and a test (`tests/docs.test.mjs`) checks it:
+
+| Framework | Writes to | Never writes to |
+|---|---|---|
+| BMAD | `_bmad/` (config), `_bmad-output/` (plans, reviews), `docs/stories/`, `docs/*.md` | `specs/`, `openspec/` |
+| Spec Kit | `.specify/` (constitution, templates), `specs/NNN-name/` | `openspec/`, `_bmad*` |
+| OpenSpec | `openspec/changes/`, `openspec/specs/` | `specs/`, `_bmad*` |
+
+They link instead: an OpenSpec proposal and a Spec Kit spec each name their BMAD story; the plan's constitution check covers every principle. Skill names are unique (`bmad-*`, `speckit-*`, `openspec-*`). Building a change runs through `bmad-build` (or `openspec-apply-change`), reviews through `bmad-review` (adversarial) then `bmad-code-review` (full).

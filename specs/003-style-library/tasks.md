@@ -5,5 +5,5 @@
 - [x] T003 js/styles/index.js registry, layout, draft; draw, DXF, geometry, CAD read pieces
 - [x] T004 Style picker sheet; profile and share link field; 3D note
 - [x] T005 Label placement: a third ring
-- [ ] T006 Skirts II (1.28)
+- [x] T006 Skirts II (1.28)
 - [ ] T007 Bodice, blazer, sleeves, collars (1.29)

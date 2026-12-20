@@ -4,7 +4,7 @@
 // 15 annotation text (piece name, size, quantity). Pure: works in the browser and in Node.
 import { pieceOutlines, offsetOutline } from './draw.js';
 
-export const AAMA = Object.freeze({ CUT: 1, NOTCH: 4, MIRROR: 6, GRAIN: 7, SEW: 14, TEXT: 15 });
+export const AAMA = Object.freeze({ CUT: 1, NOTCH: 4, MIRROR: 6, GRAIN: 7, INTERNAL: 8, SEW: 14, TEXT: 15 });
 const n = (v) => (Math.round(v * 10000) / 10000).toString(); // 4 decimals, no exponent
 const pair = (code, value) => `${code}\n${value}`;
 
@@ -25,7 +25,7 @@ export function dxfPieces(c) {
     const fi = piece.kinds ? piece.kinds.indexOf('fold') : (piece.sa[0] === 0 && piece.sa.some((a) => a > 0) ? 0 : -1); // CF on the fold
     const fold = fi >= 0 ? [piece.pts[fi], piece.pts[(fi + 1) % piece.pts.length]] : null;
     const qty = piece.cut ? Number(/\d+/.exec(piece.cut)?.[0] ?? 1) : fold ? 1 : 2;
-    return { name: names[i], qty, cut: seamed ? offsetOutline(piece) : piece.pts, ...(seamed ? { sew: piece.pts } : {}), ...(fold ? { fold } : {}), notches: c.pieces?.[i]?.notches ?? [] };
+    return { name: names[i], qty, cut: seamed ? offsetOutline(piece) : piece.pts, ...(seamed ? { sew: piece.pts } : {}), ...(fold ? { fold } : {}), notches: c.pieces?.[i]?.notches ?? [], lines: c.pieces?.[i]?.lines ?? [] };
   });
 }
 
@@ -42,6 +42,7 @@ export function toDXF(c, { size = '', style = 'Basic Bodice Block' } = {}) {
       ...(p.sew ? polyline(p.sew, AAMA.SEW) : []),
       ...line({ x: mid.x, y: mid.y - h * 0.3 }, { x: mid.x, y: mid.y + h * 0.3 }, AAMA.GRAIN), // straight grain: along the centre lines
       ...(p.fold ? line(p.fold[0], p.fold[1], AAMA.MIRROR) : []),
+      ...p.lines.flatMap(([a, z]) => line(a, z, AAMA.INTERNAL)), // pleat folds and other inner lines
       ...p.notches.flatMap((q) => line({ x: q.x - 0.15, y: q.y }, { x: q.x + 0.15, y: q.y }, AAMA.NOTCH)), // a style's notches (panel, godet)
       ...text({ x: mid.x - 1, y: mid.y + 0.6 }, `Piece Name: ${p.name}`, AAMA.TEXT),
       ...text({ x: mid.x - 1, y: mid.y + 0.2 }, `Size: ${size || '-'}`, AAMA.TEXT),

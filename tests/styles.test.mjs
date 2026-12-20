@@ -203,7 +203,7 @@ test('registry: families, lookups, fields, layout, blocks are not drafted as sty
 
 test('profiles: the style and its own measures are kept, and travel in share links', async () => {
   const { sanitize, encodeShare, decodeShare, cleanStyle, STYLE_KEYS } = await import('../js/profiles.js');
-  assert.deepEqual(STYLE_KEYS, ['godetStart']);
+  assert.ok(STYLE_KEYS.includes('godetStart') && STYLE_KEYS.includes('ballGore') && STYLE_KEYS.includes('kneeRound'));
   assert.equal(cleanStyle('skirt-panel'), 'skirt-panel'); assert.equal(cleanStyle('<x>'), ''); assert.equal(cleanStyle(5), '');
   const d = sanitize({ v: 2, current: 'a', profiles: [{ id: 'a', name: 'A', m: { ...M, godetStart: 10, junk: 3 }, style: 'skirt-godet', garment: 'skirt' }] });
   const p = d.profiles[0];

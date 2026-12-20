@@ -2,6 +2,13 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.28.0 (20 Dec)
+- **More skirt styles from the class notes:** ball (gores from the 1st hip level, 10" or your width), trumpet (1" spread at the 16" gore line), serpentina (4" or 6" gores from 16"), mermaid (the lower part fanned in 5 strips, the 16" line opened 1"), culottes (riser + 1" front, + 6/8 back; crotch ¼ Hip / 3 and / 2; inseam and crotch allowances 6/8), and the ¼, ½, full and double circle skirts (radius by the notes' formulas, the fabric each takes).
+- **Pleated skirts** (half and full, knife and box): fabric = waist × 2 or × 3, with fold lines and notches. The pleat layout is standard practice and says so.
+- **Circle variations** (standard practice, marked): peplum, mullet (high-low), handkerchief, swirl (bias cut-out), bubble, trumpet and mermaid with a knee cut-out.
+- Floor-length styles ask for your floor length (40" to begin); the ball and serpentina ask for the gore width; culottes ask for the riser. All kept per profile and in share links.
+- Fold lines export to DXF-AAMA layer 8 and notches to layer 4.
+
 ## 1.27.0 (20 Dec)
 - **Style library:** Measure › **Style** opens a picker: Bodice and Skirt, a search box, and a card for each style with a drawing of it drafted from your measurements and where it comes from.
 - **Skirt styles from the class notes:** skirt with 1 front dart (remove the second front dart), semi, medium and full A-line, pencil, yoke, panel (CF, SF, SB, CB), godet (¼-circle godets from 8 4/8 below the waist) and wrap (skirts A and B). Each starts from the basic skirt: the block's steps first, then the style's, with the notes' sewing allowances for each edge (none on a fold) and the cut counts. Steps, pattern, exports (PNG, PDF, DXF-AAMA), geometry checks and the Full CAD check cover every piece. The 3D view shows the block for now and says so.

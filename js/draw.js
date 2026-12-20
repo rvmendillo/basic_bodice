@@ -564,6 +564,7 @@ function styleOps(c, h) {
     const st = pc.color === 'back' ? h.back : h.front;
     h.poly([...pc.pts, pc.pts[0]], st, s);
     for (const d of pc.darts ?? []) h.poly([d.l, d.apex, d.r], { stroke: st.stroke, width: 1, dart: true }, s);
+    for (const [a, z] of pc.lines ?? []) h.poly([a, z], { stroke: st.stroke, width: 0.7, dash: true, fold: true }, s); // pleat fold lines
     for (const q of pc.notches ?? []) h.poly([{ x: q.x - 0.3, y: q.y }, { x: q.x + 0.3, y: q.y }], { stroke: INK, width: 0.9, cut: true }, s); // notch
     const xs = pc.pts.map((q) => q.x), ys = pc.pts.map((q) => q.y);
     const mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
