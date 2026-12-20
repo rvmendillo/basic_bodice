@@ -2052,7 +2052,7 @@ async function checkUpdates() {
     await swReg.update();
     if (swReg.installing || swReg.waiting) { updateStatus('Downloading the new version…', true); return; }
     const text = await (await fetch('js/version.js', { cache: 'no-store' })).text();
-    const server = /VERSION\s*=\s*'([^']+)'/.exec(text)?.[1];
+    const server = /["'](\d+\.\d+\.\d+)["']/.exec(text)?.[1]; // the Pages build minifies version.js
     if (!server) throw new Error('no version');
     updateStatus(isNewer(server, VERSION) ? `Version ${server} is available.` : `You have the latest version (${VERSION}).`, true);
   } catch {
