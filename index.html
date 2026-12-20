@@ -485,8 +485,14 @@
   <div class="view3d-stage" id="view3d-stage"><p class="view3d-status" id="view3d-status" role="status"></p></div>
   <div class="view3d-bar">
     <div class="segmented" id="seg-look" role="group" aria-label="Turn to"><button data-v="front" class="on" aria-pressed="true">Front</button><button data-v="side" aria-pressed="false">Side</button><button data-v="back" aria-pressed="false">Back</button><button data-v="face" aria-pressed="false">Face</button></div>
-    <div class="swatches" id="swatches" role="group" aria-label="Fabric colour"><button data-v="rose" aria-label="Rose" aria-pressed="true"></button><button data-v="denim" aria-label="Denim" aria-pressed="false"></button><button data-v="linen" aria-label="Linen" aria-pressed="false"></button><button data-v="sage" aria-label="Sage" aria-pressed="false"></button></div>
+    <button class="look-toggle" id="look-toggle" aria-expanded="false" aria-controls="look-panel">Customize</button>
     <label class="view3d-seams"><input type="checkbox" class="switch" id="view3d-seams" checked><span>Seams</span></label>
+  </div>
+  <div class="look-panel" id="look-panel" hidden>
+    <div class="look-row"><span class="look-label" id="lbl-sex">Body</span><div class="segmented" id="seg-sex" role="group" aria-labelledby="lbl-sex"><button data-v="female">Female</button><button data-v="male">Male</button></div></div>
+    <div class="look-row"><span class="look-label" id="lbl-hair">Hair</span><div class="hair-styles" id="hair-styles" role="group" aria-labelledby="lbl-hair"></div></div>
+    <div class="look-row"><span class="look-label" id="lbl-colour">Colour of</span><div class="segmented" id="seg-colour" role="group" aria-labelledby="lbl-colour"><button data-v="skin">Skin</button><button data-v="hairColor">Hair</button><button data-v="eyes">Eyes</button><button data-v="fabric">Fabric</button></div></div>
+    <div id="look-picker"></div>
   </div>
   <p class="footnote view3d-note">The body is shaped to your bust, waist, hip and back waist length; the pattern is sewn and draped on it. Drag to turn, pinch to zoom. A quick look: for fabric and fit studies, use the DXF in CLO3D or Style3D.</p>
 </dialog>

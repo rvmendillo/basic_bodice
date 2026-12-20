@@ -391,3 +391,24 @@ mark.hit.cur { background: #ffd60a; }
    works; the pattern and the 3D view keep their own pinch zoom. Text fields are 16px or more, so iOS does not zoom on focus. */
 html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over smaller field styles: iOS zooms on any field under 16px */
+/* Customize (the 3D person) and the colour picker */
+.look-toggle { min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid var(--sep, #c6c6c8); background: var(--card, #fff); color: var(--blue); font: inherit; font-weight: 600; }
+.look-panel { padding: 8px 12px 0; overflow-y: auto; max-height: 42dvh; }
+.look-panel[hidden] { display: none; }
+.look-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.look-label { font-size: 13px; color: var(--label2); min-width: 64px; }
+.hair-styles { display: flex; flex-wrap: wrap; gap: 6px; }
+.hair-styles button { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--sep, #c6c6c8); background: var(--card, #fff); color: inherit; font: inherit; }
+.hair-styles button[aria-pressed="true"] { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); font-weight: 600; }
+.cp { display: grid; gap: 8px; }
+.cp-square { width: 100%; height: 120px; border-radius: 10px; touch-action: none; cursor: crosshair; }
+.cp-sliders { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 10px; font-size: 13px; }
+.cp-sliders input[type=range] { width: 100%; min-height: 44px; margin: 0; }
+.cp-fields { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 6px 10px; font-size: 13px; }
+.cp-fields label { grid-column: 2; }
+.cp-fields input { grid-column: 3; min-height: 44px; border: 1px solid var(--sep, #c6c6c8); border-radius: 8px; padding: 0 10px; background: var(--card, #fff); color: inherit; font-family: ui-monospace, Menlo, monospace; }
+.cp-fields input[aria-invalid] { border-color: var(--red, #d70015); }
+.cp-swatch { grid-row: 1 / 3; width: 44px; height: 88px; border-radius: 10px; background: linear-gradient(var(--c), var(--c)), repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 12px 12px; border: 1px solid var(--sep, #c6c6c8); }
+.cp-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.cp-preset { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--sep, #c6c6c8); background: linear-gradient(var(--c), var(--c)), repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 12px 12px; }
+@media (orientation: landscape) and (max-height: 500px) { .look-panel { grid-column: 2; grid-row: 2; max-height: none; } }

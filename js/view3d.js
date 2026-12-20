@@ -4,9 +4,7 @@
 import * as T from '../vendor/three/three.js';
 import { normals, renderPositions, placePart } from './avatar.js';
 
-export const FABRICS = Object.freeze({ rose: '#c9566fff', denim: '#3d5a80ff', linen: '#d8cbb0ff', sage: '#7d9a7eff' });
-export const HAIRSTYLES = Object.freeze(['bob01', 'bob02', 'ponytail01', 'long01', 'braid01', 'short01', 'short02', 'short03', 'short04']);
-export const DEFAULT_LOOK = Object.freeze({ sex: 'female', hair: 'bob02', hairColor: '#6b4a35ff', skin: '#e0b496ff', eyes: '#5a3b22ff', fabric: FABRICS.rose, face: {} });
+import { DEFAULT_LOOK } from './look.js';
 
 const asset = (f) => new URL(`../assets/${f}`, import.meta.url).href;
 /** '#rrggbbaa' -> { color (THREE.Color, sRGB), alpha 0..1 }. */
@@ -22,9 +20,9 @@ function geometry(positions, indices, norms, uv) {
   g.setIndex(new T.BufferAttribute(indices, 1));
   return g;
 }
-const loader = new T.TextureLoader(), textures = new Map();
-const texture = (f) => {
-  if (!textures.has(f)) { const t = loader.load(asset(f)); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; textures.set(f, t); }
+const loader = new T.TextureLoader(), textures = new Map(), redraws = new Set();
+const texture = (f) => { // loads in the background: every view draws again when it arrives
+  if (!textures.has(f)) { const t = loader.load(asset(f), () => redraws.forEach((r) => r())); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; textures.set(f, t); }
   return textures.get(f);
 };
 /** A part (eyes, brows, lashes, hair) placed on the body, as a mesh. */
@@ -64,6 +62,7 @@ export function createView(host) {
   const draw = () => { frame = 0; renderer.render(scene, camera); };
   const request = () => { frame ||= requestAnimationFrame(draw); };
   controls.addEventListener('change', request);
+  redraws.add(request);
   const size = () => {
     const w = host.clientWidth || 300, h = host.clientHeight || 400;
     renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); request();

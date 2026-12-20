@@ -1,4 +1,5 @@
 // Saved data (schema v2): measurement profiles and preferences. Pure functions, no DOM.
+import { cleanLook } from './look.js';
 import { DEFAULTS, FIELDS, cleanCurves, CURVE_DEFAULTS, CURVE_FIELDS, SEAMS } from './calc.js';
 
 export const DATA_KEY = 'bodice.v2';
@@ -63,6 +64,7 @@ function cleanProfile(p, used) {
     id, name: cleanName(p.name), m, den: p.den === 16 ? 16 : 8, removeSecondDart: typeof p.removeSecondDart === 'boolean' ? p.removeSecondDart : true,
     curves: cleanCurves(p.curves), garment: cleanGarment(p.garment), saleSize: typeof p.saleSize === 'string' ? p.saleSize.slice(0, 40) : '',
     done: Array.isArray(p.done) ? [...new Set(p.done.filter((d) => typeof d === 'string' && d.length <= 4))] : [],
+    ...(p.look ? { look: cleanLook(p.look) } : {}), // the 3D person (js/look.js), once customized
     created: ts(p.created), updated: ts(p.updated),
   };
 }

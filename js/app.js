@@ -21,6 +21,7 @@ import qrcode from '../vendor/qrcode/qrcode.js';
 import { faceIdAvailable, usableHere, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import { deviceKey, useDeviceSlot } from './devicekey.js';
+import { cleanLook, HAIRSTYLES, PRESETS } from './look.js';
 import {
   DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
   sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement,
@@ -353,8 +354,54 @@ async function hairFor(style) {
   if (!hairFiles.has(style)) hairFiles.set(style, (await import('./avatar.js')).parseParts(await assetBuf(`hair-${style}.bin`)));
   return hairFiles.get(style);
 }
-/** This profile's look in the 3D view (prefs.look), over the defaults. */
-const currentLook = async () => ({ ...(await import('./view3d.js')).DEFAULT_LOOK, ...(data.prefs.look ?? {}) });
+/** This profile's look in the 3D view (js/look.js). */
+const currentLook = () => cleanLook(current().look);
+/** Change this profile's look, keep it, and show it. */
+function saveLook(patch) {
+  const p = current();
+  p.look = cleanLook({ ...currentLook(), ...patch });
+  save();
+  view3d?.setLook(patch);
+  return p.look;
+}
+// Customize (like Sims): body, hairstyle, and colours with the sRGB + alpha picker.
+let lookTarget = 'fabric';
+async function showLookPanel() {
+  const lk = currentLook();
+  pressOnly('#seg-sex', lk.sex);
+  $('#hair-styles').replaceChildren(...[['', 'None'], ...Object.entries(HAIRSTYLES)].map(([v, name]) => {
+    const b = elem('button', [txt(name)]); b.dataset.v = v; b.type = 'button'; b.setAttribute('aria-pressed', String(v === lk.hair)); return b;
+  }));
+  pressOnly('#seg-colour', lookTarget);
+  const { createColorPicker } = await import('./colorpicker.js');
+  createColorPicker($('#look-picker'), { value: lk[lookTarget], label: `${{ skin: 'Skin', hairColor: 'Hair', eyes: 'Eye', fabric: 'Fabric' }[lookTarget]} colour`, presets: PRESETS[lookTarget], onChange: (hex) => saveLook({ [lookTarget]: hex }) });
+}
+function bindLook() {
+  $('#look-toggle').onclick = async () => {
+    const open = $('#look-panel').hidden;
+    $('#look-panel').hidden = !open; $('#look-toggle').setAttribute('aria-expanded', String(open));
+    if (open) await showLookPanel();
+  };
+  $('#seg-sex').addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b || b.dataset.v === currentLook().sex) return;
+    saveLook({ sex: b.dataset.v }); pressOnly('#seg-sex', b.dataset.v);
+    await open3D(); // a new body: shaped and draped again
+  });
+  $('#hair-styles').addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    saveLook({ hair: b.dataset.v });
+    $$('#hair-styles button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    view3d?.hair(await hairFor(b.dataset.v).catch(() => null));
+  });
+  $('#seg-colour').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    lookTarget = b.dataset.v;
+    showLookPanel();
+  });
+}
 async function open3D() {
   openSheet('#sheet-3d');
   const status = $('#view3d-status');
@@ -364,7 +411,7 @@ async function open3D() {
   try {
     const { createView } = await import('./view3d.js');
     view3d ??= createView($('#view3d-stage'));
-    [files, lk] = await Promise.all([personFiles(), currentLook()]);
+    files = await personFiles(); lk = currentLook();
   } catch (e) { fail(e); return; }
   drapeWorker ??= new Worker(new URL('./drapeworker.js', import.meta.url), { type: 'module' });
   drapeWorker.onerror = (e) => { e.preventDefault?.(); fail(e); };
@@ -385,7 +432,7 @@ function pressOnly(group, v) {
 function bind3D() {
   $('#view-3d').onclick = open3D;
   $('#seg-look').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && view3d) { view3d.look(b.dataset.v); pressOnly('#seg-look', b.dataset.v); } });
-  $('#swatches').addEventListener('click', async (e) => { const b = e.target.closest('button'); if (b && view3d) { view3d.setLook({ fabric: (await import('./view3d.js')).FABRICS[b.dataset.v] }); pressOnly('#swatches', b.dataset.v); } });
+  bindLook();
   $('#view3d-seams').onchange = (e) => view3d?.seams(e.target.checked);
 }
 
