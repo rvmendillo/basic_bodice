@@ -532,7 +532,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.29.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.30.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -576,7 +576,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.29.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.30.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -590,7 +590,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.29.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.30.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -886,7 +886,8 @@ try {
   ok('styles: no match says so', await p2.isVisible('#style-empty'));
   await p2.fill('#style-search', '');
   await p2.click('#seg-family button[data-v="bodice"]');
-  ok('styles: the bodice family', (await p2.$$eval('#style-grid .style-card', (l) => l.map((b) => b.dataset.id))).join() === 'bodice-basic');
+  ok('styles: the bodice family (block and styles 2–5)', (await p2.$$eval('#style-grid .style-card', (l) => l.map((b) => b.dataset.id))).join() === 'bodice-basic,bodice-shoulder-dart,bodice-side-dart,bodice-princess-shoulder,bodice-princess-armhole');
+  ok('styles: the picker shows the Bodice, Skirt, Blazer, Sleeve and Collar families', (await p2.$$eval('#seg-family button', (l) => l.map((b) => b.textContent))).join() === 'Bodice,Skirt,Blazer,Sleeve,Collar');
   await p2.click('#seg-family button[data-v="skirt"]');
   await p2.click('.style-card[data-id="skirt-panel"]');
   await p2.waitForFunction(() => window.__bodice.state.result?.style === 'skirt-panel');
@@ -910,6 +911,37 @@ try {
   ok('styles: switching garment goes back to its block', await p2.evaluate(() => window.__bodice.state.style === '' && !window.__bodice.state.result.pieces));
   await p2.click('#seg-garment button[data-v="bodice"]');
   ok('bodice again: all bodice fields', (await p2.$$('#fields input')).length === 12);
+  // Bodice styles, blazer, sleeves and collars (story 8.3)
+  await p2.click('#btn-style'); await p2.click('#seg-family button[data-v="blazer"]');
+  ok('blazer: the blazer family', (await p2.$$eval('#style-grid .style-card', (l) => l.map((b) => [b.dataset.id, !!b.querySelector('svg path')]))).map(([id, svg]) => `${id}${svg ? '' : '!'}`).join() === 'blazer-basic,blazer-three-panel');
+  await p2.click('.style-card[data-id="blazer-three-panel"]');
+  await p2.waitForFunction(() => window.__bodice.state.result?.style === 'blazer-three-panel');
+  const bz = await p2.evaluate(() => ({ g: window.__bodice.state.garment, pieces: window.__bodice.state.result.pieces.map((p) => p.name).join(), head: document.querySelector('#mtable tr').textContent, len: document.getElementById('f-blazerLength')?.value }));
+  ok('blazer: the three-panel blazer drafts on the blazer table (+3) with the blazer length field', bz.g === 'bodice' && bz.pieces === 'Back,Side back,Side front,Front' && bz.head.includes('+3') && bz.len === '26', JSON.stringify(bz));
+  await p2.click('.tab[data-view="view-pattern"]');
+  ok('blazer: the pattern draws the block and its pieces', (await p2.innerHTML('#pattern-canvas')).includes('>SIDE FRONT<'));
+  await p2.click('.tab[data-view="view-measure"]');
+  await p2.click('#btn-style');
+  ok('blazer: the picker opens on the blazer family', (await p2.getAttribute('#seg-family button[data-v="blazer"]', 'aria-pressed')) === 'true');
+  await p2.click('#seg-family button[data-v="sleeve"]'); await p2.click('.style-card[data-id="sleeve-basic"]');
+  await p2.waitForFunction(() => window.__bodice.state.result?.style === 'sleeve-basic');
+  await p2.fill('#f-cuff', '40');
+  await p2.waitForFunction(() => !document.getElementById('error').hidden);
+  ok('sleeve: a cuff wider than the sleeve says so under the form', /Cuff \(40"\) must be narrower than the sleeve width/.test(await p2.textContent('#error')));
+  await p2.fill('#f-cuff', '10');
+  await p2.waitForFunction(() => window.__bodice.state.result?.pieces?.[0]?.name === 'Sleeve');
+  await p2.click('#btn-style'); await p2.click('#seg-family button[data-v="collar"]');
+  ok('collar: the collar family', (await p2.$$('#style-grid .style-card')).length === 7);
+  await p2.click('.style-card[data-id="collar-notch"]');
+  await p2.waitForFunction(() => window.__bodice.state.result?.style === 'collar-notch');
+  ok('collar: the notch collar drafts with its front and collar', await p2.evaluate(() => window.__bodice.state.result.pieces.map((p) => p.name).join() === 'Blazer back,Front with lapel,Notch collar'));
+  await p2.reload(); await p2.waitForSelector('#mtable tr', { state: 'attached' });
+  ok('collar: the style persists after reload', await p2.evaluate(() => window.__bodice.state.style === 'collar-notch'));
+  await p2.click('#btn-style'); await p2.click('#seg-family button[data-v="bodice"]'); await p2.click('.style-card[data-id="bodice-princess-armhole"]');
+  await p2.waitForFunction(() => window.__bodice.state.result?.style === 'bodice-princess-armhole');
+  ok('bodice: style 5 drafts CB, SB, SF, CF', await p2.evaluate(() => window.__bodice.state.result.pieces.map((p) => p.name).join() === 'CB,SB,SF,CF'));
+  await p2.click('#btn-style'); await p2.click('.style-card[data-id="bodice-basic"]');
+  await p2.waitForFunction(() => window.__bodice.state.style === '' && !window.__bodice.state.result.pieces);
 
   // ---------------- class notes (story 6.2): the test vault, served in place of notes/notes.enc.json ----------------
   // No service worker in this context, so page.route sees every fetch of the vault.

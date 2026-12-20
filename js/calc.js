@@ -149,7 +149,7 @@ export function cleanCurves(v) {
  * 3/4 of the way to the straight line from the chest point to the USL marking: further out the lower
  * armhole turns S-shaped, and past that line it bulges outward.
  */
-function armholeMark(chest, uslGuide, d) {
+export function armholeMark(chest, uslGuide, d) {
   const corner = P(chest.x, uslGuide.y);
   const dx = uslGuide.x - corner.x, dy = chest.y - corner.y;
   const ax = Math.abs(dx), ay = Math.abs(dy);

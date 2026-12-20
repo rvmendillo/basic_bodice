@@ -2,6 +2,13 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.30.0 (20 Dec)
+- **Bodice styles from the class notes:** style 2 (shoulder bust dart, opening ½ Bust ÷ 9, the armhole re-curved), style 3 (side bust dart 1 2/8 below the bust line), style 4 (princess from the shoulder: CF, SF, SB, CB) and style 5 (princess from the armhole), with the notes' allowances (neck 2/8, shoulder, armhole, side and panel 4/8, CB 6/8, hem 1 2/8).
+- **Blazer:** the basic blazer block on its own table (+3 ease; FWL, BWL, neckline and bust distance + 4/8; bust point and shoulder length + 2/8; chest + 1), steps 1–13 and the construction notes (facing, lining, interfacing, length, shoulder pads), and the classic three-panel blazer. Size 8: FNW 3, FNH 2 5/8, FSL 1 1/8, BNW 3 2/8, BNH 1 5/8, BSL 4, USL 7, BSS 8 6/8, FSS 9.
+- **Sleeves:** the basic sleeve block (loose ¾ or fitted 7/10 of the armhole; AAHD 5/6 of the armhole depth; crowns, cuff, notches), the basic blazer sleeve and the tailored two-piece sleeve, measured on the drafted bodice or blazer.
+- **Collars:** neckline adjustment and collar raise (½ neck ÷ 15), stand, fall, trubenized, sports, shawl and tailored notch collars.
+- The picker has five families: Bodice, Skirt, Blazer, Sleeve and Collar. Steps, pattern, exports (PNG, PDF, DXF-AAMA) and the geometry checks cover every piece; gaps in the notes are marked standard practice. The 3D view shows the bodice block for these families. Story 8.3, Spec Kit feature 006, OpenSpec change add-bodice-blazer-sleeves-collars.
+
 ## 1.29.0 (20 Dec)
 - **1:1 face:** after the 30-target fit, the head is warped (a smooth harmonic field on the mesh through the 468 face points, front view, depth kept; nothing over 3 cm from the face moves) so every face point lands exactly where the photo has it; the photo is baked on that shape, and the 3D view, the drape and the pixel checker use it. The checker shows the worst error in mm.
 - **Face geometry check:** face points on the photo's (1:1 under 0.5% of the eye distance), no flipped triangles, the face outline does not cross itself, a smooth warp, the neck and the rest of the head unchanged; each ✓ or ✗.

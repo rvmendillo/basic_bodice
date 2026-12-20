@@ -4,7 +4,7 @@ import { OFFLINE_FILES, OFFLINE_MB, downloadAll, offlineStatus } from './offline
 import { bookChapters, bookPages, voiceName, VOICE_TYPE } from './ebook.js';
 import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
 import { computeSkirt } from './skirt.js';
-import { STYLES, FAMILIES, styleById, styleFields, draftStyle } from './styles/index.js';
+import { STYLES, FAMILIES, styleById, styleFields, draftStyle, garmentOf } from './styles/index.js';
 import { pieceOutlines, buildOps, saleOps, saleSizeLine, toSVG, contentBounds, placeLabels, applyPlacement, withLabelsPlaced, helveticaEm, FONT_STACK } from './draw.js';
 import { assemble, fitPage, tiledPages, textPages, tilePlan, patternBounds } from './pdf.js';
 import { pngWithDpi } from './png.js';
@@ -78,7 +78,7 @@ function applyProfile() {
   state.den = p.den;
   state.removeSecondDart = p.removeSecondDart;
   state.garment = p.garment === 'skirt' ? 'skirt' : 'bodice';
-  state.style = styleById(p.style)?.family === state.garment && !styleById(p.style).block ? p.style : ''; // '' : the block itself
+  state.style = styleById(p.style) && garmentOf(styleById(p.style).family) === state.garment && !styleById(p.style).block ? p.style : ''; // '' : the block itself
   state.curves = cleanCurves(p.curves);
   state.done = new Set(p.done);
   state.saleSize = p.saleSize || '';
@@ -173,7 +173,7 @@ function renderTable(t) {
   }
   const sign = (v, s) => (s > 0 ? '+' : '−') + f(v);
   const rows = [['Bust', t.bust, +1], ['Waist', t.waist, +1], ['Hip (H2)', t.hip, -1]];
-  $('#mtable').innerHTML = '<tr><th><span class="sr-only">Measurement</span></th><th>Exact</th><th>+1</th><th>½</th><th>¼</th><th>F (2/8)</th><th>B (2/8)</th></tr>' +
+  $('#mtable').innerHTML = `<tr><th><span class="sr-only">Measurement</span></th><th>Exact</th><th>+${t.ease ?? 1}</th><th>½</th><th>¼</th><th>F (2/8)</th><th>B (2/8)</th></tr>` +
     rows.map(([n, r, s]) => `<tr><td>${n}</td><td>${f(r.exact)}</td><td>${f(r.plus1)}</td><td>${f(r.half)}</td><td>${f(r.quarter)}</td><td>${sign(r.F, s)}</td><td>${sign(r.B, -s)}</td></tr>`).join('');
 }
 
@@ -600,7 +600,7 @@ function styleThumb(id) {
     try {
       const s = styleById(id), o = { den: 8, removeSecondDart: true, curves: state.curves, seam: 0 };
       const c = s.block ? (s.family === 'skirt' ? computeSkirt(state.m, o) : compute(state.m, o)) : draftStyle(id, state.m, o);
-      const all0 = pieceOutlines(c), pcs = c.pieces ? all0.slice(0, -1) : all0.filter((pc) => pc.pts.length > 4); // no waist band
+      const all0 = pieceOutlines(c), pcs = c.pieces ? (c.garment === 'skirt' ? all0.slice(0, -1) : all0) : all0.filter((pc) => pc.pts.length > 4); // no waist band
       const all = pcs.flatMap((pc) => pc.pts), x0 = Math.min(...all.map((q) => q.x)), x1 = Math.max(...all.map((q) => q.x));
       const y0 = Math.min(...all.map((q) => q.y)), y1 = Math.max(...all.map((q) => q.y)), w = x1 - x0, h = y1 - y0;
       const colour = (pc, i) => (pc.kinds ? (c.pieces[i]?.color === 'back' ? 'var(--back, #0a84ff)' : 'var(--front, #ff375f)') : i === 0 ? '#0a84ff' : '#ff375f');
@@ -631,13 +631,13 @@ function renderStyles() {
 }
 function chooseStyle(id) {
   const s = styleById(id);
-  state.garment = s.family; state.style = s.block ? '' : s.id; state.upto = null;
+  state.garment = garmentOf(s.family); state.style = s.block ? '' : s.id; state.upto = null;
   syncGarment(); buildFields(); buildCurves(); update();
   closeSheet('#sheet-style');
   toast(`${s.name}: drafted from your measurements`);
 }
 function bindStylePicker() {
-  $('#btn-style').onclick = () => { styleFamily = state.garment; $('#style-search').value = ''; renderStyles(); openSheet('#sheet-style'); };
+  $('#btn-style').onclick = () => { styleFamily = styleById(state.style)?.family ?? state.garment; $('#style-search').value = ''; renderStyles(); openSheet('#sheet-style'); };
   $('#seg-family').replaceChildren(...FAMILIES.map(([v, name]) => { const b = elem('button', [txt(name)]); b.dataset.v = v; b.type = 'button'; return b; }));
   $('#seg-family').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { styleFamily = b.dataset.v; renderStyles(); } });
   $('#style-search').addEventListener('input', renderStyles);

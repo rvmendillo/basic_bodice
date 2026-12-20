@@ -1,6 +1,6 @@
 # Story 8.3: Bodice styles 2–5, the blazer, sleeves and collars
 
-Status: in-progress
+Status: done
 
 ## Story
 As a student, I want the bodice styles, the blazer, the sleeves and the collars from my class notes drafted from my

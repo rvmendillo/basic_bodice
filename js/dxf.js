@@ -3,6 +3,7 @@
 // 1 cut line (boundary), 14 sew line (when there is seam allowance), 7 grain line, 6 mirror line (the fold),
 // 15 annotation text (piece name, size, quantity). Pure: works in the browser and in Node.
 import { pieceOutlines, offsetOutline } from './draw.js';
+import { styleNames } from './geometry.js';
 
 export const AAMA = Object.freeze({ CUT: 1, NOTCH: 4, MIRROR: 6, GRAIN: 7, INTERNAL: 8, SEW: 14, TEXT: 15 });
 const n = (v) => (Math.round(v * 10000) / 10000).toString(); // 4 decimals, no exponent
@@ -19,7 +20,7 @@ const text = (at, s, layer, h = 0.25) => [pair(0, 'TEXT'), pair(8, layer), pair(
 
 /** The pieces to export: [{ name, qty, cut, sew?, fold? }], points in inches, Y up. */
 export function dxfPieces(c) {
-  const names = c.pieces ? [...c.pieces.map((pc) => pc.name), 'Waist band'] : c.garment === 'skirt' ? ['Skirt back', 'Skirt front', 'Waist band'] : ['Bodice back', 'Bodice front'];
+  const names = c.pieces ? styleNames(c) : c.garment === 'skirt' ? ['Skirt back', 'Skirt front', 'Waist band'] : ['Bodice back', 'Bodice front'];
   return pieceOutlines(c).map((piece, i) => {
     const seamed = c.seam > 0 && piece.sa.some((a) => a > 0);
     const fi = piece.kinds ? piece.kinds.indexOf('fold') : (piece.sa[0] === 0 && piece.sa.some((a) => a > 0) ? 0 : -1); // CF on the fold

@@ -163,3 +163,91 @@ export function smooth(pts, n = 8) {
   out.push(pts[pts.length - 1]);
   return out;
 }
+
+// ---- tagged outlines (bodice, blazer, sleeve and collar styles) ----
+// A tagged point carries `k`, the kind of the edge that leaves it (its sewing allowance), so cuts and turns keep each
+// edge's kind without classifying the edges again.
+/** `q` tagged with edge kind `k`. */
+export const tag = (q, k) => ({ x: q.x, y: q.y, k });
+/** A tagged point turned about `c` (it keeps its kind). */
+export const turnT = (q, c, ang) => tag(rotate(q, c, ang), q.k);
+/** Repeated points removed; a removed point's edge kind passes to the point kept (the zero-length edge goes). */
+export function dedupeT(poly) {
+  const out = [];
+  for (const q of poly) {
+    const last = out[out.length - 1];
+    if (last && near(last, q)) out[out.length - 1] = tag(last, q.k); else out.push(q);
+  }
+  while (out.length > 1 && near(out[0], out[out.length - 1])) out.pop();
+  return out;
+}
+/** A tagged outline from runs [[points, kind] …], each run starting where the one before ends. */
+export const runs = (list) => dedupeT(list.flatMap(([pts, k]) => pts.map((q) => tag(q, k))));
+/** Plain points and edge kinds of a tagged outline. */
+export const untag = (poly) => ({ pts: poly.map((q) => P(q.x, q.y)), kinds: poly.map((q) => q.k) });
+/** Index of the outline point nearest to `q`. */
+export const nearestIndex = (poly, q) => poly.reduce((b, z, i) => (dist(z, q) < dist(poly[b], q) ? i : b), 0);
+/** The outline with `q` made a vertex (on its nearest edge; an existing vertex within 1e-6 is reused). */
+export function withVertex(poly, q) {
+  let best = 0, bd = Infinity, bt = 0;
+  poly.forEach((a, i) => {
+    const b = poly[(i + 1) % poly.length], d = sub(b, a), L2 = d.x * d.x + d.y * d.y;
+    const t = Math.max(0, Math.min(1, ((q.x - a.x) * d.x + (q.y - a.y) * d.y) / L2));
+    const e = dist(q, P(a.x + d.x * t, a.y + d.y * t));
+    if (e < bd) { bd = e; best = i; bt = t; }
+  });
+  if (bd > 1e-6) throw new Error('withVertex: the point is not on the outline');
+  const a = poly[best], b = poly[(best + 1) % poly.length];
+  if (near(a, q, 1e-6) || near(b, q, 1e-6) || bt <= 0 || bt >= 1) return poly;
+  return [...poly.slice(0, best + 1), tag(q, a.k), ...poly.slice(best + 1)];
+}
+/**
+ * The piece on one side of a seam: the outline from `a` to `b` (both on it) the way that passes `via`, then the seam
+ * (points from `a` to `b`) back to `a`. The seam's edges take `kind`.
+ */
+export function sideOf(poly0, a, b, via, seam, kind = 'panel') {
+  const poly = withVertex(withVertex(poly0, a), b), n = poly.length;
+  const ia = nearestIndex(poly, a), ib = nearestIndex(poly, b), iv = nearestIndex(poly, via);
+  const fwd = (iv - ia + n) % n <= (ib - ia + n) % n, run = [];
+  for (let k = ia; ; k = (k + (fwd ? 1 : -1) + n) % n) {
+    if (k === ib) { run.push(tag(poly[k], kind)); break; }
+    run.push(fwd ? poly[k] : tag(poly[k], poly[(k - 1 + n) % n].k)); // walking back, a point leaves by the edge before it
+  }
+  return dedupeT([...run, ...seam.slice(1, -1).reverse().map((q) => tag(q, kind))]);
+}
+/** Where lines a-b and c-d meet (null if parallel). */
+export function meet(a, b, c, d) {
+  const r = sub(b, a), s = sub(d, c), den = r.x * s.y - r.y * s.x;
+  if (Math.abs(den) < 1e-12) return null;
+  const t = ((c.x - a.x) * s.y - (c.y - a.y) * s.x) / den;
+  return P(a.x + r.x * t, a.y + r.y * t);
+}
+/** Where segment a-b first crosses the open polyline `pts` (null if it does not). */
+export function crossPolyline(a, b, pts) {
+  for (let i = 1; i < pts.length; i++) {
+    const c = pts[i - 1], d = pts[i], r = sub(b, a), s = sub(d, c), den = r.x * s.y - r.y * s.x;
+    if (Math.abs(den) < 1e-12) continue;
+    const t = ((c.x - a.x) * s.y - (c.y - a.y) * s.x) / den, u = ((c.x - a.x) * r.y - (c.y - a.y) * r.x) / den;
+    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return P(a.x + r.x * t, a.y + r.y * t);
+  }
+  return null;
+}
+/** The point `len` along the open polyline `pts` (its end if it is shorter). */
+export function pointAlong(pts, len) {
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const l = dist(pts[i - 1], pts[i]);
+    if (acc + l >= len) { const t = (len - acc) / l; return P(pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t); }
+    acc += l;
+  }
+  return pts[pts.length - 1];
+}
+/** `len` from `a` toward `b`. */
+export const toward = (a, b, len) => { const d = dist(a, b); return P(a.x + (b.x - a.x) * len / d, a.y + (b.y - a.y) * len / d); };
+/** Midpoint. */
+export const midP = (a, b) => P((a.x + b.x) / 2, (a.y + b.y) / 2);
+/** The mark `off` from the middle of a-b, square to it, on the side where `side(q)` holds. */
+export function squareOff(a, b, off, side) {
+  const m = midP(a, b), d = dist(a, b), n = P(-(b.y - a.y) / d, (b.x - a.x) / d), q = P(m.x + n.x * off, m.y + n.y * off);
+  return side(q) ? q : P(m.x - n.x * off, m.y - n.y * off);
+}

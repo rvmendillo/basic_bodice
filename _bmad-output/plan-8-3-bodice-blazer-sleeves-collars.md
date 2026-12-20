@@ -12,7 +12,7 @@ review: ''
 review_source: ''
 lenses_ran: []
 review_loop_iteration: 0
-context: ['docs/stories/8-3-bodice-blazer-sleeves-collars.md', 'specs/003-style-library/spec.md', 'specs/003-style-library/plan.md', 'openspec/specs/style-library/spec.md', 'openspec/specs/skirt-styles/spec.md', 'js/styles/index.js', 'js/styles/skirts.js', 'js/styles/ops.js', 'js/calc.js']
+context: ['specs/006-bodice-blazer/spec.md', 'openspec/changes/add-bodice-blazer-sleeves-collars/proposal.md', 'docs/stories/8-3-bodice-blazer-sleeves-collars.md', 'specs/003-style-library/spec.md', 'specs/003-style-library/plan.md', 'openspec/specs/style-library/spec.md', 'openspec/specs/skirt-styles/spec.md', 'js/styles/index.js', 'js/styles/skirts.js', 'js/styles/ops.js', 'js/calc.js']
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
@@ -66,13 +66,13 @@ Success signal: every new style drafts at Size 8 and at extreme sizes, passes th
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `js/styles/bodice.js` -- styles 2–5 from the bodice block (Pattern 2), with steps and allowances
-- [ ] `js/styles/blazer.js` -- `computeBlazer(m)` (table and steps 1–13, pieces back/front, construction notes as steps), and the three-panel blazer
-- [ ] `js/styles/sleeves.js` -- basic sleeve, blazer sleeve and tailored sleeve, measuring the base armhole
-- [ ] `js/styles/collars.js` -- neckline adjustment, stand, fall, trubenized, sports, shawl and notch collars
-- [ ] `js/styles/index.js`, `js/draw.js`, `js/app.js`, `js/profiles.js` -- families, base generalised, drawing for bodice bases, fields
-- [ ] `tests/styles3.test.mjs`, `tests/e2e/run.mjs` -- the matrix, geometry checks for every new style, the picker families
-- [ ] `docs/user-guide.md`, `CHANGELOG.md` (1.29.0), story and spec status -- docs
+- [x] `js/styles/bodice.js` -- styles 2–5 from the bodice block (Pattern 2), with steps and allowances
+- [x] `js/styles/blazer.js` -- `computeBlazer(m)` (table and steps 1–13, pieces back/front, construction notes as steps), and the three-panel blazer
+- [x] `js/styles/sleeves.js` -- basic sleeve, blazer sleeve and tailored sleeve, measuring the base armhole
+- [x] `js/styles/collars.js` -- neckline adjustment, stand, fall, trubenized, sports, shawl and notch collars
+- [x] `js/styles/index.js`, `js/draw.js`, `js/app.js`, `js/profiles.js` -- families, base generalised, drawing for bodice bases, fields
+- [x] `tests/styles3.test.mjs`, `tests/e2e/run.mjs` -- the matrix, geometry checks for every new style, the picker families
+- [x] `docs/user-guide.md`, `CHANGELOG.md` (1.30.0; version in js/version.js, package.json, sw.js, e2e About), story and spec status -- docs
 
 **Acceptance Criteria:**
 - WHEN any new style is drafted at Size 8, it shall pass every geometry check with and without allowances.
@@ -80,9 +80,47 @@ Success signal: every new style drafts at Size 8 and at extreme sizes, passes th
 
 ## Implementation Notes
 
+Built as planned; every new style passes the geometry checks at Size 8, a small and a large size, with and without allowances. Deviations and readings of the notes (each marked "Standard practice" in the steps where the user sees it):
+
+- **Blazer rounding:** FSL is 2/5 FNH rounded *up* to the eighth (2/5 × 2 5/8 = 1.05 → 1 1/8) and USL is rounded *down* (7.0625 → 7), to match the notes' worked numbers; the other values round to the nearest eighth as the bodice block does. Style 2's opening ½ Bust ÷ 9 is rounded to the eighth (35 4/8: 1.97 → 2).
+- **Blazer darts below the waist:** the notes stop the darts at the waist; below it they follow the bodice block's Waist Dart Intake Chart (standard practice).
+- **Blazer length:** a field (side of the neck to the knuckle), 26" when not measured (Size 8, standard practice). A length that does not reach the hip line hems at the hip line and the cutting step says so (no error).
+- **Three-panel blazer:** F is kept at least 4/8 inside the side seam when the side front is narrow (small sizes), else the notes' 1 4/8. Side back and side front stay two pieces (sewn at the side seam), as the notes list them. A is clamped between the USL top and the back chest if 2" above the bust line misses the armhole.
+- **Blazer block construction notes** (facing, lining, interfacing, length, shoulder pads) are steps; the facing line is drawn on the front; the 4/8 shoulder-pad raise is a note, not applied to the pieces.
+- **Loose / fitted** are two sleeve cards (fields are measurements in inches), not a sleeveFit field; `sleeveFit` is therefore not in STYLE_KEYS. Sleeve length 22 4/8 and cuff 10 are the starting values (standard practice). Hem allowance: 4/8 (cuff) on the basic sleeve, 1 2/8 (vent) on the blazer and tailored sleeves. Armhole depth is measured vertically.
+- **Tailored sleeve:** the top sleeve runs 6/8 past the elbow and armbend lines on the crown; the under sleeve's top is the folded (traced) underarm, 6/8 inside them. The 1" vent extension is a note.
+- **Collars:** collar allowances 2/8 on every edge except the CB fold (the notes give none). The fall has no placket. The sports collar is stand + fall (2 6/8) high. Shawl CF extension 1".
+- **Tailored notch collar, steps 12–21:** 12a/12b extend the lapel's top edge (and its copy) 1 2/8 past Y, so B is on the roll line between them; the "difference" of step 17 is read as the 3/8 ease; E is where the 12b neckline arc meets that arc (or along 12b–D if they miss); F is 2 6/8 square from E; the collar's front end is the lapel width from 12b. Top button: a field "below the CF neck", 13 4/8 (the Size 8 blazer waist) to begin.
+- **Shared code:** `draftStyle` builds bodice styles on `compute` (Pattern 2) and blazer-based ones on `computeBlazer`; `styleOutlines`, `checkPattern`, `cadPieces` and `dxfPieces` add the waist band only for skirt styles; the bodice block's grainlines and gap guide use the hip line instead of `c.bottom` (unchanged for the block). `seamCheck` now compares at 6 decimals (Clipper's default 2 left a 0.07 sq in sliver along a long slanted hem at the widest allowance).
+- Exported for reuse: `flatten`, `neckCurve`, `hipCurve` (draw.js), `armholeMark` (calc.js); new tagged-outline helpers in ops.js.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+Adversarial lens (`lens-adversarial.md`) on the diff, by the implementer; fixed and the gate re-run:
+1. `computeBlazer` ignored the profile's curve settings and took any seam value: now `cleanCurves(opt.curves)` and `SEAMS`, as the bodice block. Fixed.
+2. `withVertex` silently snapped a point that is not on the outline to the nearest vertex (a wrong cut, no error): now throws. Fixed, tested.
+3. `armholeAtY` could return null and crash the three-panel blazer with a TypeError: now a worded error. Fixed, tested.
+4. Skirt-only waist band assumed in `styleOutlines`, `checkPattern`, `cadPieces`, `dxfPieces` and the picker thumbnails: bodice-based styles lost their last piece. Fixed; `dxf.js` uses `styleNames`.
+5. Block grainlines and gap guide used `c.bottom`, which a style lowers: the arrows ran through the style pieces. Fixed (hip line).
+6. Blazer length default 26 made large sizes fail with an error: now hems at the hip line and says so. Fixed.
+7. Narrow side front (small sizes) crossed itself in the three-panel blazer: F kept 4/8 inside the side seam. Fixed (standard practice, noted).
+8. Sleeve crown dipped at the centre (Catmull–Rom through collinear top marks): the crown is now a level-arriving curve to each 6/8 mark. Fixed.
+9. Tailored top sleeve had V notches at the crowns (mirrored crown): the top sleeve now runs 6/8 past the lines along the crown. Fixed.
+10. `seamCheck` reported a 0.07 sq in sliver on a long slanted hem at the widest allowance (Clipper difference at 2 decimals): compared at 6 decimals. Fixed.
+11. e2e asserted the cuff message without the inch mark. Fixed.
+12. Not fixed (by design, noted): style 2's dart legs differ by ~1/32" (the notes put the tip on the line to the right leg); the 3D view shows the bodice block for these families.
+
+### Review pass 2 (bmad-code-review lenses: blind-hunter, edge-case-hunter, verification-gap, intent-alignment; constitution)
+
+13. Regression: block bodice (patterns 1 and 2, seam 0 and 4/8), skirt block and every skirt style compared op-for-op (ops, outlines, checks; 6 decimals) between HEAD and the change: identical. The `seamCheck` precision, the skirt-only waist band and the `CBH.y` grainline/gap/label changes do not move existing output.
+14. Tailored sleeve read `m.cuff ?? 10` while the block used `CUFF`: one source now (`s.cuff`). Fixed.
+15. Blazer length field (label and default 26) repeated as literals in sleeves.js and collars.js: both reuse `BLAZER_FIELDS`. Fixed.
+16. `shoulderGuide` duplicated in blazer.js and bodice.js: blazer imports bodice's. Fixed.
+17. Edge cases checked: all 17 new styles at Size 8, ×0.85, ×1.2 and a +10" bust case, seam 0 and 4/8: every geometry check passes, buildOps and DXF export. Sleeve length/cuff/elbow, button level errors are worded. Lapel width ≤ 0 is blocked by the measurement field validation (MIN_IN), not re-checked in the draft.
+18. Not fixed (noted): piece winding differs between sideOf halves (SB, CF, Side back, Front are clockwise); `offsetOutline` and the checks are winding-independent, so no output effect. The basic sleeve's crown starts at the 3/8 curve guide, leaving a 3/8 level run at each side seam (literal reading of notes step 3–4). The notch collar's circle-meet fallback (lines 130–137 of collars.js) is not reached at the tested sizes (branch coverage only).
+19. Intent: style 2–5 dart moves, blazer steps 1–13 and three-panel points A–H, sleeve crowns/notches, collar raise/stand/fall/trubenized/sports, shawl A/B/C/D/x/E/F and notch X/Y/Z/12a/12b/B/C/D/E/F traced against the Design Notes: match (standard-practice readings are labelled in the steps). `npm run check` exit 0, 100% lines and functions.
 
 ## Design Notes
 

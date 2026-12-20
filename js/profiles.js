@@ -53,7 +53,7 @@ export function uniqueName(name, profiles) {
 }
 
 /** Measures a style adds (js/styles fields), kept with the profile when set. */
-export const STYLE_KEYS = Object.freeze(['godetStart', 'floorLength', 'ballGore', 'serpentinaGore', 'riser', 'mermaidSpread', 'peplumLength', 'kneeLevel', 'kneeRound']);
+export const STYLE_KEYS = Object.freeze(['godetStart', 'floorLength', 'ballGore', 'serpentinaGore', 'riser', 'mermaidSpread', 'peplumLength', 'kneeLevel', 'kneeRound', 'blazerLength', 'sleeveLength', 'cuff', 'buttonLevel', 'lapelWidth']);
 /** A style id as stored (checked against the library when drafting): letters, digits and dashes, or ''. */
 export const cleanStyle = (s) => (typeof s === 'string' && /^[a-z0-9-]{1,40}$/.test(s) ? s : '');
 function cleanProfile(p, used) {

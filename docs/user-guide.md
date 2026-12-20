@@ -103,6 +103,14 @@ Your choices are kept with the profile.
 ### Styles
 **Measure › Style** opens the style picker. Choose **Bodice** or **Skirt**, search by name, and tap a style: each card is that style drafted from your measurements. Styles start from their block, so the Steps tab shows the block's steps first and then the style's (for example, the panel skirt: remove the second front dart, panel seams, panel notches, cut). The pattern shows the style's pieces under the block, with their cut counts; with seam allowance on, each edge gets the allowance from the notes (none on a fold). Switching between Bodice and Skirt goes back to the block. The 3D view shows the block for now.
 
+The **Blazer**, **Sleeve** and **Collar** families use your bodice measurements:
+- **Bodice:** style 2 (shoulder bust dart, ½ Bust ÷ 9), style 3 (side bust dart), style 4 (princess from the shoulder) and style 5 (princess from the armhole), all from the bodice block with one front dart.
+- **Blazer:** the basic blazer block, drafted on its own table (+3 ease; the measurement table shows +3), and the classic three-panel blazer. Enter your blazer length (side of the neck to the knuckle; 26" to begin).
+- **Sleeve:** the basic sleeve block (loose: ¾ of the armhole; fitted: 7/10), the basic blazer sleeve and the tailored two-piece sleeve. The armhole and its depth are measured on your drafted bodice or blazer. Enter the sleeve length and the cuff; a sleeve shorter than its armhole depth, or a cuff wider than the sleeve, says so under the form.
+- **Collar:** the neckline adjustment (4/8 lower at CF, collar raise ½ neck ÷ 15), the collar stand, the basic collar fall, the trubenized and sports collars, and the shawl and tailored notch collars on the blazer (enter the top button's place; the notch collar also the lapel width).
+
+Anything the notes leave open is standard practice and the steps say so. The 3D view shows the bodice block for these families.
+
 ### Match my face
 **Match my face from a photo** fits the person's face to yours:
 1. Choose a clear, front-facing photo of one face, in even light.

@@ -20,7 +20,7 @@ const AREA_TOL = 0.01; // square inches
  * and must not reach past the piece grown by the allowance (mitred corners, limit 3 as in the app).
  */
 export function seamCheck(pts, cut, seam) {
-  const out = (a, b) => Math.abs(Clipper.areaD(Clipper.differenceD([a], [b], FillRule.NonZero)[0] ?? []));
+  const out = (a, b) => Math.abs(Clipper.areaD(Clipper.differenceD([a], [b], FillRule.NonZero, 6)[0] ?? []));
   const grown = Clipper.inflatePathsD([pts], seam, JoinType.Miter, EndType.Polygon, 3, 6)[0];
   return { covers: out(pts, cut) <= AREA_TOL, within: out(cut, grown) <= AREA_TOL };
 }
@@ -76,6 +76,8 @@ export function edgeCrossings(paths) {
   return out;
 }
 
+/** A style's piece names, then the waist band a skirt style keeps from its block. */
+export const styleNames = (c) => [...c.pieces.map((pc) => pc.name), ...(c.garment === 'skirt' ? ['Waist band'] : [])];
 const NAMES = { bodice: ['Bodice back', 'Bodice front'], skirt: ['Skirt back', 'Skirt front', 'Waist band'] };
 
 /**
@@ -85,7 +87,7 @@ const NAMES = { bodice: ['Bodice back', 'Bodice front'], skirt: ['Skirt back', '
 export function checkPattern(c) {
   const out = [], add = (id, label, ok, detail = '', level = 'error') => out.push({ id, label, ok, detail, level });
   const skirt = c.garment === 'skirt';
-  const pieces = pieceOutlines(c), names = c.pieces ? [...c.pieces.map((pc) => pc.name), 'Waist band'] : NAMES[skirt ? 'skirt' : 'bodice'];
+  const pieces = pieceOutlines(c), names = c.pieces ? styleNames(c) : NAMES[skirt ? 'skirt' : 'bodice'];
   pieces.forEach((pc, i) => {
     const n = names[i];
     const finite = pc.pts.length >= 3 && pc.pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
@@ -105,8 +107,10 @@ export function checkPattern(c) {
     }
   });
   if (c.pieces) { // a style: its pieces are checked above; the block's darts and side seams belong to the block
-    const b = c.band, end = b.notches[b.notches.length - 1];
-    add('band', 'Waist band: covers the waist and its overlap', b.len >= end && b.w > 0, `${b.len.toFixed(3)}" (waist ends at ${end.toFixed(3)}")`);
+    if (skirt) {
+      const b = c.band, end = b.notches[b.notches.length - 1];
+      add('band', 'Waist band: covers the waist and its overlap', b.len >= end && b.w > 0, `${b.len.toFixed(3)}" (waist ends at ${end.toFixed(3)}")`);
+    }
     return out;
   }
   for (const [k, d] of Object.entries(c.darts)) {
@@ -141,6 +145,6 @@ export function geometryReport(c) {
 
 /** The pieces as the Full CAD check (js/cad.js) takes them: name, exact edge paths, the drawing's area and edge lengths. */
 export function cadPieces(c) {
-  const names = c.pieces ? [...c.pieces.map((pc) => pc.name), 'Waist band'] : NAMES[c.garment === 'skirt' ? 'skirt' : 'bodice'];
+  const names = c.pieces ? styleNames(c) : NAMES[c.garment === 'skirt' ? 'skirt' : 'bodice'];
   return pieceOutlines(c).map((pc, i) => ({ name: names[i], paths: pc.paths, flatArea: Math.abs(area(pc.pts)), lengths: pc.paths.map((d) => exactLength(d)) }));
 }

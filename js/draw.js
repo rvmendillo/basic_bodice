@@ -16,7 +16,7 @@ const unit = (a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx
 
 /** Neckline from the neck-height point to the 3/8 marking, arriving square (horizontal) to CF/CB:
  *  a quarter-ellipse inside the box whose corner is the neckline-width point. Returns [c1, c2, to]. */
-function neckCurve(from, to, k = 0.552) {
+export function neckCurve(from, to, k = 0.552) {
   const corner = { x: from.x, y: to.y };
   return [
     { x: from.x + (corner.x - from.x) * k, y: from.y + (corner.y - from.y) * k },
@@ -31,7 +31,7 @@ function reverseCurve(start, seg) {
 }
 
 /** Waist-to-hip curve that arrives vertically at the hip. Returns [c1, c2, hipPt]. */
-function hipCurve(waistPt, hipPt, h = 0.45) {
+export function hipCurve(waistPt, hipPt, h = 0.45) {
   const L = waistPt.y - hipPt.y;
   return [
     { x: waistPt.x + (hipPt.x - waistPt.x) * 0.7, y: waistPt.y - L * 0.3 },
@@ -137,6 +137,12 @@ export function buildOps(c, opts = {}) {
     dot(mark, s, u);
   };
 
+  if (c.garment === 'blazer') {
+    blazerOps(c, { line, poly, path, dot, label, point, guide, back, front, backDart, frontDart });
+    styleOps(c, { poly, label, back, front });
+    if (opts.lengths) addLengths(ops, c);
+    return ops;
+  }
   if (c.garment === 'skirt') {
     skirtOps(c, { path, line, poly, curve, dot, label, point, guide, back, front, backDart, frontDart, dartV });
     if (c.pieces) styleOps(c, { poly, label, back, front });
@@ -154,7 +160,7 @@ export function buildOps(c, opts = {}) {
   point(p.sideHip, 'Side Hip', 'b', '1');
   point(p.sideHipF, 'Side Hip', 'b', '1');
   // Below the waist, between the side seam and the dart nearest to it, so no dart line crosses them.
-  const pieceY = Math.max(c.bottom + 1.6, -2);
+  const pieceY = Math.max(p.CBH.y + 1.6, -2);
   const backX = (darts.back.r.x + Math.min(p.BSS.x, p.BSSlow.x)) / 2;
   const frontX = (Math.max(p.FSS.x, p.FSSlow.x) + (darts.front2 ?? darts.front1).l.x) / 2;
   label({ x: backX, y: pieceY }, 'BACK', 'a', '1', null, BACK, true, true);
@@ -276,7 +282,7 @@ export function buildOps(c, opts = {}) {
   curve(p.FSSlow, hipCurve(p.FSSlow, p.sideHipF, cv.hip), front, '21');
 
   // 22. Gap between front and back
-  const gy = c.bottom / 2 - 0.6;
+  const gy = p.CBH.y / 2 - 0.6;
   line({ x: p.sideHip.x, y: gy }, { x: p.sideHipF.x, y: gy }, guide, '22');
   label({ x: (p.sideHip.x + p.sideHipF.x) / 2, y: gy }, `${c.gap}" gap`, 'a', '22', null, INK, false, true);
 
@@ -285,7 +291,7 @@ export function buildOps(c, opts = {}) {
   for (const piece of pieceOutlines(c)) {
     if (c.seam) poly(offsetOutline(piece, c.seam), cut, 'C');
   }
-  const grainY0 = c.bottom + 1.2, grainY1 = p.CBChest.y - 1;
+  const grainY0 = p.CBH.y + 1.2, grainY1 = p.CBChest.y - 1;
   const grain = (x) => {
     const a = { x, y: grainY0 }, b = { x, y: grainY1 }, h = 0.35;
     line(a, b, cut, 'C');
@@ -297,6 +303,7 @@ export function buildOps(c, opts = {}) {
   const cutY = pieceY - 0.9;
   label({ x: backX, y: cutY }, 'Cut 2', 'a', 'C', null, BACK, false, true);
   label({ x: frontX, y: cutY }, 'Cut 1 on fold', 'a', 'C', null, FRONT, false, true);
+  if (c.pieces) styleOps(c, { poly, label, back, front });
 
   if (opts.lengths) addLengths(ops, c);
   return ops;
@@ -483,7 +490,7 @@ const bez = (a, c1, c2, b, t) => {
     y: u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y };
 };
 /** Path ops -> points, curves sampled in 16 pieces. Returns [{ x, y }] without the start point repeated. */
-function flatten(d) {
+export function flatten(d) {
   const out = [];
   let cur = null;
   for (const s of d) {
@@ -557,6 +564,38 @@ export function pieceOutlines(c) {
   ]);
   return [back, front];
 }
+/** The blazer block (js/styles/blazer.js), step by step: its marks, then the outlines at the armhole step. */
+function blazerOps(c, h) {
+  const { pts: p, darts: d } = c;
+  const { line, poly, dot, label, point, guide, back, front, backDart, frontDart } = h;
+  poly([p.CBH, p.CFH, p.CFW, p.CBW, p.CBH], guide, '1');
+  point(p.CBW, 'CB-Waist', 'l', '1'); point(p.CFW, 'CF-Waist', 'r', '1'); point(p.CBH, 'CB-Hip', 'l', '1'); point(p.CFH, 'CF-Hip', 'r', '1');
+  point(p.sideHip, 'Side Hip', 'b', '1'); point(p.sideHipF, 'Side Hip', 'b', '1');
+  point(p.NCB, 'NCB', 'a', '2');
+  point(p.BSS, 'BSS', 'a', '3'); poly([d.back.l, { x: d.back.x, y: 5.75 }, d.back.r], backDart, '3', '10');
+  point(p.FSS, 'FSS', 'a', '4'); poly([d.front1.l, { x: d.front1.x, y: 4.5 }, d.front1.r], frontDart, '4', '10');
+  point(p.FWL, 'FWL', 'r', '5'); point(p.FNW, 'FNW', 'bl', '5'); point(p.FNH, 'FNH', 'a', '5');
+  line({ x: p.FSP.x - 0.5, y: p.fslY }, { x: p.FNW.x, y: p.fslY }, guide, '5'); label({ x: p.FSP.x - 0.5, y: p.fslY }, 'FSL', 'l', '5');
+  line(p.FNH, p.FSP, front, '5'); dot(p.frontShoulderGuide, '5');
+  line(p.dartTop, p.BP, guide, '6'); point(p.BP, 'Bust Point', 'r', '6');
+  line(p.CBBust, p.CFBust, guide, '6'); point(p.frontBustMark, 'Front Bust', 'b', '6');
+  point(p.BWL, 'BWL', 'l', '7'); point(p.BNW, 'BNW', 'br', '7'); point(p.BNH, 'BNH', 'a', '7');
+  line(p.CBChest, p.CFChest, guide, '8'); point(p.FC, 'FC', 'r', '8'); point(p.BC, 'BC', 'l', '8');
+  line(p.BC, { x: p.BC.x, y: p.bslY }, guide, '9'); line({ x: p.BC.x, y: p.bslY }, { x: Math.max(p.BC.x + 2, p.BSP.x + 0.5), y: p.bslY }, guide, '9');
+  label({ x: p.BC.x, y: p.bslY }, 'BSL', 'l', '9'); line(p.BSP, p.BNH, back, '9'); dot(p.backShoulderGuide, '9');
+  line(p.backShoulderMid, { x: d.back.x, y: 0 }, guide, '10');
+  for (const v of [[d.back, backDart], [d.front1, frontDart]]) {
+    poly([v[0].l, v[0].apex, v[0].r], v[1], '10');
+    if (v[0].lower) poly([v[0].lower.l, v[0].lower.tip, v[0].lower.r], v[1], '10');
+  }
+  point(p.backBustMark, 'Back Bust', 'b', '11');
+  line(p.BSS, p.bUSLTop, back, '12'); line(p.FSS, p.fUSLTop, front, '12');
+  point(p.bUSLTop, 'Back USL', 'l', '12'); point(p.fUSLTop, 'Front USL', 'r', '12');
+  for (const [side, st] of [['back', back], ['front', front]]) {
+    for (const [pts] of c.edges[side]) poly(pts, st, '13');
+  }
+  if (c.seam) for (const pc of pieceOutlines(c)) poly(offsetOutline(pc), { stroke: INK, width: 0.9, cut: true }, 'C');
+}
 /** A style's pieces (js/styles) drawn from its first step: outline in the piece's colour, its name and cut count. */
 function styleOps(c, h) {
   const s = c.firstStyleStep;
@@ -578,7 +617,7 @@ function styleOutlines(c) {
     const n = pc.pts.length, sa = pc.kinds.map((k) => (!c.seam || k === 'fold' ? 0 : c.allowances[k] ?? c.allowances.side));
     return { pts: pc.pts, sa, paths: pc.pts.map((q, i) => [{ M: q }, { L: pc.pts[(i + 1) % n] }]), starts: pc.pts.map((_, i) => i), name: pc.name, cut: pc.cut, kinds: pc.kinds };
   });
-  return [...out, skirtOutlines(c)[2]];
+  return c.garment === 'skirt' ? [...out, skirtOutlines(c)[2]] : out; // a skirt style keeps the block's waist band
 }
 /** Skirt pieces: back (all edges seamed), front (CF on fold), waist band (its 2/8 lines are already in its width). */
 function skirtOutlines(c) {
