@@ -2,8 +2,8 @@ const VERSION = '1.24.0'; // keep in step with js/version.js and package.json
 const CACHE = `bodice-${VERSION}`;
 // The Full CAD check's engines (about 60 MB unpacked, 17 MB to download) are not precached: fetched when first used, then
 // kept in their own cache, which app updates leave alone. A new name only when an engine's version changes.
-const ENGINES = 'bodice-engines-occt-1.2.1-pyodide-314.0.8';
-const isEngine = (url) => /\/vendor\/(opencascade|pyodide)\//.test(new URL(url).pathname);
+const ENGINES = 'bodice-engines-occt-1.2.1-pyodide-314.0.8-mediapipe-1.5.0';
+const isEngine = (url) => /\/vendor\/(opencascade|pyodide|mediapipe)\//.test(new URL(url).pathname);
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/styles.css',
   './js/app.js', './js/calc.js', './js/skirt.js', './js/draw.js', './js/pdf.js', './js/png.js', './js/version.js', './js/store.js', './js/profiles.js', './js/brand.js', './js/vault.js', './js/md.js', './js/faceid.js', './js/totp.js', './js/codeserver.js', './js/tag.js', './js/tt.js', './js/applock.js', './js/backup.js', './js/dxf.js', './js/geometry.js', './js/ebook.js', './js/cad.js', './js/cadworker.js', './js/offline.js', './js/avatar.js', './js/drape.js', './js/drapeworker.js', './js/view3d.js', './js/devicekey.js', './js/look.js', './js/colorpicker.js', './js/facefit.js', './js/faceworker.js', './vendor/freesewing/core.js', './vendor/clipper2/clipper.js', './vendor/jsts/jsts.js',

@@ -2009,7 +2009,7 @@ function init() {
 }
 
 // asDevice: tests stand for several devices (iPhones on one Apple ID) in one browser.
-window.__bodice = { asDevice: useDeviceSlot, state, compute, computeSkirt, pngBlob, stepsPdf, calculationsText, setZoom, setStep, fitZoom, data: () => data, toast, VERSION };
+window.__bodice = { asDevice: useDeviceSlot, view3d: () => view3d, state, compute, computeSkirt, pngBlob, stepsPdf, calculationsText, setZoom, setStep, fitZoom, data: () => data, toast, VERSION };
 // ---------- users and the app lock (this device): pick a user, then Face ID or their passphrase ----------
 // Each user on this device chooses where Face ID asks: "app" (the whole app at launch; their data encrypted) or
 // "notes" (the app opens at once; their data plain; Face ID only for the class notes).

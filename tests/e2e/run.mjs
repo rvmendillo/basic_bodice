@@ -216,7 +216,7 @@ try {
     const cv = document.querySelector('#view3d-stage canvas'), c = document.createElement('canvas');
     c.width = 60; c.height = 80; const g = c.getContext('2d'); g.drawImage(cv, 0, 0, 60, 80);
     const d = g.getImageData(0, 0, 60, 80).data; let skin = 0, fabric = 0;
-    for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 10) continue; if (d[i] > 150 && d[i + 1] > 110 && d[i + 2] > 80 && d[i] - d[i + 2] > 40) skin++; else if (d[i] > 120 && d[i + 1] < 110 && d[i + 2] < 140) fabric++; }
+    for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 10) continue; if (d[i] > 90 && d[i] - d[i + 2] > 30 && d[i + 1] > d[i + 2]) skin++; /* the textured skin: warm, red over blue */ else if (d[i] > 120 && d[i + 1] < 110 && d[i + 2] < 140) fabric++; }
     return { skin, fabric };
   });
   const px = await pixels();
@@ -224,9 +224,45 @@ try {
   await pg.click('#seg-look [data-v=side]');
   ok('3D: Side turns the view and is pressed', (await pg.getAttribute('#seg-look [data-v=side]', 'aria-pressed')) === 'true');
   await pg.click('#seg-look [data-v=back]'); await pg.click('#seg-look [data-v=front]');
-  await pg.click('#swatches [data-v=denim]'); await pg.waitForTimeout(200);
-  const blue = await pg.evaluate(() => { const cv = document.querySelector('#view3d-stage canvas'), c = document.createElement('canvas'); c.width = 60; c.height = 80; const g = c.getContext('2d'); g.drawImage(cv, 0, 0, 60, 80); const d = g.getImageData(0, 0, 60, 80).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 2] > d[i] + 20 && d[i + 3] > 10) n++; return n; });
-  ok('3D: a fabric colour recolours the garment', blue > 150 && (await pg.getAttribute('#swatches [data-v=denim]', 'aria-pressed')) === 'true', String(blue));
+  // Customize (like Sims): body, hairstyle, colours with the sRGB + alpha picker; kept per profile.
+  const look3d = () => pg.evaluate(() => window.__bodice.data().profiles.find((x) => x.id === window.__bodice.data().current).look);
+  await pg.click('#look-toggle'); await pg.waitForSelector('#look-picker .cp');
+  ok('look: Customize offers the body, ten hair choices and four colours', (await pg.getAttribute('#look-toggle', 'aria-expanded')) === 'true'
+    && (await pg.$$('#hair-styles button')).length === 10 && (await pg.getAttribute('#seg-sex [data-v=female]', 'aria-pressed')) === 'true' && (await pg.getAttribute('#seg-colour [data-v=fabric]', 'aria-pressed')) === 'true');
+  await pg.fill('#look-picker .cp-hex', '#3D5A8099'); await pg.waitForTimeout(300);
+  const blue = await pg.evaluate(() => { const cv = document.querySelector('#view3d-stage canvas'), c = document.createElement('canvas'); c.width = 60; c.height = 80; const g = c.getContext('2d'); g.drawImage(cv, 0, 0, 60, 80); const d = g.getImageData(0, 0, 60, 80).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 2] > d[i] + 8 && d[i + 3] > 10) n++; return n; });
+  ok('look: a fabric typed as #RRGGBBAA recolours the garment, half see-through, and is kept', blue > 50 && (await look3d()).fabric === '#3d5a8099'
+    && (await pg.inputValue('#look-picker .cp-rgba')) === 'rgba(61, 90, 128, 0.6)', String(blue));
+  await pg.fill('#look-picker .cp-hex', 'not a colour');
+  ok('look: a mistyped colour is marked and changes nothing', (await pg.getAttribute('#look-picker .cp-hex', 'aria-invalid')) !== null && (await look3d()).fabric === '#3d5a8099');
+  await pg.locator('#look-picker .cp-hex').blur();
+  await pg.fill('#look-picker .cp-rgba', 'rgba(255, 0, 0, 1)');
+  ok('look: rgba() works too', (await look3d()).fabric === '#ff0000ff' && (await pg.inputValue('#look-picker .cp-hex')) === '#FF0000FF');
+  await pg.focus('#look-picker .cp-h'); await pg.keyboard.press('ArrowRight'); await pg.keyboard.press('ArrowRight');
+  await pg.evaluate(() => { for (const [c, v] of [['s', 50], ['v', 60], ['a', 75]]) { const i = document.querySelector(`#look-picker .cp-${c}`); i.value = v; i.dispatchEvent(new Event('input')); } });
+  ok('look: saturation, brightness and opacity sliders set the colour', (await look3d()).fabric.endsWith('bf') && (await pg.inputValue('#look-picker .cp-rgba')).endsWith(', 0.75)'));
+  ok('look: the sliders work from the keyboard and say the colour', (await look3d()).fabric !== '#ff0000ff' && (await pg.textContent('#look-picker [role=status]')).startsWith('Fabric colour rgba('));
+  await pg.locator('#look-picker .cp-square').scrollIntoViewIfNeeded();
+  const sq = await pg.locator('#look-picker .cp-square').boundingBox();
+  await pg.mouse.move(sq.x + sq.width * 0.9, sq.y + sq.height * 0.2); await pg.mouse.down(); await pg.mouse.move(sq.x + sq.width * 0.8, sq.y + sq.height * 0.3); await pg.mouse.up();
+  ok('look: the square picks saturation and brightness by finger', Math.abs(+(await pg.inputValue('#look-picker .cp-s')) - 80) <= 2 && Math.abs(+(await pg.inputValue('#look-picker .cp-v')) - 70) <= 2, `${await pg.inputValue('#look-picker .cp-s')} ${await pg.inputValue('#look-picker .cp-v')}`);
+  await pg.click('#seg-colour [data-v=skin]'); await pg.click('#look-picker .cp-preset >> nth=3');
+  ok('look: Skin with a preset', (await look3d()).skin === '#a0694aff' && (await pg.getAttribute('#seg-colour [data-v=skin]', 'aria-pressed')) === 'true');
+  await pg.click('#hair-styles [data-v=ponytail01]'); await pg.waitForTimeout(500);
+  ok('look: a hairstyle is chosen and kept', (await look3d()).hair === 'ponytail01' && (await pg.getAttribute('#hair-styles [data-v=ponytail01]', 'aria-pressed')) === 'true');
+  await axe(pg, '3D view, customize');
+  ok('look: tap targets >= 44px', (await pg.evaluate(smallTargets)).length === 0, (await pg.evaluate(smallTargets)).join(' '));
+  await pg.click('#seg-sex [data-v=male]');
+  const male = await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 }).then(() => true, () => false);
+  ok('look: the male body is shaped and dressed', male && (await look3d()).sex === 'male' && (await pg.getAttribute('#seg-sex [data-v=male]', 'aria-pressed')) === 'true');
+  await pg.click('#seg-sex [data-v=male]'); // already: nothing to do
+  await pg.click('#seg-look [data-v=face]');
+  const near = await pg.evaluate(() => window.__bodice.view3d().project(new Float32Array([0, 0, 0.7])));
+  ok('3D: Face looks at the head', (await pg.getAttribute('#seg-look [data-v=face]', 'aria-pressed')) === 'true' && near[0].length === 3);
+  await pg.click('#hair-styles [data-v=""]'); await pg.click('#seg-sex [data-v=female]');
+  await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 });
+  await pg.click('#look-toggle');
+  ok('look: Customize folds away', await pg.isHidden('#look-panel'));
   await pg.click('label:has(#view3d-seams)');
   ok('3D: seams switch off', !(await pg.isChecked('#view3d-seams')));
   await pg.click('label:has(#view3d-seams)');
@@ -240,6 +276,40 @@ try {
   await pg.screenshot({ path: `${OUT}/m-3d-landscape.png` });
   await pg.setViewportSize(devices['iPhone 13'].viewport);
   await pg.screenshot({ path: `${OUT}/m-3d.png` });
+  // Match my face: a photo matched on the phone (here a face rendered from the avatar itself, never a real person's).
+  const testFace = await pg.evaluate(async () => {
+    const host = document.createElement('div'); host.className = 'face-render'; document.body.append(host);
+    for (const [k, v] of [['width', '480px'], ['height', '600px'], ['position', 'fixed'], ['left', '-2000px']]) host.style.setProperty(k, v);
+    const A = await import('./js/avatar.js'), V = await import('./js/view3d.js');
+    const av = A.parseAvatar(await (await fetch('./assets/avatar.bin')).arrayBuffer()), parts = A.parseParts(await (await fetch('./assets/parts.bin')).arrayBuffer());
+    const face = Object.fromEntries(av.face.map((t, k) => [t.name, k % 4 === 0 ? 0.8 : k % 4 === 1 ? -0.6 : 0]));
+    const none = { positions: new Float32Array(9), indices: new Uint32Array([0, 1, 2]), normals: new Float32Array(9), seams: new Float32Array(6) };
+    const v = V.createView(host); v.show(av, parts, A.morph(av, {}, { face }), none, { hair: '', skin: '#c68e68ff' }); v.look('face');
+    await new Promise((r) => setTimeout(r, 1500)); v.look('face'); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const url = host.querySelector('canvas').toDataURL('image/png'); host.remove(); return url;
+  });
+  writeFileSync(`${OUT}/test-face.png`, Buffer.from(testFace.split(',')[1], 'base64'));
+  await pg.click('#look-toggle');
+  { const [chooser] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('#face-pick')]); await chooser.setFiles(`${OUT}/test-face.png`); }
+  provoked.add('iphone: INFO: Created TensorFlow Lite XNNPACK delegate for CPU. @ /vendor/mediapipe/vision_wasm_internal.js'); // MediaPipe's own start-up note, printed as an error
+  const matched = await pg.waitForFunction(() => !document.getElementById('face-report').hidden || /could not|No face|More than/.test(document.getElementById('face-status').textContent), null, { timeout: 180000 }).then(() => true, () => false);
+  const fm = await pg.evaluate(() => ({ verdict: document.getElementById('face-verdict').textContent, status: document.getElementById('face-status').textContent, rows: document.getElementById('face-numbers').children.length, w: document.getElementById('face-canvas').width }));
+  ok('face: a front-facing face is found and matched on the phone, with the checker (Good)', matched && fm.verdict === 'Good match' && fm.status === 'Matched on this phone. Nothing was uploaded.' && fm.rows === 4 && fm.w > 0, JSON.stringify(fm));
+  await axe(pg, 'match my face');
+  await pg.click('#face-use');
+  await pg.waitForFunction(() => document.getElementById('view3d-status').hidden && !document.querySelector('#sheet-face[open]'), null, { timeout: 60000 });
+  const used = await look3d();
+  ok('face: Use this face keeps the face shape and colours; the photo is let go and stored nowhere', Object.keys(used.face).length === 30 && /^#[0-9a-f]{8}$/.test(used.skin)
+    && await pg.evaluate(() => document.getElementById('face-canvas').width === 0 && !JSON.stringify({ ...localStorage }).includes('data:image')), JSON.stringify(used));
+  const blank = await pg.evaluate(() => { const c = document.createElement('canvas'); c.width = 240; c.height = 240; const g = c.getContext('2d'); g.fillStyle = '#9a9a9a'; g.fillRect(0, 0, 240, 240); return c.toDataURL('image/png'); });
+  writeFileSync(`${OUT}/blank.png`, Buffer.from(blank.split(',')[1], 'base64'));
+  await pg.click('#look-toggle');
+  await pg.setInputFiles('#face-file', `${OUT}/blank.png`);
+  await pg.waitForFunction(() => /No face found|could not be matched/.test(document.getElementById('face-status').textContent), null, { timeout: 60000 });
+  ok('face: a photo without a face is refused with a hint', (await pg.textContent('#face-status')) === 'No face found: use a clear, front-facing photo of one face.' && await pg.isHidden('#face-report'), await pg.textContent('#face-status'));
+  await pg.click('#face-again'); // the file picker opens again (nothing chosen here)
+  await pg.click('#sheet-face [data-close]');
+  await pg.click('#look-toggle');
   await pg.click('#sheet-3d [data-close]');
   { // failures say so and leave the buttons usable: a module that does not load, a worker that does not start
     const fp3 = await newPage(ctx, 'fail3d');
@@ -256,6 +326,10 @@ try {
     await fp3.waitForFunction(() => /no worker here/.test(document.getElementById('view3d-status').textContent));
     ok('3D: a worker that does not start says so', (await fp3.textContent('#view3d-status')) === 'The 3D view could not be made: no worker here');
     await fp3.click('#sheet-3d [data-close]');
+    await fp3.setInputFiles('#face-file', `${OUT}/test-face.png`);
+    await fp3.waitForFunction(() => /could not be matched/.test(document.getElementById('face-status').textContent), null, { timeout: 60000 });
+    ok('face: a face worker that does not start says so', (await fp3.textContent('#face-status')) === 'Your face could not be matched: no worker here');
+    await fp3.click('#sheet-face [data-close]');
     await fp3.click('#cad-run');
     await fp3.waitForFunction(() => /no worker here/.test(document.getElementById('cad-out').textContent));
     ok('CAD check: a worker that does not start says so; the button works again', !(await fp3.isDisabled('#cad-run')) && (await fp3.textContent('#cad-out')).includes('could not run: no worker here'));

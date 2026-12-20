@@ -287,8 +287,10 @@ test('the repository never tracks plain class notes or photos', () => {
   assert.equal(git('check-ignore', '-q', 'notes-private/probe.jpg').status, 0, 'git ignores notes-private/');
   const notes = git('ls-files', 'notes').stdout.split('\n').filter(Boolean);
   assert.ok(notes.every((f) => f === 'notes/notes.enc.json'), `notes/ holds only the vault: ${notes}`);
-  const images = git('ls-files').stdout.split('\n').filter((f) => /\.(jpe?g|png|webp|heic|gif)$/i.test(f) && !/^(icons|store)\//.test(f));
-  assert.deepEqual(images, [], 'no images outside icons/ and store/');
+  // assets/ holds only the 3D person's CC0 textures (skin, eyes, brows, lashes, hair), named as scripts/avatar.py writes them
+  const images = git('ls-files').stdout.split('\n').filter((f) => /\.(jpe?g|png|webp|heic|gif)$/i.test(f) && !/^(icons|store)\//.test(f)
+    && !/^assets\/(skin-(female|male)|eyes|eyebrows|eyelashes|hair-[a-z]+\d\d)\.webp$/.test(f));
+  assert.deepEqual(images, [], 'no images outside icons/, store/ and the 3D textures');
 });
 
 test('notes-vault script: hidden files left out, symlinked photos followed, folders and other files listed', async () => {

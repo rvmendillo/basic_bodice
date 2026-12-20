@@ -8,9 +8,10 @@ const root = new URL('../', import.meta.url);
 test('offline list: every file exists, the size shown is right, the service worker caches the engines first', () => {
   const bytes = OFFLINE_FILES.reduce((n, f) => n + statSync(new URL(f, root)).size, 0);
   assert.equal(Math.round(bytes / 1048576), OFFLINE_MB, `${(bytes / 1048576).toFixed(1)} MB`);
+  assert.ok(readFileSync(new URL('index.html', root), 'utf8').includes(`about ${OFFLINE_MB} MB`), 'the About note says the same size');
   const sw = readFileSync(new URL('sw.js', root), 'utf8');
   const isEngine = new Function('url', `${sw.match(/const isEngine = ([^;]+);/)[1].replace(/^\(url\) => /, 'return ')};`);
-  for (const f of OFFLINE_FILES.filter((x) => /^vendor\/(opencascade|pyodide)/.test(x))) assert.ok(isEngine(`https://x.example/app/${f}`), f);
+  for (const f of OFFLINE_FILES.filter((x) => /^vendor\/(opencascade|pyodide|mediapipe)/.test(x))) assert.ok(isEngine(`https://x.example/app/${f}`), f);
   assert.ok(!isEngine('https://x.example/app/js/app.js'));
   for (const f of OFFLINE_FILES.filter((x) => x.startsWith('js/'))) assert.ok(sw.includes(`'./${f}'`), `${f} precached`);
 });

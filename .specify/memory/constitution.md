@@ -33,6 +33,6 @@ store assets never use a real person's face: they use faces rendered from the av
 
 ## Release gates
 
-Version in 4 places (`js/version.js`, `sw.js`, `package.json`, `tests/e2e/run.mjs`); CHANGELOG and decisions updated; privacy checks (no images outside `icons/` and `store/`, no passphrase in the repository); then commit, push, deploy to `gh-pages` and check the live version.
+Version in 4 places (`js/version.js`, `sw.js`, `package.json`, `tests/e2e/run.mjs`); CHANGELOG and decisions updated; privacy checks (no images outside `icons/`, `store/` and the CC0 3D textures in `assets/`, no passphrase in the repository); then commit, push, deploy to `gh-pages` and check the live version.
 
 **Version**: 1.1.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-20 (VI added: face photos)

@@ -210,12 +210,17 @@ const VENDOR = {
   'vendor/pyodide/wheels/numpy-2.4.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl': 'a292c1f5d7d8a2208cd5e94fc467604c131cabcd2fc14fed6eefde121e7fabdf',
   'vendor/pyodide/wheels/pyparsing-3.3.2-py3-none-any.whl': 'f0dd8225b5f8e945980b400bd465b4b90cb0498a2eede0d9dbea98372f6110c5',
   'vendor/pyodide/wheels/typing_extensions-4.15.0-py3-none-any.whl': '4fec68770a05408e668a4fa53d6bf4f0f684b9dacf820c7c5d6e97d3ad225e29',
+  'vendor/mediapipe/NOTICE.gz': 'b7cd12acc590a8332bfb9738fd3eb4ac33aa368dea51cead965c39d2a3553694',
+  'vendor/mediapipe/face_landmarker.task': '64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff',
+  'vendor/mediapipe/vision.js': 'a17f78e4873648b6569641ed1dfc3a9b3ff23c4e30464c992ac1f29cf5c66a25',
+  'vendor/mediapipe/vision_wasm_internal.js': '67b4ad679449712b3711f2979a580f893980e05e6ccec74c89149094387ed8b4',
+  'vendor/mediapipe/vision_wasm_internal.wasm': '19a52123f13011bc106556d5c40f5deda922e01220ebb9acca9b2c7292bd0122',
   'vendor/three/three.js': '000d67a2e92dacbf586cd836daf46b22eb8b9965b3968ca92030e0c30f963de0',
 };
 test('vendored libraries match their pinned SHA-256', async () => {
   const { createHash } = await import('node:crypto');
   const { readFileSync, readdirSync } = await import('node:fs');
-  const found = readdirSync(new URL('../vendor/', import.meta.url), { recursive: true }).filter((f) => /\.(js|mjs|wasm|zip|whl|json)$/.test(f)).map((f) => `vendor/${f}`).sort(); // code, WebAssembly, Python wheels, lock file
+  const found = readdirSync(new URL('../vendor/', import.meta.url), { recursive: true }).filter((f) => /\.(js|mjs|wasm|zip|whl|json|task|gz)$/.test(f)).map((f) => `vendor/${f}`).sort(); // code, WebAssembly, Python wheels, lock file
   assert.deepEqual(found, Object.keys(VENDOR).sort(), 'no vendored file added or removed without a pinned hash');
   for (const [f, h] of Object.entries(VENDOR)) assert.equal(createHash('sha256').update(readFileSync(new URL(`../${f}`, import.meta.url))).digest('hex'), h, f);
 });

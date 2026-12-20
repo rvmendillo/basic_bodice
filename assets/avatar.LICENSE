@@ -1,5 +1,9 @@
-The 3D view's body (assets/avatar.bin) is made by scripts/avatar.py from Anny, a human body model by NAVER LABS Europe
-(https://github.com/naver/anny), licensed under the Apache License, Version 2.0
-(https://www.apache.org/licenses/LICENSE-2.0). Anny's body assets come from MakeHuman / MPFB2, released under CC0 1.0
-(public domain dedication). The file holds a simplified mesh of Anny's female body with shape targets, exported with
-Anny's own parameters; no SMPL data is used.
+The 3D view's person (assets/avatar.bin, parts.bin, hair-*.bin, *.webp) is made by scripts/avatar.py.
+
+- The bodies, their shape targets and texture coordinates come from Anny, a human body model by NAVER LABS Europe
+  (https://github.com/naver/anny), licensed under the Apache License, Version 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0). No SMPL data is used.
+- Anny's assets, and the skins, eyes, eyebrows, eyelashes and hairstyles here, come from MakeHuman / MPFB2
+  (https://www.makehumancommunity.org), released under CC0 1.0 (public domain dedication).
+- assets/face-landmarks.json maps MediaPipe Face Landmarker's points to this body; MediaPipe (vendor/mediapipe) is by
+  Google, licensed under the Apache License, Version 2.0 (vendor/mediapipe/LICENSE, NOTICE.gz).

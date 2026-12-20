@@ -112,8 +112,6 @@ export function createView(host) {
       for (let i = 0; i < points.length; i += 3) { v.set(points[i], points[i + 1], points[i + 2]).project(camera); out.push([(v.x + 1) / 2, (1 - v.y) / 2, v.z]); }
       return out;
     },
-    /** Hide or show the garment (a bare face for a face render). */
-    garment(on) { group.children.slice(4).forEach((m) => { m.visible = on; }); request(); },
     setLook, look,
     seams(on) { if (seamLines) seamLines.visible = on; request(); },
   };

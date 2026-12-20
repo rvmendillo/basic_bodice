@@ -46,7 +46,7 @@ export function hsvToRgb({ h, s, v }) {
  * A picker in `host`. `onChange(hex)` on every change. Returns { set(hex), value() }.
  * `label` names it for VoiceOver (e.g. "Fabric colour"); `presets` are '#rrggbbaa' values.
  */
-export function createColorPicker(host, { value = '#808080ff', onChange = () => {}, label = 'Colour', presets = [] } = {}) {
+export function createColorPicker(host, { value = '#808080ff', onChange = null, label = 'Colour', presets = [] } = {}) {
   const el = (tag, props = {}, kids = []) => { const e = document.createElement(tag); Object.assign(e, props); e.append(...kids); return e; };
   const uid = `cp${Math.random().toString(36).slice(2, 8)}`;
   const square = el('canvas', { className: 'cp-square', width: 240, height: 140 });
@@ -93,7 +93,7 @@ export function createColorPicker(host, { value = '#808080ff', onChange = () => 
     status.textContent = `${label} ${toRgbaText(c)}`;
     paint();
   };
-  const changed = (except) => { show(except); onChange(current()); };
+  const changed = (except) => { show(except); onChange?.(current()); };
   const set = (text) => {
     const c = parseColor(text);
     if (!c) return false;
@@ -108,7 +108,7 @@ export function createColorPicker(host, { value = '#808080ff', onChange = () => 
     f.oninput = () => { const c = parseColor(f.value); f.toggleAttribute('aria-invalid', !c); if (c) { hsv = rgbToHsv(c); a = c.a; changed(f); } };
     f.onblur = () => { f.removeAttribute('aria-invalid'); show(); };
   }
-  presetsRow.onclick = (e) => { const b = e.target.closest('.cp-preset'); if (b && set(b.value)) onChange(current()); };
+  presetsRow.onclick = (e) => { const b = e.target.closest('.cp-preset'); if (b && set(b.value)) onChange?.(current()); };
   const pick = (e) => {
     const r = square.getBoundingClientRect();
     hsv = { ...hsv, s: clamp((e.clientX - r.left) / r.width, 0, 1), v: clamp(1 - (e.clientY - r.top) / r.height, 0, 1) };
