@@ -12,7 +12,7 @@ export const REGIONS = Object.freeze({
 });
 const EYE_OUTER = [33, 263];
 const FITTED = [...new Set(Object.values(REGIONS).flat())]; // the landmarks that shape the fit (not the cheeks' interior)
-export const GOOD = 0.04, FAIR = 0.07, MAX_TURN = 20;
+export const GOOD = 0.04, FAIR = 0.07, MAX_TURN = 20; // the app refuses a face turned more than MAX_TURN before fitting
 
 /** The avatar's landmarks seen front-on: [[x, -z] …] for the landmark vertices `ids` of body positions `pos`. */
 export const frontOf = (pos, ids) => ids.map((v) => [pos[v * 3], -pos[v * 3 + 2]]);

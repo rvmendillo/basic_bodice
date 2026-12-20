@@ -361,16 +361,21 @@ function saveLook(patch) {
   const p = current();
   p.look = cleanLook({ ...currentLook(), ...patch });
   save();
-  view3d?.setLook(patch);
+  view3d?.setLook(p.look); // cleaned: a colour the photo could not give falls back, never shows grey
   return p.look;
 }
 // Customize (like Sims): body, hairstyle, and colours with the sRGB + alpha picker.
 let lookTarget = 'fabric';
 // Match my face: the photo is decoded here, its landmarks found in js/faceworker.js, the face fitted by js/facefit.js.
 // The photo is never stored or sent; the canvas that shows it is cleared when the sheet closes.
-let faceWorker = null, faceMatch = null, faceIds = null;
+let faceWorker = null, faceMatch = null, faceIds = null, faceBusy = false;
 const faceDeltas = new Map();
 async function matchFace(file) {
+  if (faceBusy) return; // one photo at a time: the worker answers in order
+  faceBusy = true;
+  try { await matchFaceNow(file); } finally { faceBusy = false; }
+}
+async function matchFaceNow(file) {
   openSheet('#sheet-face');
   const status = $('#face-status'), canvas = $('#face-canvas');
   $('#face-report').hidden = true; faceMatch = null;
@@ -390,7 +395,8 @@ async function matchFace(file) {
     });
     if (res.error) throw new Error(res.error);
     if (res.faces.length !== 1) { status.textContent = res.faces.length ? 'More than one face: use a photo of one face.' : 'No face found: use a clear, front-facing photo of one face.'; return; }
-    const pts = res.faces[0].points.map(([x, y]) => [x * w, y * h]), lk = currentLook();
+    const pts = res.faces[0].points.map(([x, y]) => [x * w, y * h]), lk = currentLook(), pose = F.headPose(pts, res.faces[0].matrix);
+    if (Math.max(...Object.values(pose).map(Math.abs)) > F.MAX_TURN) { status.textContent = `The face is turned or tilted (${Math.round(Math.max(...Object.values(pose).map(Math.abs)))}°): face the camera, head level, and try again.`; return; }
     const base = A.morph(avatar, A.solveWeights(avatar, state.m, lk.sex), { sex: lk.sex }), P0 = F.frontOf(base, faceIds);
     if (!faceDeltas.size) for (const t of avatar.face) { const at = new Map(); t.ids.forEach((v, i) => at.set(v, i)); faceDeltas.set(t.name, faceIds.map((v) => (at.has(v) ? [t.deltas[at.get(v) * 3], -t.deltas[at.get(v) * 3 + 2]] : [0, 0]))); }
     const r = F.fitFace({ points: pts, matrix: res.faces[0].matrix }, P0, [...faceDeltas.values()]);
@@ -422,6 +428,7 @@ async function showLookPanel() {
   createColorPicker($('#look-picker'), { value: lk[lookTarget], label: `${{ skin: 'Skin', hairColor: 'Hair', eyes: 'Eye', fabric: 'Fabric' }[lookTarget]} colour`, presets: PRESETS[lookTarget], onChange: (hex) => saveLook({ [lookTarget]: hex }) });
 }
 function bindLook() {
+  $('#sheet-face').addEventListener('close', () => { const c = $('#face-canvas'); c.width = 0; c.height = 0; faceMatch = null; }); // the photo is let go, however the sheet closes (Done, Esc, backdrop)
   $('#face-pick').onclick = () => $('#face-file').click();
   $('#face-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) matchFace(f); };
   $('#face-again').onclick = () => $('#face-file').click();
@@ -442,7 +449,8 @@ function bindLook() {
     if (!b) return;
     saveLook({ hair: b.dataset.v });
     $$('#hair-styles button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    view3d?.hair(await hairFor(b.dataset.v).catch(() => null));
+    const hair = await hairFor(b.dataset.v).catch(() => null);
+    if (currentLook().hair === b.dataset.v) view3d?.hair(hair); // a later tap wins, whichever file arrives first
   });
   $('#seg-colour').addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -1028,7 +1036,6 @@ function closeSheet(id) {
   if (!(d.open || d.hasAttribute('open'))) return;
   if (d.close) d.close(); else { d.removeAttribute('open'); d.dispatchEvent(new Event('close')); } // without <dialog>: the attribute, and close fired by hand
   if (id === '#sheet-book') stopBook();
-  if (id === '#sheet-face') { const c = $('#face-canvas'); c.width = 0; c.height = 0; faceMatch = null; } // the photo is let go
   if (id === '#sheet-notes') lockNotes(); // at once: "close" comes a moment later, after a new unlock may have started
 }
 

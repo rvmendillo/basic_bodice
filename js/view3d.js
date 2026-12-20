@@ -58,6 +58,7 @@ export function createView(host) {
   const seamMat = new T.LineBasicMaterial({ color: '#2b2b2b' });
   const group = new T.Group(), hairGroup = new T.Group(); scene.add(group); scene.add(hairGroup);
   const centre = new T.Vector3(), head = new T.Vector3();
+  const empty = (g) => { for (const m of [...g.children]) m.geometry?.dispose(); g.clear(); }; // the old buffers freed on the GPU
   let seamLines = null, frame = 0, bodyPos = null, current = { ...DEFAULT_LOOK };
   const draw = () => { frame = 0; renderer.render(scene, camera); };
   const request = () => { frame ||= requestAnimationFrame(draw); };
@@ -83,7 +84,7 @@ export function createView(host) {
   };
   return {
     show(avatar, parts, pos, garment, l = {}) {
-      group.clear(); bodyPos = pos;
+      empty(group); bodyPos = pos;
       const rp = renderPositions(avatar, pos), rn = renderPositions(avatar, normals(pos, avatar.indices));
       group.add(new T.Mesh(geometry(rp, avatar.render.tri, rn, avatar.render.uv), mat.skin));
       group.add(partMesh(parts.eyes, pos, mat.eyes), partMesh(parts.eyebrows, pos, mat.brows), partMesh(parts.eyelashes, pos, mat.lashes));
@@ -98,7 +99,7 @@ export function createView(host) {
     },
     /** Hair from a hair-*.bin (parsed), or none. */
     hair(hairParts) {
-      hairGroup.clear();
+      empty(hairGroup);
       if (hairParts && bodyPos) {
         const [name, part] = Object.entries(hairParts)[0];
         mat.hair.map = texture(`hair-${name}.webp`); mat.hair.needsUpdate = true;

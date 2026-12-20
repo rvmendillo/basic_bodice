@@ -308,7 +308,8 @@ try {
   await pg.waitForFunction(() => /No face found|could not be matched/.test(document.getElementById('face-status').textContent), null, { timeout: 60000 });
   ok('face: a photo without a face is refused with a hint', (await pg.textContent('#face-status')) === 'No face found: use a clear, front-facing photo of one face.' && await pg.isHidden('#face-report'), await pg.textContent('#face-status'));
   await pg.click('#face-again'); // the file picker opens again (nothing chosen here)
-  await pg.click('#sheet-face [data-close]');
+  await pg.keyboard.press('Escape');
+  ok('face: closing with Esc lets the photo go too', await pg.waitForFunction(() => !document.querySelector('#sheet-face[open]') && document.getElementById('face-canvas').width === 0).then(() => true, () => false));
   await pg.click('#look-toggle');
   await pg.click('#sheet-3d [data-close]');
   { // failures say so and leave the buttons usable: a module that does not load, a worker that does not start
