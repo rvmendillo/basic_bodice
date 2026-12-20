@@ -154,3 +154,170 @@ export function hairColour(rgba, mask) {
   if (!ch[0].length) return null;
   return `#${ch.map((v) => v.sort((p, q) => p - q)[v.length >> 1].toString(16).padStart(2, '0')).join('')}ff`;
 }
+
+// ---- 1:1 face: the head warped so every face point lands on the photo's ----
+/**
+ * Offsets that move the face's landmark vertices exactly onto `targets` (front view, [x, -z] in metres, as frontOf),
+ * spread over the head as a harmonic field on the mesh (cotangent weights, triangles `idx`), which never overshoots the
+ * face points' own offsets: from `radius` metres away from every face point (neck, ears, back of the head) nothing moves.
+ * A triangle that would turn over has its free corners held with its face points (moved as one) and the field solved again.
+ * Depth (y) is kept. `pos` is the morphed body (Float32Array xyz), `ids` the landmark vertex of each point; face points
+ * on one vertex get the average of their targets. Returns { ids: Uint32Array (vertices moved), dx, dz: Float32Array (m) }.
+ */
+export function exactFace(pos, idx, ids, targets, { radius = 0.03, rounds = 8 } = {}) {
+  const V = pos.length / 3, at = (v, k) => pos[v * 3 + k];
+  const byVertex = new Map();
+  ids.forEach((v, i) => { if (!targets[i]) return; const t = byVertex.get(v) ?? { x: 0, z: 0, n: 0 }; t.x += targets[i][0]; t.z += -targets[i][1]; t.n++; byVertex.set(v, t); });
+  const pinned = new Map([...byVertex].map(([v, t]) => [v, [t.x / t.n - at(v, 0), t.z / t.n - at(v, 2)]]));
+  const centres = [...pinned.keys()], points = new Set(centres), near = new Uint8Array(V);
+  for (let v = 0; v < V; v++) near[v] = centres.some((c) => (at(v, 0) - at(c, 0)) ** 2 + (at(v, 1) - at(c, 1)) ** 2 + (at(v, 2) - at(c, 2)) ** 2 < radius * radius) ? 1 : 0;
+  // cotangent weights of the edges in the region (clamped positive so the field keeps the maximum principle)
+  const edges = new Map(), key = (a, b) => (a < b ? a * V + b : b * V + a);
+  for (let t = 0; t < idx.length; t += 3) for (let k = 0; k < 3; k++) {
+    const a = idx[t + k], b = idx[t + ((k + 1) % 3)], o = idx[t + ((k + 2) % 3)];
+    if (!near[a] && !near[b]) continue;
+    const u = [0, 1, 2].map((d) => at(a, d) - at(o, d)), w = [0, 1, 2].map((d) => at(b, d) - at(o, d));
+    const cross = Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]);
+    edges.set(key(a, b), (edges.get(key(a, b)) ?? 0) + (0.5 * (u[0] * w[0] + u[1] * w[1] + u[2] * w[2])) / (cross || 1e-12));
+  }
+  const nbr = Array.from({ length: V }, () => []);
+  for (const [k, w] of edges) { const a = Math.floor(k / V), b = k % V, c = Math.max(1e-3, w); nbr[a].push(b, c); nbr[b].push(a, c); }
+  const ox = new Float64Array(V), oz = new Float64Array(V);
+  const front = (p, a, b, c) => (p(b, 0) - p(a, 0)) * (p(c, 2) - p(a, 2)) - (p(b, 2) - p(a, 2)) * (p(c, 0) - p(a, 0));
+  const was = (v, k) => at(v, k), now = (v, k) => at(v, k) + (k === 0 ? ox[v] : k === 2 ? oz[v] : 0);
+  for (let round = 0; round < rounds; round++) {
+    harmonic(V, near, nbr, pinned, ox, oz);
+    let held = 0;
+    for (let t = 0; t < idx.length; t += 3) {
+      const tri = [idx[t], idx[t + 1], idx[t + 2]], s0 = front(was, ...tri);
+      if (s0 * front(now, ...tri) > 0 || !tri.some((v) => ox[v] || oz[v]) || Math.abs(s0) < 0.3 * area3(pos, ...tri)) continue;
+      const fixed = tri.filter((v) => points.has(v)), src = fixed.length ? fixed : tri; // moved as one with its face points
+      const o = [src.reduce((s, v) => s + ox[v], 0) / src.length, src.reduce((s, v) => s + oz[v], 0) / src.length];
+      for (const v of tri) if (!points.has(v)) { pinned.set(v, o); held++; }
+    }
+    if (!held) break;
+  }
+  const outIds = [], dx = [], dz = [];
+  for (let v = 0; v < V; v++) if (ox[v] || oz[v]) { outIds.push(v); dx.push(ox[v]); dz.push(oz[v]); }
+  return { ids: Uint32Array.from(outIds), dx: Float32Array.from(dx), dz: Float32Array.from(dz) };
+}
+/** The harmonic field (offsets `ox`, `oz`, filled in) over the `near` vertices, `pinned` held, 0 outside (Jacobi-preconditioned CG). */
+function harmonic(V, near, nbr, pinned, ox, oz) {
+  const free = [], at = new Int32Array(V).fill(-1);
+  for (let v = 0; v < V; v++) if (near[v] && !pinned.has(v)) { at[v] = free.length; free.push(v); }
+  const n = free.length, diag = new Float64Array(n);
+  free.forEach((v, i) => { for (let j = 1; j < nbr[v].length; j += 2) diag[i] += nbr[v][j]; });
+  ox.fill(0); oz.fill(0);
+  for (const [v, [x, z]] of pinned) { ox[v] = x; oz[v] = z; }
+  for (const u of [ox, oz]) {
+    const b = new Float64Array(n);
+    free.forEach((v, i) => { for (let j = 0; j < nbr[v].length; j += 2) if (at[nbr[v][j]] < 0) b[i] += nbr[v][j + 1] * u[nbr[v][j]]; });
+    const x = new Float64Array(n), r = Float64Array.from(b), z = r.map((q, i) => q / (diag[i] || 1)), p = Float64Array.from(z), Ap = new Float64Array(n);
+    let rz = r.reduce((s, q, i) => s + q * z[i], 0);
+    const bb = r.reduce((s, q) => s + q * q, 0);
+    for (let it = 0; it < 2000 && rz > 0; it++) {
+      let pAp = 0;
+      for (let i = 0; i < n; i++) {
+        const v = free[i], nb = nbr[v]; let s = diag[i] * p[i];
+        for (let j = 0; j < nb.length; j += 2) { const q = at[nb[j]]; if (q >= 0) s -= nb[j + 1] * p[q]; }
+        Ap[i] = s; pAp += p[i] * s;
+      }
+      const a = rz / pAp; let rr = 0, rz2 = 0;
+      for (let i = 0; i < n; i++) { x[i] += a * p[i]; r[i] -= a * Ap[i]; rr += r[i] * r[i]; z[i] = r[i] / (diag[i] || 1); rz2 += r[i] * z[i]; }
+      if (rr <= 1e-24 * bb) break;
+      const beta = rz2 / rz; rz = rz2;
+      for (let i = 0; i < n; i++) p[i] = z[i] + beta * p[i];
+    }
+    free.forEach((v, i) => { u[v] = x[i]; });
+  }
+}
+/** A triangle's own (3D) area, doubled. */
+function area3(p, a, b, c) {
+  const u = [0, 1, 2].map((k) => p[b * 3 + k] - p[a * 3 + k]), w = [0, 1, 2].map((k) => p[c * 3 + k] - p[a * 3 + k]);
+  return Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]);
+}
+/** Apply an exactFace result to body positions (in place) and return them. */
+export function applyExact(pos, e) {
+  if (!e) return pos;
+  for (let i = 0; i < e.ids.length; i++) { pos[e.ids[i] * 3] += e.dx[i]; pos[e.ids[i] * 3 + 2] += e.dz[i]; }
+  return pos;
+}
+/** Pack an exactFace result for storage: [count u32][ids u32…][dx i16…][dz i16…] at 1/100 mm. */
+export function packExact(e) {
+  const n = e.ids.length, buf = new ArrayBuffer(4 + n * 8), dv = new DataView(buf);
+  dv.setUint32(0, n, true);
+  for (let i = 0; i < n; i++) {
+    dv.setUint32(4 + i * 4, e.ids[i], true);
+    dv.setInt16(4 + n * 4 + i * 2, Math.max(-32768, Math.min(32767, Math.round(e.dx[i] * 1e5))), true);
+    dv.setInt16(4 + n * 6 + i * 2, Math.max(-32768, Math.min(32767, Math.round(e.dz[i] * 1e5))), true);
+  }
+  return new Uint8Array(buf);
+}
+/** Unpack packExact bytes; null when they are not a whole packed shape (truncated or corrupt). */
+export function unpackExact(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), n = bytes.byteLength >= 4 ? dv.getUint32(0, true) : -1;
+  if (n < 0 || bytes.byteLength !== 4 + n * 8) return null;
+  const ids = new Uint32Array(n), dx = new Float32Array(n), dz = new Float32Array(n);
+  for (let i = 0; i < n; i++) { ids[i] = dv.getUint32(4 + i * 4, true); dx[i] = dv.getInt16(4 + n * 4 + i * 2, true) / 1e5; dz[i] = dv.getInt16(4 + n * 6 + i * 2, true) / 1e5; }
+  return { ids, dx, dz };
+}
+
+/** True when segments p1–p2 and p3–p4 cross (not merely touch at a shared end). */
+const crosses = (p1, p2, p3, p4) => {
+  const o = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  return o(p1, p2, p3) * o(p1, p2, p4) < 0 && o(p3, p4, p1) * o(p3, p4, p2) < 0;
+};
+/**
+ * The face geometry checks of a warp from body positions `pos0` to `pos1` (triangles `idx`, landmark vertices `ids`,
+ * front-view `targets` as frontOf): [{ id, label, ok, detail }] for the landmark error (1:1 under 0.5% of the eye
+ * distance; face points sharing a vertex are measured to their average), flipped triangles (those facing the camera),
+ * the face outline crossing itself, smoothness (the largest offset gradient where the warp is interpolated, under 1) and
+ * the neck and the rest of the head unchanged.
+ */
+export function faceChecks(pos0, pos1, idx, ids, targets) {
+  const n = Math.min(ids.length, targets.length), mm = (m) => `${(m * 1000).toFixed(3)} mm`;
+  const f1 = frontOf(pos1, ids), iod = Math.hypot(f1[EYE_OUTER[1]][0] - f1[EYE_OUTER[0]][0], f1[EYE_OUTER[1]][1] - f1[EYE_OUTER[0]][1]);
+  const goal = new Map();
+  for (let i = 0; i < n; i++) if (targets[i]) { const g = goal.get(ids[i]) ?? [0, 0, 0]; g[0] += targets[i][0]; g[1] += targets[i][1]; g[2]++; goal.set(ids[i], g); }
+  let worst = 0, shared = 0;
+  for (const [v, [x, y, k]] of goal) { worst = Math.max(worst, Math.hypot(pos1[v * 3] - x / k, -pos1[v * 3 + 2] - y / k)); if (k > 1) shared += k; }
+  const moved = new Uint8Array(pos0.length / 3);
+  for (let v = 0; v < moved.length; v++) if (pos0[v * 3] !== pos1[v * 3] || pos0[v * 3 + 2] !== pos1[v * 3 + 2]) moved[v] = 1;
+  const area2 = (p, a, b, c) => (p[b * 3] - p[a * 3]) * (p[c * 3 + 2] - p[a * 3 + 2]) - (p[b * 3 + 2] - p[a * 3 + 2]) * (p[c * 3] - p[a * 3]);
+  let flipped = 0, grad = 0, given = 0;
+  for (let t = 0; t < idx.length; t += 3) {
+    const [a, b, c] = [idx[t], idx[t + 1], idx[t + 2]];
+    if (!(moved[a] || moved[b] || moved[c])) continue;
+    const s0 = area2(pos0, a, b, c), s1 = area2(pos1, a, b, c);
+    if (Math.abs(s0) >= 0.3 * area3(pos0, a, b, c) && s0 * s1 <= 0) flipped++; // faces the camera and turns over
+    for (const [p, q] of [[a, b], [b, c], [c, a]]) {
+      const len = Math.hypot(pos0[p * 3] - pos0[q * 3], pos0[p * 3 + 1] - pos0[q * 3 + 1], pos0[p * 3 + 2] - pos0[q * 3 + 2]);
+      const d = Math.hypot(pos1[p * 3] - pos0[p * 3] - pos1[q * 3] + pos0[q * 3], pos1[p * 3 + 2] - pos0[p * 3 + 2] - pos1[q * 3 + 2] + pos0[q * 3 + 2]);
+      if (!len) continue;
+      if (goal.has(p) && goal.has(q)) given = Math.max(given, d / len); // between two face points: the photo's own
+      else grad = Math.max(grad, d / len);
+    }
+  }
+  // the face outline (the jaw ring), front view after the warp
+  const ring = REGIONS.jaw.filter((i) => i < ids.length).map((i) => f1[i]);
+  let crossing = 0;
+  for (let i = 0; i < ring.length; i++) for (let j = i + 2; j < ring.length; j++) {
+    if (i === 0 && j === ring.length - 1) continue; // neighbours round the ring
+    if (crosses(ring[i], ring[(i + 1) % ring.length], ring[j], ring[(j + 1) % ring.length])) crossing++;
+  }
+  // the neck (3 cm below the lowest face point and lower) and the rest of the head (over 5 cm from every face point) do not move
+  const centres = [...new Set(ids.slice(0, n))], chinZ = Math.min(...centres.map((c) => pos0[c * 3 + 2]));
+  const away = (v) => centres.every((c) => Math.hypot(pos0[v * 3] - pos0[c * 3], pos0[v * 3 + 1] - pos0[c * 3 + 1], pos0[v * 3 + 2] - pos0[c * 3 + 2]) > 0.05);
+  let far = 0;
+  for (let v = 0; v < moved.length; v++) {
+    if (!moved[v] || !(pos0[v * 3 + 2] < chinZ - 0.03 || away(v))) continue;
+    far = Math.max(far, Math.hypot(pos1[v * 3] - pos0[v * 3], pos1[v * 3 + 2] - pos0[v * 3 + 2]));
+  }
+  return [
+    { id: 'landmarks', label: 'Face points on the photo\'s (1:1)', ok: worst < 0.005 * iod, detail: `worst ${mm(worst)}, ${((worst / (iod || 1)) * 100).toFixed(3)}% of the eye distance${shared ? `; ${shared} points share a vertex, measured to their average` : ''}` },
+    { id: 'flipped', label: 'No flipped triangles in the face', ok: flipped === 0, detail: `${flipped} flipped` },
+    { id: 'outline', label: 'Face outline does not cross itself', ok: crossing === 0, detail: `${crossing} crossings` },
+    { id: 'smooth', label: 'Smooth warp', ok: grad < 1, detail: `largest offset gradient ${grad.toFixed(3)} (between the photo's own points ${given.toFixed(3)})` },
+    { id: 'neck', label: 'Neck and back of the head unchanged', ok: far < 1e-4, detail: `moved at most ${mm(far)}` },
+  ];
+}

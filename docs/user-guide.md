@@ -12,6 +12,7 @@ Contents: [Install](#install-and-offline) · [Measure](#measure) · [Steps](#ste
 - After the first visit the app works without internet.
 - When a new version arrives, a message offers **Reload**.
 - The **i** button on the brand card opens About: version, privacy note and links.
+- **Check for updates** (About) looks for a newer version and says what it found: the latest version, a newer one (Reload to get it), downloading it (a **Reload** tip follows), or offline with the version saved on this device. **Reload** is always offered, and works offline: the app reloads from the device.
 
 ## Measure
 
@@ -107,10 +108,11 @@ Your choices are kept with the profile.
 1. Choose a clear, front-facing photo of one face, in even light.
 2. The app finds the face points on your phone and fits the face shape; skin, hair and eye colours are taken from the photo.
 3. The **checker** shows how far off the face was before and after (Good under 4%, Fair under 7%), by part, and the head turn; green points are your photo's, orange the matched face. A turned head, no face or several faces are refused with a hint.
-4. The **hairstyle** nearest to yours is chosen from the photo, with its colour, and how sure the app is.
-5. **Wear my face from the photo** (on by default): the 3D person wears the face from your photo, pixel for pixel. The checker shows its **pixel likeness** to the photo.
-6. **Use this face, hairstyle and colours**, or **Try another photo**.
-**Your photo stays on this phone:** it is read here, never uploaded or saved, and let go when the sheet closes. The face shape, hairstyle and colours are kept with the profile; the face texture made from the photo is kept only on this phone, encrypted with this device's own key, and never synced, backed up or exported. **Delete face** in Customize removes it. The first match downloads the face models (about 19 MB); nothing is installed.
+4. **1:1:** after the fit, the head is gently reshaped so every face point sits exactly where your photo has it (front view); the checker shows the worst error in mm and a **face geometry check**: face points on the photo's, no flipped triangles, the face outline does not cross itself, a smooth warp, the neck and the rest of the head unchanged, each ✓ or ✗. Honest limits: depth comes from one photo, so the profile is estimated, and the light differs, so pixel likeness is never a literal 100%.
+5. The **hairstyle** nearest to yours is chosen from the photo, with its colour, and how sure the app is.
+6. **Wear my face from the photo** (on by default): the 3D person wears the face from your photo, pixel for pixel. The checker shows its **pixel likeness** to the photo.
+7. **Use this face, hairstyle and colours**, or **Try another photo**.
+**Your photo stays on this phone:** it is read here, never uploaded or saved, and let go when the sheet closes. The face shape, hairstyle and colours are kept with the profile; the face texture made from the photo and the 1:1 face shape are kept only on this phone, encrypted with this device's own key, and never synced, backed up or exported. **Delete face** in Customize removes both. The first match downloads the face models (about 19 MB); nothing is installed.
 
 ### Geometry check
 Under the pattern, one line says whether every piece passed:

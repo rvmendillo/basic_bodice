@@ -82,11 +82,15 @@ export function solveWeights(avatar, want, sex = 'female') {
 }
 
 const add = (out, t, w) => { for (let i = 0; i < t.ids.length; i++) { const v = t.ids[i] * 3; for (let k = 0; k < 3; k++) out[v + k] += t.deltas[i * 3 + k] * w; } };
-/** The body's positions with measurement weights and face weights ({ name: -1..1 }). */
-export function morph(avatar, weights, { sex = 'female', face = {} } = {}) {
+/**
+ * The body's positions with measurement weights and face weights ({ name: -1..1 }); then, last, the 1:1 face offsets
+ * `exact` ({ ids, dx, dz }, js/facefit.js exactFace) if given.
+ */
+export function morph(avatar, weights, { sex = 'female', face = {}, exact = null } = {}) {
   const out = Float32Array.from(avatar.base[sex]);
   for (const [key, x] of Object.entries(weights)) if (x) add(out, pick(avatar, sex, key, x), Math.abs(x));
   for (const t of avatar.face) if (face[t.name]) add(out, t, face[t.name]);
+  if (exact) for (let i = 0; i < exact.ids.length; i++) { out[exact.ids[i] * 3] += exact.dx[i]; out[exact.ids[i] * 3 + 2] += exact.dz[i]; }
   return out;
 }
 

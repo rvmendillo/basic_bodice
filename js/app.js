@@ -399,11 +399,12 @@ async function skinOf(sex) {
 }
 /**
  * The face texture layer (RGBA with a feathered edge, the skin texture's size): the fitted face's texels projected into
- * the photo and coloured from it. `pts` are the photo's face points; `look` holds the fitted face weights.
+ * the photo and coloured from it. `pts` are the photo's face points; `look` holds the fitted face weights; `exact` the 1:1
+ * face offsets.
  */
-async function faceLayer(F, T, A, avatar, px, w, h, pts, look) {
+async function faceLayer(F, T, A, avatar, px, w, h, pts, look, exact) {
   const skin = await skinOf(look.sex);
-  const pos = A.morph(avatar, A.solveWeights(avatar, state.m, look.sex), { sex: look.sex, face: look.face });
+  const pos = A.morph(avatar, A.solveWeights(avatar, state.m, look.sex), { sex: look.sex, face: look.face, exact }); // baked on the 1:1 shape
   const tris = T.faceTriangles(pts), cam = F.similarity(F.frontOf(pos, faceIds), pts); // the 3D face onto the photo
   const rp = A.renderPositions(avatar, pos), rn = A.renderPositions(avatar, A.normals(pos, avatar.indices));
   const B = T.bake({ data: px, w, h }, T.feather(T.triMask(pts, tris, w, h), w, h, Math.round(w / 60)), rp, rn, avatar.render.uv, avatar.render.tri, ([x, , z]) => cam.apply([x, -z]), skin.w, skin.h);
@@ -418,10 +419,10 @@ let checkView = null;
 /** Wait until `view` wears the face (its skin texture loads first, up to 5 s), then for two drawn frames. */
 const untilFaceShown = (view, t = 0) => new Promise((r) => (view.wearsFace() || t >= 100 ? requestAnimationFrame(() => requestAnimationFrame(r)) : setTimeout(() => r(untilFaceShown(view, t + 1)), 50)));
 /** Pixel likeness (SSIM) of the person wearing the face, rendered front on, against the photo; null if not found. */
-async function pixelCheck(F, T, A, avatar, parts, lk, faceCanvas, px, w, h, pts, tris) {
+async function pixelCheck(F, T, A, avatar, parts, lk, faceCanvas, px, w, h, pts, tris, exact) {
   const { createView } = await import('./view3d.js');
   checkView ??= createView($('#face-check'));
-  const pos = A.morph(avatar, A.solveWeights(avatar, state.m, lk.sex), { sex: lk.sex, face: lk.face }), none = new Float32Array(0);
+  const pos = A.morph(avatar, A.solveWeights(avatar, state.m, lk.sex), { sex: lk.sex, face: lk.face, exact }), none = new Float32Array(0);
   checkView.show(avatar, parts, pos, { positions: none, indices: new Uint32Array(0), normals: none, seams: none }, lk);
   checkView.setFace(faceCanvas); checkView.hair(null); checkView.look('face');
   await untilFaceShown(checkView); // the skin texture loads first, then two frames are drawn
@@ -464,9 +465,14 @@ async function matchFaceNow(file) {
       if (f) { const pick = F.pickHair(f), col = F.hairColour(px, small); faceMatch.hair = pick.hair; if (col) faceMatch.hairColor = col; hairNote = `Hairstyle: ${HAIRSTYLES[pick.hair]} (${Math.round(pick.confidence * 100)}% sure; change it in Customize).`; }
     }
     // the face itself, pixel for pixel, laid on the skin texture, and how alike the person wearing it looks
-    const look = cleanLook({ ...lk, ...faceMatch }), layer = await faceLayer(F, T, A, avatar, px, w, h, pts, look);
-    const likeness = await pixelCheck(F, T, A, avatar, parts, look, layer.canvas, px, w, h, pts, layer.tris).catch(() => null);
-    faceMatch.layer = layer.canvas;
+    // 1:1: the fitted head warped so every face point (0..467, no irises) lands on the photo's, then checked
+    const look = cleanLook({ ...lk, ...faceMatch }), ids = faceIds.slice(0, 468);
+    const fitted = A.morph(avatar, A.solveWeights(avatar, state.m, look.sex), { sex: look.sex, face: look.face });
+    const toModel = F.similarity(pts.slice(0, 468), F.frontOf(fitted, ids)), targets = pts.slice(0, 468).map(toModel.apply);
+    const exact = F.exactFace(fitted, avatar.indices, ids, targets), checks = F.faceChecks(fitted, F.applyExact(Float32Array.from(fitted), exact), avatar.indices, ids, targets);
+    const layer = await faceLayer(F, T, A, avatar, px, w, h, pts, look, exact);
+    const likeness = await pixelCheck(F, T, A, avatar, parts, look, layer.canvas, px, w, h, pts, layer.tris, exact).catch(() => null);
+    faceMatch.layer = layer.canvas; faceMatch.exact = exact;
     // the photo's points (green) and the matched face put back on the photo (orange)
     const back = F.similarity(r.model, r.aligned.map((_, i) => pts[i]));
     for (const [list, colour] of [[pts, '#34c759'], [r.model.map(back.apply), '#ff9500']]) { g.fillStyle = colour; for (const [x, y] of list) g.fillRect(x - 1, y - 1, 2, 2); }
@@ -475,8 +481,9 @@ async function matchFaceNow(file) {
     $('#face-numbers').replaceChildren(...[`Before matching: ${pct(r.before)} off`, `After matching: ${pct(r.after)} off (Good is under ${pct(F.GOOD)})`,
       `By part: ${Object.entries(r.regions).map(([part, e]) => `${part} ${pct(e)}`).join(', ')}`,
       likeness == null ? 'Pixel likeness: could not be measured' : `Pixel likeness of the 3D face to the photo: ${Math.round(likeness * 100)}% (SSIM)`,
-      hairNote, `Head turn: ${Math.round(Math.abs(r.pose.yaw))}°, tilt ${Math.round(Math.abs(r.pose.roll))}°`].map((t) => elem('li', [txt(t)])));
-    $('#face-hints').textContent = [...r.hints, 'Off is the average distance between the photo\'s face points and the matched face, as a share of the distance between the eyes. Pixel likeness compares the 3D face with the photo, 100% being the same.'].join(' ');
+      `1:1 shape: ${checks[0].detail} (every face point where the photo has it)`, hairNote, `Head turn: ${Math.round(Math.abs(r.pose.yaw))}°, tilt ${Math.round(Math.abs(r.pose.roll))}°`].map((t) => elem('li', [txt(t)])));
+    $('#face-hints').textContent = [...r.hints, 'Off is the average distance between the photo\'s face points and the matched face, as a share of the distance between the eyes. Pixel likeness compares the 3D face with the photo, 100% being the same. 1:1 is the front view: depth comes from one photo, so the profile is estimated, and the light differs, so pixel likeness is never a literal 100%.'].join(' ');
+    $('#face-checks').replaceChildren(...checks.map((c) => elem('li', [txt(`${c.ok ? '✓' : '✗'} ${c.label}: ${c.detail}`)], c.ok ? 'ok' : 'bad')));
     $('#face-use').disabled = r.verdict === 'Poor';
     $('#face-report').hidden = false;
     status.textContent = 'Matched on this phone. Nothing was uploaded.';
@@ -484,11 +491,19 @@ async function matchFaceNow(file) {
     status.textContent = `Your face could not be matched: ${stopped(e)}`;
   }
 }
-/** Keep the face layer for this profile, encrypted on this device, and show it. */
-async function useFace(layer) {
-  const { saveFace } = await import('./facestore.js');
+/** Keep the face layer and the 1:1 face shape for this profile, encrypted on this device, and show them. */
+async function useFace(layer, exact) {
+  const { saveFace, saveFaceShape } = await import('./facestore.js'), { packExact } = await import('./facefit.js');
   const blob = await layer.convertToBlob({ type: 'image/webp', quality: 0.9 });
   await saveFace(current().id, new Uint8Array(await blob.arrayBuffer()));
+  // a texture is never kept without its 1:1 shape (it was baked on that shape)
+  await saveFaceShape(current().id, packExact(exact)).catch(async (e) => { await (await import('./facestore.js')).deleteFace(current().id).catch(() => {}); throw e; });
+}
+/** This profile's 1:1 face shape (exactFace offsets), or null: none kept, or it cannot be opened on this device. */
+async function savedFaceShape() {
+  const { loadFaceShape } = await import('./facestore.js'), { unpackExact } = await import('./facefit.js');
+  const bytes = await loadFaceShape(current().id).catch(() => null);
+  return bytes ? unpackExact(bytes) : null;
 }
 /** This profile's face from a photo (an ImageBitmap), or null. */
 async function savedFace() {
@@ -512,10 +527,10 @@ function bindLook() {
   $('#face-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) matchFace(f); };
   $('#face-again').onclick = () => $('#face-file').click();
   $('#face-use').onclick = async () => {
-    const { layer, ...look } = faceMatch;
+    const { layer, exact, ...look } = faceMatch;
     const { deleteFace } = await import('./facestore.js');
     await deleteFace(current().id).catch(() => {}); // an older face never stays on with a new match
-    if ($('#face-keep').checked) await useFace(layer).catch((e) => toast(`Your face could not be kept on this phone: ${e.message}`));
+    if ($('#face-keep').checked) await useFace(layer, exact).catch((e) => toast(`Your face could not be kept on this phone: ${e.message}`));
     saveLook(look); closeSheet('#sheet-face'); await open3D();
   };
   $('#face-delete').onclick = async () => {
@@ -553,11 +568,11 @@ async function open3D() {
   const status = $('#view3d-status');
   status.hidden = false; status.textContent = 'Sewing the pattern and draping it on the body…';
   const fail = (e) => { drapeWorker?.terminate(); drapeWorker = null; status.textContent = `The 3D view could not be made: ${stopped(e)}`; };
-  let files, lk;
+  let files, lk, exact;
   try {
     const { createView } = await import('./view3d.js');
     view3d ??= createView($('#view3d-stage'));
-    files = await personFiles(); lk = currentLook();
+    files = await personFiles(); lk = currentLook(); exact = await savedFaceShape();
   } catch (e) { fail(e); return; }
   drapeWorker ??= new Worker(new URL('./drapeworker.js', import.meta.url), { type: 'module' });
   drapeWorker.onerror = (e) => { e.preventDefault?.(); fail(e); };
@@ -573,7 +588,7 @@ async function open3D() {
     view3d.seams($('#view3d-seams').checked);
     pressOnly('#seg-look', 'front');
   };
-  drapeWorker.postMessage({ garment: state.garment, m: { ...state.m }, opts: { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves }, sex: lk.sex, face: lk.face });
+  drapeWorker.postMessage({ garment: state.garment, m: { ...state.m }, opts: { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves }, sex: lk.sex, face: lk.face, exact });
 }
 // ---------- style picker ----------
 const thumbs = new Map(); // style id + measurements -> small SVG of its pieces
@@ -1995,6 +2010,8 @@ function bindChrome() {
   $('#install-close').onclick = () => { data.prefs.installHint = false; save(); renderInstall(); };
   $('#btn-install').onclick = promptInstall;
   $('#btn-install-about').onclick = promptInstall;
+  $('#btn-check-updates').onclick = checkUpdates;
+  $('#update-reload').onclick = () => location.reload();
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; renderInstall(); });
   window.addEventListener('appinstalled', () => { installEvent = null; renderInstall(); });
   renderInstall();
@@ -2008,6 +2025,43 @@ function bindChrome() {
   window.addEventListener('unhandledrejection', (e) => report(e.reason?.message || e.reason || 'error'));
 }
 
+let swReg = null; // the service worker registration, for Check for updates
+
+// "1.10.0" is newer than "1.9.2": compare the dotted parts as numbers.
+function isNewer(a, b) {
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+
+function updateStatus(msg, reload) {
+  $('#update-status').textContent = msg;
+  $('#update-reload').hidden = !reload;
+}
+
+// Check for updates (About). Works offline: every outcome offers Reload (hidden only while checking),
+// which reloads from the service worker's cache when there is no internet.
+async function checkUpdates() {
+  const btn = $('#btn-check-updates');
+  btn.disabled = true;
+  updateStatus('Checking…', false);
+  try {
+    if (!swReg) { updateStatus('Reload the page to get the latest version.', true); return; }
+    // Offline the service worker answers from its cache, which would always look like the latest version.
+    if (!navigator.onLine) throw new Error('offline');
+    await swReg.update();
+    if (swReg.installing || swReg.waiting) { updateStatus('Downloading the new version…', true); return; }
+    const text = await (await fetch('js/version.js', { cache: 'no-store' })).text();
+    const server = /VERSION\s*=\s*'([^']+)'/.exec(text)?.[1];
+    if (!server) throw new Error('no version');
+    updateStatus(isNewer(server, VERSION) ? `Version ${server} is available.` : `You have the latest version (${VERSION}).`, true);
+  } catch {
+    updateStatus(`Offline: you have version ${VERSION} saved on this device.`, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 function registerWorker() {
   if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
   const sw = navigator.serviceWorker;
@@ -2016,6 +2070,7 @@ function registerWorker() {
     if (hadController) toast('A new version is ready.', 'Reload', () => location.reload(), 0);
   });
   sw.register('sw.js').then((reg) => {
+    swReg = reg;
     // Installed apps stay open for days: look for updates whenever the app comes back to the front.
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg?.update().catch(() => {}); });
   }).catch(() => {});

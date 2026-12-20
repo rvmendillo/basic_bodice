@@ -99,7 +99,58 @@ say('Switch to Skirt, and the same steps draft the skirt block and its waist ban
   await tab(p, 'view-pattern'); await p.selectOption('#step-select', '');
 });
 
-ch('6 · Export and print', 'Full size at home');
+ch('6 · Styles', 'Every style in the class notes');
+say('Tap Style to open the style library. Choose Bodice or Skirt, search by name, and see each style drafted from your own measurements.', 'The style library', async (p) => {
+  await tab(p, 'view-measure'); await click(p, '#seg-garment button[data-v="skirt"]'); await p.waitForTimeout(400);
+  await click(p, '#btn-style'); await p.waitForTimeout(600); await p.evaluate(() => document.getElementById('style-grid').scrollBy({ top: 600, behavior: 'smooth' })); await p.waitForTimeout(1200);
+});
+say('Pick the panel skirt. The steps start from the basic skirt, then cut the panels on the dart lines, with notches and the sewing allowances from the notes.', 'Panel skirt', async (p) => {
+  await type(p, '#style-search', 'panel'); await p.waitForTimeout(400); await click(p, '.style-card[data-id="skirt-panel"]'); await p.waitForTimeout(600);
+  await tab(p, 'view-pattern'); await p.selectOption('#step-select', ''); await p.waitForTimeout(400); await scrollTo(p, '#pattern-canvas');
+});
+say('Circle skirts use the radius formulas from the notes. Styles the notes only name, like the peplum, are drafted by standard practice and marked so.', 'Circle skirts and variations', async (p) => {
+  await tab(p, 'view-measure'); await click(p, '#btn-style'); await type(p, '#style-search', 'circle'); await p.waitForTimeout(1200);
+  await click(p, '.style-card[data-id="skirt-circle-full"]'); await tab(p, 'view-pattern'); await p.selectOption('#step-select', ''); await p.waitForTimeout(600);
+});
+
+ch('7 · Geometry check', 'Ready to cut, checked');
+say('Under every pattern, a geometry check confirms each piece is closed, nothing crosses, and the seams and dart legs match. The Full CAD check rebuilds the pieces in a CAD kernel.', 'Geometry and CAD checks', async (p) => {
+  await scrollTo(p, '#geo-check'); await p.waitForTimeout(1500);
+});
+
+ch('8 · 3D fitting', 'See it on a body');
+say('View in 3D drapes the pattern on a body shaped to your measurements. Turn it with a finger, or choose front, side or back.', 'Draped in 3D', async (p) => {
+  await tab(p, 'view-measure'); await click(p, '#seg-garment button[data-v="bodice"]'); await tab(p, 'view-pattern');
+  await click(p, '#view-3d'); await p.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 }).catch(() => {});
+  for (const v of ['side', 'back', 'front']) { await click(p, `#seg-look [data-v="${v}"]`); await p.waitForTimeout(700); }
+});
+say('Customize the person like a game: female or male, a hairstyle, and skin, hair, eye and fabric colours with the colour picker, alpha included.', 'Customize', async (p) => {
+  await click(p, '#look-toggle'); await p.waitForTimeout(500); await click(p, '#hair-styles button:nth-child(4)'); await p.waitForTimeout(800);
+  await click(p, '#seg-colour [data-v="fabric"]'); await p.waitForTimeout(800);
+});
+
+ch('9 · Match my face', 'On your phone only');
+say('Match my face reads a photo on your phone. It fits the face shape, picks a hairstyle, and puts the face from the photo on the person. A checker shows how close the match is. The photo is never uploaded.', 'Match my face', async (p) => {
+  const url = await p.evaluate(async () => {
+    const host = document.createElement('div'); for (const [k, v] of [['width', '480px'], ['height', '600px'], ['position', 'fixed'], ['left', '-2000px']]) host.style.setProperty(k, v); document.body.append(host);
+    const A = await import('./js/avatar.js'), V = await import('./js/view3d.js');
+    const av = A.parseAvatar(await (await fetch('./assets/avatar.bin')).arrayBuffer()), parts = A.parseParts(await (await fetch('./assets/parts.bin')).arrayBuffer());
+    const face = Object.fromEntries(av.face.map((t, k) => [t.name, k % 4 === 0 ? 0.8 : k % 4 === 1 ? -0.6 : 0]));
+    const none = { positions: new Float32Array(9), indices: new Uint32Array([0, 1, 2]), normals: new Float32Array(9), seams: new Float32Array(6) };
+    const v = V.createView(host); v.show(av, parts, A.morph(av, {}, { face }), none, { hair: '', skin: '#c68e68ff' }); v.look('face');
+    await new Promise((r) => setTimeout(r, 1500)); v.look('face'); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const u = host.querySelector('canvas').toDataURL('image/png'); host.remove(); return u;
+  }); // a face rendered from the 3D person itself: never a real person's photo
+  await p.setInputFiles('#face-file', { name: 'face.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1], 'base64') });
+  await p.waitForFunction(() => !document.getElementById('face-report').hidden, null, { timeout: 120000 }).catch(() => {});
+  await sheetTo(p, '#face-report'); await p.waitForTimeout(1200);
+});
+say('Use it, and the 3D person wears your face. Delete face removes it whenever you like.', 'Your face, kept encrypted on this phone', async (p) => {
+  await click(p, '#face-use'); await p.waitForFunction(() => document.getElementById('view3d-status').hidden && !document.querySelector('#sheet-face[open]'), null, { timeout: 60000 }).catch(() => {});
+  await click(p, '#seg-look [data-v="face"]'); await p.waitForTimeout(1500); await closeSheets(p);
+});
+
+ch('10 · Export and print', 'Full size at home');
 say('Export a PNG, an SVG, or a P D F that fits one page, or is tiled to print full size on letter or A4 paper.', 'PNG · SVG · PDF', async (p) => {
   await tab(p, 'view-measure'); await click(p, '#seg-garment button[data-v="bodice"]'); await tab(p, 'view-export');
 });
@@ -107,7 +158,7 @@ say('The steps P D F prints every calculation. For patterns you sell, add a for-
   await check(p, '#opt-sale', true); await type(p, '#sale-size', 'Size 8'); await scrollTo(p, '#sale-preview'); await p.waitForTimeout(1200); await check(p, '#opt-sale', false);
 });
 
-ch('7 · Class notes', 'Sealed, and only for you');
+ch('11 · Class notes', 'Sealed, and only for you');
 say('Your class notes travel with the app, sealed. Nobody can read them without a way in, not even the website.', 'Sealed class notes', async (p) => {
   await tab(p, 'view-measure'); await top(p); await click(p, '#btn-notes');
 });
@@ -128,7 +179,7 @@ say('Then choose, for every way in, whether it also needs the code. Any mix work
   await lockNotes(p); await p.click('#btn-notes'); await type(p, '#notes-pass', DEMO_PASS); await click(p, '#notes-unlock'); await waitMsg(p, 'Unlocked'); await sheetTo(p, '#faceid-title');
 });
 
-ch('8 · New devices', 'Register, then approve');
+ch('12 · New devices', 'Register, then approve');
 say('On a new phone, tap Register this device. It makes a request code with no secret in it.', 'Register a new device', async (p) => {
   await lockNotes(p); await p.click('#btn-notes'); await p.evaluate(() => { document.getElementById('reg-box').open = true; });
   await type(p, '#reg-name', "Bea's iPad"); await type(p, '#reg-owner', 'Bea'); await click(p, '#reg-go'); await waitMsg(p, 'Send this request'); await p.waitForTimeout(600);
@@ -139,7 +190,7 @@ say('On a phone that is already approved, paste the request and approve it. Only
   await sheetTo(p, '#reg-title'); await p.fill('#reg-paste', code); await click(p, '#reg-approve'); await waitMsg(p, 'Approved'); await sheetTo(p, '#faceid-title');
 });
 
-ch('9 · Lock and users', 'Everyone keeps their own');
+ch('13 · Lock and users', 'Everyone keeps their own');
 say('In About, lock the app at startup. Each person on the device gets their own user, with their own profiles and their own lock.', 'App lock and users', async (p) => {
   await lockNotes(p); await click(p, '#btn-about'); await check(p, '#lock-app', true); await p.waitForTimeout(500);
   await type(p, '#lock-name', 'Ana'); await type(p, '#lock-new-pass', 'ana-demo-pass'); await click(p, '#lock-enable'); await p.waitForTimeout(900);
@@ -152,7 +203,7 @@ say('Opening the app asks who you are, then Face ID or your passphrase. Everyone
   await p.waitForSelector('#app-lock', { state: 'hidden' });
 });
 
-ch('10 · Private by design', 'Nothing leaves your device');
+ch('14 · Private by design', 'Nothing leaves your device');
 say('Your measurements stay on your device. Nothing is uploaded, and there is no tracking. Switch away, and the notes hide at once.', 'Private by design', async () => {});
 say('Basic Bodice Block. Free, it works offline, and it is yours.', BRAND.url.replace('https://', ''), async () => {});
 

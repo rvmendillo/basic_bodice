@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseAvatar, morph } from '../js/avatar.js';
-import { fitFace, frontOf, similarity, solve, headPose, sampleColour, sampleLook, REGIONS, GOOD } from '../js/facefit.js';
+import { fitFace, frontOf, similarity, solve, headPose, sampleColour, sampleLook, REGIONS, GOOD, exactFace, applyExact, packExact, unpackExact, faceChecks } from '../js/facefit.js';
 
 const read = (f) => { const b = readFileSync(new URL(`../assets/${f}`, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
 const avatar = parseAvatar(read('avatar.bin'));
@@ -98,4 +98,74 @@ test('the face worker: loads MediaPipe once, returns the faces, lets the photo g
     assert.equal(sent.at(-1).error, 'bad image');
     assert.equal(closed.filter((c) => c === 1).length, 5, 'the photo is closed every time, even after an error');
   } finally { delete globalThis.MPVision; delete globalThis.self; delete globalThis.importScripts; }
+});
+
+// 1:1: after the fit, the head warped so every face point lands on the photo's (front view), and its geometry checked
+const ids468 = ids.slice(0, 468);
+const fitted = (face) => {
+  const photo = photoOf(face), r = fitFace({ points: photo, matrix: null }, base, deltas);
+  const pos = morph(avatar, {}, { face: Object.fromEntries(avatar.face.map((t, i) => [t.name, r.weights[i]])) });
+  const t = similarity(photo.slice(0, 468), frontOf(pos, ids468));
+  return { pos, targets: photo.slice(0, 468).map(t.apply) };
+};
+const other = Object.fromEntries(avatar.face.map((t, k) => [t.name, k % 3 === 0 ? 0.6 : k % 3 === 1 ? -0.4 : 0]));
+
+test('1:1: every face point lands on its target to 1e-4 m, vertices over 3 cm away unchanged, all face checks pass', () => {
+  const { pos, targets } = fitted(other), t0 = performance.now();
+  const e = exactFace(pos, avatar.indices, ids468, targets), ms = performance.now() - t0;
+  const out = applyExact(Float32Array.from(pos), e), front = frontOf(out, ids468);
+  const shared = new Map(); ids468.forEach((v) => shared.set(v, (shared.get(v) ?? 0) + 1));
+  ids468.forEach((v, i) => { if (shared.get(v) === 1) assert.ok(Math.hypot(front[i][0] - targets[i][0], front[i][1] - targets[i][1]) < 1e-4, `point ${i}`); });
+  assert.ok(e.ids.length > 1000 && ms < 5000, `${e.ids.length} moved in ${ms} ms`);
+  const moved = new Set(e.ids), centres = [...new Set(ids468)];
+  for (let v = 0; v < avatar.vertices; v += 7) {
+    const d = Math.min(...centres.map((c) => Math.hypot(pos[v * 3] - pos[c * 3], pos[v * 3 + 1] - pos[c * 3 + 1], pos[v * 3 + 2] - pos[c * 3 + 2])));
+    if (d > 0.03) assert.ok(!moved.has(v), `vertex ${v}`);
+  }
+  assert.equal(out[1], pos[1], 'depth kept');
+  const checks = faceChecks(pos, out, avatar.indices, ids468, targets);
+  assert.deepEqual(checks.map((c) => c.id), ['landmarks', 'flipped', 'outline', 'smooth', 'neck']);
+  assert.ok(checks.every((c) => c.ok), JSON.stringify(checks));
+  assert.ok(Number(/worst ([\d.]+) mm/.exec(checks[0].detail)[1]) < 0.1);
+  assert.equal(applyExact(pos, null), pos);
+  assert.deepEqual(morph(avatar, {}, { face: Object.fromEntries(avatar.face.map((t) => [t.name, 0])), exact: e }), applyExact(morph(avatar, {}), e), 'morph applies the offsets last');
+});
+
+test('1:1: two face points on one vertex are averaged and the system stays solvable', () => {
+  const { pos, targets } = fitted(other);
+  const two = [ids468[1], ids468[1], ids468[33]], tg = [[targets[1][0] + 0.002, targets[1][1]], [targets[1][0] - 0.002, targets[1][1]], targets[33]];
+  const e = exactFace(pos, avatar.indices, two, tg), out = applyExact(Float32Array.from(pos), e), f = frontOf(out, two);
+  assert.ok(Math.hypot(f[0][0] - targets[1][0], f[0][1] - targets[1][1]) < 1e-4, 'the average of the two');
+  assert.ok(e.dx.every(Number.isFinite));
+  const skip = exactFace(pos, avatar.indices, two, [tg[0], null, tg[2]]);
+  assert.ok(skip.ids.length > 0, 'a missing target is skipped');
+  assert.equal(exactFace(pos, avatar.indices, two, [null, null, null]).ids.length, 0, 'no targets: nothing moves');
+});
+
+test('1:1: offsets packed (int16, 1/100 mm) and unpacked to 1e-5 m', () => {
+  const e = { ids: Uint32Array.from([3, 70000, 9]), dx: Float32Array.from([0.0123456, -0.004, 1]), dz: Float32Array.from([-0.00001, 0, -1]) };
+  const u = unpackExact(packExact(e));
+  assert.deepEqual([...u.ids], [...e.ids]);
+  for (let i = 0; i < 2; i++) assert.ok(Math.abs(u.dx[i] - e.dx[i]) <= 1e-5 && Math.abs(u.dz[i] - e.dz[i]) <= 1e-5);
+  assert.ok(Math.abs(u.dx[2] - 0.32767) < 1e-6 && Math.abs(u.dz[2] + 0.32768) < 1e-6, 'clamped');
+  const inner = packExact(e), at = new Uint8Array(inner.length + 5); at.set(inner, 5);
+  assert.deepEqual([...unpackExact(at.subarray(5)).ids], [...e.ids], 'a view into a larger buffer');
+  assert.equal(unpackExact(inner.subarray(0, inner.length - 1)), null, 'truncated');
+  assert.equal(unpackExact(new Uint8Array(2)), null, 'too short for a count');
+});
+
+test('1:1: a folded warp fails the flipped-triangle and smoothness checks, a far one the neck check', () => {
+  const { pos, targets } = fitted(other);
+  const fold = targets.map(([x, y], i) => [x + (i % 2 ? 0.01 : -0.01), y]);
+  const out = applyExact(Float32Array.from(pos), exactFace(pos, avatar.indices, ids468, fold));
+  const c = Object.fromEntries(faceChecks(pos, out, avatar.indices, ids468, fold).map((x) => [x.id, x]));
+  assert.equal(c.flipped.ok, false); assert.equal(c.smooth.ok, false); assert.match(c.flipped.detail, /^\d+ flipped$/);
+  const neck = Float32Array.from(pos); let low = 0; for (let v = 0; v < avatar.vertices; v++) if (pos[v * 3 + 2] < pos[low * 3 + 2]) low = v;
+  neck[low * 3] += 0.01; // the lowest vertex (a foot) moved
+  const n = Object.fromEntries(faceChecks(pos, neck, avatar.indices, ids468, frontOf(pos, ids468)).map((x) => [x.id, x]));
+  assert.equal(n.neck.ok, false); assert.ok(n.landmarks.ok);
+  const crossed = frontOf(pos, ids468); [crossed[10], crossed[152]] = [crossed[152], crossed[10]];
+  const moved = Float32Array.from(pos); for (const i of [10, 152]) { moved[ids468[i] * 3] = crossed[i][0]; moved[ids468[i] * 3 + 2] = -crossed[i][1]; }
+  const o = Object.fromEntries(faceChecks(pos, moved, avatar.indices, ids468, crossed).map((x) => [x.id, x]));
+  assert.equal(o.outline.ok, false);
 });

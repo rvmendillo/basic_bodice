@@ -2,6 +2,13 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.29.0 (20 Dec)
+- **1:1 face:** after the 30-target fit, the head is warped (a smooth harmonic field on the mesh through the 468 face points, front view, depth kept; nothing over 3 cm from the face moves) so every face point lands exactly where the photo has it; the photo is baked on that shape, and the 3D view, the drape and the pixel checker use it. The checker shows the worst error in mm.
+- **Face geometry check:** face points on the photo's (1:1 under 0.5% of the eye distance), no flipped triangles, the face outline does not cross itself, a smooth warp, the neck and the rest of the head unchanged; each ✓ or ✗.
+- **Kept encrypted on this phone only:** the warp offsets are stored with the face texture, AES-GCM under this device's key; Delete face removes both.
+- **Check for updates** (About): asks for the newest version on demand and says the result: the latest version, a newer one available, downloading it, or offline with the version saved on this device. Every result offers **Reload**, which works offline too (the app reloads from the device). Story 8.5, OpenSpec change add-check-updates.
+- Honest limits: depth comes from one photo, so the profile is estimated; the light differs, so pixel likeness is never a literal 100%. Story 7.3, Spec Kit feature 005, OpenSpec change.
+
 ## 1.28.0 (20 Dec)
 - **More skirt styles from the class notes:** ball (gores from the 1st hip level, 10" or your width), trumpet (1" spread at the 16" gore line), serpentina (4" or 6" gores from 16"), mermaid (the lower part fanned in 5 strips, the 16" line opened 1"), culottes (riser + 1" front, + 6/8 back; crotch ¼ Hip / 3 and / 2; inseam and crotch allowances 6/8), and the ¼, ½, full and double circle skirts (radius by the notes' formulas, the fabric each takes).
 - **Pleated skirts** (half and full, knife and box): fabric = waist × 2 or × 3, with fold lines and notches. The pleat layout is standard practice and says so.

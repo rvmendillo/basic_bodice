@@ -294,9 +294,13 @@ try {
   provoked.add('iphone: INFO: Created TensorFlow Lite XNNPACK delegate for CPU. @ /vendor/mediapipe/vision_wasm_internal.js'); // MediaPipe's own start-up note, printed as an error
   const matched = await pg.waitForFunction(() => !document.getElementById('face-report').hidden || /could not|No face|More than/.test(document.getElementById('face-status').textContent), null, { timeout: 180000 }).then(() => true, () => false);
   const fm = await pg.evaluate(() => ({ verdict: document.getElementById('face-verdict').textContent, status: document.getElementById('face-status').textContent, rows: document.getElementById('face-numbers').children.length, w: document.getElementById('face-canvas').width }));
-  ok('face: a front-facing face is found and matched on the phone, with the checker (Good)', matched && fm.verdict === 'Good match' && fm.status === 'Matched on this phone. Nothing was uploaded.' && fm.rows === 6 && fm.w > 0, JSON.stringify(fm));
+  ok('face: a front-facing face is found and matched on the phone, with the checker (Good)', matched && fm.verdict === 'Good match' && fm.status === 'Matched on this phone. Nothing was uploaded.' && fm.rows === 7 && fm.w > 0, JSON.stringify(fm));
   const likeness = Number(/likeness[^:]*: (\d+)%/.exec(await pg.textContent('#face-numbers'))?.[1] ?? -1);
   ok('face: the checker measures the 3D face against the photo, pixel for pixel (SSIM)', likeness >= 60, `${likeness}%`);
+  const exact = await pg.evaluate(() => ({ one: [...document.getElementById('face-numbers').children].map((e) => e.textContent).find((t) => t.startsWith('1:1 shape')) ?? '',
+    checks: [...document.querySelectorAll('#face-checks li')].map((e) => e.textContent) }));
+  const worstMm = Number(/worst ([\d.]+) mm/.exec(exact.one)?.[1] ?? 99);
+  ok('face: 1:1, every face point where the photo has it (worst under 0.1 mm), and every face geometry check ✓', worstMm < 0.1 && exact.checks.length === 5 && exact.checks.every((t) => t.startsWith('✓')), JSON.stringify(exact));
   await axe(pg, 'match my face');
   await pg.click('#face-use');
   await pg.waitForFunction(() => document.getElementById('view3d-status').hidden && !document.querySelector('#sheet-face[open]'), null, { timeout: 60000 });
@@ -305,14 +309,16 @@ try {
     && await pg.evaluate(() => document.getElementById('face-canvas').width === 0 && !JSON.stringify({ ...localStorage }).includes('data:image')), JSON.stringify(used));
   const kept = await pg.evaluate(async () => {
     const db = await new Promise((r) => { const o = indexedDB.open('bodice-face', 1); o.onsuccess = () => r(o.result); });
-    const recs = await new Promise((r) => { const q = db.transaction('faces').objectStore('faces').getAll(); q.onsuccess = () => r(q.result); }); db.close();
-    const d = recs[0]?.data, head = d ? String.fromCharCode(...d.slice(0, 12)) : '';
-    return { n: recs.length, bytes: d?.length ?? 0, plain: /RIFF|WEBP|PNG|JFIF/.test(head), del: !document.getElementById('face-delete').hidden };
+    const recs = await new Promise((r) => { const q = db.transaction('faces').objectStore('faces').getAll(); q.onsuccess = () => r(q.result); });
+    const keys = await new Promise((r) => { const q = db.transaction('faces').objectStore('faces').getAllKeys(); q.onsuccess = () => r(q.result); }); db.close();
+    const d = recs[keys.findIndex((k) => !k.endsWith(':shape'))]?.data, head = d ? String.fromCharCode(...d.slice(0, 12)) : '';
+    const sh = recs[keys.findIndex((k) => k.endsWith(':shape'))];
+    return { n: recs.length, bytes: d?.length ?? 0, plain: /RIFF|WEBP|PNG|JFIF/.test(head), shape: sh?.data?.length ?? 0, sealed: recs.every((x) => x.data instanceof Uint8Array && x.iv?.length === 12), del: !document.getElementById('face-delete').hidden };
   });
-  ok('face: the face from the photo is worn and kept only encrypted on this phone (no image in IndexedDB)', kept.n === 1 && kept.bytes > 1000 && !kept.plain && kept.del, JSON.stringify(kept));
+  ok('face: the face from the photo and its 1:1 shape are worn and kept only encrypted on this phone (no image in IndexedDB)', kept.n === 2 && kept.bytes > 1000 && !kept.plain && kept.shape > 1000 && kept.sealed && kept.del, JSON.stringify(kept));
   await pg.click('#face-delete'); await pg.waitForSelector('#face-delete', { state: 'hidden' });
   const gone = await pg.evaluate(async () => { const db = await new Promise((r) => { const o = indexedDB.open('bodice-face', 1); o.onsuccess = () => r(o.result); }); const n = await new Promise((r) => { const q = db.transaction('faces').objectStore('faces').count(); q.onsuccess = () => r(q.result); }); db.close(); return n; });
-  ok('face: Delete face removes it and the model face is back', gone === 0 && await pg.isHidden('#face-delete') && await pg.evaluate(() => !window.__bodice.view3d().wearsFace()));
+  ok('face: Delete face removes the texture and the 1:1 shape, and the model face is back', gone === 0 && await pg.isHidden('#face-delete') && await pg.evaluate(() => !window.__bodice.view3d().wearsFace()));
   const blank = await pg.evaluate(() => { const c = document.createElement('canvas'); c.width = 240; c.height = 240; const g = c.getContext('2d'); g.fillStyle = '#9a9a9a'; g.fillRect(0, 0, 240, 240); return c.toDataURL('image/png'); });
   writeFileSync(`${OUT}/blank.png`, Buffer.from(blank.split(',')[1], 'base64'));
   await pg.click('#look-toggle');
@@ -526,7 +532,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.28.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.29.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -566,6 +572,31 @@ try {
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('.toast-action')]);
   ok('Reload reloads the app', !(await pg.evaluate(() => window.__old)));
+  // Check for updates (About): online the same version, a newer one, then offline; every outcome offers Reload
+  const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
+  await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
+  let upd = await checkUpd();
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.29.0).' && upd.reload, JSON.stringify(upd));
+  await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
+  upd = await checkUpd();
+  ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
+  await pg.evaluate(() => { window.fetch = () => Promise.resolve(new Response('nothing here')); });
+  upd = await checkUpd();
+  ok('Check for updates: an unreadable answer is treated as offline', upd.msg.startsWith('Offline:') && upd.reload, JSON.stringify(upd));
+  const dl = await pg.evaluate(async () => { const reg = await navigator.serviceWorker.getRegistration(); Object.defineProperty(reg, 'waiting', { value: {}, configurable: true }); return true; });
+  upd = await checkUpd();
+  ok('Check for updates: a new worker installing says it is downloading', dl && upd.msg === 'Downloading the new version…' && upd.reload, JSON.stringify(upd));
+  await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
+  await ctx.setOffline(true);
+  await pg.$eval('#btn-about', (b) => b.click());
+  upd = await checkUpd();
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.29.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  await axe(pg, 'about, check for updates');
+  await pg.evaluate(() => { window.__old = true; });
+  await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
+  await pg.waitForSelector('#mtable tr', { state: 'attached' });
+  ok('Check for updates offline: Reload reloads the app from the device', !(await pg.evaluate(() => window.__old)));
+  await ctx.setOffline(false);
   await ctx.setOffline(true); await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
   ok('works offline', (await pg.$$eval('#mtable tr', (r) => r.length)) === 4);
   // class notes through the service worker (V4): offline before the first load, then kept for offline use
@@ -1032,7 +1063,9 @@ try {
   await vp.mouse.click(5, 5);
   ok('a tap on the backdrop closes the sheet; a tap inside it or on its padding does not', openAfterInside && !(await vp.$('#sheet-notes[open]')));
   // from About; Enter unlocks; one photo; Esc closes and locks
-  await vp.click('#btn-about'); await vp.click('#btn-notes-about');
+  await vp.click('#btn-about'); await vp.click('#btn-check-updates');
+  ok('Check for updates without a service worker: reload the page, with Reload', (await vp.textContent('#update-status')) === 'Reload the page to get the latest version.' && await vp.isVisible('#update-reload'));
+  await vp.click('#btn-notes-about');
   ok('About has a Class notes row that opens the sheet', !(await vp.$('#sheet-about[open]')) && !!(await vp.$('#sheet-notes[open]')));
   notesReply = notesJSON(NOTES_ONE);
   st = await unlock('e2e-pass', 'Enter');
