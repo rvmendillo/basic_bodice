@@ -18,8 +18,9 @@ import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
 import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag, rewrapTag, tagLink } from './tag.js';
 import qrcode from '../vendor/qrcode/qrcode.js';
-import { faceIdAvailable, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest } from './faceid.js';
+import { faceIdAvailable, usableHere, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest } from './faceid.js';
 import { parseMarkdown } from './md.js';
+import { deviceKey, useDeviceSlot } from './devicekey.js';
 import {
   DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
   sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement,
@@ -1358,11 +1359,13 @@ async function syncFaceId() {
   $('#notes-scan').hidden = !webNfc();
   $('#notes-tag-group').hidden = $('#notes-scan').hidden && $('#notes-tag').hidden;
   const rs = vaultRecipients(notesText), v3 = rs.length > 0, devices = rs.filter((x) => x.type === 'passkey' || x.type === 'tag');
+  const here = (await deviceKey().catch(() => null))?.id; // this device's id: its own approval is marked
+  const face = (d) => (!d.dev ? 'Face ID (synced: any device on the Apple ID)' : d.dev === here ? 'Face ID (this device)' : 'Face ID (one device)');
   const rows = devices.map((d) => {
     const remove = elem('button', [txt('Remove')], 'nav-text faceid-remove');
     remove.dataset.id = d.id;
     remove.setAttribute('aria-label', `Remove ${d.name}`);
-    const tags = [d.type === 'tag' ? 'NFC tag' : d.kind === 'key' ? 'Security key' : 'Face ID', ...(d.pin ? [d.pinOptional ? 'PIN (optional)' : 'PIN'] : []),
+    const tags = [d.type === 'tag' ? 'NFC tag' : d.kind === 'key' ? 'Security key' : face(d), ...(d.pin ? [d.pinOptional ? 'PIN (optional)' : 'PIN'] : []),
       ...(d.server ? ['code server'] : []), ...(totp ? [d.code !== false ? 'code' : 'code (optional)'] : [])].join(' + ');
     // A PIN entry's PIN can be made optional (a face check, or the tag just read) or required again.
     const canOpt = d.pin && !d.pinOptional && !d.server && (d.type === 'passkey' || tagRead?.id === d.id);
@@ -1439,7 +1442,7 @@ async function approveThisDevice(securityKey = false) {
     // "Whole app" chosen with a passphrase typed, or a whole-app user whose lock has no Face ID yet: the same face check adds it.
     const pass = $('#scope-pass').value;
     const whole = !securityKey && (($('#scope-pass-cell').dataset.want === '1' && (!pass || pass.length >= 8)) || (!!lockRec && !isOpenUser(lockRec) && !lockRec.passkey));
-    const { lockFace, ...r } = await approveDevice(name, notesKey, { pin, securityKey, server, pinOptional: $('#faceid-pinopt').checked, owner: $('#faceid-owner').value.trim().slice(0, 40), both: whole });
+    const { lockFace, ...r } = await approveDevice(name, notesKey, { pin, securityKey, server, pinOptional: $('#faceid-pinopt').checked, owner: $('#faceid-owner').value.trim().slice(0, 40), both: whole, text: notesText });
     ok = true;
     if (lockFace) lockNote = await lockWithApproved(lockFace); // the app lock's secret never goes into the notes file
     return { addPasskey: withCode(r) };
@@ -1597,7 +1600,7 @@ function bindNotes() {
   $('#reg-go').onclick = async () => {
     const name = $('#reg-name').value.trim().slice(0, 40) || 'Device', owner = $('#reg-owner').value.trim().slice(0, 40);
     try {
-      $('#reg-code').value = await registerDevice(name, owner);
+      $('#reg-code').value = await registerDevice(name, owner, notesText);
       $('#reg-out').hidden = false; $('#reg-form').hidden = true;
       $('#reg-share').hidden = typeof navigator.share !== 'function';
       $('#notes-msg').textContent = 'Send this request to someone with an approved device. Once they approve it and the notes file is published, this device opens the notes with Face ID.';
@@ -1607,7 +1610,7 @@ function bindNotes() {
   $('#reg-share').onclick = () => navigator.share({ title: 'Basic Bodice Block: device registration', text: $('#reg-code').value }).catch(() => {});
   $('#reg-approve').onclick = async () => {
     let r;
-    try { r = await approveRequest($('#reg-paste').value, notesKey); } catch (e) { $('#notes-msg').textContent = e.message; return; }
+    try { r = await approveRequest($('#reg-paste').value, notesKey, notesText); } catch (e) { $('#notes-msg').textContent = e.message; return; }
     await changeNotes(() => ({ addPasskey: withCode(r) }), `Approved: ${r.name}${r.owner ? ` (${r.owner})` : ''}. ${pendingNote}`);
     $('#reg-paste').value = '';
   };
@@ -1636,7 +1639,7 @@ function bindNotes() {
     const { id } = b.dataset, d = vaultRecipients(notesText).find((x) => x.id === id);
     if (!d) return; // the list changed since it was drawn
     if (b.dataset.on) changeNotes(() => ({ dropAlt: id }), `${d.name} needs its PIN again. ${pendingNote}`);
-    else changeNotes(async () => ({ setAlt: { id, alt: d.type === 'tag' ? await altForTag(tagRead, notesKey) : await altFor(id, notesKey) } }), `${d.name} opens with or without its PIN. ${pendingNote}`);
+    else changeNotes(async () => ({ setAlt: { id, alt: d.type === 'tag' ? await altForTag(tagRead, notesKey) : await altFor(passkeyRecipients(notesText).find((x) => x.id === id), notesKey) } }), `${d.name} opens with or without its PIN. ${pendingNote}`);
   });
   $('#faceid-list').addEventListener('change', (e) => {
     const t = e.target.closest('.code-toggle');
@@ -1883,7 +1886,8 @@ function init() {
   registerWorker();
 }
 
-window.__bodice = { state, compute, computeSkirt, pngBlob, stepsPdf, calculationsText, setZoom, setStep, fitZoom, data: () => data, toast, VERSION };
+// asDevice: tests stand for several devices (iPhones on one Apple ID) in one browser.
+window.__bodice = { asDevice: useDeviceSlot, state, compute, computeSkirt, pngBlob, stepsPdf, calculationsText, setZoom, setStep, fitZoom, data: () => data, toast, VERSION };
 // ---------- users and the app lock (this device): pick a user, then Face ID or their passphrase ----------
 // Each user on this device chooses where Face ID asks: "app" (the whole app at launch; their data encrypted) or
 // "notes" (the app opens at once; their data plain; Face ID only for the class notes).
@@ -1977,7 +1981,7 @@ function appLock() {
 /** The approved Face ID devices in the notes file (for locks), fetched before the tap that uses them. */
 async function fetchLockIds() {
   const got = await fetchNotes();
-  lockIds = got.text ? passkeyRecipients(got.text).filter((r) => r.kind !== 'key' && !r.epk).map((r) => r.id) : [];
+  lockIds = got.text ? (await usableHere(got.text).catch(() => [])).filter((r) => r.kind !== 'key' && !r.epk).map((r) => r.id) : [];
 }
 let faceFailed = false; // Face ID was offered for the lock but cancelled or failed
 async function faceForLock() {
@@ -2231,7 +2235,12 @@ async function lockWithApproved(face) {
   return ` ${said}`;
 }
 /** Start: the who-are-you screen when needed; a lone notes-only user goes straight in. */
+/** The page never zooms: Safari on iOS ignores user-scalable=no, so its pinch gestures are cancelled here. */
+function lockZoom() {
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+}
 async function boot() {
+  lockZoom();
   users = loadUsers(readJSON, (list) => { writeJSON(USERS_KEY, { v: 1, users: list }); removeKey(LOCK_KEY); });
   if (needsLockScreen(users)) await appLock();
   else if (users.length) await enterAs(users[0], null, null);

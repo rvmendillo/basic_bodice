@@ -387,3 +387,7 @@ mark.hit.cur { background: #ffd60a; }
   .view3d-bar { grid-column: 2; grid-row: 2; flex-direction: column; align-items: stretch; flex-wrap: nowrap; padding: 0 0 0 12px; }
   .view3d-note { display: none; }
 }
+/* The page never zooms (the user's choice): it stays at the device's own scale, every control in view. Scrolling still
+   works; the pattern and the 3D view keep their own pinch zoom. Text fields are 16px or more, so iOS does not zoom on focus. */
+html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over smaller field styles: iOS zooms on any field under 16px */

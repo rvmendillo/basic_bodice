@@ -90,6 +90,9 @@ An item that does not apply says why.
 - OpenCascade (LGPL-2.1, replicad build), Pyodide (MPL-2.0) and its wheels (numpy, fonttools, pyparsing, typing_extensions, ezdxf) are vendored and SHA-256 pinned with the other libraries (`tests/profiles.test.mjs`); the wheels' hashes match Pyodide's lock file.
 - They run only in a dedicated worker that receives the pattern's geometry and the DXF text, never the class notes or keys, and are loaded only when the user asks for the check.
 
+## Device keys (1.24.0)
+- A Face ID approval opens the notes with HKDF(passkey PRF ‖ device secret). The device secret comes from a non-extractable WebCrypto HKDF key in IndexedDB (`bodice-device`); script on the page can use it but never read it, and it is not synced. A copied synced passkey alone, or the device key alone, opens nothing.
+
 ## NFC tags
 
 A tag holds a link with a random 32-byte secret in the `#fragment`. Browsers never send the fragment to a server, and

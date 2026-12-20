@@ -194,6 +194,9 @@ After unlocking, **Read as a book** opens the typed notes one page at a time:
 ### Everything offline
 The app itself always works offline once installed. **About › Offline › Download everything for offline** also stores the Full CAD check's engines and the class notes (still encrypted), about 48 MB, so they work with no internet too. It shows how much is stored and the space used. Use Wi-Fi. The browser is asked to keep this storage; app updates keep the engines.
 
+### One approval per device
+With iCloud Keychain on, a passkey made on your iPhone also appears on your iPad and Mac. Each approval made since 1.24.0 is also tied to a key kept only on that device, so it opens the notes on that device only. Approve each device separately: the list shows "Face ID (this device)", "Face ID (one device)" for another, or "Face ID (synced …)" for approvals from before 1.24.0, which open on any device with the passkey. To move to one approval per device: approve each device again, then remove the synced entry, and send the updated file to publish. Clearing the app's website data, or removing it from the Home Screen, loses the device's key: approve that device again (the passphrase still works).
+
 ## Privacy while the notes are open
 
 - When you switch away from the app, the notes are hidden at once, so the app switcher shows nothing. After 5 minutes away, they lock.

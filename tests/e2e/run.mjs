@@ -92,6 +92,7 @@ const labelCheck = () => {
 };
 
 // Visible buttons, summaries, selects and links smaller than 44 x 44 px (story 5.1 AC5).
+const bare = (t) => t.replace(/^Face ID \((this device|one device|synced[^)]*)\)/, 'Face ID'); // the label without the device note
 const smallTargets = () => [...document.querySelectorAll('button, summary, select, a[href]')].filter((e) => {
   const r = e.getBoundingClientRect(); if (!r.width || !r.height || e.closest('[hidden], dialog:not([open])')) return false;
   return r.height < 43.5 || r.width < 43.5;
@@ -101,7 +102,7 @@ async function axe(pg, what) {
   await pg.waitForTimeout(350); // let fades (nav title) finish
   // Evaluated, not added as a <script>: the page's CSP rightly blocks inline scripts.
   if (!(await pg.evaluate(() => !!window.axe))) await pg.evaluate(readFileSync(AXE, 'utf8'));
-  const r = await pg.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'] })).violations.map((v) => `${v.id}(${v.nodes.length}): ${v.nodes[0]?.target}`));
+  const r = await pg.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'], rules: { 'meta-viewport': { enabled: false } } })).violations.map((v) => `${v.id}(${v.nodes.length}): ${v.nodes[0]?.target}`));
   ok(`axe: no accessibility violations - ${what}`, r.length === 0, r.join(' | '));
 }
 
@@ -194,6 +195,12 @@ try {
   await axe(pg, 'pattern');
   // story 5.1 AC3
   ok('5.1 canvas about 70% of the viewport (portrait)', await pg.$eval('#pattern-canvas', (w) => Math.abs(w.clientHeight / window.innerHeight - 0.7) < 0.03));
+  ok('zoom: the page keeps the device scale (no pinch or double-tap zoom); fields are 16px so focus does not zoom', await pg.evaluate(() => {
+    const meta = document.querySelector('meta[name=viewport]').content, html = getComputedStyle(document.documentElement).touchAction;
+    const ev = new Event('gesturestart', { cancelable: true }); document.dispatchEvent(ev);
+    return /maximum-scale=1/.test(meta) && /user-scalable=no/.test(meta) && html === 'pan-x pan-y' && ev.defaultPrevented
+      && [...document.querySelectorAll('input:not([type=checkbox]), select, textarea')].every((i) => parseFloat(getComputedStyle(i).fontSize) >= 16);
+  }));
   ok('5.1 Pattern titles name the garment', (await pg.textContent('#view-pattern .large-title')) === 'Bodice pattern');
   ok('5.1 tap targets >= 44px (pattern)', (await pg.evaluate(smallTargets)).length === 0, (await pg.evaluate(smallTargets)).join(' '));
   ok('geometry: the Size 8 pattern passes the geometry check (libraries loaded with the first pattern)', await pg.waitForFunction(() => document.getElementById('geo-check').textContent.startsWith('Geometry check: every piece is closed')).then(() => true, () => false));
@@ -432,7 +439,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.23.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.24.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -961,7 +968,7 @@ try {
   ok('owasp: no secret is kept in the browser\'s storage while unlocked', await fp.evaluate(async () => {
     const all = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + document.cookie;
     const dbs = (await indexedDB.databases?.()) ?? [];
-    return !/e2e-pass|wrapped|"key"/.test(all) && dbs.length === 0;
+    return !/e2e-pass|wrapped|"key"/.test(all) && dbs.every((d) => d.name === 'bodice-device'); // only this device's key: not extractable
   }));
   ok('owasp: Trusted Types: the default policy is installed; a foreign script URL is refused', await fp.evaluate(() => {
     if (!window.trustedTypes?.defaultPolicy) return false;
@@ -985,8 +992,11 @@ try {
   await fp.evaluate(() => { delete window.__lockAfterMs; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
   await fp.click('#sheet-notes [data-close]');
   await fp.click('#btn-notes'); fs = await byPass('e2e-pass');
-  await fp.fill('#faceid-name', 'Ana'); await fp.click('#faceid-add'); await msgStarts('Approved: Ana.');
-  await fp.click('#faceid-add'); await msgStarts('Approved: Device 2.');
+  await fp.evaluate(() => window.__bodice.asDevice('ana')); await fp.fill('#faceid-name', 'Ana'); await fp.click('#faceid-add'); await msgStarts('Approved: Ana.');
+  await fp.click('#faceid-add'); await msgStarts('This device is already approved as Ana.');
+  ok('devices: the same device cannot be approved twice', (await fp.textContent('#notes-msg')).startsWith('This device is already approved as Ana. Edit or remove it instead.'));
+  await fp.evaluate(() => window.__bodice.asDevice('d2')); await fp.click('#faceid-add'); await msgStarts('Approved: Device 2.');
+  ok('devices: each approval is marked: this device, or one other device', (await fp.$$eval('#faceid-list .cell-value', (l) => l.map((x) => x.textContent).join('|'))) === 'Face ID (one device)|Face ID (this device)');
   fs = await fState();
   ok('code server: hidden until one is deployed', await fp.isHidden('#code-server-cell') && await fp.isHidden('#code-server-note'));
   ok('devices: two approved (a default name when empty); the change waits as a download', fs.rows.join() === 'Ana,Device 2' && fs.pending, JSON.stringify(fs));
@@ -1001,10 +1011,10 @@ try {
   ok('devices: one can be removed (pending until published)', (await fState()).rows.join() === 'Device 2' && (await fState()).pending);
   await publish();
   // Two factors: a device approved with a PIN needs Face ID and the PIN.
-  await fp.fill('#faceid-name', 'Pinned'); await fp.fill('#faceid-pin', '432198'); await fp.click('#faceid-add'); await msgStarts('Approved: Pinned (with PIN).');
+  await fp.evaluate(() => window.__bodice.asDevice('pinned')); await fp.fill('#faceid-name', 'Pinned'); await fp.fill('#faceid-pin', '432198'); await fp.click('#faceid-add'); await msgStarts('Approved: Pinned (with PIN).');
   fs = await fState();
   ok('pin: the list marks the PIN; the PIN field is cleared', fs.rows.join() === 'Device 2,Pinned' && (await fp.inputValue('#faceid-pin')) === ''
-    && (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Face ID + PIN', JSON.stringify(fs));
+    && bare(await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Face ID + PIN', JSON.stringify(fs));
   await publish();
   ok('pin: the file stores Argon2id settings for the PIN, never the PIN', JSON.parse(live).recipients.find((r) => r.name === 'Pinned')?.pin?.name === 'Argon2id' && !live.includes('432198'));
   // The virtual authenticator holds both passkeys; keep only the pinned one so the face check picks it.
@@ -1018,7 +1028,7 @@ try {
   ok('pin: Face ID plus the right PIN opens the notes; the PIN field is cleared', fs.imgs === 2 && (await fp.inputValue('#notes-pin')) === '', JSON.stringify(fs));
   await axe(fp, 'class notes, PIN');
   await fp.click('#faceid-list .pin-toggle'); await msgStarts('Pinned opens with or without its PIN.');
-  ok('pin optional: the row says PIN (optional) and offers PIN required', (await fp.textContent('#faceid-list .cell-value')) === 'Face ID + PIN (optional)' && (await fp.textContent('#faceid-list .pin-toggle')) === 'PIN required');
+  ok('pin optional: the row says PIN (optional) and offers PIN required', bare(await fp.textContent('#faceid-list .cell-value')) === 'Face ID + PIN (optional)' && (await fp.textContent('#faceid-list .pin-toggle')) === 'PIN required');
   { const [dl] = await Promise.all([fp.waitForEvent('download'), fp.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); }
   await reopen(); fs = await byFace();
   ok('pin optional: Face ID alone opens a PIN-optional device', fs.imgs === 2, JSON.stringify(fs));
@@ -1027,7 +1037,7 @@ try {
   await fp.fill('#notes-pin', '432198'); fs = await byFace();
   ok('pin optional: the right PIN opens it too', fs.imgs === 2, JSON.stringify(fs));
   await fp.click('#faceid-list .pin-toggle'); await msgStarts('Pinned needs its PIN again.');
-  ok('pin optional: PIN required again drops the optional wrap', (await fp.textContent('#faceid-list .cell-value')) === 'Face ID + PIN');
+  ok('pin optional: PIN required again drops the optional wrap', bare(await fp.textContent('#faceid-list .cell-value')) === 'Face ID + PIN');
   // Edit an approved device: rename and owner (no Face ID); then the PIN: change, then remove (Face ID each time).
   await fp.click('#faceid-list .faceid-edit');
   ok('edit: the panel opens with the current name, owner and PIN choices', !(await fp.isHidden('#edit-panel')) && (await fp.inputValue('#edit-name')) === 'Pinned' && !(await fp.isHidden('#edit-pin-group')));
@@ -1044,10 +1054,15 @@ try {
   await fp.fill('#notes-pin', '135799'); fs = await byFace();
   ok('edit: the new PIN opens it', fs.imgs === 2, JSON.stringify(fs));
   await fp.click('#faceid-list .faceid-edit'); await fp.selectOption('#edit-pin-action', 'remove'); await fp.click('#edit-save'); await msgStarts('Saved Ana phone (PIN removed).');
-  ok('edit: the row no longer shows a PIN', (await fp.textContent('#faceid-list .cell-value')) === 'Face ID');
+  ok('edit: the row no longer shows a PIN', bare(await fp.textContent('#faceid-list .cell-value')) === 'Face ID');
   await publish();
   await reopen(); fs = await byFace();
   ok('edit: with the PIN removed, Face ID alone opens it', fs.imgs === 2, JSON.stringify(fs));
+  await fp.evaluate(() => window.__bodice.asDevice('stranger')); // another iPhone on the same Apple ID: same synced passkeys, its own device key
+  await reopen(); fs = await byFace();
+  ok('devices: a device with the synced passkey but no approval of its own cannot open the notes, and says why', fs.imgs === 0
+    && fs.msg === 'This device is not approved yet: a passkey synced from another device opens the notes only there. Unlock with the passphrase, then approve this device.', JSON.stringify(fs));
+  await fp.evaluate(() => window.__bodice.asDevice('pinned')); await reopen(); await byFace(); // back on the approved device, unlocked
   // A security key (cross-platform authenticator) as another approved device.
   const { authenticatorId: keyId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, transport: 'usb', hasPrf: true } });
   await fp.click('#faceid-key'); await msgStarts('Approved: Security key 2.');
@@ -1094,6 +1109,7 @@ try {
   ok('code: Copy the key puts it on the clipboard', (await fp.evaluate(() => navigator.clipboard.readText())) === appSecret);
   await axe(fp, 'class notes, show the key');
   // Combinations: each way in alone or with the code.
+  await fp.evaluate(() => window.__bodice.asDevice('d2')); // the file here has Device 2 only: act as that device
   fs = await fState();
   ok('combos: with the code on, every way in has a Code switch, all on; the passphrase has its own row', fs.rows.join() === 'Device 2,Passphrase'
     && (await fp.$$eval('#faceid-list .code-toggle', (l) => l.map((x) => x.checked).join())) === 'true,true' && !(await fp.isHidden('#faceid-code-cell')), JSON.stringify(fs));
@@ -1106,7 +1122,7 @@ try {
       && [...row.children].every((c) => c.getBoundingClientRect().height <= 44);
   }));
   await fp.click('#faceid-list .cell:first-child .code-toggle'); await msgStarts('No longer needs the authenticator code.');
-  ok('combos: switching one off marks only that way in', (await fp.textContent('#faceid-list .cell:first-child .cell-value')) === 'Face ID + code (optional)'
+  ok('combos: switching one off marks only that way in', bare(await fp.textContent('#faceid-list .cell:first-child .cell-value')) === 'Face ID + code (optional)'
     && (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'code');
   await publish(); await reopen();
   fs = await byFace();
@@ -1188,6 +1204,7 @@ try {
   await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
   ({ authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, hasPrf: false } }));
   await byPass('third-pass-1');
+  await fp.evaluate(() => window.__bodice.asDevice('noprf'));
   await fp.click('#faceid-add'); await msgStarts('This device cannot keep a key');
   ok('devices: a device without PRF cannot be approved, and says so', (await fState()).rows.join() === 'Device 2');
   await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
@@ -1227,7 +1244,7 @@ try {
     });
     await fp.click('label:has(#code-server-on)');
     ok('server: the switch shows the address and setup token fields', !(await fp.isHidden('#code-url')) && !(await fp.isHidden('#code-token')));
-    await fp.click('#faceid-add'); await msgStarts('Enter the code server address');
+    await fp.evaluate(() => window.__bodice.asDevice('coded')); await fp.click('#faceid-add'); await msgStarts('Enter the code server address');
     await fp.fill('#code-url', 'https://notes-2fa.test.workers.dev'); await fp.fill('#code-token', 'wrong'); await fp.click('#faceid-add'); await msgStarts('Wrong setup token');
     await fp.fill('#code-token', 'e2e-token'); await fp.fill('#faceid-name', 'Coded'); await fp.fill('#faceid-pin', ''); await fp.click('#faceid-add'); await msgStarts('Add the entry to Microsoft or Google Authenticator');
     const srvSecret = await keyOf('#code-key');
@@ -1235,7 +1252,7 @@ try {
     await fp.fill('#code-first', '000000'); await fp.click('#faceid-add'); await msgStarts('Wrong authenticator code.');
     const s0 = stepNow();
     await fp.fill('#code-first', await totpCode(srvSecret, s0)); await fp.click('#faceid-add'); await msgStarts('Approved: Coded (with authenticator code).');
-    ok('server: approved; the list says Face ID + code; the setup closes', (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Face ID + code server'
+    ok('server: approved; the list says Face ID + code; the setup closes', bare(await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Face ID + code server'
       && await fp.isHidden('#code-enroll') && await fp.isHidden('#code-server') && (await fp.inputValue('#code-token')) === '');
     await publish();
     const withSrv = JSON.parse(live);
@@ -1249,8 +1266,8 @@ try {
     ok('server: Face ID plus a live code opens the notes', fs.imgs === 2, JSON.stringify(fs));
     await fp.click('label:has(#code-server-on)'); await fp.click('label:has(#code-server-on)');
     ok('server: turning the switch off hides the fields', await fp.isHidden('#code-url'));
-    await fp.fill('#faceid-name', 'Both'); await fp.fill('#faceid-pin', '246810'); await fp.click('label:has(#faceid-pinopt)'); await fp.click('#faceid-add'); await msgStarts('Approved: Both (with PIN).');
-    ok('pin optional: approving with PIN optional stores both ways; the switch resets', (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Face ID + PIN (optional)' && !(await fp.isChecked('#faceid-pinopt')));
+    await fp.evaluate(() => window.__bodice.asDevice('both')); await fp.fill('#faceid-name', 'Both'); await fp.fill('#faceid-pin', '246810'); await fp.click('label:has(#faceid-pinopt)'); await fp.click('#faceid-add'); await msgStarts('Approved: Both (with PIN).');
+    ok('pin optional: approving with PIN optional stores both ways; the switch resets', bare(await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Face ID + PIN (optional)' && !(await fp.isChecked('#faceid-pinopt')));
     // ---- NFC tags: a link with the secret in the #fragment ----
     await fp.fill('#faceid-name', 'Desk'); await fp.fill('#faceid-pin', '123'); await fp.click('#tag-add'); await msgStarts('Use a PIN of at least 6 characters');
     await fp.fill('#faceid-pin', ''); await fp.click('#tag-add'); await msgStarts('Added: Desk.');

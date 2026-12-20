@@ -2,6 +2,10 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.24.0 (20 Dec)
+- **One approval per device, with iCloud Keychain on.** Each new Face ID approval is bound to this device's own key: a WebCrypto key that cannot be read out, kept in this device's storage, never synced. Another iPhone, iPad or Mac on the same Apple ID gets the passkey through iCloud but cannot open the notes until it is approved itself. A device cannot be approved twice. Face ID offers only this device's own passkey. The list marks each approval: this device, one device, or synced (from before 1.24.0). Registration requests carry the device too.
+- **No page zoom:** the app stays at the device's own scale (no pinch or double-tap zoom, no zoom when a field gets focus). The pattern and the 3D view keep their own pinch zoom.
+
 ## 1.23.0 (19 Dec)
 - **3D view** (Pattern tab, View in 3D): a realistic body (Anny, Apache-2.0, on MakeHuman CC0 assets) shaped to your bust, waist, hip and back waist length (within 1/4"), with the bodice or the skirt sewn and draped on it, as CLO3D and Style3D do: pieces meshed with the darts cut out, mirrored halves, side seams, shoulders, centre back, darts and the waist band sewn, then settled with position-based dynamics against the body. Front, Side, Back, drag to turn, pinch to zoom, four fabric colours, seams on or off. Portrait and landscape. About 1 to 3 s.
 - **App lock with Face ID and PIN only:** no passphrase needed. Without one, only a backup restores your profiles if Face ID is lost.

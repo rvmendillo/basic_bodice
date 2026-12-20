@@ -2,9 +2,11 @@
 // A passkey (WebAuthn with the PRF extension: iOS 18+ Safari, also Touch ID and Windows Hello) hands out a secret only
 // after the device has checked the face. That secret (through HKDF) wraps the vault's data key in the passkey's
 // recipient entry. The website cannot tell faces apart: the device only says yes or no. On iPhone, iCloud Keychain syncs
-// passkeys, so every device on the same Apple ID can use an approved passkey.
+// passkeys, so every device on the same Apple ID has an approved passkey: each approval is also bound to this device's
+// own key (js/devicekey.js, never synced), so it opens the notes on this device only, and a device is approved once.
 import { bytesToB64, b64ToBytes, passkeyRecipients, pinSecret, ARGON2 } from './vault.js';
 import { readJSON, writeJSON } from './store.js';
+import { deviceKey, deviceSecret } from './devicekey.js';
 
 const PRF_INPUT = new TextEncoder().encode('Basic Bodice Block class notes v1'); // the same for every passkey
 const rand = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -27,6 +29,24 @@ async function wrapping(prf, pin, share) {
   const base = await crypto.subtle.importKey('raw', joined(prf, pin, share), 'HKDF', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: PRF_INPUT }, base,
     { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+/** This device's approval in the file, if it has one (entries made here carry this device's `dev`). */
+export async function approvedHere(text) {
+  const { id } = await deviceKey();
+  return passkeyRecipients(text).find((r) => r.dev === id) ?? null;
+}
+/** The passkey entries that can open the notes on this device: its own, and synced ones from before 1.24.0. */
+export async function usableHere(text) {
+  const { id } = await deviceKey();
+  return passkeyRecipients(text).filter((r) => !r.dev || r.dev === id);
+}
+export const ELSEWHERE = (name) => `This passkey is approved for ${name}, not this device. Approve this device separately.`;
+/** A passkey's secret, joined to this device's for an entry bound to a device (`dev`); refused on any other device. */
+async function bound(prf, entry) {
+  if (!entry.dev) return prf; // approved before 1.24.0: synced, any device with the passkey
+  const d = await deviceKey();
+  if (d.id !== entry.dev) throw new Error(ELSEWHERE(entry.name));
+  return joined(prf, await deviceSecret(d.key));
 }
 /** Wrap the vault's data key with a passkey's secret, and back. */
 export async function wrapKey(prf, key, pin, share) {
@@ -65,7 +85,7 @@ export const faceBoth = (ids) => signIn(ids, true);
 export async function notesKeyFromPrf(text, id, prf) {
   const entry = passkeyRecipients(text).find((r) => r.id === id);
   if (!entry || entry.server || (entry.pin && !entry.alt)) return null;
-  try { return { key: entry.epk ? await regUnwrap(prf, entry) : await unwrapKey(prf, entry.pin ? entry.alt : entry), name: entry.name, id }; } catch { return null; }
+  try { return { key: entry.epk ? await regUnwrap(prf, entry) : await unwrapKey(await bound(prf, entry), entry.pin ? entry.alt : entry), name: entry.name, id }; } catch { return null; }
 }
 
 /**
@@ -73,8 +93,11 @@ export async function notesKeyFromPrf(text, id, prf) {
  * wraps the data `key`; with a `pin`, the PIN is needed as well; with `server` ({ url, id, share: async () => bytes }), a code-server share
  * too (an authenticator code each time). The passkey recipient for the vault file.
  */
-export async function approveDevice(name, key, { pin = '', securityKey = false, server, pinOptional = false, owner = '', both = false } = {}) {
+export async function approveDevice(name, key, { pin = '', securityKey = false, server, pinOptional = false, owner = '', both = false, text = '' } = {}) {
   checkPin(pin);
+  const here = !securityKey && await deviceKey();
+  const taken = here && passkeyRecipients(text).find((r) => r.dev === here.id);
+  if (taken) throw new Error(`This device is already approved as ${taken.name}. Edit or remove it instead.`);
   const cred = await navigator.credentials.create({ publicKey: {
     rp: { name: 'Basic Bodice Block' }, user: { id: rand(16), name, displayName: name }, challenge: rand(32),
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
@@ -89,9 +112,10 @@ export async function approveDevice(name, key, { pin = '', securityKey = false, 
   const got = ext.results?.first && (!both || ext.results.second) ? { prf: new Uint8Array(ext.results.first), ...(both ? { prf2: new Uint8Array(ext.results.second) } : {}) } : await signIn([id], both);
   const pinKdf = pin ? { name: 'Argon2id', ...ARGON2, salt: bytesToB64(rand(16)) } : undefined;
   const share = server && await server.share(); // after the passkey: a network wait first would use up the tap that Safari needs
-  const wrapped = await wrapKey(got.prf, key, pinKdf && await pinSecret(pin, pinKdf), share);
-  const alt = pinKdf && pinOptional ? await wrapKey(got.prf, key, undefined, share) : undefined; // opens without the PIN too
-  return { id, name, ...(owner ? { owner } : {}), registered: today(), ...(securityKey ? { kind: 'key' } : {}), ...(pinKdf ? { pin: pinKdf } : {}), ...(alt ? { alt } : {}),
+  const dev = here ? { dev: here.id } : {}, secret = await bound(got.prf, dev.dev ? { ...dev, name } : {});
+  const wrapped = await wrapKey(secret, key, pinKdf && await pinSecret(pin, pinKdf), share);
+  const alt = pinKdf && pinOptional ? await wrapKey(secret, key, undefined, share) : undefined; // opens without the PIN too
+  return { id, name, ...dev, ...(owner ? { owner } : {}), registered: today(), ...(securityKey ? { kind: 'key' } : {}), ...(pinKdf ? { pin: pinKdf } : {}), ...(alt ? { alt } : {}),
     ...(server ? { server: { url: server.url, id: server.id } } : {}), ...wrapped, ...(both ? { lockFace: { id, prf2: got.prf2 } } : {}) };
 }
 
@@ -116,7 +140,9 @@ const ecdhBits = async (priv, x, y) => new Uint8Array(await crypto.subtle.derive
   { name: 'ECDH', public: await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x, y, ext: true }, ECDH, true, []) }, priv, 256));
 
 /** New device: a passkey (Face ID) plus a sealed key pair; the request code to send to someone with an approved device. */
-export async function registerDevice(name, owner = '') {
+export async function registerDevice(name, owner = '', text = '') {
+  const here = await deviceKey(), taken = passkeyRecipients(text).find((r) => r.dev === here.id);
+  if (taken) throw new Error(`This device is already approved as ${taken.name}. Edit or remove it instead.`);
   const cred = await navigator.credentials.create({ publicKey: {
     rp: { name: 'Basic Bodice Block' }, user: { id: rand(16), name, displayName: name }, challenge: rand(32),
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
@@ -133,7 +159,7 @@ export async function registerDevice(name, owner = '') {
   const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await regKey(prf), priv));
   writeJSON(REG_KEY, { ...(readJSON(REG_KEY) ?? {}), [id]: { iv: bytesToB64(iv), sealed: bytesToB64(sealed) } });
   const { x, y } = await crypto.subtle.exportKey('jwk', pair.publicKey);
-  return REQUEST_PREFIX + url64(new TextEncoder().encode(JSON.stringify({ v: 1, id, name, owner, x, y, at: today() })));
+  return REQUEST_PREFIX + url64(new TextEncoder().encode(JSON.stringify({ v: 1, id, name, owner, x, y, at: today(), dev: here.id })));
 }
 
 /** A request code read back: { id, name, owner, x, y, at }, or an error that says what is wrong. */
@@ -144,16 +170,18 @@ export function readRequest(code) {
   const b64u = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v);
   if (!s.startsWith(REQUEST_PREFIX) || !r || r.v !== 1 || typeof r.id !== 'string' || !b64u(r.x) || !b64u(r.y)) throw new Error('That is not a registration request from this app.');
   const clean = (t) => String(t ?? '').trim().slice(0, 40);
-  return { id: r.id, name: clean(r.name) || 'Device', owner: clean(r.owner), x: r.x, y: r.y, at: typeof r.at === 'string' ? r.at.slice(0, 10) : today() };
+  const dev = typeof r.dev === 'string' && /^[A-Za-z0-9+/]{22}==$/.test(r.dev) ? { dev: r.dev } : {}; // this device's id (1.24.0 and later)
+  return { id: r.id, name: clean(r.name) || 'Device', owner: clean(r.owner), x: r.x, y: r.y, at: typeof r.at === 'string' ? r.at.slice(0, 10) : today(), ...dev };
 }
 
 /** Approver (notes unlocked with `key`): the passkey entry for a request, the data key wrapped for that device only. */
-export async function approveRequest(code, key) {
-  const r = readRequest(code);
+export async function approveRequest(code, key, text = '') {
+  const r = readRequest(code), taken = r.dev && passkeyRecipients(text).find((x) => x.dev === r.dev);
+  if (taken) throw new Error(`That device is already approved as ${taken.name}. Edit or remove it instead.`);
   const eph = await crypto.subtle.generateKey(ECDH, true, ['deriveBits']);
   const { x, y } = await crypto.subtle.exportKey('jwk', eph.publicKey);
   const wrapped = await wrapKey(await ecdhBits(eph.privateKey, r.x, r.y), key);
-  return { id: r.id, name: r.name, ...(r.owner ? { owner: r.owner } : {}), registered: today(), epk: { x, y }, ...wrapped };
+  return { id: r.id, name: r.name, ...(r.dev ? { dev: r.dev } : {}), ...(r.owner ? { owner: r.owner } : {}), registered: today(), epk: { x, y }, ...wrapped };
 }
 
 /** The data key from a registered device's entry: Face ID's secret opens the sealed private key, then ECDH with epk. */
@@ -175,12 +203,12 @@ export async function wrapFields(secret, key, { pin = '', pinOptional = false } 
 /** Edit an approved passkey's PIN: one face check with that passkey, then a new wrap ({ id, iv, wrapped, pin?, alt? }). */
 export async function rewrapEntry(entry, key, opts) {
   checkPin(opts?.pin ?? '');
-  return { id: entry.id, ...(await wrapFields((await signIn([entry.id])).prf, key, opts)) };
+  return { id: entry.id, ...(await wrapFields(await bound((await signIn([entry.id])).prf, entry), key, opts)) };
 }
 
 /** Make an existing PIN entry's PIN optional: one face check with that passkey, then the key wrapped without the PIN. */
-export async function altFor(id, key) {
-  return wrapKey((await signIn([id])).prf, key);
+export async function altFor(entry, key) {
+  return wrapKey(await bound((await signIn([entry.id])).prf, entry), key);
 }
 
 /**
@@ -188,16 +216,18 @@ export async function altFor(id, key) {
  * that has one; `share(server)` fetches the code-server share for one that needs an authenticator code.
  */
 export async function unlockWithFaceId(text, pin = '', share = null) {
-  const approved = passkeyRecipients(text);
-  if (!approved.length) throw new Error('No device is approved yet. Unlock with the passphrase, then approve this device.');
+  const all = passkeyRecipients(text), approved = await usableHere(text); // only this device's own passkey is offered
+  if (!all.length) throw new Error('No device is approved yet. Unlock with the passphrase, then approve this device.');
+  if (!approved.length) throw new Error('This device is not approved yet: a passkey synced from another device opens the notes only there. Unlock with the passphrase, then approve this device.');
   const { id, prf } = await signIn(approved.map((r) => r.id));
   const entry = approved.find((r) => r.id === id);
   if (entry.epk) return { key: await regUnwrap(prf, entry), name: entry.name, id };
+  const secret = await bound(prf, entry); // another device with the same synced passkey stops here
   if (entry.pin && !pin && !entry.alt) throw new Error(`${entry.name} also needs its PIN: enter it, then try again.`);
   if (entry.server && !share) throw new Error(`${entry.name} also needs an authenticator code: enter it, then try again.`);
   const s = entry.server ? await share(entry.server) : undefined; // a wrong code throws here, with the server's reason
   try {
     const usePin = entry.pin && pin; // a typed PIN is always checked; without one, an optional-PIN entry uses its alt wrap
-    return { key: await unwrapKey(prf, usePin ? entry : entry.alt ?? entry, usePin && await pinSecret(pin, entry.pin), s), name: entry.name, id };
+    return { key: await unwrapKey(secret, usePin ? entry : entry.alt ?? entry, usePin && await pinSecret(pin, entry.pin), s), name: entry.name, id };
   } catch { throw new Error(entry.pin ? PIN_ERROR : 'This entry did not open the notes.'); }
 }
