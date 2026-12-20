@@ -259,10 +259,10 @@ export function bodyField(pos, idx, cell = 0.012) {
 }
 
 /**
- * Drape draft `c` on a body ({ positions, indices, arm, header }, already shaped). `waistZ`: the body's waist height.
+ * Drape draft `c` on a body ({ positions, indices, arm, landmarks }, already shaped). `waistZ`: the body's waist height.
  * Returns { positions, normals, indices, seams: Float32Array of line segments, pieces: [{ name, start, count }], stats }.
  */
-export function drape(c, body, { waistZ = body.header.landmarks.waist, steps = 220, iterations = 8, h = SPACING, gravity = 1 } = {}) {
+export function drape(c, body, { waistZ = body.landmarks.waist, steps = 220, iterations = 8, h = SPACING, gravity = 1 } = {}) {
   const g = garmentOf(c, h);
   const pairs = g.seams.map(([a, b]) => [a, b]);
   if (c.garment !== 'skirt') pairs.push([[0, 5], [0, 5]]);

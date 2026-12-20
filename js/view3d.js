@@ -1,19 +1,39 @@
-// The 3D view: the shaped body and the draped garment with three.js (vendor/three, loaded only with this view).
-// Drag to turn, pinch or scroll to zoom; Front, Side and Back; fabric colour; seam lines on or off.
+// The 3D view: the person (textured skin, eyes, brows, lashes, hair) and the draped garment, with three.js
+// (vendor/three, loaded only with this view). Drag to turn, pinch or scroll to zoom; Front, Side and Back.
+// Colours are sRGB with alpha ('#rrggbbaa'): the skin, hair and fabric tint, the eyes' iris.
 import * as T from '../vendor/three/three.js';
+import { normals, renderPositions, placePart } from './avatar.js';
 
-export const FABRICS = Object.freeze({ rose: '#c9566f', denim: '#3d5a80', linen: '#d8cbb0', sage: '#7d9a7e' });
-const SKIN = '#d6a58a';
+export const FABRICS = Object.freeze({ rose: '#c9566fff', denim: '#3d5a80ff', linen: '#d8cbb0ff', sage: '#7d9a7eff' });
+export const HAIRSTYLES = Object.freeze(['bob01', 'bob02', 'ponytail01', 'long01', 'braid01', 'short01', 'short02', 'short03', 'short04']);
+export const DEFAULT_LOOK = Object.freeze({ sex: 'female', hair: 'bob02', hairColor: '#6b4a35ff', skin: '#e0b496ff', eyes: '#5a3b22ff', fabric: FABRICS.rose, face: {} });
 
-function geometry(positions, indices, normals) {
+const asset = (f) => new URL(`../assets/${f}`, import.meta.url).href;
+/** '#rrggbbaa' -> { color (THREE.Color, sRGB), alpha 0..1 }. */
+export function rgba(hex) {
+  const n = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(hex ?? '');
+  return n ? { color: new T.Color(`#${n[1]}`), alpha: n[2] ? parseInt(n[2], 16) / 255 : 1 } : { color: new T.Color('#808080'), alpha: 1 };
+}
+function geometry(positions, indices, norms, uv) {
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.BufferAttribute(positions, 3));
-  g.setAttribute('normal', new T.BufferAttribute(normals, 3));
+  g.setAttribute('normal', new T.BufferAttribute(norms, 3));
+  if (uv) g.setAttribute('uv', new T.BufferAttribute(uv, 2));
   g.setIndex(new T.BufferAttribute(indices, 1));
   return g;
 }
+const loader = new T.TextureLoader(), textures = new Map();
+const texture = (f) => {
+  if (!textures.has(f)) { const t = loader.load(asset(f)); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; textures.set(f, t); }
+  return textures.get(f);
+};
+/** A part (eyes, brows, lashes, hair) placed on the body, as a mesh. */
+function partMesh(part, pos, material) {
+  const p = placePart(part, pos);
+  return new T.Mesh(geometry(p, part.tri, normals(p, part.tri), part.uv), material);
+}
 
-/** A view in `host` (an element), kept for the session: returns { show(body, garment), colour(name), seams(on), look(side) }. */
+/** A view in `host` (an element), kept for the session: { show(avatar, parts, pos, garment, look), setLook(look), hair(parts), seams(on), look(side) }. */
 export function createView(host) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); // kept: screenshots and tests read it
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
@@ -21,20 +41,26 @@ export function createView(host) {
   renderer.toneMapping = T.ACESFilmicToneMapping;
   host.append(renderer.domElement);
   renderer.domElement.setAttribute('role', 'img');
-  renderer.domElement.setAttribute('aria-label', 'The garment on a body shaped to the measurements, in 3D');
+  renderer.domElement.setAttribute('aria-label', 'The garment on a person shaped to the measurements, in 3D');
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(30, 1, 0.05, 20);
   camera.up.set(0, 0, 1);
-  scene.add(new T.HemisphereLight('#ffffff', '#8a7f78', 1.6));
-  const key = new T.DirectionalLight('#ffffff', 2.2); key.position.set(-1.5, -2.5, 2.5); scene.add(key);
+  scene.add(new T.HemisphereLight('#ffffff', '#8a7f78', 1.5));
+  const key = new T.DirectionalLight('#ffffff', 2.1); key.position.set(-1.5, -2.5, 2.5); scene.add(key);
   const rim = new T.DirectionalLight('#ffffff', 0.8); rim.position.set(2, 2, 1.5); scene.add(rim);
   const controls = new T.OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = false; controls.enablePan = false; controls.minDistance = 0.6; controls.maxDistance = 6;
-  const fabric = new T.MeshStandardMaterial({ color: FABRICS.rose, roughness: 0.9, side: T.DoubleSide });
-  const skin = new T.MeshStandardMaterial({ color: SKIN, roughness: 0.65 });
+  controls.enableDamping = false; controls.enablePan = false; controls.minDistance = 0.4; controls.maxDistance = 6;
+  const mat = {
+    skin: new T.MeshStandardMaterial({ roughness: 0.62 }),
+    eyes: new T.MeshStandardMaterial({ roughness: 0.25, map: texture('eyes.webp') }),
+    brows: new T.MeshStandardMaterial({ map: texture('eyebrows.webp'), transparent: true, alphaTest: 0.3, depthWrite: false, side: T.DoubleSide }),
+    lashes: new T.MeshStandardMaterial({ map: texture('eyelashes.webp'), transparent: true, alphaTest: 0.3, depthWrite: false, side: T.DoubleSide }),
+    hair: new T.MeshStandardMaterial({ roughness: 0.55, transparent: true, alphaTest: 0.35, side: T.DoubleSide }),
+    fabric: new T.MeshStandardMaterial({ roughness: 0.9, side: T.DoubleSide }),
+  };
   const seamMat = new T.LineBasicMaterial({ color: '#2b2b2b' });
-  const group = new T.Group(); scene.add(group);
-  const centre = new T.Vector3();
-  let seamLines = null, frame = 0;
+  const group = new T.Group(), hairGroup = new T.Group(); scene.add(group); scene.add(hairGroup);
+  const centre = new T.Vector3(), head = new T.Vector3();
+  let seamLines = null, frame = 0, bodyPos = null, current = { ...DEFAULT_LOOK };
   const draw = () => { frame = 0; renderer.render(scene, camera); };
   const request = () => { frame ||= requestAnimationFrame(draw); };
   controls.addEventListener('change', request);
@@ -43,25 +69,45 @@ export function createView(host) {
     renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); request();
   };
   const ro = new ResizeObserver(size); ro.observe(host); size();
-
-  const look = (side = 'front') => {
-    const d = 3.6, a = { front: -Math.PI / 2, side: 0, back: Math.PI / 2 }[side];
-    camera.position.set(centre.x + d * Math.cos(a), centre.y + d * Math.sin(a), centre.z + 0.15);
-    controls.target.copy(centre); controls.update(); request();
+  const look = (side = 'front') => { // front, side, back: the whole person; face: a close-up of the head
+    const at = side === 'face' ? head : centre, d = side === 'face' ? 0.75 : 3.6, a = { front: -Math.PI / 2, side: 0, back: Math.PI / 2, face: -Math.PI / 2 }[side];
+    camera.position.set(at.x + d * Math.cos(a), at.y + d * Math.sin(a), at.z + (side === 'face' ? 0.02 : 0.15));
+    controls.target.copy(at); controls.update(); request();
+  };
+  const setLook = (l) => {
+    current = { ...current, ...l };
+    const tint = (m, hex) => { const { color, alpha } = rgba(hex); m.color.copy(color); m.opacity = alpha; m.transparent = m === mat.hair || m === mat.brows || m === mat.lashes || alpha < 1; m.needsUpdate = true; };
+    tint(mat.skin, current.skin); tint(mat.hair, current.hairColor); tint(mat.brows, current.hairColor); tint(mat.fabric, current.fabric);
+    mat.eyes.color.copy(rgba(current.eyes).color).lerp(new T.Color('#ffffff'), 0.55); // the iris tinted, the white kept light
+    mat.skin.map = texture(`skin-${current.sex}.webp`); mat.skin.needsUpdate = true;
+    request();
   };
   return {
-    show(body, garment) {
-      group.clear();
-      group.add(new T.Mesh(geometry(body.positions, body.indices, body.normals), skin));
-      group.add(new T.Mesh(geometry(garment.positions, garment.indices, garment.normals), fabric));
+    show(avatar, parts, pos, garment, l = {}) {
+      group.clear(); bodyPos = pos;
+      const rp = renderPositions(avatar, pos), rn = renderPositions(avatar, normals(pos, avatar.indices));
+      group.add(new T.Mesh(geometry(rp, avatar.render.tri, rn, avatar.render.uv), mat.skin));
+      group.add(partMesh(parts.eyes, pos, mat.eyes), partMesh(parts.eyebrows, pos, mat.brows), partMesh(parts.eyelashes, pos, mat.lashes));
+      group.add(new T.Mesh(geometry(garment.positions, garment.indices, garment.normals), mat.fabric));
       const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.BufferAttribute(garment.seams, 3));
       seamLines = new T.LineSegments(sg, seamMat); group.add(seamLines);
-      const box = new T.Box3().setFromBufferAttribute(new T.BufferAttribute(body.positions, 3));
-      box.getCenter(centre); // the whole body in view, the garment in front of it
+      const box = new T.Box3().setFromBufferAttribute(new T.BufferAttribute(pos, 3));
+      box.getCenter(centre); // the whole person in view
+      head.set(centre.x, centre.y, box.max.z - 0.12);
+      setLook(l);
       look('front');
     },
-    colour(name) { fabric.color.set(FABRICS[name]); request(); },
+    /** Hair from a hair-*.bin (parsed), or none. */
+    hair(hairParts) {
+      hairGroup.clear();
+      if (hairParts && bodyPos) {
+        const [name, part] = Object.entries(hairParts)[0];
+        mat.hair.map = texture(`hair-${name}.webp`); mat.hair.needsUpdate = true;
+        hairGroup.add(partMesh(part, bodyPos, mat.hair));
+      }
+      request();
+    },
+    setLook, look,
     seams(on) { if (seamLines) seamLines.visible = on; request(); },
-    look,
   };
 }

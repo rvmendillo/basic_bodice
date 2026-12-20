@@ -336,22 +336,47 @@ async function getOffline() {
 
 // 3D view: three.js, the body and the drape load only when it opens (js/view3d.js, js/drapeworker.js).
 let view3d = null, drapeWorker = null;
+// The person's files: the body (with its shape targets) and its eyes, brows and lashes, read once; hairstyles as chosen.
+let avatarFiles = null;
+const hairFiles = new Map();
+const assetBuf = async (f) => { const r = await fetch(new URL(`../assets/${f}`, import.meta.url)); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r.arrayBuffer(); };
+async function personFiles() {
+  if (!avatarFiles) {
+    const { parseAvatar, parseParts } = await import('./avatar.js');
+    const [a, p] = await Promise.all([assetBuf('avatar.bin'), assetBuf('parts.bin')]);
+    avatarFiles = { avatar: parseAvatar(a), parts: parseParts(p) };
+  }
+  return avatarFiles;
+}
+async function hairFor(style) {
+  if (!style) return null;
+  if (!hairFiles.has(style)) hairFiles.set(style, (await import('./avatar.js')).parseParts(await assetBuf(`hair-${style}.bin`)));
+  return hairFiles.get(style);
+}
+/** This profile's look in the 3D view (prefs.look), over the defaults. */
+const currentLook = async () => ({ ...(await import('./view3d.js')).DEFAULT_LOOK, ...(data.prefs.look ?? {}) });
 async function open3D() {
   openSheet('#sheet-3d');
   const status = $('#view3d-status');
   status.hidden = false; status.textContent = 'Sewing the pattern and draping it on the body…';
   const fail = (e) => { drapeWorker?.terminate(); drapeWorker = null; status.textContent = `The 3D view could not be made: ${stopped(e)}`; };
-  try { const { createView } = await import('./view3d.js'); view3d ??= createView($('#view3d-stage')); } catch (e) { fail(e); return; }
+  let files, lk;
+  try {
+    const { createView } = await import('./view3d.js');
+    view3d ??= createView($('#view3d-stage'));
+    [files, lk] = await Promise.all([personFiles(), currentLook()]);
+  } catch (e) { fail(e); return; }
   drapeWorker ??= new Worker(new URL('./drapeworker.js', import.meta.url), { type: 'module' });
   drapeWorker.onerror = (e) => { e.preventDefault?.(); fail(e); };
-  drapeWorker.onmessage = ({ data: r }) => {
+  drapeWorker.onmessage = async ({ data: r }) => {
     if (r.error) { status.textContent = `The 3D view could not be made: ${r.error}`; return; }
+    view3d.show(files.avatar, files.parts, r.pos, r.garment, lk);
+    view3d.hair(await hairFor(lk.hair).catch(() => null));
     status.hidden = true;
-    view3d.show(r.body, r.garment);
     view3d.seams($('#view3d-seams').checked);
     pressOnly('#seg-look', 'front');
   };
-  drapeWorker.postMessage({ garment: state.garment, m: { ...state.m }, opts: { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves } });
+  drapeWorker.postMessage({ garment: state.garment, m: { ...state.m }, opts: { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves }, sex: lk.sex, face: lk.face });
 }
 /** One button of a group pressed. */
 function pressOnly(group, v) {
@@ -360,7 +385,7 @@ function pressOnly(group, v) {
 function bind3D() {
   $('#view-3d').onclick = open3D;
   $('#seg-look').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && view3d) { view3d.look(b.dataset.v); pressOnly('#seg-look', b.dataset.v); } });
-  $('#swatches').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && view3d) { view3d.colour(b.dataset.v); pressOnly('#swatches', b.dataset.v); } });
+  $('#swatches').addEventListener('click', async (e) => { const b = e.target.closest('button'); if (b && view3d) { view3d.setLook({ fabric: (await import('./view3d.js')).FABRICS[b.dataset.v] }); pressOnly('#swatches', b.dataset.v); } });
   $('#view3d-seams').onchange = (e) => view3d?.seams(e.target.checked);
 }
 

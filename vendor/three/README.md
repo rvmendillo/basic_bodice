@@ -6,7 +6,7 @@ what the 3D view uses: the WebGL renderer, scene, camera, mesh, geometry, materi
 Entry (OrbitControls' `from 'three'` pointed at `../../../build/three.module.js`):
 
 ```js
-export { WebGLRenderer, Scene, PerspectiveCamera, Mesh, BufferGeometry, BufferAttribute, Float32BufferAttribute, MeshStandardMaterial, MeshPhysicalMaterial, HemisphereLight, DirectionalLight, AmbientLight, Color, DoubleSide, Group, LineSegments, LineBasicMaterial, Vector3, Box3, SRGBColorSpace, ACESFilmicToneMapping, PlaneGeometry, ShadowMaterial } from './package/build/three.module.js';
+export { WebGLRenderer, Scene, PerspectiveCamera, Mesh, BufferGeometry, BufferAttribute, Float32BufferAttribute, MeshStandardMaterial, MeshPhysicalMaterial, HemisphereLight, DirectionalLight, AmbientLight, Color, DoubleSide, Group, LineSegments, LineBasicMaterial, Vector3, Box3, SRGBColorSpace, ACESFilmicToneMapping, PlaneGeometry, ShadowMaterial, TextureLoader, CanvasTexture } from './package/build/three.module.js';
 export { OrbitControls } from './package/examples/jsm/controls/OrbitControls.js';
 ```
 

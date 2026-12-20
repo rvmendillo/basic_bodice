@@ -1,56 +1,71 @@
-// The 3D view's body: Anny's female body (scripts/avatar.py) shaped to the profile's measurements. Pure: no WebGL here.
+// The 3D view's person: Anny's female or male body (scripts/avatar.py), shaped to the profile's measurements and, when
+// matched, to a face; with MakeHuman's CC0 eyes, eyebrows, eyelashes and hair bound to it. Pure: no WebGL here.
 // Coordinates: metres, Z up, front towards -Y.
 
 const IN = 2.54; // cm per inch
 /** The measurements the body is shaped to (inches in the app, centimetres in the file). */
 export const SHAPED = ['bust', 'waist', 'hip', 'backWaistLength'];
+export const SEXES = Object.freeze(['female', 'male']);
 
-/** assets/avatar.bin -> { header, positions: Float32Array, indices: Uint16Array, arm: Uint8Array, targets: [{ name, effect, ids, deltas }] }. */
-export function parseAvatar(buf) {
-  const dv = new DataView(buf), n = dv.getUint32(0, true);
+/** A v2 file (avatar.bin, parts.bin, hair-*.bin): its header and its chunks by name, as typed arrays. */
+export function readChunks(buf) {
+  const n = new DataView(buf).getUint32(0, true);
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
+  const types = { int8: Int8Array, uint8: Uint8Array, int16: Int16Array, uint16: Uint16Array, uint32: Uint32Array };
   let at = 4 + n;
-  const V = header.vertices, T = header.triangles, [lo, hi] = header.box;
-  const q = new Int16Array(buf.slice(at, at + V * 6)); at += V * 6;
-  const positions = new Float32Array(V * 3);
-  for (let i = 0; i < V * 3; i++) { const k = i % 3; positions[i] = lo[k] + ((q[i] + 32767) / 65534) * (hi[k] - lo[k]); }
-  const indices = new Uint16Array(buf.slice(at, at + T * 6)); at += T * 6;
-  at += (4 - (at % 4)) % 4;
-  const arm = new Uint8Array(buf.slice(at, at + V)); at += V;
-  at += (4 - (at % 4)) % 4;
-  const targets = header.targets.map((t) => {
-    const ids = new Uint16Array(buf.slice(at, at + t.count * 2)); at += t.count * 2;
-    const raw = new Int16Array(buf.slice(at, at + t.count * 6)); at += t.count * 6;
-    at += (4 - (at % 4)) % 4;
-    return { name: t.name, effect: t.effect, ids, deltas: Float32Array.from(raw, (d) => d / 10000) };
-  });
-  return { header, positions, indices, arm, targets };
+  const chunks = {};
+  for (const c of header.chunks) {
+    const T = types[c.type], bytes = c.count * T.BYTES_PER_ELEMENT;
+    chunks[c.name] = new T(buf.slice(at, at + bytes));
+    at += bytes + ((4 - (bytes % 4)) % 4);
+  }
+  return { header, chunks };
 }
 
-const effectOf = (avatar, key, x) => {
-  if (!x) return null;
-  const t = avatar.header.targets.find((y) => y.name === `${key}${x > 0 ? '+' : '-'}`);
-  return { e: t.effect, w: Math.abs(x) };
-};
+const target = (chunks, name, scale) => ({ ids: chunks[`${name}.ids`], deltas: Float32Array.from(chunks[`${name}.d`], (d) => d * scale) });
+/**
+ * avatar.bin -> { header, base: { female, male } (Float32Array positions), indices (triangles over positions), arm,
+ * render: { map, uv, tri } (one render vertex per position and texture coordinate), targets: { female: [], male: [] }, face: [] }.
+ */
+export function parseAvatar(buf) {
+  const { header, chunks } = readChunks(buf), [lo, hi] = header.box, V = header.vertices;
+  const female = Float32Array.from(chunks.female, (q, i) => lo[i % 3] + ((q + 32767) / 65534) * (hi[i % 3] - lo[i % 3]));
+  const male = Float32Array.from(female), md = target(chunks, 'male', header.maleScale);
+  md.ids.forEach((v, i) => { for (let k = 0; k < 3; k++) male[v * 3 + k] += md.deltas[i * 3 + k]; });
+  const { map, uv, tri } = chunks;
+  const targets = { female: [], male: [] };
+  for (const t of header.targets) targets[t.body].push({ name: t.name, effect: t.effect, ...target(chunks, `${t.body}.${t.name}`, t.scale) });
+  return {
+    header, base: { female, male }, arm: chunks.arm, indices: Uint32Array.from(tri, (r) => map[r]),
+    render: { map, uv: Float32Array.from(uv, (u) => u / 65535), tri },
+    targets, face: header.face.map((f) => ({ name: f.name, ...target(chunks, `face.${f.name}`, f.scale) })), vertices: V,
+  };
+}
+
+/** The body's own measurements and landmark heights (female or male). */
+export const bodyInfo = (avatar, sex = 'female') => avatar.header.bodies[sex];
+
+const pick = (avatar, sex, key, x) => avatar.targets[sex].find((t) => t.name === `${key}${x > 0 ? '+' : '-'}`);
 /** Every measurement (cm) the body has with these signed weights ({ bust: 0.4, weight: -0.2, … }). */
-export function measuresWith(avatar, weights) {
-  const out = { ...avatar.header.measures };
+export function measuresWith(avatar, weights, sex = 'female') {
+  const out = { ...bodyInfo(avatar, sex).measures };
   for (const [key, x] of Object.entries(weights)) {
-    const t = effectOf(avatar, key, x);
-    if (t) for (const k of SHAPED) out[k] += t.e[k] * t.w;
+    if (!x) continue;
+    const t = pick(avatar, sex, key, x);
+    for (const k of SHAPED) out[k] += t.effect[k] * Math.abs(x);
   }
   return out;
 }
 
 /**
  * Signed weights for each target so the body has the measurements `want` (inches): coordinate descent on the squared
- * error, each weight kept within [-1.5, 2.5] (a little past Anny's range, still a plausible body). The overall
- * `weight` target is used only as much as the local ones cannot reach.
+ * error, each weight within [-1.5, 2.5]. The overall `weight` target is used only as much as the local ones cannot reach.
+ * On the male body the bust measurement is the chest.
  */
-export function solveWeights(avatar, want) {
+export function solveWeights(avatar, want, sex = 'female') {
   const goal = Object.fromEntries(SHAPED.map((k) => [k, want[k] * IN]));
   const keys = [...SHAPED, 'weight'], x = Object.fromEntries(keys.map((k) => [k, 0]));
-  const err = () => { const m = measuresWith(avatar, x); return SHAPED.reduce((s, k) => s + (m[k] - goal[k]) ** 2, 0) + 0.5 * x.weight ** 2; };
+  const err = () => { const m = measuresWith(avatar, x, sex); return SHAPED.reduce((s, k) => s + (m[k] - goal[k]) ** 2, 0) + 0.5 * x.weight ** 2; };
   let step = 1;
   for (let it = 0; it < 400 && step > 1e-4; it++) {
     let improved = false;
@@ -66,17 +81,12 @@ export function solveWeights(avatar, want) {
   return x;
 }
 
-/** The body's vertex positions with these weights. */
-export function morph(avatar, weights) {
-  const out = Float32Array.from(avatar.positions);
-  for (const [key, x] of Object.entries(weights)) {
-    if (!x) continue;
-    const t = avatar.targets.find((y) => y.name === `${key}${x > 0 ? '+' : '-'}`), w = Math.abs(x);
-    for (let i = 0; i < t.ids.length; i++) {
-      const v = t.ids[i] * 3;
-      out[v] += t.deltas[i * 3] * w; out[v + 1] += t.deltas[i * 3 + 1] * w; out[v + 2] += t.deltas[i * 3 + 2] * w;
-    }
-  }
+const add = (out, t, w) => { for (let i = 0; i < t.ids.length; i++) { const v = t.ids[i] * 3; for (let k = 0; k < 3; k++) out[v + k] += t.deltas[i * 3 + k] * w; } };
+/** The body's positions with measurement weights and face weights ({ name: -1..1 }). */
+export function morph(avatar, weights, { sex = 'female', face = {} } = {}) {
+  const out = Float32Array.from(avatar.base[sex]);
+  for (const [key, x] of Object.entries(weights)) if (x) add(out, pick(avatar, sex, key, x), Math.abs(x));
+  for (const t of avatar.face) if (face[t.name]) add(out, t, face[t.name]);
   return out;
 }
 
@@ -92,4 +102,27 @@ export function normals(pos, idx) {
   }
   for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
   return n;
+}
+
+/** Body positions spread to the render vertices (one per texture coordinate), for drawing. */
+export function renderPositions(avatar, pos) {
+  const { map } = avatar.render, out = new Float32Array(map.length * 3);
+  for (let r = 0; r < map.length; r++) { out[r * 3] = pos[map[r] * 3]; out[r * 3 + 1] = pos[map[r] * 3 + 1]; out[r * 3 + 2] = pos[map[r] * 3 + 2]; }
+  return out;
+}
+
+/** parts.bin or hair-*.bin -> { <name>: { anchor, offset (metres), uv, tri } }. */
+export function parseParts(buf) {
+  const { header, chunks } = readChunks(buf), names = header.parts ?? [null];
+  return Object.fromEntries(names.map((n) => {
+    const p = (k) => chunks[n ? `${n}.${k}` : k];
+    return [n ?? header.hair, { anchor: p('anchor'), offset: Float32Array.from(p('offset'), (d) => d / 10000),
+      uv: Float32Array.from(p('uv'), (u) => u / 65535), tri: p('tri') }];
+  }));
+}
+/** A part's positions on a body: each vertex at its anchor body vertex, plus its offset. */
+export function placePart(part, pos) {
+  const out = new Float32Array(part.anchor.length * 3);
+  for (let i = 0; i < part.anchor.length; i++) for (let k = 0; k < 3; k++) out[i * 3 + k] = pos[part.anchor[i] * 3 + k] + part.offset[i * 3 + k];
+  return out;
 }

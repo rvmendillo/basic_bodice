@@ -210,7 +210,7 @@ const VENDOR = {
   'vendor/pyodide/wheels/numpy-2.4.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl': 'a292c1f5d7d8a2208cd5e94fc467604c131cabcd2fc14fed6eefde121e7fabdf',
   'vendor/pyodide/wheels/pyparsing-3.3.2-py3-none-any.whl': 'f0dd8225b5f8e945980b400bd465b4b90cb0498a2eede0d9dbea98372f6110c5',
   'vendor/pyodide/wheels/typing_extensions-4.15.0-py3-none-any.whl': '4fec68770a05408e668a4fa53d6bf4f0f684b9dacf820c7c5d6e97d3ad225e29',
-  'vendor/three/three.js': '116bc58d6c86e42a8c1d4fd92f803f10b68a72f0dbc9e8973daf72d8f8a7a03e',
+  'vendor/three/three.js': '000d67a2e92dacbf586cd836daf46b22eb8b9965b3968ca92030e0c30f963de0',
 };
 test('vendored libraries match their pinned SHA-256', async () => {
   const { createHash } = await import('node:crypto');
