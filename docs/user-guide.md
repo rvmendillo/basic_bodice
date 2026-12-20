@@ -99,6 +99,9 @@ It is a quick look at the shape. For fabric, ease and fit studies, export **For 
 - **Face** (next to Front, Side, Back) looks at the head.
 Your choices are kept with the profile.
 
+### Styles
+**Measure › Style** opens the style picker. Choose **Bodice** or **Skirt**, search by name, and tap a style: each card is that style drafted from your measurements. Styles start from their block, so the Steps tab shows the block's steps first and then the style's (for example, the panel skirt: remove the second front dart, panel seams, panel notches, cut). The pattern shows the style's pieces under the block, with their cut counts; with seam allowance on, each edge gets the allowance from the notes (none on a fold). Switching between Bodice and Skirt goes back to the block. The 3D view shows the block for now.
+
 ### Match my face
 **Match my face from a photo** fits the person's face to yours:
 1. Choose a clear, front-facing photo of one face, in even light.

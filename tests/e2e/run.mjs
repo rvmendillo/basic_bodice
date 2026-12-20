@@ -526,7 +526,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.26.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.27.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -838,6 +838,40 @@ try {
   await p2.reload(); await p2.waitForSelector('#mtable tr', { state: 'attached' });
   ok('skirt: choice persists after reload', await p2.evaluate(() => window.__bodice.state.garment === 'skirt') && (await p2.getAttribute('#seg-garment button[data-v="skirt"]', 'aria-pressed')) === 'true');
   await axe(p2, 'skirt measurements');
+
+  // Style library (story 8.1): the picker, a style drafted, its steps, pieces, export and persistence
+  await p2.click('#btn-style'); await p2.waitForSelector('#sheet-style[open] .style-card');
+  const cards = await p2.$$eval('#style-grid .style-card', (l) => l.map((b) => [b.dataset.id, !!b.querySelector('svg path'), b.getAttribute('aria-pressed')]));
+  ok('styles: the skirt family lists the block and every skirt style, each drawn from the measurements', cards.length === 10 && cards.every(([, svg]) => svg) && cards.find(([id]) => id === 'skirt-basic')[2] === 'true', JSON.stringify(cards.map(([id]) => id)));
+  await axe(p2, 'style picker');
+  await p2.fill('#style-search', 'penc');
+  ok('styles: search narrows the list', (await p2.$$eval('#style-grid .style-card', (l) => l.map((b) => b.dataset.id))).join() === 'skirt-pencil');
+  await p2.fill('#style-search', 'zzz');
+  ok('styles: no match says so', await p2.isVisible('#style-empty'));
+  await p2.fill('#style-search', '');
+  await p2.click('#seg-family button[data-v="bodice"]');
+  ok('styles: the bodice family', (await p2.$$eval('#style-grid .style-card', (l) => l.map((b) => b.dataset.id))).join() === 'bodice-basic');
+  await p2.click('#seg-family button[data-v="skirt"]');
+  await p2.click('.style-card[data-id="skirt-panel"]');
+  await p2.waitForFunction(() => window.__bodice.state.result?.style === 'skirt-panel');
+  const pr = await p2.evaluate(() => ({ pieces: window.__bodice.state.result.pieces.map((p) => p.name), name: document.getElementById('style-name').textContent, tag: document.getElementById('brand-tag').textContent, sheet: !!document.querySelector('#sheet-style[open]') }));
+  ok('styles: picking the panel skirt drafts it (CB, SB, SF, CF) and names it', pr.pieces.join() === 'CB,SB,SF,CF' && pr.name === 'Panel skirt' && /panel skirt/.test(pr.tag) && !pr.sheet, JSON.stringify(pr));
+  await p2.click('.tab[data-view="view-steps"]');
+  ok('styles: its steps follow the block (Panel seam, Panel notch)', /Panel seam/.test(await p2.textContent('#steps-list')) && /Panel notch/.test(await p2.textContent('#steps-list')));
+  await p2.click('.tab[data-view="view-pattern"]');
+  ok('styles: the pattern draws its pieces', (await p2.innerHTML('#pattern-canvas')).includes('>SF<'));
+  await p2.reload(); await p2.waitForSelector('#mtable tr', { state: 'attached' });
+  ok('styles: the style persists after reload', await p2.evaluate(() => window.__bodice.state.style === 'skirt-panel' && window.__bodice.state.result.pieces.length === 4));
+  await p2.click('.tab[data-view="view-measure"]');
+  ok('styles: Pattern 1/2 does not apply to a style and says why', await p2.isHidden('#seg-pattern') && /does not apply/.test(await p2.textContent('#pattern-note')));
+  await p2.click('#btn-style'); await p2.click('.style-card[data-id="skirt-godet"]');
+  await p2.waitForFunction(() => window.__bodice.state.result?.style === 'skirt-godet');
+  ok('styles: the godet skirt asks where the godet starts (8 4/8 to begin)', (await p2.inputValue('#f-godetStart')) === '8 4/8');
+  await p2.fill('#f-godetStart', '10');
+  await p2.waitForFunction(() => window.__bodice.state.result?.pieces.at(-1).pts.some((q) => q.y < -11.9));
+  ok('styles: a later godet notch makes a shorter godet', await p2.evaluate(() => { const g = window.__bodice.state.result.pieces.at(-1).pts; const ys = g.map((q) => q.y); return Math.abs((Math.max(...ys) - Math.min(...ys)) - 12) < 1e-6; }));
+  await p2.click('#seg-garment button[data-v="bodice"]');
+  ok('styles: switching garment goes back to its block', await p2.evaluate(() => window.__bodice.state.style === '' && !window.__bodice.state.result.pieces));
   await p2.click('#seg-garment button[data-v="bodice"]');
   ok('bodice again: all bodice fields', (await p2.$$('#fields input')).length === 12);
 

@@ -37,6 +37,11 @@ A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` br
 - `js/drape.js`: each half piece meshed (resampled outline runs, a hex grid inside, Delaunay, darts cut out as holes with legs to sew); halves mirrored; seams paired point for point (runs given equal counts); pieces arranged around the torso; then position-based dynamics: stretch and bend from the pattern's lengths, tethers against stretch, seams closed first with no gravity, then held as stitches; the body as a signed distance field (voxels by ray parity, chamfer distances) pushing out vertices and edge midpoints, with friction; the skirt's band tacked at the waist. Strip triangles close the seams on screen.
 - `js/drapeworker.js` runs it off the page; `js/view3d.js` draws it with three.js (OrbitControls), on demand.
 
+## Style library (1.27.0)
+- `js/styles/ops.js` (pure): rotate, pivot (slash and spread), closeDart, clip and split, trueHem, layout helpers.
+- `js/styles/skirts.js`: the skirt styles from the block's points (`blockPieces`), each `make(b)` returning pieces with edge kinds and the notes' allowances; open darts become inner lines (`extractDarts`).
+- `js/styles/index.js`: the registry (`STYLES`, `FAMILIES`), `draftStyle` (the block's result + `style`, laid-out `pieces`, `firstStyleStep`, steps block → style → cutting). `js/draw.js` `styleOps`/`styleOutlines`, `js/dxf.js`, `js/geometry.js` read `c.pieces`.
+
 ## Face texture and hairstyle (1.26.0)
 - `js/facetex.js` (pure): the face triangles (Delaunay over the photo's 468 points, eye and mouth holes removed), a feathered mask, a projection bake of the photo onto the skin texture (each texel of the fitted 3D face placed on the photo by the landmark similarity, weighted by how squarely it faces the camera), a colour match, and SSIM.
 - `js/facefit.js`: `hairFeatures`, `pickHair`, `hairColour` from the hair mask; `js/faceworker.js` runs the hair segmenter when asked.

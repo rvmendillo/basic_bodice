@@ -52,17 +52,22 @@ export function uniqueName(name, profiles) {
   }
 }
 
+/** Measures a style adds (js/styles fields), kept with the profile when set. */
+export const STYLE_KEYS = Object.freeze(['godetStart']);
+/** A style id as stored (checked against the library when drafting): letters, digits and dashes, or ''. */
+export const cleanStyle = (s) => (typeof s === 'string' && /^[a-z0-9-]{1,40}$/.test(s) ? s : '');
 function cleanProfile(p, used) {
   if (!p || typeof p !== 'object') return null;
   const m = {};
   for (const [k] of FIELDS) m[k] = validMeasurement(p.m?.[k]) ? p.m[k] : DEFAULTS[k];
+  for (const k of STYLE_KEYS) if (validMeasurement(p.m?.[k])) m[k] = p.m[k]; // a style's own measures, when set
   let id = typeof p.id === 'string' && /^[\w-]{1,40}$/.test(p.id) ? p.id : newId();
   if (used.has(id)) id = newId();
   used.add(id);
   const ts = (t) => (Number.isFinite(t) ? t : Date.now());
   return {
     id, name: cleanName(p.name), m, den: p.den === 16 ? 16 : 8, removeSecondDart: typeof p.removeSecondDart === 'boolean' ? p.removeSecondDart : true,
-    curves: cleanCurves(p.curves), garment: cleanGarment(p.garment), saleSize: typeof p.saleSize === 'string' ? p.saleSize.slice(0, 40) : '',
+    curves: cleanCurves(p.curves), garment: cleanGarment(p.garment), style: cleanStyle(p.style), saleSize: typeof p.saleSize === 'string' ? p.saleSize.slice(0, 40) : '',
     done: Array.isArray(p.done) ? [...new Set(p.done.filter((d) => typeof d === 'string' && d.length <= 4))] : [],
     ...(p.look ? { look: cleanLook(p.look) } : {}), // the 3D person (js/look.js), once customized
     created: ts(p.created), updated: ts(p.updated),
@@ -120,6 +125,8 @@ export function encodeShare(p) {
   q.set('den', String(p.den));
   q.set('dart', p.removeSecondDart ? '1' : '0');
   if (cleanGarment(p.garment) === 'skirt') q.set('g', 'skirt');
+  if (cleanStyle(p.style)) q.set('s', cleanStyle(p.style));
+  for (const k of STYLE_KEYS) if (validMeasurement(p.m[k])) q.set(k, num(p.m[k]));
   const cv = cleanCurves(p.curves);
   for (const [k] of CURVE_FIELDS) if (cv[k] !== CURVE_DEFAULTS[k]) q.set(`c_${k}`, num(cv[k]));
   return q.toString();
@@ -138,9 +145,10 @@ export function decodeShare(search) {
     if (validMeasurement(v)) m[k] = v; else bad.push(label);
   }
   if (bad.length) return { ok: false, error: `This share link is incomplete or damaged (${bad.join(', ')}).` };
+  for (const k of STYLE_KEYS) { const v = Number(q.get(k) ?? NaN); if (/^\d{1,3}(\.\d{1,6})?$/.test(q.get(k) ?? '') && validMeasurement(v)) m[k] = v; }
   return {
     ok: true,
-    profile: { name: cleanName(q.get('name'), 'Shared measurements'), m, den: q.get('den') === '16' ? 16 : 8, removeSecondDart: q.get('dart') !== '0', garment: cleanGarment(q.get('g')),
+    profile: { name: cleanName(q.get('name'), 'Shared measurements'), m, den: q.get('den') === '16' ? 16 : 8, removeSecondDart: q.get('dart') !== '0', garment: cleanGarment(q.get('g')), style: cleanStyle(q.get('s')),
       curves: cleanCurves(Object.fromEntries(CURVE_FIELDS.map(([k]) => [k, Number(q.get(`c_${k}`) ?? NaN)]))) },
   };
 }

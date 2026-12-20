@@ -2,6 +2,13 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.27.0 (20 Dec)
+- **Style library:** Measure › **Style** opens a picker: Bodice and Skirt, a search box, and a card for each style with a drawing of it drafted from your measurements and where it comes from.
+- **Skirt styles from the class notes:** skirt with 1 front dart (remove the second front dart), semi, medium and full A-line, pencil, yoke, panel (CF, SF, SB, CB), godet (¼-circle godets from 8 4/8 below the waist) and wrap (skirts A and B). Each starts from the basic skirt: the block's steps first, then the style's, with the notes' sewing allowances for each edge (none on a fold) and the cut counts. Steps, pattern, exports (PNG, PDF, DXF-AAMA), geometry checks and the Full CAD check cover every piece. The 3D view shows the block for now and says so.
+- Kept per profile and in share links.
+- Pattern labels: a third ring of places for crowded corners.
+- Specs: epic 8 (stories 8.1–8.4), Spec Kit feature 003, OpenSpec change.
+
 ## 1.26.0 (20 Dec)
 - **Your face from the photo, pixel for pixel:** after Match my face, the 3D person wears the face from your photo. The fitted 3D face is laid on the photo and every point of its texture takes the photo's colour there, feathered into the skin and colour-matched; the eyes and the inside of the mouth stay the model's.
 - **Pixel checker:** the checker also renders the 3D face, finds its points again and reports its **pixel likeness** to the photo (SSIM).

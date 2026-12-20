@@ -72,6 +72,7 @@
     <header class="nav"><div class="nav-bar"><span class="nav-small">Measurements</span></div></header><h1 class="large-title">Measurements</h1>
     <div class="content">
       <div class="segmented segmented-full" id="seg-garment" role="group" aria-label="Garment"><button data-v="bodice" class="on">Bodice</button><button data-v="skirt">Skirt</button></div>
+      <div class="group"><button class="cell cell-button" id="btn-style" aria-haspopup="dialog"><span class="cell-label">Style</span><span class="cell-value" id="style-name">Basic bodice block</span><span class="chev">›</span></button></div>
       <div class="brand-card">
         <span class="brand-logo" data-size="44"></span>
         <div class="brand-text"><div class="brand-name">Basic Bodice Block</div><div class="brand-tag" id="brand-tag">Draft your bodice block, step by step.</div></div>
@@ -514,6 +515,15 @@
 </dialog>
 
 <div class="face-check" id="face-check" aria-hidden="true"></div>
+
+<dialog class="sheet" id="sheet-style" aria-labelledby="ttl-style">
+  <div class="sheet-head"><span></span><h2 id="ttl-style">Choose a style</h2><button class="nav-text" data-close>Done</button></div>
+  <div class="segmented segmented-full" id="seg-family" role="group" aria-label="Family"></div>
+  <label class="style-search-wrap"><span class="sr-only">Search styles</span><input type="search" id="style-search" placeholder="Search styles" autocomplete="off" enterkeyhint="search"></label>
+  <div class="style-grid" id="style-grid"></div>
+  <p class="footnote" id="style-empty" hidden>No style by that name in this family.</p>
+  <p class="footnote">Each drawing is the style drafted from your measurements. Styles start from their block (the basic bodice or skirt) and follow the class notes; parts the notes do not spell out are marked "Standard practice".</p>
+</dialog>
 
 <dialog class="sheet book" id="sheet-book" aria-labelledby="ttl-book">
   <div class="sheet-head"><button class="nav-text" id="book-toc-btn" aria-expanded="false" aria-controls="book-toc">Contents</button><h2 id="ttl-book">Class notes</h2><button class="nav-text" data-close>Done</button></div>

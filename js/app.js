@@ -4,7 +4,8 @@ import { OFFLINE_FILES, OFFLINE_MB, downloadAll, offlineStatus } from './offline
 import { bookChapters, bookPages, voiceName, VOICE_TYPE } from './ebook.js';
 import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
 import { computeSkirt } from './skirt.js';
-import { buildOps, saleOps, saleSizeLine, toSVG, contentBounds, placeLabels, applyPlacement, withLabelsPlaced, helveticaEm, FONT_STACK } from './draw.js';
+import { STYLES, FAMILIES, styleById, styleFields, draftStyle } from './styles/index.js';
+import { pieceOutlines, buildOps, saleOps, saleSizeLine, toSVG, contentBounds, placeLabels, applyPlacement, withLabelsPlaced, helveticaEm, FONT_STACK } from './draw.js';
 import { assemble, fitPage, tiledPages, textPages, tilePlan, patternBounds } from './pdf.js';
 import { pngWithDpi } from './png.js';
 import { toDXF } from './dxf.js';
@@ -41,6 +42,7 @@ const state = {
   den: 8,
   removeSecondDart: true,
   garment: 'bodice', // 'bodice' or 'skirt'
+  style: '', // a style from js/styles (not a block), or '' for the garment's block
   curves: { ...CURVE_DEFAULTS },
   seam: 0,
   labels: true,
@@ -76,6 +78,7 @@ function applyProfile() {
   state.den = p.den;
   state.removeSecondDart = p.removeSecondDart;
   state.garment = p.garment === 'skirt' ? 'skirt' : 'bodice';
+  state.style = styleById(p.style)?.family === state.garment && !styleById(p.style).block ? p.style : ''; // '' : the block itself
   state.curves = cleanCurves(p.curves);
   state.done = new Set(p.done);
   state.saleSize = p.saleSize || '';
@@ -83,7 +86,7 @@ function applyProfile() {
 }
 function save() {
   const p = current();
-  Object.assign(p, { m: { ...state.m }, den: state.den, removeSecondDart: state.removeSecondDart, garment: state.garment, curves: { ...state.curves }, done: [...state.done], saleSize: state.saleSize, updated: Date.now() });
+  Object.assign(p, { m: { ...state.m }, den: state.den, removeSecondDart: state.removeSecondDart, garment: state.garment, style: state.style, curves: { ...state.curves }, done: [...state.done], saleSize: state.saleSize, updated: Date.now() });
   data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides, seam: state.seam, lengths: state.lengths, forSale: state.forSale };
   writeJSON(DATA_KEY, data);
 }
@@ -93,7 +96,8 @@ const saveDone = save;
 function buildFields() {
   const g = $('#fields');
   g.innerHTML = '';
-  for (const [k, label] of fieldsFor(state.garment)) {
+  for (const [k, label, dflt] of [...fieldsFor(state.garment), ...styleFields(state.style)]) {
+    if (dflt != null && !(k in state.m)) state.m[k] = dflt; // a style's own measure starts at the notes' example
     const cell = document.createElement('label');
     cell.className = 'cell';
     // No inputmode="decimal": the iPhone decimal pad has no space or "/", so fractions like "35 4/8" could not be typed.
@@ -186,7 +190,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const stepLines = (s) => s.lines.map((l) => `<div class="step-line"><span>${esc(l.label)}<span class="f">${esc(l.formula)}</span>${l.extra ? `<span class="x">${esc(l.extra)}</span>` : ''}</span><span class="v">${esc(l.display)}${l.display ? '"' : ''}</span></div>`).join('');
 
 /** Tick key of a step: skirt steps are kept apart from bodice steps of the same number. */
-const tick = (n) => (state.garment === 'skirt' ? `skirt:${n}` : n);
+const tick = (n) => (state.style ? `${state.style}:${n}` : state.garment === 'skirt' ? `skirt:${n}` : n);
 const expanded = new Set(); // finished steps opened again on the Steps tab (this session only)
 /** Smooth scrolling, unless the user asked for reduced motion. */
 const scrollBehavior = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
@@ -563,11 +567,66 @@ async function open3D() {
     view3d.hair(await hairFor(lk.hair).catch(() => null));
     const face = await savedFace();
     view3d.setFace(face); $('#face-delete').hidden = !face;
-    status.hidden = true;
+    const st = styleById(state.style); // a style's own pieces are not draped yet: say what is shown
+    status.textContent = st ? `Shown: the basic ${state.garment} block. ${st.name} in 3D is not available yet.` : '';
+    status.hidden = !st;
     view3d.seams($('#view3d-seams').checked);
     pressOnly('#seg-look', 'front');
   };
   drapeWorker.postMessage({ garment: state.garment, m: { ...state.m }, opts: { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves }, sex: lk.sex, face: lk.face });
+}
+// ---------- style picker ----------
+const thumbs = new Map(); // style id + measurements -> small SVG of its pieces
+/** A small drawing of a style's pieces, from its own draft at the current measurements ('' if it cannot be drafted). */
+function styleThumb(id) {
+  const key = `${id}|${JSON.stringify(state.m)}|${JSON.stringify(state.curves)}`;
+  if (!thumbs.has(key)) {
+    let svg;
+    try {
+      const s = styleById(id), o = { den: 8, removeSecondDart: true, curves: state.curves, seam: 0 };
+      const c = s.block ? (s.family === 'skirt' ? computeSkirt(state.m, o) : compute(state.m, o)) : draftStyle(id, state.m, o);
+      const all0 = pieceOutlines(c), pcs = c.pieces ? all0.slice(0, -1) : all0.filter((pc) => pc.pts.length > 4); // no waist band
+      const all = pcs.flatMap((pc) => pc.pts), x0 = Math.min(...all.map((q) => q.x)), x1 = Math.max(...all.map((q) => q.x));
+      const y0 = Math.min(...all.map((q) => q.y)), y1 = Math.max(...all.map((q) => q.y)), w = x1 - x0, h = y1 - y0;
+      const colour = (pc, i) => (pc.kinds ? (c.pieces[i]?.color === 'back' ? 'var(--back, #0a84ff)' : 'var(--front, #ff375f)') : i === 0 ? '#0a84ff' : '#ff375f');
+      const paths = pcs.map((pc, i) => `<path d="M${pc.pts.map((q) => `${(q.x - x0).toFixed(2)} ${(y1 - q.y).toFixed(2)}`).join('L')}Z" fill="none" stroke="${colour(pc, i)}" stroke-width="${(Math.max(w, h) / 90).toFixed(3)}"/>`).join('');
+      svg = `<svg viewBox="-0.5 -0.5 ${(w + 1).toFixed(2)} ${(h + 1).toFixed(2)}" aria-hidden="true">${paths}</svg>`;
+    } catch { svg = ''; }
+    thumbs.set(key, svg);
+  }
+  return thumbs.get(key);
+}
+let styleFamily = 'skirt';
+/** The style sheet: family tabs, search, and a card per style (live drawing, name, where it comes from). */
+function renderStyles() {
+  const q = $('#style-search').value.trim().toLowerCase();
+  pressOnly('#seg-family', styleFamily);
+  const list = STYLES.filter((s) => s.family === styleFamily && (!q || s.name.toLowerCase().includes(q)));
+  const current = state.style || (state.garment === 'skirt' ? 'skirt-basic' : 'bodice-basic');
+  $('#style-grid').replaceChildren(...list.map((s) => {
+    const b = elem('button', []);
+    b.type = 'button'; b.className = 'style-card'; b.dataset.id = s.id;
+    b.setAttribute('aria-pressed', String(s.id === current));
+    b.innerHTML = `<span class="style-thumb">${styleThumb(s.id)}</span><span class="style-name"></span><span class="style-from"></span>`;
+    b.querySelector('.style-name').textContent = s.name;
+    b.querySelector('.style-from').textContent = s.fromNotes === true ? 'From the class notes' : 'Standard practice';
+    return b;
+  }));
+  $('#style-empty').hidden = list.length > 0;
+}
+function chooseStyle(id) {
+  const s = styleById(id);
+  state.garment = s.family; state.style = s.block ? '' : s.id; state.upto = null;
+  syncGarment(); buildFields(); buildCurves(); update();
+  closeSheet('#sheet-style');
+  toast(`${s.name}: drafted from your measurements`);
+}
+function bindStylePicker() {
+  $('#btn-style').onclick = () => { styleFamily = state.garment; $('#style-search').value = ''; renderStyles(); openSheet('#sheet-style'); };
+  $('#seg-family').replaceChildren(...FAMILIES.map(([v, name]) => { const b = elem('button', [txt(name)]); b.dataset.v = v; b.type = 'button'; return b; }));
+  $('#seg-family').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { styleFamily = b.dataset.v; renderStyles(); } });
+  $('#style-search').addEventListener('input', renderStyles);
+  $('#style-grid').addEventListener('click', (e) => { const b = e.target.closest('.style-card'); if (b) chooseStyle(b.dataset.id); });
 }
 /** One button of a group pressed. */
 function pressOnly(group, v) {
@@ -804,8 +863,11 @@ function bindPinch() {
 
 /** Brand subtitle and the Steps/Pattern titles name the garment. */
 function syncTitles() {
-  const g = state.garment === 'skirt' ? 'Skirt' : 'Bodice';
-  $('#brand-tag').textContent = `Draft your ${g.toLowerCase()} block, step by step.`;
+  const g = state.garment === 'skirt' ? 'Skirt' : 'Bodice', st = styleById(state.style);
+  $('#brand-tag').textContent = st ? `Draft the ${st.name.toLowerCase()}, step by step.` : `Draft your ${g.toLowerCase()} block, step by step.`;
+  $('#style-name').textContent = st ? st.name : `Basic ${g.toLowerCase()} block`;
+  $('#seg-pattern').closest('.cell').hidden = !!st; // a style sets its own front darts (from the notes)
+  $('#pattern-note').textContent = st ? `${st.name}: its darts follow the class notes, so Pattern 1 or 2 does not apply.` : 'Pattern 1: large bust. Pattern 2: most figures.';
   for (const el of $$('[data-g]')) el.textContent = `${g} ${el.dataset.g}`;
 }
 
@@ -813,6 +875,7 @@ function syncTitles() {
 /** Draft the current garment from the working state (throws on bad measurements). */
 function draft() {
   const o = { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves, seam: state.seam };
+  if (state.style) return draftStyle(state.style, state.m, o);
   return state.garment === 'skirt' ? computeSkirt(state.m, o) : compute(state.m, o);
 }
 function update() {
@@ -1968,9 +2031,10 @@ function init() {
   segmented('#seg-paper', () => state.paper, (v) => { state.paper = v; });
   $('#btn-curves-reset').addEventListener('click', () => { state.curves = { ...CURVE_DEFAULTS }; buildCurves(); update(); toast('Curves set back to the standard'); });
   segmented('#seg-seam', () => state.seam, (v) => { state.seam = Number(v); });
+  bindStylePicker();
   syncGarment = segmented('#seg-garment', () => state.garment, (v) => {
     state.garment = v === 'skirt' ? 'skirt' : 'bodice';
-    state.upto = null;
+    state.style = ''; state.upto = null;
     buildFields(); buildCurves();
   });
   syncPattern = segmented('#seg-pattern', () => (state.removeSecondDart ? 2 : 1), (v) => { state.removeSecondDart = v === '2'; });

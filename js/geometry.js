@@ -85,7 +85,7 @@ const NAMES = { bodice: ['Bodice back', 'Bodice front'], skirt: ['Skirt back', '
 export function checkPattern(c) {
   const out = [], add = (id, label, ok, detail = '', level = 'error') => out.push({ id, label, ok, detail, level });
   const skirt = c.garment === 'skirt';
-  const pieces = pieceOutlines(c), names = NAMES[skirt ? 'skirt' : 'bodice'];
+  const pieces = pieceOutlines(c), names = c.pieces ? [...c.pieces.map((pc) => pc.name), 'Waist band'] : NAMES[skirt ? 'skirt' : 'bodice'];
   pieces.forEach((pc, i) => {
     const n = names[i];
     const finite = pc.pts.length >= 3 && pc.pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
@@ -97,12 +97,18 @@ export function checkPattern(c) {
     add(`ogc-${i}`, `${n}: valid shape (JTS, OGC rules)`, ogc.valid, ogc.why);
     add(`area-match-${i}`, `${n}: area agrees (JTS)`, Math.abs(ogc.area - Math.abs(area(pc.pts))) <= AREA_TOL, `${ogc.area.toFixed(2)} sq in`);
     if (c.seam && pc.sa.some((a) => a > 0)) {
-      const cut = offsetOutline(pc), y = selfCrossings(cut), sc = seamCheck(pc.pts, cut, c.seam);
+      const widest = Math.max(...pc.sa); // a style's allowances differ by edge (from the notes); a block's are all c.seam
+      const cut = offsetOutline(pc), y = selfCrossings(cut), sc = seamCheck(pc.pts, cut, widest);
       add(`seam-${i}`, `${n}: seam allowance does not cross itself`, y.length === 0, y.length ? `${y.length} crossing(s)` : '');
       add(`seam-covers-${i}`, `${n}: seam allowance surrounds the piece (Clipper2)`, sc.covers);
-      add(`seam-within-${i}`, `${n}: seam allowance no wider than ${c.seam}" (Clipper2)`, sc.within);
+      add(`seam-within-${i}`, `${n}: seam allowance no wider than ${+widest.toFixed(3)}" (Clipper2)`, sc.within);
     }
   });
+  if (c.pieces) { // a style: its pieces are checked above; the block's darts and side seams belong to the block
+    const b = c.band, end = b.notches[b.notches.length - 1];
+    add('band', 'Waist band: covers the waist and its overlap', b.len >= end && b.w > 0, `${b.len.toFixed(3)}" (waist ends at ${end.toFixed(3)}")`);
+    return out;
+  }
   for (const [k, d] of Object.entries(c.darts)) {
     if (!d?.apex || /_|0$/.test(k)) continue;
     const legs = (id, label, l, r, tip) => {
@@ -135,6 +141,6 @@ export function geometryReport(c) {
 
 /** The pieces as the Full CAD check (js/cad.js) takes them: name, exact edge paths, the drawing's area and edge lengths. */
 export function cadPieces(c) {
-  const names = NAMES[c.garment === 'skirt' ? 'skirt' : 'bodice'];
+  const names = c.pieces ? [...c.pieces.map((pc) => pc.name), 'Waist band'] : NAMES[c.garment === 'skirt' ? 'skirt' : 'bodice'];
   return pieceOutlines(c).map((pc, i) => ({ name: names[i], paths: pc.paths, flatArea: Math.abs(area(pc.pts)), lengths: pc.paths.map((d) => exactLength(d)) }));
 }

@@ -70,6 +70,10 @@ const POS = {
   a2: ['middle', 0, 1.0], b2: ['middle', 0, -1.75],
   ar2: ['start', 0.7, 0.8], al2: ['end', -0.7, 0.8],
   br2: ['start', 0.7, -1.6], bl2: ['end', -0.7, -1.6],
+  r3: ['start', 1.6, -0.35], l3: ['end', -1.6, -0.35], // a third ring, for crowded corners (USL, bust, shoulder)
+  a3: ['middle', 0, 1.6], b3: ['middle', 0, -2.4],
+  ar3: ['start', 1.2, 1.3], al3: ['end', -1.2, 1.3],
+  br3: ['start', 1.2, -2.2], bl3: ['end', -1.2, -2.2],
 };
 
 /**
@@ -135,6 +139,7 @@ export function buildOps(c, opts = {}) {
 
   if (c.garment === 'skirt') {
     skirtOps(c, { path, line, poly, curve, dot, label, point, guide, back, front, backDart, frontDart, dartV });
+    if (c.pieces) styleOps(c, { poly, label, back, front });
     if (opts.lengths) addLengths(ops, c);
     return ops;
   }
@@ -510,6 +515,7 @@ const reversePath = (d) => {
  * (0 on the front fold at CF). Back: hip line, side seam, armhole, shoulder, neck, CB. Front likewise, CF on fold.
  */
 export function pieceOutlines(c) {
+  if (c.pieces) return styleOutlines(c);
   if (c.garment === 'skirt') return skirtOutlines(c);
   const { pts: p, curves: cv } = c;
   const u = c.stages.frontUSL;
@@ -550,6 +556,28 @@ export function pieceOutlines(c) {
     [[{ M: p.sideHipF }, { L: p.CFH }], S],
   ]);
   return [back, front];
+}
+/** A style's pieces (js/styles) drawn from its first step: outline in the piece's colour, its name and cut count. */
+function styleOps(c, h) {
+  const s = c.firstStyleStep;
+  for (const pc of c.pieces) {
+    const st = pc.color === 'back' ? h.back : h.front;
+    h.poly([...pc.pts, pc.pts[0]], st, s);
+    for (const d of pc.darts ?? []) h.poly([d.l, d.apex, d.r], { stroke: st.stroke, width: 1, dart: true }, s);
+    for (const q of pc.notches ?? []) h.poly([{ x: q.x - 0.3, y: q.y }, { x: q.x + 0.3, y: q.y }], { stroke: INK, width: 0.9, cut: true }, s); // notch
+    const xs = pc.pts.map((q) => q.x), ys = pc.pts.map((q) => q.y);
+    const mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+    h.label(mid, pc.name.toUpperCase(), 'a', s, null, st.stroke, true, true);
+    h.label({ x: mid.x, y: mid.y - 1.2 }, pc.cut, 'a', s, null, st.stroke, false, true);
+  }
+}
+/** A style's pieces as outlines: each edge one segment, with its own allowance (0 on a fold); then the waist band. */
+function styleOutlines(c) {
+  const out = c.pieces.map((pc) => {
+    const n = pc.pts.length, sa = pc.kinds.map((k) => (!c.seam || k === 'fold' ? 0 : c.allowances[k] ?? c.allowances.side));
+    return { pts: pc.pts, sa, paths: pc.pts.map((q, i) => [{ M: q }, { L: pc.pts[(i + 1) % n] }]), starts: pc.pts.map((_, i) => i), name: pc.name, cut: pc.cut, kinds: pc.kinds };
+  });
+  return [...out, skirtOutlines(c)[2]];
 }
 /** Skirt pieces: back (all edges seamed), front (CF on fold), waist band (its 2/8 lines are already in its width). */
 function skirtOutlines(c) {
@@ -655,7 +683,7 @@ const PRIORITY = ['CB-Waist', 'CF-Waist', 'CB-Hip', 'CF-Hip', 'Side Hip', 'NCB',
   'CB-Chest', 'CF-Chest', 'CB-Bust', 'CF-Bust', 'BACK', 'FRONT', '3" gap', 'Cut 2', 'Cut 1 on fold',
   'CB-Hem', 'CF-Hem', 'CF (fold)', 'WAIST BAND', 'Cut 1'];
 const NEAR = ['r', 'l', 'a', 'b', 'ar', 'al', 'br', 'bl'];
-const FAR = NEAR.map((p) => `${p}2`);
+const FAR = [...NEAR.map((p) => `${p}2`), ...NEAR.map((p) => `${p}3`)];
 export const labelKey = (op) => `${op.text}|${op.x.toFixed(4)}|${op.y.toFixed(4)}`;
 
 function labelBox(op, pos, textIn, measure = helveticaEm) {
@@ -724,7 +752,7 @@ export function placeLabels(ops, textIn, { drop = false, measure = helveticaEm }
     let best = null;
     cands.forEach((pos, i) => {
       const b = labelBox(t, pos, textIn, measure);
-      let score = i < 8 ? i * 0.6 : 3 + (i - 8) * 0.4;
+      let score = i < 8 ? i * 0.6 : i < 16 ? 3 + (i - 8) * 0.4 : 7 + (i - 16) * 0.4; // further rings cost more
       for (const q of placed) if (overlaps(b, q, gap)) score += 1000;
       for (let gx = Math.floor(b.x0); gx <= Math.floor(b.x1); gx++) {
         for (let gy = Math.floor(b.y0); gy <= Math.floor(b.y1); gy++) {
