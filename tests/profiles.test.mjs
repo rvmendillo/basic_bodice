@@ -212,6 +212,7 @@ const VENDOR = {
   'vendor/pyodide/wheels/typing_extensions-4.15.0-py3-none-any.whl': '4fec68770a05408e668a4fa53d6bf4f0f684b9dacf820c7c5d6e97d3ad225e29',
   'vendor/mediapipe/NOTICE.gz': 'b7cd12acc590a8332bfb9738fd3eb4ac33aa368dea51cead965c39d2a3553694',
   'vendor/mediapipe/face_landmarker.task': '64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff',
+  'vendor/mediapipe/hair_segmenter.task': '2628cf3ce5f695f604cbea2841e00befcaa3624bf80caf3664bef2656d59bf84',
   'vendor/mediapipe/vision.js': 'a17f78e4873648b6569641ed1dfc3a9b3ff23c4e30464c992ac1f29cf5c66a25',
   'vendor/mediapipe/vision_wasm_internal.js': '67b4ad679449712b3711f2979a580f893980e05e6ccec74c89149094387ed8b4',
   'vendor/mediapipe/vision_wasm_internal.wasm': '19a52123f13011bc106556d5c40f5deda922e01220ebb9acca9b2c7292bd0122',

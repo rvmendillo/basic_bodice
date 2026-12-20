@@ -21,7 +21,9 @@ Every feature is mapped in `docs/security.md` (Top 10 2025, Mobile Top 10, Clien
 
 ### VI. A face photo stays on the phone (NON-NEGOTIABLE)
 A photo used to match a face is processed on the device only (in a worker), never uploaded, stored, cached or logged,
-and is dropped once matched. Only the fitted numbers (face weights, colours) are kept, in the profile. Tests, demos and
+and is dropped once matched. Kept: the fitted numbers (face weights, colours, hairstyle) in the profile, and, if the
+user chooses, the face texture made from the photo, encrypted (AES-GCM) under this device's non-extractable key in this
+device's IndexedDB, never synced, exported, backed up or uploaded, and deleted with "Delete face". Tests, demos and
 store assets never use a real person's face: they use faces rendered from the avatar itself.
 
 ## Process
@@ -35,4 +37,4 @@ store assets never use a real person's face: they use faces rendered from the av
 
 Version in 4 places (`js/version.js`, `sw.js`, `package.json`, `tests/e2e/run.mjs`); CHANGELOG and decisions updated; privacy checks (no images outside `icons/`, `store/` and the CC0 3D textures in `assets/`, no passphrase in the repository); then commit, push, deploy to `gh-pages` and check the live version.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-20 (VI added: face photos)
+**Version**: 1.2.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-20 (VI: encrypted face texture on the device)

@@ -375,24 +375,74 @@ async function matchFace(file) {
   faceBusy = true;
   try { await matchFaceNow(file); } finally { faceBusy = false; }
 }
+/** Landmarks (and, with `hair`, the hair mask) of an image, from the face worker. */
+function detectFace(bitmap, hair = false) {
+  faceWorker ??= new Worker(new URL('./faceworker.js', import.meta.url));
+  return new Promise((resolve, reject) => {
+    faceWorker.onmessage = (e) => resolve(e.data);
+    faceWorker.onerror = (e) => { e.preventDefault?.(); faceWorker.terminate(); faceWorker = null; reject(e); };
+    faceWorker.postMessage({ image: bitmap, hair }, [bitmap]); // handed over: this page no longer holds it
+  });
+}
+const skinPixels = new Map(); // sex -> { data, w, h }: the skin texture's pixels, for the face's colour match
+async function skinOf(sex) {
+  if (!skinPixels.has(sex)) {
+    const img = await createImageBitmap(await (await fetch(new URL(`../assets/skin-${sex}.webp`, import.meta.url))).blob());
+    const c = new OffscreenCanvas(img.width, img.height), g = c.getContext('2d'); g.drawImage(img, 0, 0); img.close();
+    skinPixels.set(sex, { data: g.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height });
+  }
+  return skinPixels.get(sex);
+}
+/**
+ * The face texture layer (RGBA with a feathered edge, the skin texture's size): the fitted face's texels projected into
+ * the photo and coloured from it. `pts` are the photo's face points; `look` holds the fitted face weights.
+ */
+async function faceLayer(F, T, A, avatar, px, w, h, pts, look) {
+  const skin = await skinOf(look.sex);
+  const pos = A.morph(avatar, A.solveWeights(avatar, state.m, look.sex), { sex: look.sex, face: look.face });
+  const tris = T.faceTriangles(pts), cam = F.similarity(F.frontOf(pos, faceIds), pts); // the 3D face onto the photo
+  const rp = A.renderPositions(avatar, pos), rn = A.renderPositions(avatar, A.normals(pos, avatar.indices));
+  const B = T.bake({ data: px, w, h }, T.feather(T.triMask(pts, tris, w, h), w, h, Math.round(w / 60)), rp, rn, avatar.render.uv, avatar.render.tri, ([x, , z]) => cam.apply([x, -z]), skin.w, skin.h);
+  const tint = [1, 3, 5].map((i) => parseInt(look.skin.slice(i, i + 2), 16) / 255), tinted = new Uint8ClampedArray(skin.data);
+  for (let i = 0; i < tinted.length; i += 4) for (let c = 0; c < 3; c++) tinted[i + c] = skin.data[i + c] * tint[c];
+  const face = T.colourMatch(B.data, B.alpha, tinted);
+  for (let i = 0; i < B.alpha.length; i++) face[i * 4 + 3] = Math.round(B.alpha[i] * 255);
+  const c = new OffscreenCanvas(skin.w, skin.h); c.getContext('2d').putImageData(new ImageData(face, skin.w, skin.h), 0, 0);
+  return { canvas: c, tris };
+}
+let checkView = null;
+/** Wait until `view` wears the face (its skin texture loads first, up to 5 s), then for two drawn frames. */
+const untilFaceShown = (view, t = 0) => new Promise((r) => (view.wearsFace() || t >= 100 ? requestAnimationFrame(() => requestAnimationFrame(r)) : setTimeout(() => r(untilFaceShown(view, t + 1)), 50)));
+/** Pixel likeness (SSIM) of the person wearing the face, rendered front on, against the photo; null if not found. */
+async function pixelCheck(F, T, A, avatar, parts, lk, faceCanvas, px, w, h, pts, tris) {
+  const { createView } = await import('./view3d.js');
+  checkView ??= createView($('#face-check'));
+  const pos = A.morph(avatar, A.solveWeights(avatar, state.m, lk.sex), { sex: lk.sex, face: lk.face }), none = new Float32Array(0);
+  checkView.show(avatar, parts, pos, { positions: none, indices: new Uint32Array(0), normals: none, seams: none }, lk);
+  checkView.setFace(faceCanvas); checkView.hair(null); checkView.look('face');
+  await untilFaceShown(checkView); // the skin texture loads first, then two frames are drawn
+  const cv = $('#face-check canvas'), rw = cv.width, rh = cv.height;
+  const g = new OffscreenCanvas(rw, rh).getContext('2d'); g.drawImage(cv, 0, 0);
+  const rpx = g.getImageData(0, 0, rw, rh).data, res = await detectFace(await createImageBitmap(cv));
+  if (res.error || res.faces.length !== 1) return null;
+  const rp = res.faces[0].points.map(([x, y]) => [x * rw, y * rh]), ids = tris.flat();
+  const t = F.similarity(ids.map((i) => pts[i]), ids.map((i) => rp[i]));
+  const mask = T.triMask(pts, tris, w, h);
+  return T.ssim(T.grey(px), T.resampleGrey(T.grey(rpx), rw, rh, t.apply, w, h), w, h, mask);
+}
 async function matchFaceNow(file) {
   openSheet('#sheet-face');
   const status = $('#face-status'), canvas = $('#face-canvas');
   $('#face-report').hidden = true; faceMatch = null;
-  status.textContent = 'Finding your face (the first time loads the face model, about 18 MB)…';
+  status.textContent = 'Finding your face and hair (the first time loads the face models, about 19 MB)…';
   try {
-    const [F, A, { avatar }] = await Promise.all([import('./facefit.js'), import('./avatar.js'), personFiles()]);
+    const [F, T, A, { avatar, parts }] = await Promise.all([import('./facefit.js'), import('./facetex.js'), import('./avatar.js'), personFiles()]);
     faceIds ??= (await (await fetch(new URL('../assets/face-landmarks.json', import.meta.url))).json()).ids;
     const bitmap = await createImageBitmap(file), k = Math.min(1, 720 / Math.max(bitmap.width, bitmap.height));
     const w = Math.round(bitmap.width * k), h = Math.round(bitmap.height * k), g = canvas.getContext('2d');
     canvas.width = w; canvas.height = h; g.drawImage(bitmap, 0, 0, w, h);
     const px = g.getImageData(0, 0, w, h).data;
-    faceWorker ??= new Worker(new URL('./faceworker.js', import.meta.url));
-    const res = await new Promise((resolve, reject) => {
-      faceWorker.onmessage = (e) => resolve(e.data);
-      faceWorker.onerror = (e) => { e.preventDefault?.(); faceWorker.terminate(); faceWorker = null; reject(e); };
-      faceWorker.postMessage({ image: bitmap }, [bitmap]); // handed over: this page no longer holds it
-    });
+    const res = await detectFace(bitmap, true);
     if (res.error) throw new Error(res.error);
     if (res.faces.length !== 1) { status.textContent = res.faces.length ? 'More than one face: use a photo of one face.' : 'No face found: use a clear, front-facing photo of one face.'; return; }
     const pts = res.faces[0].points.map(([x, y]) => [x * w, y * h]), lk = currentLook(), pose = F.headPose(pts, res.faces[0].matrix);
@@ -401,6 +451,18 @@ async function matchFaceNow(file) {
     if (!faceDeltas.size) for (const t of avatar.face) { const at = new Map(); t.ids.forEach((v, i) => at.set(v, i)); faceDeltas.set(t.name, faceIds.map((v) => (at.has(v) ? [t.deltas[at.get(v) * 3], -t.deltas[at.get(v) * 3 + 2]] : [0, 0]))); }
     const r = F.fitFace({ points: pts, matrix: res.faces[0].matrix }, P0, [...faceDeltas.values()]);
     faceMatch = { face: Object.fromEntries([...faceDeltas.keys()].map((n, i) => [n, Math.round(r.weights[i] * 1000) / 1000])), ...F.sampleLook(px, w, h, pts) };
+    // hair: the mask is the photo's full size; the points and pixels here are the shown size
+    let hairNote = 'Hairstyle: not found, kept as it is.';
+    if (res.hair) {
+      const { mask: m, w: mw, h: mh } = res.hair, small = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) small[y * w + x] = m[Math.min(mh - 1, Math.floor(y * mh / h)) * mw + Math.min(mw - 1, Math.floor(x * mw / w))];
+      const f = F.hairFeatures(small, w, h, pts);
+      if (f) { const pick = F.pickHair(f), col = F.hairColour(px, small); faceMatch.hair = pick.hair; if (col) faceMatch.hairColor = col; hairNote = `Hairstyle: ${HAIRSTYLES[pick.hair]} (${Math.round(pick.confidence * 100)}% sure; change it in Customize).`; }
+    }
+    // the face itself, pixel for pixel, laid on the skin texture, and how alike the person wearing it looks
+    const look = cleanLook({ ...lk, ...faceMatch }), layer = await faceLayer(F, T, A, avatar, px, w, h, pts, look);
+    const likeness = await pixelCheck(F, T, A, avatar, parts, look, layer.canvas, px, w, h, pts, layer.tris).catch(() => null);
+    faceMatch.layer = layer.canvas;
     // the photo's points (green) and the matched face put back on the photo (orange)
     const back = F.similarity(r.model, r.aligned.map((_, i) => pts[i]));
     for (const [list, colour] of [[pts, '#34c759'], [r.model.map(back.apply), '#ff9500']]) { g.fillStyle = colour; for (const [x, y] of list) g.fillRect(x - 1, y - 1, 2, 2); }
@@ -408,14 +470,27 @@ async function matchFaceNow(file) {
     $('#face-verdict').textContent = `${r.verdict} match`; $('#face-verdict').className = `face-verdict ${r.verdict.toLowerCase()}`;
     $('#face-numbers').replaceChildren(...[`Before matching: ${pct(r.before)} off`, `After matching: ${pct(r.after)} off (Good is under ${pct(F.GOOD)})`,
       `By part: ${Object.entries(r.regions).map(([part, e]) => `${part} ${pct(e)}`).join(', ')}`,
-      `Head turn: ${Math.round(Math.abs(r.pose.yaw))}°, tilt ${Math.round(Math.abs(r.pose.roll))}°`].map((t) => elem('li', [txt(t)])));
-    $('#face-hints').textContent = [...r.hints, 'Off is the average distance between the photo\'s face points and the matched face, as a share of the distance between the eyes.'].join(' ');
+      likeness == null ? 'Pixel likeness: could not be measured' : `Pixel likeness of the 3D face to the photo: ${Math.round(likeness * 100)}% (SSIM)`,
+      hairNote, `Head turn: ${Math.round(Math.abs(r.pose.yaw))}°, tilt ${Math.round(Math.abs(r.pose.roll))}°`].map((t) => elem('li', [txt(t)])));
+    $('#face-hints').textContent = [...r.hints, 'Off is the average distance between the photo\'s face points and the matched face, as a share of the distance between the eyes. Pixel likeness compares the 3D face with the photo, 100% being the same.'].join(' ');
     $('#face-use').disabled = r.verdict === 'Poor';
     $('#face-report').hidden = false;
     status.textContent = 'Matched on this phone. Nothing was uploaded.';
   } catch (e) {
     status.textContent = `Your face could not be matched: ${stopped(e)}`;
   }
+}
+/** Keep the face layer for this profile, encrypted on this device, and show it. */
+async function useFace(layer) {
+  const { saveFace } = await import('./facestore.js');
+  const blob = await layer.convertToBlob({ type: 'image/webp', quality: 0.9 });
+  await saveFace(current().id, new Uint8Array(await blob.arrayBuffer()));
+}
+/** This profile's face from a photo (an ImageBitmap), or null. */
+async function savedFace() {
+  const { loadFace } = await import('./facestore.js');
+  const bytes = await loadFace(current().id).catch(() => null);
+  return bytes ? createImageBitmap(new Blob([bytes], { type: 'image/webp' })) : null;
 }
 async function showLookPanel() {
   const lk = currentLook();
@@ -432,7 +507,17 @@ function bindLook() {
   $('#face-pick').onclick = () => $('#face-file').click();
   $('#face-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) matchFace(f); };
   $('#face-again').onclick = () => $('#face-file').click();
-  $('#face-use').onclick = async () => { saveLook(faceMatch); closeSheet('#sheet-face'); await open3D(); };
+  $('#face-use').onclick = async () => {
+    const { layer, ...look } = faceMatch;
+    const { deleteFace } = await import('./facestore.js');
+    await deleteFace(current().id).catch(() => {}); // an older face never stays on with a new match
+    if ($('#face-keep').checked) await useFace(layer).catch((e) => toast(`Your face could not be kept on this phone: ${e.message}`));
+    saveLook(look); closeSheet('#sheet-face'); await open3D();
+  };
+  $('#face-delete').onclick = async () => {
+    await (await import('./facestore.js')).deleteFace(current().id);
+    view3d?.setFace(null); $('#face-delete').hidden = true;
+  };
   $('#look-toggle').onclick = async () => {
     const open = $('#look-panel').hidden;
     $('#look-panel').hidden = !open; $('#look-toggle').setAttribute('aria-expanded', String(open));
@@ -476,6 +561,8 @@ async function open3D() {
     if (r.error) { status.textContent = `The 3D view could not be made: ${r.error}`; return; }
     view3d.show(files.avatar, files.parts, r.pos, r.garment, lk);
     view3d.hair(await hairFor(lk.hair).catch(() => null));
+    const face = await savedFace();
+    view3d.setFace(face); $('#face-delete').hidden = !face;
     status.hidden = true;
     view3d.seams($('#view3d-seams').checked);
     pressOnly('#seg-look', 'front');
@@ -1109,9 +1196,12 @@ function bindProfiles() {
     save();
     const i = data.profiles.findIndex((q) => q.id === data.current);
     const [gone] = data.profiles.splice(i, 1);
+    let undone = false; // the face from a photo goes with the profile once Undo is no longer offered
+    setTimeout(() => { if (!undone) import('./facestore.js').then((f) => f.deleteFace(gone.id)).catch(() => {}); }, 5500);
     switchProfile(data.profiles[Math.min(i, data.profiles.length - 1)].id);
     closeSheet('#sheet-profiles');
     toast(`Deleted “${gone.name}”`, 'Undo', () => {
+      undone = true;
       data.profiles.splice(Math.min(i, data.profiles.length), 0, gone);
       switchProfile(gone.id);
     });

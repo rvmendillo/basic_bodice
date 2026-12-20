@@ -92,7 +92,8 @@ An item that does not apply says why.
 
 ## Face photos (1.25.0)
 - Constitution VI: a photo for Match my face is decoded on the phone, its points found in a worker, and dropped (the ImageBitmap closed in the worker, the preview canvas cleared on close). It is never uploaded, stored, cached or logged; only the fitted numbers (face weights, colours) are kept, in the profile (encrypted with the app lock when it is on).
-- MediaPipe (vendor/mediapipe: the vision bundle, its WASM and the face model) is vendored and SHA-256 pinned, loaded only for Match my face, and runs in a worker that gets only the photo and returns only the points.
+- Constitution VI (1.2.0): the face texture made from the photo (js/facestore.js) is AES-256-GCM encrypted under a key derived (HKDF) from this device's non-extractable key, with the profile id as associated data, in IndexedDB `bodice-face`; never in localStorage, backups, exports or share links; Delete face and profile deletion remove it. Another device cannot open it.
+- MediaPipe (vendor/mediapipe: the vision bundle, its WASM, the face model and the hair segmenter) is vendored and SHA-256 pinned, loaded only for Match my face, and runs in a worker that gets only the photo and returns only the points.
 - Tests and demos never use a real person's face: they render one from the avatar.
 
 ## Device keys (1.24.0)

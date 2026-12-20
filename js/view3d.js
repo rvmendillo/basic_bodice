@@ -31,7 +31,7 @@ function partMesh(part, pos, material) {
   return new T.Mesh(geometry(p, part.tri, normals(p, part.tri), part.uv), material);
 }
 
-/** A view in `host` (an element), kept for the session: { show(avatar, parts, pos, garment, look), setLook(look), hair(parts), seams(on), look(side) }. */
+/** A view in `host` (an element), kept for the session: { show(avatar, parts, pos, garment, look), setLook(look), setFace(img), hair(parts), seams(on), look(side) }. */
 export function createView(host) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); // kept: screenshots and tests read it
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
@@ -63,7 +63,21 @@ export function createView(host) {
   const draw = () => { frame = 0; renderer.render(scene, camera); };
   const request = () => { frame ||= requestAnimationFrame(draw); };
   controls.addEventListener('change', request);
-  redraws.add(request);
+  let face = null, faceMap = null; // the face from a photo (an image with alpha, laid over the tinted skin), if any
+  const applySkin = () => {
+    const base = texture(`skin-${current.sex}.webp`);
+    faceMap?.dispose(); faceMap = null;
+    if (face && base.image?.width) { // the tint baked into a canvas, the face on top, so the face keeps its own colour
+      const c = document.createElement('canvas'); c.width = base.image.width; c.height = base.image.height;
+      const g = c.getContext('2d');
+      g.drawImage(base.image, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = `#${rgba(current.skin).color.getHexString(T.SRGBColorSpace)}`; g.fillRect(0, 0, c.width, c.height);
+      g.globalCompositeOperation = 'source-over'; g.drawImage(face, 0, 0, c.width, c.height);
+      faceMap = new T.CanvasTexture(c); faceMap.colorSpace = T.SRGBColorSpace; faceMap.anisotropy = 4;
+      mat.skin.map = faceMap; mat.skin.color.set('#ffffff');
+    } else { mat.skin.map = base; mat.skin.color.copy(rgba(current.skin).color); } // the model's face: the tint back
+    mat.skin.needsUpdate = true;
+  };
+  redraws.add(() => { if (face && !faceMap) applySkin(); request(); });
   const size = () => {
     const w = host.clientWidth || 300, h = host.clientHeight || 400;
     renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); request();
@@ -79,7 +93,7 @@ export function createView(host) {
     const tint = (m, hex) => { const { color, alpha } = rgba(hex); m.color.copy(color); m.opacity = alpha; m.transparent = m === mat.hair || m === mat.brows || m === mat.lashes || alpha < 1; m.needsUpdate = true; };
     tint(mat.skin, current.skin); tint(mat.hair, current.hairColor); tint(mat.brows, current.hairColor); tint(mat.fabric, current.fabric);
     mat.eyes.color.copy(rgba(current.eyes).color).lerp(new T.Color('#ffffff'), 0.55); // the iris tinted, the white kept light
-    mat.skin.map = texture(`skin-${current.sex}.webp`); mat.skin.needsUpdate = true;
+    applySkin();
     request();
   };
   return {
@@ -113,6 +127,10 @@ export function createView(host) {
       for (let i = 0; i < points.length; i += 3) { v.set(points[i], points[i + 1], points[i + 2]).project(camera); out.push([(v.x + 1) / 2, (1 - v.y) / 2, v.z]); }
       return out;
     },
+    /** The face from a photo (an image with alpha the size of the skin texture), or null for the model's face. */
+    setFace(img) { face = img; applySkin(); request(); },
+    /** Whether the face from a photo is on (it waits for the skin texture). */
+    wearsFace: () => !!faceMap,
     setLook, look,
     seams(on) { if (seamLines) seamLines.visible = on; request(); },
   };

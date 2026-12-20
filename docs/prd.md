@@ -48,6 +48,7 @@
 
 - FR16 3D view: the pattern sewn and draped on a body shaped to the measurements; a realistic, customizable person (female or male; hair, skin, eye and fabric colours with an sRGB + alpha picker).
 - FR17 Match my face: a photo processed on the phone only, face shape fitted to it, a match checker with a verdict.
+- FR19 The face from the photo on the 3D person (pixel likeness in the checker) and the hairstyle matched, the face texture kept encrypted on the device only.
 - FR18 One approval per device for Face ID (device key, iCloud Keychain on). The page never zooms (device scale).
 
 ## Non-functional requirements

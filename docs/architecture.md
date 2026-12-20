@@ -37,6 +37,11 @@ A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` br
 - `js/drape.js`: each half piece meshed (resampled outline runs, a hex grid inside, Delaunay, darts cut out as holes with legs to sew); halves mirrored; seams paired point for point (runs given equal counts); pieces arranged around the torso; then position-based dynamics: stretch and bend from the pattern's lengths, tethers against stretch, seams closed first with no gravity, then held as stitches; the body as a signed distance field (voxels by ray parity, chamfer distances) pushing out vertices and edge midpoints, with friction; the skirt's band tacked at the waist. Strip triangles close the seams on screen.
 - `js/drapeworker.js` runs it off the page; `js/view3d.js` draws it with three.js (OrbitControls), on demand.
 
+## Face texture and hairstyle (1.26.0)
+- `js/facetex.js` (pure): the face triangles (Delaunay over the photo's 468 points, eye and mouth holes removed), a feathered mask, a projection bake of the photo onto the skin texture (each texel of the fitted 3D face placed on the photo by the landmark similarity, weighted by how squarely it faces the camera), a colour match, and SSIM.
+- `js/facefit.js`: `hairFeatures`, `pickHair`, `hairColour` from the hair mask; `js/faceworker.js` runs the hair segmenter when asked.
+- `js/facestore.js`: the face layer encrypted under the device key in IndexedDB. `js/view3d.js` `setFace` bakes the skin tint into a canvas and lays the face over it.
+
 ## The 3D person and Match my face (1.25.0)
 - `scripts/avatar.py` (format v2): Anny's female and male bodies at full resolution with texture coordinates (render vertices per position and UV), measurement targets per body and 30 face targets (int8 with a scale, sparse), MakeHuman CC0 eyes, eyebrows, eyelashes and nine hairstyles fitted by their `.mhclo` rule on MakeHuman's base mesh and bound to the nearest head vertex (anchor + offset), and WebP textures. `js/avatar.js` reads it (`readChunks`, `parseAvatar`, `parseParts`, `placePart`, `renderPositions`).
 - `js/look.js`: the look per profile (`cleanLook`); `js/colorpicker.js`: sRGB + alpha picker; `js/view3d.js`: textured skin tinted by the skin colour, eyes, brows and lashes, hair loaded per style, fabric opacity.

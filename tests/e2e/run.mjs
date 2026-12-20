@@ -294,13 +294,25 @@ try {
   provoked.add('iphone: INFO: Created TensorFlow Lite XNNPACK delegate for CPU. @ /vendor/mediapipe/vision_wasm_internal.js'); // MediaPipe's own start-up note, printed as an error
   const matched = await pg.waitForFunction(() => !document.getElementById('face-report').hidden || /could not|No face|More than/.test(document.getElementById('face-status').textContent), null, { timeout: 180000 }).then(() => true, () => false);
   const fm = await pg.evaluate(() => ({ verdict: document.getElementById('face-verdict').textContent, status: document.getElementById('face-status').textContent, rows: document.getElementById('face-numbers').children.length, w: document.getElementById('face-canvas').width }));
-  ok('face: a front-facing face is found and matched on the phone, with the checker (Good)', matched && fm.verdict === 'Good match' && fm.status === 'Matched on this phone. Nothing was uploaded.' && fm.rows === 4 && fm.w > 0, JSON.stringify(fm));
+  ok('face: a front-facing face is found and matched on the phone, with the checker (Good)', matched && fm.verdict === 'Good match' && fm.status === 'Matched on this phone. Nothing was uploaded.' && fm.rows === 6 && fm.w > 0, JSON.stringify(fm));
+  const likeness = Number(/likeness[^:]*: (\d+)%/.exec(await pg.textContent('#face-numbers'))?.[1] ?? -1);
+  ok('face: the checker measures the 3D face against the photo, pixel for pixel (SSIM)', likeness >= 60, `${likeness}%`);
   await axe(pg, 'match my face');
   await pg.click('#face-use');
   await pg.waitForFunction(() => document.getElementById('view3d-status').hidden && !document.querySelector('#sheet-face[open]'), null, { timeout: 60000 });
   const used = await look3d();
   ok('face: Use this face keeps the face shape and colours; the photo is let go and stored nowhere', Object.keys(used.face).length === 30 && /^#[0-9a-f]{8}$/.test(used.skin)
     && await pg.evaluate(() => document.getElementById('face-canvas').width === 0 && !JSON.stringify({ ...localStorage }).includes('data:image')), JSON.stringify(used));
+  const kept = await pg.evaluate(async () => {
+    const db = await new Promise((r) => { const o = indexedDB.open('bodice-face', 1); o.onsuccess = () => r(o.result); });
+    const recs = await new Promise((r) => { const q = db.transaction('faces').objectStore('faces').getAll(); q.onsuccess = () => r(q.result); }); db.close();
+    const d = recs[0]?.data, head = d ? String.fromCharCode(...d.slice(0, 12)) : '';
+    return { n: recs.length, bytes: d?.length ?? 0, plain: /RIFF|WEBP|PNG|JFIF/.test(head), del: !document.getElementById('face-delete').hidden };
+  });
+  ok('face: the face from the photo is worn and kept only encrypted on this phone (no image in IndexedDB)', kept.n === 1 && kept.bytes > 1000 && !kept.plain && kept.del, JSON.stringify(kept));
+  await pg.click('#face-delete'); await pg.waitForSelector('#face-delete', { state: 'hidden' });
+  const gone = await pg.evaluate(async () => { const db = await new Promise((r) => { const o = indexedDB.open('bodice-face', 1); o.onsuccess = () => r(o.result); }); const n = await new Promise((r) => { const q = db.transaction('faces').objectStore('faces').count(); q.onsuccess = () => r(q.result); }); db.close(); return n; });
+  ok('face: Delete face removes it and the model face is back', gone === 0 && await pg.isHidden('#face-delete') && await pg.evaluate(() => !window.__bodice.view3d().wearsFace()));
   const blank = await pg.evaluate(() => { const c = document.createElement('canvas'); c.width = 240; c.height = 240; const g = c.getContext('2d'); g.fillStyle = '#9a9a9a'; g.fillRect(0, 0, 240, 240); return c.toDataURL('image/png'); });
   writeFileSync(`${OUT}/blank.png`, Buffer.from(blank.split(',')[1], 'base64'));
   await pg.click('#look-toggle');
@@ -514,7 +526,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.25.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.26.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');

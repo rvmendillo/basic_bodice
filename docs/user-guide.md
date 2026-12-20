@@ -104,8 +104,10 @@ Your choices are kept with the profile.
 1. Choose a clear, front-facing photo of one face, in even light.
 2. The app finds the face points on your phone and fits the face shape; skin, hair and eye colours are taken from the photo.
 3. The **checker** shows how far off the face was before and after (Good under 4%, Fair under 7%), by part, and the head turn; green points are your photo's, orange the matched face. A turned head, no face or several faces are refused with a hint.
-4. **Use this face and its colours**, or **Try another photo**.
-**Your photo stays on this phone:** it is read here, never uploaded or saved, and let go when the sheet closes. Only the face shape and colours are kept. The first match downloads the face model (about 18 MB).
+4. The **hairstyle** nearest to yours is chosen from the photo, with its colour, and how sure the app is.
+5. **Wear my face from the photo** (on by default): the 3D person wears the face from your photo, pixel for pixel. The checker shows its **pixel likeness** to the photo.
+6. **Use this face, hairstyle and colours**, or **Try another photo**.
+**Your photo stays on this phone:** it is read here, never uploaded or saved, and let go when the sheet closes. The face shape, hairstyle and colours are kept with the profile; the face texture made from the photo is kept only on this phone, encrypted with this device's own key, and never synced, backed up or exported. **Delete face** in Customize removes it. The first match downloads the face models (about 19 MB); nothing is installed.
 
 ### Geometry check
 Under the pattern, one line says whether every piece passed:
@@ -208,7 +210,7 @@ After unlocking, **Read as a book** opens the typed notes one page at a time:
 - The voice is inside the encrypted notes file, like the photos, so it opens with the same Face ID, tag or passphrase, and works offline. Closing the notes closes the book.
 
 ### Everything offline
-The app itself always works offline once installed. **About › Offline › Download everything for offline** also stores the 3D person (body, hairstyles), the face model for Match my face, the Full CAD check's engines and the class notes (still encrypted), about 68 MB, so they work with no internet too. It shows how much is stored and the space used. Use Wi-Fi. The browser is asked to keep this storage; app updates keep the engines.
+The app itself always works offline once installed. **About › Offline › Download everything for offline** also stores the 3D person (body, hairstyles), the face model for Match my face, the Full CAD check's engines and the class notes (still encrypted), about 69 MB, so they work with no internet too. It shows how much is stored and the space used. Use Wi-Fi. The browser is asked to keep this storage; app updates keep the engines.
 
 ### One approval per device
 With iCloud Keychain on, a passkey made on your iPhone also appears on your iPad and Mac. Each approval made since 1.24.0 is also tied to a key kept only on that device, so it opens the notes on that device only. Approve each device separately: the list shows "Face ID (this device)", "Face ID (one device)" for another, or "Face ID (synced …)" for approvals from before 1.24.0, which open on any device with the passkey. To move to one approval per device: approve each device again, then remove the synced entry, and send the updated file to publish. Clearing the app's website data, or removing it from the Home Screen, loses the device's key: approve that device again (the passphrase still works).

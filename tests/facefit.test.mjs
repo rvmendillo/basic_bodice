@@ -72,9 +72,10 @@ test('colours from the photo: skin from the cheeks, hair above the forehead unle
 
 test('the face worker: loads MediaPipe once, returns the faces, lets the photo go, and reports errors', async () => {
   const sent = [], closed = [], loaded = [];
-  let made = 0;
+  let made = 0, segs = 0;
   globalThis.MPVision = {
     FilesetResolver: { forVisionTasks: async (base) => ({ base }) },
+    ImageSegmenter: { createFromOptions: async () => { segs++; return { segment: () => ({ categoryMask: { width: 2, height: 1, getAsUint8Array: () => new Uint8Array([1, 0]) }, close: () => closed.push('mask') }) }; } },
     FaceLandmarker: { createFromOptions: async () => { made++; return { detect: (img) => { if (img.bad) throw new Error('bad image'); return { faceLandmarks: [[{ x: 0.5, y: 0.4, z: 0 }]], facialTransformationMatrixes: [{ data: new Float32Array(16) }] }; } }; } },
   };
   globalThis.self = { location: { href: 'https://x.example/app/js/faceworker.js' }, postMessage: (m) => sent.push(m) };
@@ -88,8 +89,13 @@ test('the face worker: loads MediaPipe once, returns the faces, lets the photo g
     assert.equal(made, 1);
     assert.deepEqual(sent[0].faces[0].points, [[0.5, 0.4, 0]]);
     assert.equal(sent[0].faces[0].matrix.length, 16);
+    assert.equal(sent[0].hair, null, 'no hair mask unless asked');
+    await globalThis.self.onmessage({ data: { image, hair: true } });
+    await globalThis.self.onmessage({ data: { image, hair: true } });
+    assert.equal(segs, 1);
+    assert.deepEqual({ ...sent.at(-1).hair, mask: [...sent.at(-1).hair.mask] }, { mask: [1, 0], w: 2, h: 1 });
     await globalThis.self.onmessage({ data: { image: { bad: true, close: () => closed.push(1) } } });
     assert.equal(sent.at(-1).error, 'bad image');
-    assert.equal(closed.length, 3, 'the photo is closed every time, even after an error');
+    assert.equal(closed.filter((c) => c === 1).length, 5, 'the photo is closed every time, even after an error');
   } finally { delete globalThis.MPVision; delete globalThis.self; delete globalThis.importScripts; }
 });

@@ -93,6 +93,7 @@ As a user, I want my data kept safely, so a storage problem never loses or break
 
 ## Epic 7: The 3D person
 - 7.1 A realistic, customizable person (female or male), face matched from a photo with a checker (1.25.0).
+- 7.2 The face from the photo on the person, pixel likeness, hairstyle matched; the face texture encrypted on the device (1.26.0).
 
 ## Epic 6: Documentation, quality, private notes
 ### 6.1 Complete documentation and 100% coverage

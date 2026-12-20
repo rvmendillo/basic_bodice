@@ -10,15 +10,15 @@ export const OFFLINE_FILES = Object.freeze([
   'vendor/three/three.js', 'assets/avatar.bin', 'assets/parts.bin', 'assets/face-landmarks.json', // the 3D person
   'assets/skin-female.webp', 'assets/skin-male.webp', 'assets/eyes.webp', 'assets/eyebrows.webp', 'assets/eyelashes.webp',
   ...Object.keys(HAIRSTYLES).flatMap((h) => [`assets/hair-${h}.bin`, `assets/hair-${h}.webp`]),
-  'js/facefit.js', 'js/faceworker.js', 'vendor/mediapipe/vision.js', 'vendor/mediapipe/vision_wasm_internal.js', // Match my face
-  'vendor/mediapipe/vision_wasm_internal.wasm', 'vendor/mediapipe/face_landmarker.task',
+  'js/facefit.js', 'js/facetex.js', 'js/facestore.js', 'js/faceworker.js', 'vendor/mediapipe/vision.js', 'vendor/mediapipe/vision_wasm_internal.js', // Match my face
+  'vendor/mediapipe/vision_wasm_internal.wasm', 'vendor/mediapipe/face_landmarker.task', 'vendor/mediapipe/hair_segmenter.task',
   'vendor/opencascade/replicad_single.js', 'vendor/opencascade/replicad_single.wasm',
   'vendor/pyodide/pyodide.mjs', 'vendor/pyodide/pyodide.asm.mjs', 'vendor/pyodide/pyodide.asm.wasm',
   'vendor/pyodide/python_stdlib.zip', 'vendor/pyodide/pyodide-lock.json',
   ...WHEELS.map((w) => `vendor/pyodide/wheels/${w}`),
 ]);
 /** About how much space it takes, in MB (checked against the files by tests/offline.test.mjs). */
-export const OFFLINE_MB = 68;
+export const OFFLINE_MB = 69;
 
 /**
  * Fetch every file (through the service worker, which stores it). `onProgress(done, total)` after each file.

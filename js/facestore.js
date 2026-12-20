@@ -1,0 +1,42 @@
+// The face texture made from a photo, kept only on this device: encrypted (AES-256-GCM) under a key derived from this
+// device's own non-extractable key (js/devicekey.js), in this device's IndexedDB, which iCloud does not sync. It is never
+// put in a backup, an export or a share link, and "Delete face" removes it. The photo itself is never kept.
+import { deviceKey } from './devicekey.js';
+
+const INFO = new TextEncoder().encode('Basic Bodice Block face texture v1');
+const DB = 'bodice-face', STORE = 'faces';
+
+function idbStore(idb = globalThis.indexedDB) {
+  const settle = (r) => new Promise((resolve, reject) => { r.onsuccess = r.onerror = () => (r.error ? reject(r.error) : resolve(r.result)); });
+  const run = async (mode, fn) => {
+    const open = idb.open(DB, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore(STORE);
+    const db = await settle(open);
+    try { return await settle(fn(db.transaction(STORE, mode).objectStore(STORE))); } finally { db.close(); }
+  };
+  return { get: (k) => run('readonly', (s) => s.get(k)), put: (k, v) => run('readwrite', (s) => s.put(v, k)), del: (k) => run('readwrite', (s) => s.delete(k)) };
+}
+let store = null;
+/** Tests: another store ({ get, put, del }), or the IndexedDB one again with null. */
+export function useFaceStore(s) { store = s; }
+const db = () => store ?? idbStore();
+
+async function aesKey() {
+  const { key } = await deviceKey();
+  const raw = new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: INFO }, key, 256)); // the device key derives bits only
+  try { return await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']); } finally { raw.fill(0); }
+}
+/** Keep `bytes` (the face texture, e.g. WebP) for profile `id`, encrypted. */
+export async function saveFace(id, bytes) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(id) }, await aesKey(), bytes));
+  await db().put(id, { v: 1, iv, data });
+}
+/** The face texture for profile `id` (bytes), or null if there is none or it cannot be opened on this device. */
+export async function loadFace(id) {
+  const rec = await db().get(id);
+  if (!rec) return null;
+  try { return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: rec.iv, additionalData: new TextEncoder().encode(id) }, await aesKey(), rec.data)); } catch { return null; }
+}
+/** Remove the face texture for profile `id`. */
+export const deleteFace = (id) => db().del(id);

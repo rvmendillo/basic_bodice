@@ -2,12 +2,19 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.26.0 (20 Dec)
+- **Your face from the photo, pixel for pixel:** after Match my face, the 3D person wears the face from your photo. The fitted 3D face is laid on the photo and every point of its texture takes the photo's colour there, feathered into the skin and colour-matched; the eyes and the inside of the mouth stay the model's.
+- **Pixel checker:** the checker also renders the 3D face, finds its points again and reports its **pixel likeness** to the photo (SSIM).
+- **Hairstyle match:** the hair is found on the phone (MediaPipe hair segmenter, 0.8 MB); its length, width, fringe and amount pick the nearest of the nine hairstyles, with how sure it is, and its colour. Change it in Customize.
+- **Kept encrypted on this phone only:** the face texture is encrypted (AES-GCM) under this device's own key in this device's storage; never synced, backed up, exported or uploaded. **Delete face** in Customize removes it; deleting the profile removes it too. The photo itself is still never kept.
+- Everything is served by the site and loaded on first use: nothing to install. Constitution 1.2.0 (VI amended). Story 7.2, Spec Kit feature 002, OpenSpec change. About › Offline: about 69 MB.
+
 ## 1.25.0 (20 Dec)
 - **A real-looking person in 3D:** a photo-based skin, eyes, eyebrows, eyelashes and hair (MakeHuman's CC0 assets on Anny's body). Female and male, both shaped to the measurements; the hair and the face follow every change.
 - **Customize (like Sims):** body, nine hairstyles or none, and skin, hair, eye and fabric colours with a new colour picker in sRGB with alpha (square, hue, saturation, brightness and opacity sliders, `#RRGGBBAA` and `rgba()` fields, presets; keyboard and VoiceOver). A fabric with alpha shows see-through. Kept per profile. A **Face** view looks at the head.
 - **Match my face:** choose a photo; MediaPipe finds the face on the phone, the person's face shape (30 face changes) is fitted to it, and the skin, hair and eye colours are taken from it. A **checker** shows how far off it was before and after (as a share of the distance between the eyes), by part, the head turn, the points over the photo, and a verdict: Good, Fair or Poor. **The photo never leaves the phone and is not kept.**
 - **Specs:** BMAD story 7.1, Spec Kit feature `specs/001-realistic-avatar-face-match` and constitution 1.1.0 (VI: a face photo stays on the phone), OpenSpec change archived into the living specs. Code review: BMAD only.
-- About › Offline stores the person and the face model too (about 68 MB in all).
+- About › Offline stores the person and the face model too (about 69 MB in all).
 
 ## 1.24.0 (20 Dec)
 - **One approval per device, with iCloud Keychain on.** Each new Face ID approval is bound to this device's own key: a WebCrypto key that cannot be read out, kept in this device's storage, never synced. Another iPhone, iPad or Mac on the same Apple ID gets the passkey through iCloud but cannot open the notes until it is approved itself. A device cannot be approved twice. Face ID offers only this device's own passkey. The list marks each approval: this device, one device, or synced (from before 1.24.0). Registration requests carry the device too.

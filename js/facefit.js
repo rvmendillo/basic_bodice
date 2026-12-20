@@ -117,3 +117,40 @@ export function sampleLook(rgba, w, h, pts) {
   const near = (p, q) => Math.hypot(...[1, 3, 5].map((i) => parseInt(p.slice(i, i + 2), 16) - parseInt(q.slice(i, i + 2), 16))) < 40;
   return { skin, ...(hair && skin && !near(hair, skin) ? { hairColor: hair } : {}), eyes: sampleColour(rgba, w, h, iris, 1) }; // above the forehead may be skin
 }
+
+// Hairstyle from a hair mask (1 = hair, w × h, the photo's size) and the face points (pixels): how far the hair reaches
+// below the chin, how wide it is beside the face, how much of the forehead it covers, and how much there is, all in face
+// heights or face widths. The nearest of the hairstyles' own measures is chosen.
+export const HAIR_SHAPES = Object.freeze({
+  bob02: [0.15, 1.5, 0.6, 1.0], bob01: [0.2, 1.5, 0.2, 1.0], long01: [0.9, 1.45, 0.2, 1.4], braid01: [0.7, 1.15, 0.1, 0.7],
+  ponytail01: [-0.3, 1.15, 0.1, 0.5], short01: [-0.5, 1.2, 0.3, 0.45], short02: [-0.6, 1.1, 0.4, 0.35],
+  short03: [-0.85, 1.05, 0, 0.15], short04: [-0.7, 1.05, 0.1, 0.25],
+});
+/** [length below the chin, width ÷ face width, forehead covered 0..1, amount ÷ face area], or null with no hair. */
+export function hairFeatures(mask, w, h, pts) {
+  const faceH = Math.hypot(pts[152][0] - pts[10][0], pts[152][1] - pts[10][1]), faceW = Math.abs(pts[454][0] - pts[234][0]);
+  let count = 0, low = -Infinity, minX = Infinity, maxX = -Infinity, fore = 0, foreN = 0;
+  const [fx0, fx1] = [Math.min(pts[105][0], pts[334][0]), Math.max(pts[105][0], pts[334][0])], [fy0, fy1] = [pts[10][1], pts[9][1]];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const on = mask[y * w + x] > 0;
+    const inFore = x >= fx0 && x <= fx1 && y >= fy0 && y <= fy1;
+    if (inFore) { foreN++; if (on) fore++; }
+    if (!on) continue;
+    count++; low = Math.max(low, y); minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+  }
+  if (!count || !faceH || !faceW) return null;
+  return [(low - pts[152][1]) / faceH, (maxX - minX) / faceW, foreN ? fore / foreN : 0, count / (faceH * faceW)];
+}
+/** The nearest hairstyle to the features: { hair, confidence 0..1 }. */
+export function pickHair(f) {
+  const scale = [1, 2, 1, 1];
+  const d = Object.entries(HAIR_SHAPES).map(([k, s]) => [k, Math.hypot(...s.map((v, i) => (v - f[i]) * scale[i]))]).sort((p, q) => p[1] - q[1]);
+  return { hair: d[0][0], confidence: Math.round((1 - d[0][1] / (d[1][1] || 1)) * 100) / 100 };
+}
+/** Median colour ('#rrggbbff') of the photo's hair pixels, or null. */
+export function hairColour(rgba, mask) {
+  const ch = [[], [], []];
+  for (let i = 0; i < mask.length; i++) if (mask[i] > 0) for (let c = 0; c < 3; c++) ch[c].push(rgba[i * 4 + c]);
+  if (!ch[0].length) return null;
+  return `#${ch.map((v) => v.sort((p, q) => p - q)[v.length >> 1].toString(16).padStart(2, '0')).join('')}ff`;
+}
