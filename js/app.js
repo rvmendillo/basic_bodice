@@ -1,7 +1,9 @@
 import './tt.js'; // first: the Trusted Types policy must exist before any innerHTML
 import { cadReport } from './cad.js';
 import { OFFLINE_FILES, OFFLINE_MB, downloadAll, offlineStatus } from './offline.js';
-import { bookChapters, bookPages, voiceName, VOICE_TYPE } from './ebook.js';
+import { bookChapters, bookPages, voiceName, VOICE_TYPE, comicVoiceName, comicName, COMIC_TYPE } from './ebook.js';
+import { comicDialogue, readComic } from './comic.js';
+import { character, poseFor } from './comic-art.js';
 import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
 import { computeSkirt } from './skirt.js';
 import { STYLES, FAMILIES, styleById, styleFields, draftStyle, garmentOf } from './styles/index.js';
@@ -1471,7 +1473,8 @@ function prepareBook(texts, items) {
   const md = texts.map((it) => new TextDecoder().decode(b64ToBytes(it.data))).join('\n\n');
   const titles = (c) => Object.fromEntries(c.steps.map((s) => [s.n, s.title]));
   const chapters = bookChapters(md, { bodice: titles(draftFor('bodice')), skirt: titles(draftFor('skirt')) });
-  book = { chapters, pages: bookPages(chapters), voice: new Map(items.filter((it) => it.type === VOICE_TYPE).map((it) => [it.name, it.data])), at: 0, url: null };
+  book = { chapters, pages: bookPages(chapters), voice: new Map(items.filter((it) => it.type === VOICE_TYPE).map((it) => [it.name, it.data])), at: 0, url: null,
+    comic: new Map(items.filter((it) => it.type === COMIC_TYPE).map((it) => [it.name, it.data])) };
   $('#book-open-g').hidden = !book.pages.length;
   $('#book-toc').replaceChildren(...chapters.map((ch, ci) => elem('section', [elem('h3', [txt(ch.title)]),
     elem('ol', book.pages.map((p, i) => [p, i]).filter(([p]) => p.chapter === ci).map(([p, i]) => {
@@ -1521,15 +1524,64 @@ function showBookPage(i, play = false) {
   $('#book-next').disabled = book.at === book.pages.length - 1;
   $$('#book-toc .toc-item').forEach((b) => (Number(b.dataset.i) === book.at ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
   stopBook();
+  syncBookMode();
+  drawBookArt(p);
+  if (comicMode()) { showComic(p, play); return; }
+  comicQ = null;
   const voice = book.voice.get(voiceName(p.id));
   $('#book-play').disabled = !voice;
   if (voice) {
     book.url = URL.createObjectURL(new Blob([b64ToBytes(voice)], { type: VOICE_TYPE }));
     $('#book-audio').src = book.url;
   }
-  drawBookArt(p);
   $('#book-page').scrollTop = 0;
   if (play && voice) playVoice();
+}
+// Comic mode: the page as panels (the drawing first, then Tala and the student in speech bubbles), each bubble in its
+// character's sealed voice. The choice of Book or Comic lasts for the session.
+const BOOK_MODE = 'book-mode';
+const comicMode = () => sessionStorage.getItem(BOOK_MODE) === 'comic';
+let comicQ = null; // on a comic page: { clips: [{ n, data }], i } — the bubbles with a voice, in order, and the one playing
+function syncBookMode() {
+  const comic = comicMode();
+  $$('#book-mode button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === (comic ? 'comic' : 'book'))));
+  $$('#book-mode button').forEach((b) => b.classList.toggle('on', b.getAttribute('aria-pressed') === 'true'));
+  $('#book-text').hidden = comic;
+  $('#book-comic').hidden = !comic;
+  if (comic) $('#book-comic').prepend($('#book-art')); // the drawing is the comic's first panel
+  else $('#book-text').before($('#book-art'));
+}
+function showComic(p, play) {
+  const sealed = book.comic.get(comicName(p.id));
+  const { sealed: isSealed, bubbles } = comicDialogue(p, sealed ? readComic(new TextDecoder().decode(b64ToBytes(sealed))) : null);
+  $('#comic-panels').replaceChildren(...bubbles.map((b, i) => {
+    const art = elem('span', [], 'comic-art');
+    art.innerHTML = character(b.who, poseFor(b.who, i)); // our own constant SVG; the words below are text only
+    const bubble = elem('p', [elem('strong', [txt(b.who === 'tala' ? 'Tala' : 'Student')], 'who'), txt(` ${b.text}`)], 'bubble');
+    bubble.dataset.n = String(b.n);
+    return elem('div', [art, bubble], `panel panel-${b.who}`);
+  }));
+  $('#comic-status').textContent = '';
+  // Only sealed bubbles have voices: their `n` names the clip. Fallback bubbles must not pick up stray clips.
+  comicQ = { clips: (isSealed ? bubbles : []).map((b) => ({ n: b.n, data: book.voice.get(comicVoiceName(p.id, b.n)) })).filter((c) => c.data), i: 0 };
+  $('#book-play').disabled = false; // without voice items, Play says so
+  $('#book-page').scrollTop = 0;
+  if (play) playComic();
+}
+/** Play the comic page from its current bubble; with no voice items, say so. */
+function playComic() {
+  if (!comicQ.clips.length) { $('#comic-status').textContent = 'No voice for this page'; return; }
+  playClip(comicQ.i);
+}
+function playClip(i) {
+  stopBook();
+  comicQ.i = i;
+  const c = comicQ.clips[i];
+  book.url = URL.createObjectURL(new Blob([b64ToBytes(c.data)], { type: VOICE_TYPE }));
+  $('#book-audio').src = book.url;
+  $(`#comic-panels .bubble[data-n="${c.n}"]`).classList.add('speaking');
+  $('#comic-status').textContent = `Bubble ${i + 1} of ${comicQ.clips.length}`;
+  playVoice();
 }
 /** Play the page's voice; a refusal (no sound allowed yet, a broken file) leaves the button on Play and says so. */
 function playVoice() {
@@ -1541,13 +1593,15 @@ function stopBook() {
   a.pause(); a.removeAttribute('src');
   if (book?.url) { URL.revokeObjectURL(book.url); book.url = null; }
   $('#book-play').textContent = 'Play';
+  $$('#comic-panels .speaking').forEach((b) => b.classList.remove('speaking'));
 }
 function closeBook() {
   closeSheet('#sheet-book');
   stopBook();
   book = null;
   $('#book-open-g').hidden = true;
-  $('#book-toc').replaceChildren(); $('#book-text').replaceChildren(); $('#book-svg').replaceChildren();
+  $('#book-toc').replaceChildren(); $('#book-text').replaceChildren(); $('#book-svg').replaceChildren(); $('#comic-panels').replaceChildren();
+  comicQ = null;
 }
 function bindBook() {
   const a = $('#book-audio');
@@ -1565,10 +1619,24 @@ function bindBook() {
     $('#book-toc').hidden = true; $('#book-toc-btn').setAttribute('aria-expanded', 'false');
     showBookPage(Number(b.dataset.i));
   });
-  $('#book-play').onclick = () => { if (a.paused) { playVoice(); animateBookArt(); } else a.pause(); };
+  $('#book-mode').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    sessionStorage.setItem(BOOK_MODE, b.dataset.v);
+    showBookPage(book.at);
+  });
+  $('#book-play').onclick = () => {
+    if (!a.paused) { a.pause(); return; }
+    if (comicQ && !a.getAttribute('src')) playComic(); else playVoice();
+    animateBookArt();
+  };
   a.onplay = () => { $('#book-play').textContent = 'Pause'; };
   a.onpause = () => { $('#book-play').textContent = 'Play'; };
-  a.onended = () => { if ($('#book-auto').checked && book.at < book.pages.length - 1) showBookPage(book.at + 1, true); };
+  a.onended = () => {
+    if (comicQ && comicQ.i < comicQ.clips.length - 1) { playClip(comicQ.i + 1); return; }
+    if (comicQ) { stopBook(); comicQ.i = 0; $('#comic-status').textContent = ''; }
+    if ($('#book-auto').checked && book.at < book.pages.length - 1) showBookPage(book.at + 1, true);
+  };
   document.addEventListener('keydown', (e) => { // while the book is open, wherever the focus is (a disabled button drops it)
     if (!$('#sheet-book').open || e.target.closest?.('input, .toc-item')) return;
     if (e.key === 'ArrowRight' && !$('#book-next').disabled) showBookPage(book.at + 1);

@@ -4,6 +4,11 @@
 
 /** The voiceover item of a page: `voice/<page id>.m4a`, sealed in the notes file with the rest. */
 export const voiceName = (id) => `voice/${id}.m4a`;
+/** A comic bubble's voice: `voice/comic/<page id>-<n>.m4a`, n its place in the page's sealed dialogue. */
+export const comicVoiceName = (id, n) => `voice/comic/${id}-${n}.m4a`;
+/** A page's sealed comic dialogue: `comic/<page id>.json`, a list of { who: 'tala'|'student', text }. */
+export const comicName = (id) => `comic/${id}.json`;
+export const COMIC_TYPE = 'application/json';
 export const VOICE_TYPE = 'audio/mp4'; // AAC-LC, 32 kbps mono: what every iPhone plays, the smallest at this quality
 
 const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'page';
@@ -79,3 +84,13 @@ export function speakable(md) {
 
 /** Every page in reading order, with its chapter index: for the table of contents and next and previous. */
 export const bookPages = (chapters) => chapters.flatMap((c, ci) => c.pages.map((p) => ({ ...p, chapter: ci })));
+
+/**
+ * A typed-notes file as a vault item: its name, a caption without the extension and leading sort number (as
+ * scripts/notes-vault.mjs makes them), and the markdown as base64. An item of the same name is replaced; others kept.
+ */
+export function withPages(items, fileName, b64) {
+  const name = fileName.split(/[\\/]/).pop();
+  const caption = name.replace(/\.[^.]+$/, '').replace(/^\d+[\s._-]*/, '').trim() || name;
+  return [...items.filter((it) => it.name !== name), { name, caption, type: 'text/markdown', data: b64 }];
+}

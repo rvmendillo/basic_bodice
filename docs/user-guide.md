@@ -221,6 +221,7 @@ After unlocking, **Read as a book** opens the typed notes one page at a time:
 - A page for a drafting step shows the app's drawing of that step for Size 8; the new lines are drawn in, in orange. (With Reduce Motion on, the drawing is still.)
 - **Play** reads the page aloud; with **Read on**, the next page opens and plays when one ends. ‹ and › (or the arrow keys) turn pages.
 - The voice is inside the encrypted notes file, like the photos, so it opens with the same Face ID, tag or passphrase, and works offline. Closing the notes closes the book.
+- **Book | Comic** at the top switches to the comic: the drawing first, then Tala, a pattern-maker, and a student talking the page through in speech bubbles (two columns in landscape). **Play** reads the bubbles in order in their two voices and highlights the one speaking; a page without comic voices says "No voice for this page". The choice stays until the app is closed.
 
 ### Everything offline
 The app itself always works offline once installed. **About › Offline › Download everything for offline** also stores the 3D person (body, hairstyles), the face model for Match my face, the Full CAD check's engines and the class notes (still encrypted), about 69 MB, so they work with no internet too. It shows how much is stored and the space used. Use Wi-Fi. The browser is asked to keep this storage; app updates keep the engines.

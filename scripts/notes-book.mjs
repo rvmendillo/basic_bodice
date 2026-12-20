@@ -36,7 +36,7 @@ try {
   }
 } finally { rmSync(dir, { recursive: true, force: true }); }
 process.stderr.write('\n');
-const kept = items.filter((it) => !it.type.startsWith('audio/')); // an earlier voiceover (MP3 or AAC) is replaced
+const kept = items.filter((it) => !it.type.startsWith('audio/') || it.name.startsWith('voice/comic/')); // an earlier voiceover (MP3 or AAC) is replaced; the comic's voices are kept
 const out = await changeVault(text, key, { items: [...kept, ...voice] });
 writeFileSync(`${file}.tmp`, out);
 renameSync(`${file}.tmp`, file);

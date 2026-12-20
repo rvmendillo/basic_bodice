@@ -41,6 +41,10 @@ const NOTES_TEXT = await seal([TYPED]);
 const BOOK_MD = ['# Demo book', '', 'Welcome.', '', '## 1. Basic Bodice Block', '', '**1. Square** (app step 1): Draw a square.', '', '**2.** (app step 2): Mark the new centre back.', '', '## 2. Extra', '', 'The end.'].join('\n');
 const SILENT_M4A = 'AAAAHGZ0eXBNNEEgAAACAE00QSBpc29taXNvMgAAAzNtb292AAAAbG12aGQAAAAAAAAAAAAAAAAAAAPoAAACWAABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAACXXRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAACWAAAAAAAAAAAAAAAAQEAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAAAlgAAAQAAAEAAAAAAdVtZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAAFYiAAA3rlXEAAAAAAAtaGRscgAAAAAAAAAAc291bgAAAAAAAAAAAAAAAFNvdW5kSGFuZGxlcgAAAAGAbWluZgAAABBzbWhkAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEAAAFEc3RibAAAAGpzdHNkAAAAAAAAAAEAAABabXA0YQAAAAAAAAABAAAAAAAAAAAAAQAQAAAAAFYiAAAAAAA2ZXNkcwAAAAADgICAJQABAASAgIAXQBUAAAAAAH0AAAADhwWAgIAFE4hW5QAGgICAAQIAAAAgc3R0cwAAAAAAAAACAAAADQAABAAAAAABAAADrgAAABxzdHNjAAAAAAAAAAEAAAABAAAADgAAAAEAAABMc3RzegAAAAAAAAAAAAAADgAAABUAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAAFHN0Y28AAAAAAAAAAQAAA18AAAAac2dwZAEAAAByb2xsAAAAAgAAAAH//wAAABxzYmdwAAAAAHJvbGwAAAABAAAADgAAAAEAAABidWR0YQAAAFptZXRhAAAAAAAAACFoZGxyAAAAAAAAAABtZGlyYXBwbAAAAAAAAAAAAAAAAC1pbHN0AAAAJal0b28AAAAdZGF0YQAAAAEAAAAATGF2ZjYwLjE2LjEwMAAAAAhmcmVlAAAAUW1kYXTeAgBMYXZjNjAuMzEuMTAyAAIwQA4BGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAH';
 const NOTES_BOOK = await seal([{ ...TYPED, data: Buffer.from(BOOK_MD).toString('base64') }, { name: 'voice/2-step-1-square.m4a', caption: 'Step 1', type: 'audio/mp4', data: SILENT_M4A }]);
+// The comic: the same made-up book, step 1 with sealed dialogue (one line holds markup, shown as text) and a voice per bubble.
+const COMIC_JSON = JSON.stringify([{ who: 'student', text: 'What comes first?' }, { who: 'narrator', text: 'Ignored.' }, { who: 'tala', text: 'Draw a square. <b>bold</b>' }]);
+const NOTES_COMIC = await seal([{ ...TYPED, data: Buffer.from(BOOK_MD).toString('base64') }, { name: 'comic/2-step-1-square.json', caption: 'Step 1', type: 'application/json', data: Buffer.from(COMIC_JSON).toString('base64') },
+  { name: 'voice/comic/2-step-1-square-0.m4a', caption: 'Step 1 1', type: 'audio/mp4', data: SILENT_M4A }, { name: 'voice/comic/2-step-1-square-2.m4a', caption: 'Step 1 3', type: 'audio/mp4', data: SILENT_M4A }]);
 const notesJSON = (body) => (route) => route.fulfill({ contentType: 'application/json', body });
 /** The vault with one base64 character of the ciphertext changed. */
 const changedByte = (text) => { const o = JSON.parse(text); o.data = o.data.slice(0, 20) + (o.data[20] === 'A' ? 'B' : 'A') + o.data.slice(21); return JSON.stringify(o); };
@@ -532,7 +536,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.30.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.31.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -576,7 +580,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.30.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.31.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -590,7 +594,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.30.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.31.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -1086,6 +1090,44 @@ try {
   await vp.click('#sheet-notes [data-close]');
   ok('book: locking the notes closes and clears the book', await vp.evaluate(() => !document.querySelector('#sheet-book[open]') && !document.getElementById('book-text').childElementCount
     && document.getElementById('book-open-g').hidden && !document.getElementById('book-audio').getAttribute('src')));
+  // The comic: Book | Comic, the fallback dialogue, sealed bubbles as text, the voices in bubble order, two columns in landscape.
+  notesReply = notesJSON(NOTES_COMIC);
+  await vp.click('#btn-notes'); await unlock('e2e-pass');
+  await vp.click('#book-open');
+  await vp.click('#book-mode button[data-v="comic"]');
+  const comicState = () => vp.evaluate(() => ({ comic: !document.getElementById('book-comic').hidden, text: document.getElementById('book-text').hidden,
+    bubbles: [...document.querySelectorAll('#comic-panels .bubble')].map((b) => b.textContent), pressed: document.querySelector('#book-mode [aria-pressed="true"]').dataset.v,
+    art: !!document.querySelector('#book-comic #book-art'), svgs: document.querySelectorAll('#comic-panels svg[aria-hidden="true"]').length, status: document.getElementById('comic-status').textContent }));
+  let cs = await comicState();
+  ok('comic: the toggle shows panels with the fallback dialogue (the student asks the title, Tala reads)', cs.comic && cs.text && cs.pressed === 'comic' && cs.art && cs.svgs === 2
+    && cs.bubbles.join('|') === 'Student Introduction?|Tala Welcome.', JSON.stringify(cs));
+  await vp.click('#book-play');
+  cs = await comicState();
+  ok('comic: Play with no voice items says so', cs.status === 'No voice for this page', JSON.stringify(cs));
+  await vp.$eval('#book-auto', (c) => { c.checked = false; });
+  await vp.click('#book-next');
+  cs = await comicState();
+  ok('comic: sealed dialogue as sealed, as text; unknown speakers left out', cs.bubbles.join('|') === 'Student What comes first?|Tala Draw a square. <b>bold</b>'
+    && !(await vp.$('#comic-panels b')), JSON.stringify(cs));
+  await vp.evaluate(() => { window.__order = []; document.getElementById('book-audio').addEventListener('play', () => window.__order.push(document.querySelector('#comic-panels .speaking')?.dataset.n)); });
+  await vp.click('#book-play');
+  const played = await vp.waitForFunction(() => window.__order.length === 2 && !document.querySelector('#comic-panels .speaking') && document.getElementById('book-audio').paused, null, { timeout: 8000 }).then(() => true, () => false);
+  ok('comic: Play reads each voiced bubble in order, the current one highlighted', played && (await vp.evaluate(() => window.__order.join(','))) === '0,2', await vp.evaluate(() => window.__order.join(',')));
+  await vp.click('#sheet-book [data-close]'); await vp.click('#book-open');
+  ok('comic: the choice is remembered for the session', (await comicState()).pressed === 'comic');
+  await vp.setViewportSize({ width: 844, height: 390 });
+  ok('comic: landscape shows 2 columns', await vp.$eval('#comic-panels', (e) => getComputedStyle(e).gridTemplateColumns.split(' ').length === 2));
+  await axe(vp, 'class notes comic (landscape)');
+  ok('comic: tap targets >= 44px', (await vp.evaluate(smallTargets)).length === 0, (await vp.evaluate(smallTargets)).join(' '));
+  await vp.setViewportSize(devices['iPhone 13'].viewport);
+  ok('comic: portrait shows 1 column', await vp.$eval('#comic-panels', (e) => getComputedStyle(e).gridTemplateColumns.split(' ').length === 1));
+  await axe(vp, 'class notes comic (portrait)');
+  await vp.click('#book-mode button[data-v="book"]');
+  cs = await comicState();
+  ok('comic: back to Book shows the text and the drawing above it', !cs.comic && !cs.text && cs.pressed === 'book' && !cs.art && await vp.$eval('#book-art', (f) => f.nextElementSibling.id === 'book-text'), JSON.stringify(cs));
+  await vp.click('#sheet-book [data-close]');
+  await vp.click('#sheet-notes [data-close]');
+  ok('comic: locking clears the panels', await vp.evaluate(() => !document.getElementById('comic-panels').childElementCount));
   notesReply = notesJSON(NOTES);
   // a tap on the dimmed backdrop closes the sheet (and locks it); inside the sheet it does not
   await vp.click('#btn-notes'); await vp.click('#ttl-notes');

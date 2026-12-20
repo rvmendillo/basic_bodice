@@ -2,6 +2,11 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.31.0 (21 Dec)
+- **Comic ebook:** the notes ebook has a **Book | Comic** choice (kept for the session). Comic shows each page as panels: the page's drafting animation first, then Tala (a pattern-maker) and a student talking it through in speech bubbles. One column in portrait, two in landscape. The characters are original flat SVG, three poses each.
+- The dialogue comes from sealed `comic/<page>.json` items; without them, the student asks the page title and Tala reads the page sentence by sentence. **Play** reads the bubbles in order, each in its character's sealed voice (AAC-LC 32 kbps mono), highlighting the one speaking; a page without voice items says so.
+- `scripts/notes-comic.mjs` writes the dialogue by rule from the notes text (no invented content), voices it with two Piper voices and seals it; `scripts/notes-add-pages.mjs` adds a typed-notes file (the newer class pages) to the sealed notes. Both read the passphrase only from the environment. Story 8.4, Spec Kit feature 007, OpenSpec change add-comic-ebook.
+
 ## 1.30.0 (20 Dec)
 - **Bodice styles from the class notes:** style 2 (shoulder bust dart, opening ½ Bust ÷ 9, the armhole re-curved), style 3 (side bust dart 1 2/8 below the bust line), style 4 (princess from the shoulder: CF, SF, SB, CB) and style 5 (princess from the armhole), with the notes' allowances (neck 2/8, shoulder, armhole, side and panel 4/8, CB 6/8, hem 1 2/8).
 - **Blazer:** the basic blazer block on its own table (+3 ease; FWL, BWL, neckline and bust distance + 4/8; bust point and shoulder length + 2/8; chest + 1), steps 1–13 and the construction notes (facing, lining, interfacing, length, shoulder pads), and the classic three-panel blazer. Size 8: FNW 3, FNH 2 5/8, FSL 1 1/8, BNW 3 2/8, BNH 1 5/8, BSL 4, USL 7, BSS 8 6/8, FSS 9.

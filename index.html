@@ -532,12 +532,14 @@
 
 <dialog class="sheet book" id="sheet-book" aria-labelledby="ttl-book">
   <div class="sheet-head"><button class="nav-text" id="book-toc-btn" aria-expanded="false" aria-controls="book-toc">Contents</button><h2 id="ttl-book">Class notes</h2><button class="nav-text" data-close>Done</button></div>
+  <div class="book-modes"><div class="segmented" id="book-mode" role="group" aria-label="Show as"><button data-v="book" aria-pressed="true" class="on">Book</button><button data-v="comic" aria-pressed="false">Comic</button></div></div>
   <nav class="book-toc" id="book-toc" aria-label="Table of contents" hidden></nav>
   <article class="book-page" id="book-page" tabindex="0" aria-label="Page">
     <p class="book-chapter" id="book-chapter"></p>
     <h3 class="book-title" id="book-title" aria-live="polite"></h3>
     <figure class="book-art" id="book-art" hidden><div id="book-svg"></div><figcaption id="book-art-cap"></figcaption></figure>
     <div class="md" id="book-text"></div>
+    <section class="comic" id="book-comic" aria-label="Comic" hidden><div class="comic-panels" id="comic-panels"></div><p class="comic-status" id="comic-status" role="status"></p></section>
   </article>
   <div class="book-bar">
     <button class="book-nav" id="book-prev" aria-label="Previous page">‹</button>
