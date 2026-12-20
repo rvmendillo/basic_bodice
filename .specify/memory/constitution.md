@@ -19,15 +19,20 @@ iPhone first. Portrait and landscape, with the compact landscape tab bar. Tap ta
 ### V. Security by OWASP
 Every feature is mapped in `docs/security.md` (Top 10 2025, Mobile Top 10, Client-Side Top 10, ASVS L1). Secrets are encrypted with AES-256-GCM; typed secrets go through Argon2id; Face ID through WebAuthn PRF and HKDF. Anything that fails, fails closed.
 
+### VI. A face photo stays on the phone (NON-NEGOTIABLE)
+A photo used to match a face is processed on the device only (in a worker), never uploaded, stored, cached or logged,
+and is dropped once matched. Only the fitted numbers (face weights, colours) are kept, in the profile. Tests, demos and
+store assets never use a real person's face: they use faces rendered from the avatar itself.
+
 ## Process
 
 - **BMAD** owns the product level: PRD, architecture, epics and stories (`docs/`, `_bmad-output/`).
 - **OpenSpec** owns each change: `openspec/changes/<id>/` (proposal, delta specs, tasks), archived into the living specs in `openspec/specs/` when it ships.
 - **Spec Kit** owns this constitution and, for a larger feature, the spec → plan → tasks flow (`specs/<feature>/`).
-- Code review: `low` only; the `max` code review is not used (CLAUDE.md).
+- Code review: BMAD only (`bmad-code-review`); the Claude `code-review` skill is not used (CLAUDE.md).
 
 ## Release gates
 
 Version in 4 places (`js/version.js`, `sw.js`, `package.json`, `tests/e2e/run.mjs`); CHANGELOG and decisions updated; privacy checks (no images outside `icons/` and `store/`, no passphrase in the repository); then commit, push, deploy to `gh-pages` and check the live version.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-19
+**Version**: 1.1.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-20 (VI added: face photos)

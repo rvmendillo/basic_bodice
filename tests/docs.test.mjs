@@ -54,3 +54,18 @@ test('process: the Spec Kit constitution exists; every OpenSpec change has a pro
   }
   for (const s of readdirSync(new URL('openspec/specs/', root))) assert.match(readFileSync(new URL(`openspec/specs/${s}/spec.md`, root), 'utf8'), /^## Requirements$/m, s);
 });
+
+test('process: each Spec Kit feature has a spec, a plan and tasks, with no template placeholders', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const root = new URL('../', import.meta.url);
+  const features = readdirSync(new URL('specs/', root), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+  assert.ok(features.length >= 1);
+  for (const f of features) {
+    for (const doc of ['spec.md', 'plan.md', 'tasks.md']) {
+      const t = readFileSync(new URL(`specs/${f}/${doc}`, root), 'utf8');
+      assert.doesNotMatch(t, /\[FEATURE( NAME)?\]|\[REMOVE IF UNUSED\]|\[Brief Title\]|NEEDS CLARIFICATION/, `${f}/${doc}`);
+    }
+    assert.match(readFileSync(new URL(`specs/${f}/plan.md`, root), 'utf8'), /## Constitution Check[\s\S]*VI/, `${f}: checked against every principle`);
+  }
+  assert.match(readFileSync(new URL('CLAUDE.md', root), 'utf8'), /BMAD only/);
+});

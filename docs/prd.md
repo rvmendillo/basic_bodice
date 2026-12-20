@@ -46,6 +46,10 @@
 - FR14 Install help, update notice, branding (logo, icons, splash screens, About).
 - FR15 Class notes vault: the typed-out class notes and their photos stored only encrypted (AES-256-GCM, key from a passphrase), opened in the app with the passphrase. The passphrase is never stored.
 
+- FR16 3D view: the pattern sewn and draped on a body shaped to the measurements; a realistic, customizable person (female or male; hair, skin, eye and fabric colours with an sRGB + alpha picker).
+- FR17 Match my face: a photo processed on the phone only, face shape fitted to it, a match checker with a verdict.
+- FR18 One approval per device for Face ID (device key, iCloud Keychain on). The page never zooms (device scale).
+
 ## Non-functional requirements
 - NFR1 Correctness: unit tests check every handwritten value on the sheets.
 - NFR2 Resilience: start never fails on missing, full or corrupt storage. Measurements outside 1–120 in are refused with a message.
@@ -60,7 +64,7 @@
   - lint, unit and browser tests on every push;
   - 100% line and function coverage of `js/`;
   - deploy only after they pass.
-- NFR7 Privacy: no analytics, and no network calls except loading the app and, on request, the encrypted notes.
+- NFR7 Privacy: no analytics, and no network calls except loading the app and, on request, the encrypted notes and the 3D, CAD and face engines. A face photo is processed on the phone only and never stored or sent.
 
 ## Out of scope
 - Other sizes' sample values.

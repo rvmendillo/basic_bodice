@@ -91,6 +91,9 @@ As a user, I want my data kept safely, so a storage problem never loses or break
 - Garment switch on top, Advanced section, bigger canvas with Fit, double-tap and full screen.
 - Continue and Done & next, busy states, toasts, 44 px targets, axe clean.
 
+## Epic 7: The 3D person
+- 7.1 A realistic, customizable person (female or male), face matched from a photo with a checker (1.25.0).
+
 ## Epic 6: Documentation, quality, private notes
 ### 6.1 Complete documentation and 100% coverage
 - A public step map (checked by a test), user guide, decision log, changelog, testing and deploy docs.
