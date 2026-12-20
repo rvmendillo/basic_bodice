@@ -366,6 +366,51 @@ function saveLook(patch) {
 }
 // Customize (like Sims): body, hairstyle, and colours with the sRGB + alpha picker.
 let lookTarget = 'fabric';
+// Match my face: the photo is decoded here, its landmarks found in js/faceworker.js, the face fitted by js/facefit.js.
+// The photo is never stored or sent; the canvas that shows it is cleared when the sheet closes.
+let faceWorker = null, faceMatch = null, faceIds = null;
+const faceDeltas = new Map();
+async function matchFace(file) {
+  openSheet('#sheet-face');
+  const status = $('#face-status'), canvas = $('#face-canvas');
+  $('#face-report').hidden = true; faceMatch = null;
+  status.textContent = 'Finding your face (the first time loads the face model, about 18 MB)…';
+  try {
+    const [F, A, { avatar }] = await Promise.all([import('./facefit.js'), import('./avatar.js'), personFiles()]);
+    faceIds ??= (await (await fetch(new URL('../assets/face-landmarks.json', import.meta.url))).json()).ids;
+    const bitmap = await createImageBitmap(file), k = Math.min(1, 720 / Math.max(bitmap.width, bitmap.height));
+    const w = Math.round(bitmap.width * k), h = Math.round(bitmap.height * k), g = canvas.getContext('2d');
+    canvas.width = w; canvas.height = h; g.drawImage(bitmap, 0, 0, w, h);
+    const px = g.getImageData(0, 0, w, h).data;
+    faceWorker ??= new Worker(new URL('./faceworker.js', import.meta.url));
+    const res = await new Promise((resolve, reject) => {
+      faceWorker.onmessage = (e) => resolve(e.data);
+      faceWorker.onerror = (e) => { e.preventDefault?.(); faceWorker.terminate(); faceWorker = null; reject(e); };
+      faceWorker.postMessage({ image: bitmap }, [bitmap]); // handed over: this page no longer holds it
+    });
+    if (res.error) throw new Error(res.error);
+    if (res.faces.length !== 1) { status.textContent = res.faces.length ? 'More than one face: use a photo of one face.' : 'No face found: use a clear, front-facing photo of one face.'; return; }
+    const pts = res.faces[0].points.map(([x, y]) => [x * w, y * h]), lk = currentLook();
+    const base = A.morph(avatar, A.solveWeights(avatar, state.m, lk.sex), { sex: lk.sex }), P0 = F.frontOf(base, faceIds);
+    if (!faceDeltas.size) for (const t of avatar.face) { const at = new Map(); t.ids.forEach((v, i) => at.set(v, i)); faceDeltas.set(t.name, faceIds.map((v) => (at.has(v) ? [t.deltas[at.get(v) * 3], -t.deltas[at.get(v) * 3 + 2]] : [0, 0]))); }
+    const r = F.fitFace({ points: pts, matrix: res.faces[0].matrix }, P0, [...faceDeltas.values()]);
+    faceMatch = { face: Object.fromEntries([...faceDeltas.keys()].map((n, i) => [n, Math.round(r.weights[i] * 1000) / 1000])), ...F.sampleLook(px, w, h, pts) };
+    // the photo's points (green) and the matched face put back on the photo (orange)
+    const back = F.similarity(r.model, r.aligned.map((_, i) => pts[i]));
+    for (const [list, colour] of [[pts, '#34c759'], [r.model.map(back.apply), '#ff9500']]) { g.fillStyle = colour; for (const [x, y] of list) g.fillRect(x - 1, y - 1, 2, 2); }
+    const pct = (x) => `${(x * 100).toFixed(1)}%`;
+    $('#face-verdict').textContent = `${r.verdict} match`; $('#face-verdict').className = `face-verdict ${r.verdict.toLowerCase()}`;
+    $('#face-numbers').replaceChildren(...[`Before matching: ${pct(r.before)} off`, `After matching: ${pct(r.after)} off (Good is under ${pct(F.GOOD)})`,
+      `By part: ${Object.entries(r.regions).map(([part, e]) => `${part} ${pct(e)}`).join(', ')}`,
+      `Head turn: ${Math.round(Math.abs(r.pose.yaw))}°, tilt ${Math.round(Math.abs(r.pose.roll))}°`].map((t) => elem('li', [txt(t)])));
+    $('#face-hints').textContent = [...r.hints, 'Off is the average distance between the photo\'s face points and the matched face, as a share of the distance between the eyes.'].join(' ');
+    $('#face-use').disabled = r.verdict === 'Poor';
+    $('#face-report').hidden = false;
+    status.textContent = 'Matched on this phone. Nothing was uploaded.';
+  } catch (e) {
+    status.textContent = `Your face could not be matched: ${stopped(e)}`;
+  }
+}
 async function showLookPanel() {
   const lk = currentLook();
   pressOnly('#seg-sex', lk.sex);
@@ -377,6 +422,10 @@ async function showLookPanel() {
   createColorPicker($('#look-picker'), { value: lk[lookTarget], label: `${{ skin: 'Skin', hairColor: 'Hair', eyes: 'Eye', fabric: 'Fabric' }[lookTarget]} colour`, presets: PRESETS[lookTarget], onChange: (hex) => saveLook({ [lookTarget]: hex }) });
 }
 function bindLook() {
+  $('#face-pick').onclick = () => $('#face-file').click();
+  $('#face-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) matchFace(f); };
+  $('#face-again').onclick = () => $('#face-file').click();
+  $('#face-use').onclick = async () => { saveLook(faceMatch); closeSheet('#sheet-face'); await open3D(); };
   $('#look-toggle').onclick = async () => {
     const open = $('#look-panel').hidden;
     $('#look-panel').hidden = !open; $('#look-toggle').setAttribute('aria-expanded', String(open));
@@ -979,6 +1028,7 @@ function closeSheet(id) {
   if (!(d.open || d.hasAttribute('open'))) return;
   if (d.close) d.close(); else { d.removeAttribute('open'); d.dispatchEvent(new Event('close')); } // without <dialog>: the attribute, and close fired by hand
   if (id === '#sheet-book') stopBook();
+  if (id === '#sheet-face') { const c = $('#face-canvas'); c.width = 0; c.height = 0; faceMatch = null; } // the photo is let go
   if (id === '#sheet-notes') lockNotes(); // at once: "close" comes a moment later, after a new unlock may have started
 }
 

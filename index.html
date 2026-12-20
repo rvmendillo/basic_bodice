@@ -493,8 +493,23 @@
     <div class="look-row"><span class="look-label" id="lbl-hair">Hair</span><div class="hair-styles" id="hair-styles" role="group" aria-labelledby="lbl-hair"></div></div>
     <div class="look-row"><span class="look-label" id="lbl-colour">Colour of</span><div class="segmented" id="seg-colour" role="group" aria-labelledby="lbl-colour"><button data-v="skin">Skin</button><button data-v="hairColor">Hair</button><button data-v="eyes">Eyes</button><button data-v="fabric">Fabric</button></div></div>
     <div id="look-picker"></div>
+    <div class="look-row"><button class="look-toggle" id="face-pick">Match my face from a photo</button><input type="file" id="face-file" accept="image/*" hidden></div>
+    <p class="footnote">The photo stays on this phone: it is read here, never uploaded or saved, and let go once matched. Only the face shape and colours are kept.</p>
   </div>
   <p class="footnote view3d-note">The body is shaped to your bust, waist, hip and back waist length; the pattern is sewn and draped on it. Drag to turn, pinch to zoom. A quick look: for fabric and fit studies, use the DXF in CLO3D or Style3D.</p>
+</dialog>
+
+<dialog class="sheet" id="sheet-face" aria-labelledby="ttl-face">
+  <div class="sheet-head"><span></span><h2 id="ttl-face">Match my face</h2><button class="nav-text" data-close>Done</button></div>
+  <p class="face-status" id="face-status" role="status"></p>
+  <canvas class="face-canvas" id="face-canvas" width="0" height="0" role="img" aria-label="Your photo with the face points found (green) and the matched face (orange)"></canvas>
+  <div id="face-report" hidden>
+    <h3 class="face-verdict" id="face-verdict"></h3>
+    <ul class="face-numbers" id="face-numbers"></ul>
+    <p class="footnote" id="face-hints"></p>
+    <div class="group"><button class="cell cell-button" id="face-use">Use this face and its colours <span class="chev">›</span></button>
+      <button class="cell cell-button" id="face-again">Try another photo <span class="chev">›</span></button></div>
+  </div>
 </dialog>
 
 <dialog class="sheet book" id="sheet-book" aria-labelledby="ttl-book">

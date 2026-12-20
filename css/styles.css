@@ -412,3 +412,9 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 .cp-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 .cp-preset { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--sep, #c6c6c8); background: linear-gradient(var(--c), var(--c)), repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 12px 12px; }
 @media (orientation: landscape) and (max-height: 500px) { .look-panel { grid-column: 2; grid-row: 2; max-height: none; } }
+/* Match my face */
+.face-status { font-size: 15px; margin: 4px 0 8px; }
+.face-canvas { display: block; max-width: 100%; max-height: 46dvh; margin: 0 auto 8px; border-radius: 10px; }
+.face-verdict { margin: 6px 0; font-size: 20px; }
+.face-verdict.good { color: var(--green, #248a3d); } .face-verdict.fair { color: #b25000; } .face-verdict.poor { color: var(--red, #d70015); }
+.face-numbers { margin: 0 0 6px; padding-left: 18px; font-size: 14px; }
