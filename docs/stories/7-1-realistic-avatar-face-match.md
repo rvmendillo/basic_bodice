@@ -1,6 +1,6 @@
 # Story 7.1: A realistic, customizable person, face matched from a photo
 
-Status: in-progress
+Status: done
 
 ## Story
 As someone drafting a block for myself, I want the 3D view to show a real-looking person, female or male, that I can

@@ -1,2 +1,2 @@
 // App version. sw.js and package.json must carry the same value (checked by the unit tests).
-export const VERSION = '1.24.0';
+export const VERSION = '1.25.0';

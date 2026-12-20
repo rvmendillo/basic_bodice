@@ -91,6 +91,22 @@ Back is blue, front is red, guides are dashed, and the current step is orange.
 - four fabric colours, and **Seams** to show or hide the seam lines.
 It is a quick look at the shape. For fabric, ease and fit studies, export **For CLO3D / Style3D (DXF-AAMA)** and use those apps. The body file (about 0.6 MB) and the 3D library load only when the view opens, and work offline once stored (About › Offline).
 
+### Customize the person
+**Customize** (in the 3D view):
+- **Body:** female or male, shaped to your measurements.
+- **Hair:** nine styles, or none.
+- **Colour of** skin, hair, eyes or fabric: drag on the square, use the sliders (hue, saturation, brightness, opacity), type `#RRGGBBAA` or `rgba(r, g, b, a)`, or tap a preset. Opacity below 100% makes the fabric see-through.
+- **Face** (next to Front, Side, Back) looks at the head.
+Your choices are kept with the profile.
+
+### Match my face
+**Match my face from a photo** fits the person's face to yours:
+1. Choose a clear, front-facing photo of one face, in even light.
+2. The app finds the face points on your phone and fits the face shape; skin, hair and eye colours are taken from the photo.
+3. The **checker** shows how far off the face was before and after (Good under 4%, Fair under 7%), by part, and the head turn; green points are your photo's, orange the matched face. A turned head, no face or several faces are refused with a hint.
+4. **Use this face and its colours**, or **Try another photo**.
+**Your photo stays on this phone:** it is read here, never uploaded or saved, and let go when the sheet closes. Only the face shape and colours are kept. The first match downloads the face model (about 18 MB).
+
 ### Geometry check
 Under the pattern, one line says whether every piece passed:
 - **Error:** a piece cannot be cut as drawn (an outline that is not closed, edges that cross, a seam allowance that cuts into the piece or is wider than set, a waist band too short). Check the measurements.

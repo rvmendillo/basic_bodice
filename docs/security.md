@@ -90,6 +90,11 @@ An item that does not apply says why.
 - OpenCascade (LGPL-2.1, replicad build), Pyodide (MPL-2.0) and its wheels (numpy, fonttools, pyparsing, typing_extensions, ezdxf) are vendored and SHA-256 pinned with the other libraries (`tests/profiles.test.mjs`); the wheels' hashes match Pyodide's lock file.
 - They run only in a dedicated worker that receives the pattern's geometry and the DXF text, never the class notes or keys, and are loaded only when the user asks for the check.
 
+## Face photos (1.25.0)
+- Constitution VI: a photo for Match my face is decoded on the phone, its points found in a worker, and dropped (the ImageBitmap closed in the worker, the preview canvas cleared on close). It is never uploaded, stored, cached or logged; only the fitted numbers (face weights, colours) are kept, in the profile (encrypted with the app lock when it is on).
+- MediaPipe (vendor/mediapipe: the vision bundle, its WASM and the face model) is vendored and SHA-256 pinned, loaded only for Match my face, and runs in a worker that gets only the photo and returns only the points.
+- Tests and demos never use a real person's face: they render one from the avatar.
+
 ## Device keys (1.24.0)
 - A Face ID approval opens the notes with HKDF(passkey PRF ‖ device secret). The device secret comes from a non-extractable WebCrypto HKDF key in IndexedDB (`bodice-device`); script on the page can use it but never read it, and it is not synced. A copied synced passkey alone, or the device key alone, opens nothing.
 

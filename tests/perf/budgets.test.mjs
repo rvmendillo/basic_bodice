@@ -55,9 +55,11 @@ test('download sizes: the app shell, the on-demand engines, the notes file', () 
   const gz = (f) => gzipSync(readFileSync(new URL(`_site/${f}`, root)), { level: 9 }).length;
   const shellKB = shell.reduce((n, f) => n + gz(f), 0) / 1024;
   assert.ok(shell.length > 30 && shellKB <= 320, `app shell (precached at install): ${shellKB.toFixed(0)} KB gzipped, budget 320 KB`);
-  const engines = OFFLINE_FILES.filter((f) => f.startsWith('vendor/'));
-  const engMB = engines.reduce((n, f) => n + gz(f), 0) / 1048576;
-  assert.ok(engMB <= 20, `CAD engines (on demand): ${engMB.toFixed(1)} MB gzipped, budget 20 MB`);
+  const mb = (re) => OFFLINE_FILES.filter((f) => re.test(f)).reduce((n, f) => n + gz(f), 0) / 1048576;
+  const cad = mb(/^vendor\/(opencascade|pyodide)\//), face = mb(/^vendor\/mediapipe\//), person = mb(/^(assets\/|vendor\/three\/)/);
+  assert.ok(cad <= 20, `CAD engines (on demand): ${cad.toFixed(1)} MB gzipped, budget 20 MB`);
+  assert.ok(face <= 9, `face model for Match my face (on demand): ${face.toFixed(1)} MB gzipped, budget 9 MB`);
+  assert.ok(person <= 3, `3D person: body, parts, hairstyles, textures, three.js (on demand): ${person.toFixed(1)} MB gzipped, budget 3 MB`);
   const notesMB = statSync(new URL('notes/notes.enc.json', root)).size / 1048576;
   assert.ok(notesMB <= 8, `notes file: ${notesMB.toFixed(1)} MB, budget 8 MB`);
 });
