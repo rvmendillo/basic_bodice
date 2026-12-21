@@ -20,9 +20,12 @@ mkdirSync(tmp, { recursive: true }); mkdirSync(vdir, { recursive: true });
 
 // ---------- demo notes: typed notes plus one sample "photo" (the app icon, not a class note) ----------
 const DEMO_PASS = 'demo-walk-pass';
-const SAMPLE = '# Sample class notes\n\nThese are **sample** notes for the video.\n\n1. Square the paper\n2. Mark the bust line\n3. Draw the darts\n\n| Measure | Inches |\n|---|---|\n| Bust | 35 1/2 |\n| Waist | 28 |\n';
+const SAMPLE = '# Sample class notes\n\nThese are **sample** notes for the video.\n\n1. Square the paper\n2. Mark the bust line\n3. Draw the darts\n\n| Measure | Inches |\n|---|---|\n| Bust | 35 1/2 |\n| Waist | 28 |\n\n## 1. Basic Bodice Block\n\n**1. Square** (app step 1): Draw a square.\n';
+// A made-up comic page for step 1: two speech bubbles, no voices.
+const COMIC = JSON.stringify([{ who: 'student', text: 'What comes first?' }, { who: 'tala', text: 'Draw a square, the size of your block.' }]);
 const { text: VAULT } = await sealVault([
   { name: 'notes.md', caption: 'Class notes (typed)', type: 'text/markdown', data: Buffer.from(SAMPLE).toString('base64') },
+  { name: 'comic/2-step-1-square.json', caption: 'Step 1', type: 'application/json', data: Buffer.from(COMIC).toString('base64') },
   { name: 'sample.png', caption: 'Sample photo', type: 'image/png', data: readFileSync(`${root}icons/icon-512.png`).toString('base64') },
 ], { passphrase: DEMO_PASS, argon2: { m: 64, t: 1, p: 1 } });
 let live = VAULT; // the "published" file: a download replaces it, as publishing would
@@ -112,6 +115,16 @@ say('Circle skirts use the radius formulas from the notes. Styles the notes only
   await tab(p, 'view-measure'); await click(p, '#btn-style'); await type(p, '#style-search', 'circle'); await p.waitForTimeout(1200);
   await click(p, '.style-card[data-id="skirt-circle-full"]'); await tab(p, 'view-pattern'); await p.selectOption('#step-select', ''); await p.waitForTimeout(600);
 });
+say('The library has five families: Bodice, Skirt, Blazer, Sleeve and Collar.', 'Five style families', async (p) => {
+  await tab(p, 'view-measure'); await click(p, '#btn-style'); await type(p, '#style-search', '');
+  for (const f of ['bodice', 'skirt', 'blazer', 'sleeve', 'collar']) { await click(p, `#seg-family button[data-v="${f}"]`); await p.waitForTimeout(550); }
+});
+say('The three-panel blazer, drafted on the blazer table.', 'Three-panel blazer', (p) => pickStyle(p, 'blazer', 'blazer-three-panel'));
+say('The tailored sleeve, drafted from the armhole.', 'Tailored sleeve', (p) => pickStyle(p, 'sleeve', 'sleeve-tailored'));
+say('And the notch collar, with its lapel.', 'Notch collar', async (p) => {
+  await pickStyle(p, 'collar', 'collar-notch'); await p.waitForTimeout(900);
+  await tab(p, 'view-measure'); await click(p, '#btn-style'); await click(p, '#seg-family button[data-v="bodice"]'); await click(p, '.style-card[data-id="bodice-basic"]'); await closeSheets(p);
+});
 
 ch('7 · Geometry check', 'Ready to cut, checked');
 say('Under every pattern, a geometry check confirms each piece is closed, nothing crosses, and the seams and dart legs match. The Full CAD check rebuilds the pieces in a CAD kernel.', 'Geometry and CAD checks', async (p) => {
@@ -119,6 +132,10 @@ say('Under every pattern, a geometry check confirms each piece is closed, nothin
 });
 
 ch('8 · 3D fitting', 'See it on a body');
+say('Every style drapes in 3D, like this mermaid skirt.', 'Any style in 3D', async (p) => {
+  await pickStyle(p, 'skirt', 'skirt-mermaid'); await click(p, '#view-3d');
+  await p.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 }).catch(() => {}); await p.waitForTimeout(800);
+});
 say('View in 3D drapes the pattern on a body shaped to your measurements. Turn it with a finger, or choose front, side or back.', 'Draped in 3D', async (p) => {
   await tab(p, 'view-measure'); await click(p, '#seg-garment button[data-v="bodice"]'); await tab(p, 'view-pattern');
   await click(p, '#view-3d'); await p.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 }).catch(() => {});
@@ -166,6 +183,10 @@ say('Unlock them with the passphrase. The typed notes come first, then the photo
   await type(p, '#notes-pass', DEMO_PASS); await click(p, '#notes-unlock'); await waitMsg(p, 'Unlocked'); await p.waitForTimeout(400);
   await p.evaluate(() => document.getElementById('notes-list').scrollIntoView({ behavior: 'smooth', block: 'start' }));
 });
+say('Read them as a book, or switch to Comic, where the steps are told in speech bubbles.', 'Book or Comic', async (p) => {
+  await click(p, '#book-open'); await p.waitForTimeout(600); await click(p, '#book-mode button[data-v="comic"]'); await p.waitForTimeout(500);
+  await click(p, '#book-next'); await p.waitForTimeout(1400); await click(p, '#sheet-book [data-close]');
+});
 say('Approve this device, and from then on Face ID opens the notes. Add a PIN for a second factor, and make it optional if you like.', 'Face ID and PIN', async (p) => {
   await sheetTo(p, '#faceid-title'); await type(p, '#faceid-name', 'My iPhone'); await click(p, '#faceid-add'); await waitMsg(p, 'Approved'); await download(p);
 });
@@ -181,11 +202,12 @@ say('Then choose, for every way in, whether it also needs the code. Any mix work
 
 ch('12 · New devices', 'Register, then approve');
 say('On a new phone, tap Register this device. It makes a request code with no secret in it.', 'Register a new device', async (p) => {
-  await lockNotes(p); await p.click('#btn-notes'); await p.evaluate(() => { document.getElementById('reg-box').open = true; });
+  // Bea's iPad: in one browser it stands for a second device with its own device key (one approval per device).
+  await lockNotes(p); await p.evaluate(() => window.__bodice.asDevice('bea-ipad')); await p.click('#btn-notes'); await p.evaluate(() => { document.getElementById('reg-box').open = true; });
   await type(p, '#reg-name', "Bea's iPad"); await type(p, '#reg-owner', 'Bea'); await click(p, '#reg-go'); await waitMsg(p, 'Send this request'); await p.waitForTimeout(600);
 });
 say('On a phone that is already approved, paste the request and approve it. Only the new phone can open what it gets.', 'Approve it', async (p) => {
-  const code = await p.inputValue('#reg-code');
+  const code = await p.inputValue('#reg-code'); await p.evaluate(() => window.__bodice.asDevice('device')); // back on the approved iPhone
   await lockNotes(p); await p.click('#btn-notes'); await type(p, '#notes-pass', DEMO_PASS); await click(p, '#notes-unlock'); await waitMsg(p, 'Unlocked');
   await sheetTo(p, '#reg-title'); await p.fill('#reg-paste', code); await click(p, '#reg-approve'); await waitMsg(p, 'Approved'); await sheetTo(p, '#faceid-title');
 });
@@ -194,16 +216,25 @@ ch('13 · Lock and users', 'Everyone keeps their own');
 say('In About, lock the app at startup. Each person on the device gets their own user, with their own profiles and their own lock.', 'App lock and users', async (p) => {
   await lockNotes(p); await click(p, '#btn-about'); await check(p, '#lock-app', true); await p.waitForTimeout(500);
   await type(p, '#lock-name', 'Ana'); await type(p, '#lock-new-pass', 'ana-demo-pass'); await click(p, '#lock-enable'); await p.waitForTimeout(900);
-  await type(p, '#user-name', 'Bea'); await type(p, '#user-pass', 'bea-demo-pass'); await click(p, '#user-add'); await p.waitForTimeout(800);
+  await type(p, '#user-name', 'Bea'); await type(p, '#user-pass', DEMO_PASS); await click(p, '#user-add'); await p.waitForTimeout(800);
   await sheetTo(p, '#users-title');
 });
 say('Opening the app asks who you are, then Face ID or your passphrase. Everyone shares the class notes.', 'Who are you?', async (p) => {
   await click(p, '#user-switch'); await p.waitForSelector('#app-lock', { state: 'visible' }); await p.waitForTimeout(600);
-  await click(p, '#lock-users button:nth-child(2)'); await p.waitForTimeout(500); await type(p, '#lock-pass', 'bea-demo-pass'); await click(p, '#lock-unlock');
+  await click(p, '#lock-users button:nth-child(2)'); await p.waitForTimeout(500); await type(p, '#lock-pass', DEMO_PASS); await click(p, '#lock-unlock');
   await p.waitForSelector('#app-lock', { state: 'hidden' });
+});
+say('Unlocked at startup, the notes open without asking again, and reopen the same way.', 'Notes open after the app lock', async (p) => {
+  await click(p, '#btn-notes'); await waitMsg(p, 'Unlocked'); await p.waitForTimeout(700); await click(p, '#sheet-notes [data-close]'); await p.waitForTimeout(400);
+  await click(p, '#btn-notes'); await waitMsg(p, 'Unlocked'); await p.waitForTimeout(700); await closeSheets(p);
 });
 
 ch('14 · Private by design', 'Nothing leaves your device');
+say('About shows the version. Check for updates says whether a newer one is ready, even offline.', 'Check for updates', async (p) => {
+  await closeSheets(p); await click(p, '#btn-about'); await sheetTo(p, '#btn-check-updates'); await click(p, '#btn-check-updates');
+  await p.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…', null, { timeout: 8000 }).catch(() => {});
+  await p.waitForTimeout(900); await closeSheets(p);
+});
 say('Your measurements stay on your device. Nothing is uploaded, and there is no tracking. Switch away, and the notes hide at once.', 'Private by design', async () => {});
 say('Basic Bodice Block. Free, it works offline, and it is yours.', BRAND.url.replace('https://', ''), async () => {});
 
@@ -222,6 +253,12 @@ async function type(p, sel, text) {
 const check = (p, sel, on) => p.evaluate(([s, on]) => { const e = document.querySelector(s); if (e && e.checked !== on) e.click(); }, [sel, on]);
 const waitMsg = (p, t) => p.waitForFunction((x) => document.getElementById('notes-msg').textContent.startsWith(x), t, { timeout: 15000 });
 async function download(p) { const [dl] = await Promise.all([p.waitForEvent('download'), click(p, '#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); }
+async function pickStyle(p, fam, id) {
+  await tab(p, 'view-measure'); await click(p, '#btn-style'); await type(p, '#style-search', '');
+  await click(p, `#seg-family button[data-v="${fam}"]`); await p.waitForTimeout(400); await click(p, `.style-card[data-id="${id}"]`);
+  await p.waitForFunction((x) => window.__bodice?.state.result?.style === x, id, { timeout: 5000 }).catch(() => {});
+  await tab(p, 'view-pattern'); await p.selectOption('#step-select', ''); await p.waitForTimeout(700);
+}
 async function lockNotes(p) { await closeSheets(p); await p.waitForTimeout(200); }
 
 // ---------- voice ----------
