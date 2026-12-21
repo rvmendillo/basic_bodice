@@ -103,3 +103,13 @@ context: ['docs/stories/9-1-native-ios-app.md', 'specs/004-native-ios/spec.md', 
 - `node scripts/ios-golden.mjs && node --test tests/ios.test.mjs` -- expected: the golden files are written and current
 - `gh workflow run` / push -- expected: the ios.yml job is green and the IPA artifact is present
 - `npm run check` -- expected: still 100% (the web is unchanged)
+
+## Review Triage Log (d8594b7)
+
+Lenses: bmad-review adversarial; bmad-code-review blind-hunter, edge-case-hunter, verification-gap, intent-alignment; constitution.
+
+- FIXED: `actions/upload-artifact@v4` was a moving tag. Pinned to `ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2` (SHA from `git ls-remote`), like checkout and setup-node.
+- DISMISSED (Swift 6 concurrency): `DraftModel` is `@MainActor @Observable` and is built in `App` (MainActor). `Exporter` is `@MainActor` and is called only from views. BodiceKit globals are `let` of Sendable types (String tuples, Double, Sendable structs). Key paths are computed, not stored statics.
+- DISMISSED (API): `UIPrintInteractionController.present(animated:)` is ObjC-imported, so its Bool result is discardable. It is valid on iPad since iOS 10. `MagnifyGesture`, `ContentUnavailableView`, `@Bindable` and `onChange(of:)` with zero parameters are iOS 17+. The deployment target is 26.0.
+- DISMISSED (CI): `scheme: {}` makes XcodeGen generate a shared `BodiceBlock` scheme. `CODE_SIGNING_ALLOWED=NO` with `archive` creates an unsigned `.xcarchive`. The IPA is `Payload/BodiceBlock.app`, zipped with `-y`, which keeps symlinks.
+- OPEN (verification gap): Linux has no Swift/Xcode. The first real compile and `swift test` happen on the macOS runner. `DEVELOPER_DIR` assumes `Xcode_26.6.app` is on the `macos-26` image.
