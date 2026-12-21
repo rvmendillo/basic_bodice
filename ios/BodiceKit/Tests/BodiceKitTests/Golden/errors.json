@@ -1,0 +1,135 @@
+[
+ {
+  "garment": "bodice",
+  "input": {
+   "bust": 35.5,
+   "waist": 0,
+   "hip": 37.5,
+   "frontWaistLength": 13,
+   "backWaistLength": 14.25,
+   "neckline": 15.5,
+   "bustPoint": 9.5,
+   "bustDistance": 7,
+   "shoulderLength": 4.75,
+   "frontChest": 13,
+   "backChest": 14,
+   "waistHipLevel": 8.5,
+   "skirtLength": 22
+  },
+  "error": "Waist must be a positive number."
+ },
+ {
+  "garment": "bodice",
+  "input": {
+   "bust": 35.5,
+   "waist": 28,
+   "hip": 37.5,
+   "frontWaistLength": 13,
+   "backWaistLength": 14.25,
+   "neckline": 15.5,
+   "bustPoint": 9.5,
+   "bustDistance": 7,
+   "shoulderLength": 0.5,
+   "frontChest": 13,
+   "backChest": 14,
+   "waistHipLevel": 8.5,
+   "skirtLength": 22
+  },
+  "error": "Front shoulder: Shoulder Length (4/8) is shorter than the drop from FNH to FSL (1 5/8). Check Shoulder Length and Neckline."
+ },
+ {
+  "garment": "bodice",
+  "input": {
+   "bust": -1,
+   "waist": 28,
+   "hip": 37.5,
+   "frontWaistLength": 13,
+   "backWaistLength": 14.25,
+   "neckline": 15.5,
+   "bustPoint": 9.5,
+   "bustDistance": 7,
+   "shoulderLength": 4.75,
+   "frontChest": 13,
+   "backChest": 14,
+   "waistHipLevel": 8.5,
+   "skirtLength": 22
+  },
+  "error": "Bust must be a positive number."
+ },
+ {
+  "garment": "skirt",
+  "input": {
+   "bust": 35.5,
+   "waist": 0,
+   "hip": 37.5,
+   "frontWaistLength": 13,
+   "backWaistLength": 14.25,
+   "neckline": 15.5,
+   "bustPoint": 9.5,
+   "bustDistance": 7,
+   "shoulderLength": 4.75,
+   "frontChest": 13,
+   "backChest": 14,
+   "waistHipLevel": 8.5,
+   "skirtLength": 22
+  },
+  "error": "Waist must be a positive number."
+ },
+ {
+  "garment": "skirt",
+  "input": {
+   "bust": 35.5,
+   "waist": 28,
+   "hip": 37.5,
+   "frontWaistLength": 13,
+   "backWaistLength": 14.25,
+   "neckline": 15.5,
+   "bustPoint": 9.5,
+   "bustDistance": 7,
+   "shoulderLength": 4.75,
+   "frontChest": 13,
+   "backChest": 14,
+   "waistHipLevel": 22,
+   "skirtLength": 22
+  },
+  "error": "Waist-Hip Level (22) must be shorter than Skirt Length (22)."
+ },
+ {
+  "garment": "skirt",
+  "input": {
+   "bust": 35.5,
+   "waist": 28,
+   "hip": 37.5,
+   "frontWaistLength": 13,
+   "backWaistLength": 14.25,
+   "neckline": 15.5,
+   "bustPoint": 9.5,
+   "bustDistance": 7,
+   "shoulderLength": 4.75,
+   "frontChest": 13,
+   "backChest": 14,
+   "waistHipLevel": 23.5,
+   "skirtLength": 22
+  },
+  "error": "Waist-Hip Level (23 4/8) must be shorter than Skirt Length (22)."
+ },
+ {
+  "garment": "skirt",
+  "input": {
+   "bust": 35.5,
+   "waist": 28,
+   "hip": 37.5,
+   "frontWaistLength": 13,
+   "backWaistLength": 14.25,
+   "neckline": 15.5,
+   "bustPoint": 9.5,
+   "bustDistance": 20,
+   "shoulderLength": 4.75,
+   "frontChest": 13,
+   "backChest": 14,
+   "waistHipLevel": 8.5,
+   "skirtLength": 22
+  },
+  "error": "Front dart: ½ Bust Distance (10) reaches the front side seam. Check Bust Distance and Waist."
+ }
+]

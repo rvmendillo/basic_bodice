@@ -3,8 +3,7 @@ title: 'Native iOS app, first release (Swift rewrite: bodice and skirt blocks)'
 type: feature
 ticket: '9-1-native-ios-app'
 created: '2026-12-20'
-status: blocked
-blocked_reason: "Paused by the user: features first, native app later."
+status: in-progress
 baseline_revision: 'cde60c414d79f16cf6aae13f8b137f5d1eb6b46e'
 route: full
 route_source: pinned
@@ -64,13 +63,13 @@ context: ['docs/stories/9-1-native-ios-app.md', 'specs/004-native-ios/spec.md', 
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `scripts/ios-golden.mjs` -- write golden JSON (inputs, pts, darts, steps values, table) for 5 sizes × 2 patterns, bodice and skirt -- the oracle for the port
-- [ ] `ios/BodiceKit/Sources/BodiceKit/*.swift` -- Fractions, Measurements, Bodice (compute), Skirt (computeSkirt), DXF -- the native engine
-- [ ] `ios/BodiceKit/Tests/BodiceKitTests/*.swift` -- golden, fractions and error tests -- prove equality
-- [ ] `ios/BodiceBlock/*.swift` -- App, Store (profiles), MeasureView, StepsView, PatternView (Canvas), ExportView (PDF, PNG, DXF, share, print) -- the native UI
-- [ ] `ios/project.yml` -- XcodeGen app target and the package -- the reproducible project
-- [ ] `.github/workflows/ios.yml` -- swift test for BodiceKit; xcodegen and xcodebuild archive (no signing); IPA artifact -- builds on CI
-- [ ] `tests/ios.test.mjs` -- the golden files are current (regenerated output equals the committed files) -- keeps the web and iOS engines in step
+- [x] `scripts/ios-golden.mjs` -- write golden JSON (inputs, pts, darts, steps values, table) for 5 sizes × 2 patterns, bodice and skirt -- the oracle for the port
+- [x] `ios/BodiceKit/Sources/BodiceKit/*.swift` -- Fractions, Measurements, Bodice (compute), Skirt (computeSkirt), DXF -- the native engine
+- [x] `ios/BodiceKit/Tests/BodiceKitTests/*.swift` -- golden, fractions and error tests -- prove equality
+- [x] `ios/BodiceBlock/*.swift` -- App, Store (profiles), MeasureView, StepsView, PatternView (Canvas), ExportView (PDF, PNG, DXF, share, print) -- the native UI
+- [x] `ios/project.yml` -- XcodeGen app target and the package -- the reproducible project
+- [x] `.github/workflows/ios.yml` -- swift test for BodiceKit; xcodegen and xcodebuild archive (no signing); IPA artifact -- builds on CI
+- [x] `tests/ios.test.mjs` -- the golden files are current (regenerated output equals the committed files) -- keeps the web and iOS engines in step
 
 **Acceptance Criteria:**
 - WHEN CI runs, the BodiceKit tests shall pass, including the golden match for every size and pattern.
@@ -79,7 +78,15 @@ context: ['docs/stories/9-1-native-ios-app.md', 'specs/004-native-ios/spec.md', 
 
 ## Implementation Notes
 
+- Resumed 2026-12-21. Unreviewed WIP from the paused run is restored in `ios/BodiceKit` (Fractions, Bodice, Skirt, Outlines, DXF, Model + golden JSON) and `scripts/ios-golden.mjs`: review it against this plan, keep what is right, finish the rest. The web app has grown (styles, 3D, comic) since: they are out of scope for this first native release. No Swift toolchain in this container: CI on macOS is the test runner (`.github/workflows/ios.yml`).
+
+- Versions (user: "use the latest iOS", 2026-12-21, from the actions/runner-images README): runner `macos-26` (arm64), Xcode 26.6 selected with `DEVELOPER_DIR` (iOS 26.5 SDK, Swift 6.2); deployment target iOS 26.0; Swift 6 language mode (`swift-tools-version:6.2`, `SWIFT_VERSION 6.0`); Observation (`@Observable`, `@Environment(Type.self)`, `@Bindable`), `NavigationStack`, `MagnifyGesture`, `ContentUnavailableView`. Xcode 27 is announced GA but is not yet on a hosted image's list, so 26.6 is the newest available. BodiceKit was verified locally with Swift 6.2.3 on Linux in Swift 6 mode.
+
 ## Plan Change Log
+
+- 2026-12-21 (deviation): a Linux Swift 6.0.3 toolchain was downloaded to the session scratchpad, so `swift build` and `swift test` of BodiceKit ran locally (6 tests, all golden cases pass; a mutated golden value was confirmed to fail). The SwiftUI app (`ios/BodiceBlock`) cannot be compiled on Linux: it is first compiled by `.github/workflows/ios.yml` on macOS.
+- 2026-12-21 (deviation): the app files are `BodiceBlockApp.swift` (App + tabs), `DraftModel.swift`, `ProfileStore.swift`, `MeasureView.swift`, `StepsView.swift`, `PatternView.swift`, `BlockDrawing.swift` (shared Canvas/PDF/PNG drawing), `Exporter.swift` and `ExportView.swift`; one profile is stored (a profile list is a later story). The tests file is `GoldenTests.swift`.
+- 2026-12-21 (deviation): the golden files also carry outlines (with seam allowance) and the DXF text, compared exactly; `ios.yml` also re-checks that the golden files are current before `swift test`. The IPA has no app icon yet.
 
 ## Review Triage Log
 

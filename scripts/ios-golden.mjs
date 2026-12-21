@@ -1,0 +1,117 @@
+// Golden files for the native iOS engine (ios/BodiceKit): the web engines' output for several sizes,
+// both patterns, bodice and skirt. The Swift tests must match these to 1e-9".
+// Usage: node scripts/ios-golden.mjs [outDir]   (default ios/BodiceKit/Tests/BodiceKitTests/Golden)
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { DEFAULTS, compute, fmt, parseInches, roundTo } from '../js/calc.js';
+import { computeSkirt } from '../js/skirt.js';
+import { pieceOutlines, offsetOutline } from '../js/draw.js';
+import { toDXF } from '../js/dxf.js';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+export const GOLDEN_DIR = join(ROOT, 'ios/BodiceKit/Tests/BodiceKitTests/Golden');
+
+/** Five sizes around the class notes' size 8 (DEFAULTS), inches. */
+export const SIZES = {
+  4: { bust: 31.5, waist: 24, hip: 33.5, frontWaistLength: 12.5, backWaistLength: 13.75, neckline: 14.5, bustPoint: 9, bustDistance: 6.5, shoulderLength: 4.5, frontChest: 12, backChest: 13, waistHipLevel: 8, skirtLength: 21 },
+  6: { bust: 33.5, waist: 26, hip: 35.5, frontWaistLength: 12.75, backWaistLength: 14, neckline: 15, bustPoint: 9.25, bustDistance: 6.75, shoulderLength: 4.625, frontChest: 12.5, backChest: 13.5, waistHipLevel: 8.25, skirtLength: 21.5 },
+  8: { ...DEFAULTS },
+  12: { bust: 39.375, waist: 31.75, hip: 41.125, frontWaistLength: 13.625, backWaistLength: 14.875, neckline: 16.25, bustPoint: 10.125, bustDistance: 7.5, shoulderLength: 5, frontChest: 14, backChest: 15, waistHipLevel: 8.75, skirtLength: 23 },
+  16: { bust: 44, waist: 37, hip: 46.5, frontWaistLength: 14.125, backWaistLength: 15.25, neckline: 17.125, bustPoint: 10.75, bustDistance: 8.25, shoulderLength: 5.25, frontChest: 15.25, backChest: 16.25, waistHipLevel: 9, skirtLength: 24 },
+};
+
+const P = (q) => (q ? [q.x, q.y] : null);
+const ptsOf = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, P(v)]));
+const stepsOf = (steps) => steps.map((s) => ({ n: s.n, title: s.title, text: s.text,
+  lines: s.lines.map((l) => ({ label: l.label, formula: l.formula, value: l.value ?? null, display: l.display, extra: l.extra ?? null })) }));
+const lowerOf = (d) => (d ? { l: P(d.l), r: P(d.r), tip: P(d.tip), intake: d.intake, len: d.len } : null);
+const dartOf = (d) => (d ? { l: P(d.l), r: P(d.r), apex: P(d.apex), x: d.x ?? null, base: P(d.base), lower: lowerOf(d.lower) } : null);
+const uslOf = (u) => ({ top: P(u.top), guide: P(u.guide), arm: { corner: P(u.arm.corner), mark: P(u.arm.mark), used: u.arm.used } });
+const outlinesOf = (c) => pieceOutlines(c).map((o) => ({ pts: o.pts.map(P), sa: o.sa, cut: c.seam ? offsetOutline(o).map(P) : null }));
+const numbers = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v === 'number'));
+
+/** Every case: size × pattern; seam and fraction denominator vary so each option is covered. */
+export function goldenCases() {
+  const out = [];
+  Object.keys(SIZES).forEach((size, i) => {
+    for (const pattern of [1, 2]) out.push({ size, opt: { pattern, den: i % 2 ? 16 : 8, seam: pattern === 2 ? 0.625 : (i % 2 ? 0.5 : 0) } });
+  });
+  return out;
+}
+
+export function bodiceGolden() {
+  return goldenCases().map(({ size, opt }) => {
+    const m = SIZES[size], c = compute(m, opt);
+    return {
+      size, input: m, opt,
+      pts: ptsOf(c.pts),
+      darts: { back: dartOf(c.darts.back), front1: dartOf(c.darts.front1), front2: dartOf(c.darts.front2) },
+      stages: {
+        backDart3: dartOf(c.stages.backDart3), front1_4a: dartOf(c.stages.front1_4a), front2_4b: dartOf(c.stages.front2_4b),
+        front1_17: dartOf(c.stages.front1_17), front2_17: dartOf(c.stages.front2_17), front1_R: dartOf(c.stages.front1_R),
+        FSS0: P(c.stages.FSS0), frontUSL0: uslOf(c.stages.frontUSL0), frontUSL: uslOf(c.stages.frontUSL),
+      },
+      table: c.table, steps: stepsOf(c.steps),
+      summary: { ...numbers(c.summary), dartRowLabel: c.summary.dartRow.label },
+      width: c.width, top: c.top, bottom: c.bottom,
+      outlines: outlinesOf(c),
+      dxf: toDXF(c, { size }),
+    };
+  });
+}
+
+export function skirtGolden() {
+  return goldenCases().map(({ size, opt }) => {
+    const m = SIZES[size], c = computeSkirt(m, opt);
+    const d = c.darts;
+    return {
+      size, input: m, opt,
+      pts: ptsOf(c.pts),
+      darts: { back: dartOf(d.back), back0: dartOf(d.back0), front1: dartOf(d.front1), front2: dartOf(d.front2), front1_0: dartOf(d.front1_0), front2_0: dartOf(d.front2_0) },
+      band: c.band, table: c.table, steps: stepsOf(c.steps), summary: c.summary,
+      width: c.width, top: c.top, bottom: c.bottom,
+      outlines: outlinesOf(c),
+      dxf: toDXF(c, { size, style: 'Basic Skirt Block' }),
+    };
+  });
+}
+
+/** Bad measurements: the error message each engine shows. */
+export function errorGolden() {
+  const cases = [
+    ['bodice', { ...DEFAULTS, waist: 0 }],
+    ['bodice', { ...DEFAULTS, shoulderLength: 0.5 }],
+    ['bodice', { ...DEFAULTS, bust: -1 }],
+    ['skirt', { ...DEFAULTS, waist: 0 }],
+    ['skirt', { ...DEFAULTS, waistHipLevel: 22 }],
+    ['skirt', { ...DEFAULTS, waistHipLevel: 23.5 }],
+    ['skirt', { ...DEFAULTS, bustDistance: 20 }],
+  ];
+  return cases.map(([garment, input]) => {
+    try { (garment === 'skirt' ? computeSkirt : compute)(input, {}); return { garment, input, error: null }; } catch (e) { return { garment, input, error: e.message }; }
+  });
+}
+
+export const PARSE_INPUTS = ['35 4/8', '35-4/8', '35.5', '35,5', '35½', '4/8', '1/0', '35 1/0', '90 cm', '900 mm', '90,5 cm', '35.5 in', '35 4/8"', '35.5″', '35 inches', '12 inch.', ' 7 ', '', 'abc', '3/4/5', '10 ¾', '¼', '-3', '2 - 3/8', '1e3', '35.', '.5'];
+export const FMT_VALUES = [0, 0.5, 35.5, 2.625, 7, -0.01, -1.375, 0.0625, 0.1875, 13.9999, 1 / 3, 99.96875, 6.78125, 0.03125];
+
+export function fractionsGolden() {
+  return {
+    parse: PARSE_INPUTS.map((s) => { const v = parseInches(s); return { input: s, value: Number.isNaN(v) ? null : v }; }),
+    fmt: FMT_VALUES.map((v) => ({ value: v, den8: fmt(v, 8), den16: fmt(v, 16), round8: roundTo(v, 8), round16: roundTo(v, 16) })),
+  };
+}
+
+/** All golden files: name -> JSON text. */
+export function goldenFiles() {
+  const j = (v) => JSON.stringify(v, null, 1) + '\n';
+  return { 'bodice.json': j(bodiceGolden()), 'skirt.json': j(skirtGolden()), 'errors.json': j(errorGolden()), 'fractions.json': j(fractionsGolden()) };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const dir = process.argv[2] || GOLDEN_DIR;
+  mkdirSync(dir, { recursive: true });
+  for (const [name, text] of Object.entries(goldenFiles())) writeFileSync(join(dir, name), text);
+  console.log(`golden files written to ${dir}`);
+}

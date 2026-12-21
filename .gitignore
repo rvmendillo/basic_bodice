@@ -10,3 +10,8 @@ _d.json
 _b.json
 .snap.mjs
 _snap.html
+
+# Swift build output
+ios/**/.build/
+ios/BodiceBlock.xcodeproj/
+ios/BodiceBlock/Info.plist

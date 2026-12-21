@@ -1,6 +1,6 @@
 # Story 9.1: Native iOS app (Swift rewrite), first release
 
-Status: paused (features first)
+Status: in-progress
 
 ## Story
 As a student on an iPhone, I want a native app (SwiftUI, not a web page) that drafts my bodice and skirt blocks from
