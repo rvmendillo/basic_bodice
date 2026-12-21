@@ -2,6 +2,12 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.32.0 (21 Dec)
+- **Every style in 3D:** the 3D view drapes the chosen style from its own pieces, not the block. Each piece's outline is split where its edge kind changes and sewn by kind: side and panel seams to the next piece round the body (CB to CF), the centre back, a fold or a CF seam to the piece's other half, shoulders back to front, darts leg to leg; cut-2 pieces are mirrored, fold pieces opened about the fold, cut-4 and cut-8 pieces repeated round the body.
+- Skirts (circle, pleated, gored, culottes) hang from the waist; a yoke skirt is sewn to its yoke, a flounce to the hem above it, godets into their seams, a lining as a second layer. Bodices and blazers hang from the shoulders (a blazer buttoned at CF, a shawl collar sewn to the back neck). Sleeves are set into the basic bodice's armholes, collars sewn to the neckline.
+- Each style is checked as it drapes (no NaN, sewn seams closed within 1 cm, the cloth outside the body); a style that cannot be shown says "This style can't be shown in 3D yet" with the reason and keeps the view. Draping stays in the worker; a large garment is meshed coarser so it takes about the time of a block. Story 8.6, OpenSpec change add-styles-3d.
+- **Notes stay open behind the app lock:** a user who unlocked the app opens the class notes without being asked again for the rest of the session (asked once if the startup unlock cannot open them). The key is kept only in memory and dropped when the app locks again, on a user switch or when the lock is turned off. A user without an app lock is asked every time. Story 8.7, OpenSpec change add-notes-session-unlock.
+
 ## 1.31.0 (21 Dec)
 - **Comic ebook:** the notes ebook has a **Book | Comic** choice (kept for the session). Comic shows each page as panels: the page's drafting animation first, then Tala (a pattern-maker) and a student talking it through in speech bubbles. One column in portrait, two in landscape. The characters are original flat SVG, three poses each.
 - The dialogue comes from sealed `comic/<page>.json` items; without them, the student asks the page title and Tala reads the page sentence by sentence. **Play** reads the bubbles in order, each in its character's sealed voice (AAC-LC 32 kbps mono), highlighting the one speaking; a page without voice items says so.

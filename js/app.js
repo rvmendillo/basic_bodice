@@ -342,7 +342,7 @@ async function getOffline() {
 }
 
 // 3D view: three.js, the body and the drape load only when it opens (js/view3d.js, js/drapeworker.js).
-let view3d = null, drapeWorker = null;
+let view3d = null, drapeWorker = null, shown3d = []; // shown3d: the names of the pieces in the 3D view
 // The person's files: the body (with its shape targets) and its eyes, brows and lashes, read once; hairstyles as chosen.
 let avatarFiles = null;
 const hairFiles = new Map();
@@ -580,17 +580,16 @@ async function open3D() {
   drapeWorker.onerror = (e) => { e.preventDefault?.(); fail(e); };
   drapeWorker.onmessage = async ({ data: r }) => {
     if (r.error) { status.textContent = `The 3D view could not be made: ${r.error}`; return; }
-    view3d.show(files.avatar, files.parts, r.pos, r.garment, lk);
+    if (r.styleError) { status.textContent = `This style can't be shown in 3D yet: ${r.styleError}`; return; } // the view as it was
+    view3d.show(files.avatar, files.parts, r.pos, r.garment, lk); shown3d = r.garment.pieces.map((x) => x.name);
     view3d.hair(await hairFor(lk.hair).catch(() => null));
     const face = await savedFace();
     view3d.setFace(face); $('#face-delete').hidden = !face;
-    const st = styleById(state.style); // a style's own pieces are not draped yet: say what is shown
-    status.textContent = st ? `Shown: the basic ${state.garment} block. ${st.name} in 3D is not available yet.` : '';
-    status.hidden = !st;
+    status.textContent = ''; status.hidden = true;
     view3d.seams($('#view3d-seams').checked);
     pressOnly('#seg-look', 'front');
   };
-  drapeWorker.postMessage({ garment: state.garment, m: { ...state.m }, opts: { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves }, sex: lk.sex, face: lk.face, exact });
+  drapeWorker.postMessage({ garment: state.garment, style: state.style, m: { ...state.m }, opts: { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves }, sex: lk.sex, face: lk.face, exact });
 }
 // ---------- style picker ----------
 const thumbs = new Map(); // style id + measurements -> small SVG of its pieces
@@ -1668,7 +1667,10 @@ async function unlockNotes(how = false) {
         : face ? await unlockWithFaceId(got.text, $('#notes-pin').value, share) : { passphrase: phrase };
       opened = await openVault(got.text, by);
       opened.via = by.id ?? opened.via; // the device, key or tag, or 'passphrase' / 'recovery'
-    } catch (e) { error = tag || pre ? e.message : face ? faceError(e) : NOTES_ERROR; }
+    } catch (e) {
+      const stale = pre && sessionKey(); if (stale) sessionNotes = null; // the vault was sealed again: the kept key is no use
+      error = stale ? 'Unlock the notes as usual: they were changed.' : tag || pre ? e.message : face ? faceError(e) : NOTES_ERROR;
+    }
   }
   let askCode = false;
   // The in-app code: needed for a way in that asks for it; optional for the others, but a typed code is always checked.
@@ -1689,6 +1691,7 @@ async function unlockNotes(how = false) {
     return;
   }
   notesKey = opened.key; notesText = got.text;
+  sessionNotes = lockRec && !isOpenUser(lockRec) ? { user: lockRec.id, key: new Uint8Array(opened.key), via: opened.via } : null; // only behind the app lock
   const items = opened.items;
   pass.value = ''; $('#notes-pin').value = ''; $('#notes-code').value = '';
   const list = $('#notes-list');
@@ -1938,7 +1941,7 @@ async function applyStrict() {
 function bindNotes() {
   const open = () => {
     closeSheet('#sheet-about'); openSheet('#sheet-notes'); syncFaceId();
-    if (preNotes) unlockNotes('pre'); // unlocked at startup: the notes open without asking again
+    if (preNotes || sessionKey()) unlockNotes('pre'); // unlocked at startup or earlier this session: the notes open without asking again
   };
   $('#btn-notes').onclick = open;
   $('#btn-notes-about').onclick = open;
@@ -2293,7 +2296,7 @@ function init() {
 }
 
 // asDevice: tests stand for several devices (iPhones on one Apple ID) in one browser.
-window.__bodice = { asDevice: useDeviceSlot, view3d: () => view3d, state, compute, computeSkirt, pngBlob, stepsPdf, calculationsText, setZoom, setStep, fitZoom, data: () => data, toast, VERSION };
+window.__bodice = { asDevice: useDeviceSlot, view3d: () => view3d, shown3d: () => shown3d, state, compute, computeSkirt, pngBlob, stepsPdf, calculationsText, setZoom, setStep, fitZoom, data: () => data, toast, VERSION };
 // ---------- users and the app lock (this device): pick a user, then Face ID or their passphrase ----------
 // Each user on this device chooses where Face ID asks: "app" (the whole app at launch; their data encrypted) or
 // "notes" (the app opens at once; their data plain; Face ID only for the class notes).
@@ -2302,6 +2305,9 @@ let users = []; // this device's users: { id, name, scope?, ...lock record | dat
 let lockRec = null, lockWrites = Promise.resolve(); // lockRec: the user who is in
 let curK = null; // the open user's data key while the app is in (to add Face ID to their lock)
 let preNotes = null; // { id, prf } or { phrase }: the startup unlock, kept to open the class notes without asking again
+let sessionNotes = null; // { user, key, via }: a locked user's notes key, in memory only, for this app session; never stored
+/** The session notes key, only while the same locked user is in. */
+const sessionKey = () => (sessionNotes && lockRec && !isOpenUser(lockRec) && sessionNotes.user === lockRec.id ? sessionNotes : null);
 let lockIds = []; // approved Face ID devices in the notes file, fetched when a lock is being set up
 const saveUsers = () => writeJSON(USERS_KEY, { v: 1, users });
 const replaceMe = (patch) => { users = users.map((u) => (u.id === lockRec.id ? (lockRec = { ...u, ...patch }) : u)); saveUsers(); };
@@ -2314,6 +2320,8 @@ function sealData(K) {
 }
 /** The class notes' key from the startup unlock: Face ID's notes secret, or the passphrase if it is also the notes passphrase. */
 async function preNotesKey(text) {
+  const k = sessionKey();
+  if (k) return { key: k.key, id: k.via };
   const p = preNotes;
   preNotes = null; // one try: if it does not open, the notes ask as usual
   const by = p.prf ? await notesKeyFromPrf(text, p.id, p.prf) : await openVault(text, { passphrase: p.phrase }).then((o) => ({ key: o.key, via: o.via }), () => null);
@@ -2322,7 +2330,7 @@ async function preNotesKey(text) {
 }
 /** Into the app as user `u`: their data in memory, writes sealed (or plain for a notes-only user). */
 async function enterAs(u, K, pre) {
-  lockRec = u;
+  lockRec = u; sessionNotes = null;
   prime(DATA_KEY, K ? await openLocal(K, u) : u.data);
   sealData(K);
   preNotes = pre;
@@ -2426,10 +2434,11 @@ async function enableLock(passphrase, face, name = 'Owner', pin = '') {
 async function disableLock() {
   await lockWrites;
   if (users.length <= 1) {
-    unprotect(DATA_KEY); removeKey(USERS_KEY); removeKey(LAST_USER); users = []; lockRec = null; curK = null; preNotes = null;
+    unprotect(DATA_KEY); removeKey(USERS_KEY); removeKey(LAST_USER); users = []; lockRec = null; curK = null; preNotes = null; sessionNotes = null;
     writeJSON(DATA_KEY, data);
     return 'The app no longer locks on this device.';
   }
+  sessionNotes = null; // no lock now: the notes ask every time
   const { iv: _i, data: _d, pass: _p, passkey: _k, v: _v, ...rest } = lockRec; // eslint-disable-line no-unused-vars
   users = users.map((u) => (u.id === lockRec.id ? (lockRec = { ...rest, scope: 'notes', data: JSON.stringify(data) }) : u)); saveUsers();
   sealData(null);

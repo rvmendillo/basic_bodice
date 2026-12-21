@@ -536,7 +536,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.31.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.32.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -580,7 +580,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.31.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.32.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -594,7 +594,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.31.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.32.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -944,7 +944,23 @@ try {
   await p2.click('#btn-style'); await p2.click('#seg-family button[data-v="bodice"]'); await p2.click('.style-card[data-id="bodice-princess-armhole"]');
   await p2.waitForFunction(() => window.__bodice.state.result?.style === 'bodice-princess-armhole');
   ok('bodice: style 5 drafts CB, SB, SF, CF', await p2.evaluate(() => window.__bodice.state.result.pieces.map((p) => p.name).join() === 'CB,SB,SF,CF'));
-  await p2.click('#btn-style'); await p2.click('.style-card[data-id="bodice-basic"]');
+  // Every style in 3D (story 8.6): one style per family, draped from its own pieces; a style that cannot be draped says so
+  for (const [fam, id, piece] of [['skirt', 'skirt-panel', 'SB'], ['bodice', 'bodice-princess-armhole', 'SF'], ['blazer', 'blazer-three-panel', 'Side front'], ['sleeve', 'sleeve-basic', 'Sleeve'], ['collar', 'collar-notch', 'Notch collar']]) {
+    await p2.click('#btn-style'); await p2.click(`#seg-family button[data-v="${fam}"]`); await p2.click(`.style-card[data-id="${id}"]`);
+    await p2.waitForFunction((x) => window.__bodice.state.result?.style === x, id);
+    await p2.click('.tab[data-view="view-pattern"]'); await p2.click('#view-3d');
+    const shown = await p2.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 90000 }).then(() => true, () => false);
+    const names = await p2.evaluate(() => window.__bodice.shown3d());
+    ok(`3D: ${id} is draped from its own pieces (no "not available" note)`, shown && names.includes(piece) && !/not available/.test(await p2.textContent('#sheet-3d')), names.join());
+    await p2.click('#sheet-3d [data-close]'); await p2.click('.tab[data-view="view-measure"]');
+  }
+  const waist = await p2.evaluate(() => { const w = window.__bodice.state.m.waist; window.__bodice.state.m.waist = 'x'; return w; }); // a measurement the style cannot be drafted from
+  await p2.click('.tab[data-view="view-pattern"]'); await p2.click('#view-3d');
+  await p2.waitForFunction(() => /can't be shown/.test(document.getElementById('view3d-status').textContent), null, { timeout: 90000 });
+  ok('3D: a style that cannot be draped says why and keeps the view', (await p2.textContent('#view3d-status')) === 'This style can\'t be shown in 3D yet: Waist must be a positive number.' && (await p2.evaluate(() => window.__bodice.shown3d())).includes('Notch collar'));
+  await p2.click('#sheet-3d [data-close]'); await p2.click('.tab[data-view="view-measure"]');
+  await p2.evaluate((w) => { window.__bodice.state.m.waist = w; }, waist);
+  await p2.click('#btn-style'); await p2.click('#seg-family button[data-v="bodice"]'); await p2.click('.style-card[data-id="bodice-basic"]');
   await p2.waitForFunction(() => window.__bodice.state.style === '' && !window.__bodice.state.result.pieces);
 
   // ---------------- class notes (story 6.2): the test vault, served in place of notes/notes.enc.json ----------------
@@ -1658,6 +1674,10 @@ try {
     await lp.click('#btn-notes'); await lmsg('Unlocked');
     ok('lock: the same Face ID opened the class notes: no second unlock', (await lp.$$('#notes-list img')).length === 2);
     await lp.click('#sheet-notes [data-close]');
+    ok('session: closing the notes clears the photos', (await lp.$$('#notes-list img')).length === 0);
+    await lp.click('#btn-notes'); await lmsg('Unlocked');
+    ok('session: a locked user reopens the notes without being asked', (await lp.$$('#notes-list img')).length === 2);
+    await lp.click('#sheet-notes [data-close]');
     // Background: veiled, then locked again after the delay.
     await lp.evaluate(() => { window.__lockAfterMs = 100; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
     ok('lock: in the background the whole app is veiled', await lp.evaluate(() => document.body.classList.contains('app-veiled')));
@@ -1668,6 +1688,10 @@ try {
     await lp.waitForSelector('#mtable tr', { state: 'attached' });
     await lp.click('#btn-notes'); await lmsg('Unlock the notes as usual');
     ok('lock: a lock passphrase that is not the notes passphrase leaves the notes to unlock as usual', (await lp.$$('#notes-list img')).length === 0);
+    await lp.fill('#notes-pass', 'e2e-pass'); await lp.click('#notes-unlock'); await lmsg('Unlocked');
+    await lp.click('#sheet-notes [data-close]');
+    await lp.click('#btn-notes'); await lmsg('Unlocked');
+    ok('session: asked once, then the notes open without asking', (await lp.$$('#notes-list img')).length === 2);
     await lp.click('#sheet-notes [data-close]');
     // Users: add a second user with their own empty profiles; switch to them; the first user's data stays theirs.
     lp.on('dialog', (d) => d.accept());
@@ -1682,6 +1706,13 @@ try {
     ok('scope: with other users, turning the lock off makes you notes-only (plain data in your entry); others keep theirs', !(await lp.isChecked('#lock-app'))
       && await lp.evaluate(() => { const u = JSON.parse(localStorage.getItem('bodice.users.v1')).users; return u[0].scope === 'notes' && u[0].data.includes('Secret Sam') && !!u[1].pass && localStorage.getItem('bodice.v2') === null; })
       && (await lp.textContent('#users-list .cell-value')).includes('Notes only'));
+    for (const n of [1, 2]) {
+      if (n === 2) await lp.click('#btn-about');
+      await lp.click('#btn-notes-about'); await lp.waitForTimeout(400);
+      ok(`session: an open user is asked for the notes (open ${n})`, (await lp.$$('#notes-list img')).length === 0 && await lp.isVisible('#notes-pass'));
+      await lp.click('#sheet-notes [data-close]');
+    }
+    await lp.click('#btn-about');
     await lp.click('label:has(#lock-app)'); await lp.waitForSelector('#lock-setup', { state: 'visible' }); await lp.waitForTimeout(300);
     ok('scope: turning it back on asks no name for an existing user', await lp.isHidden('#lock-name'));
     await lp.fill('#lock-new-pass', 'lock-pass-123'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup for you: Face ID or the passphrase.');

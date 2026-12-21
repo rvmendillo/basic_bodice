@@ -64,6 +64,20 @@ try {
   await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 120000 });
   check('3D view ready (body shaped, bodice sewn and draped, CPU 4x slower)', Date.now() - v0, 8000);
   await pg.click('#sheet-3d [data-close]');
+  // A complex style in 3D (story 8.6): the mermaid skirt sewn from its own pieces, within the bodice's budget x1.5.
+  await pg.click('.tab[data-view=view-measure]'); await pg.click('#btn-style');
+  await pg.click('#seg-family button[data-v="skirt"]'); await pg.click('.style-card[data-id="skirt-mermaid"]');
+  await pg.waitForFunction(() => window.__bodice.state.result?.style === 'skirt-mermaid');
+  await pg.click('.tab[data-view=view-pattern]');
+  const s0 = Date.now();
+  await pg.click('#view-3d');
+  await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 120000 });
+  check('3D view of a style ready (mermaid skirt from its own pieces, CPU 4x slower)', Date.now() - s0, 12000);
+  await pg.click('#sheet-3d [data-close]');
+  await pg.click('.tab[data-view=view-measure]'); await pg.click('#btn-style');
+  await pg.click('#seg-family button[data-v="bodice"]'); await pg.click('.style-card[data-id="bodice-basic"]');
+  await pg.waitForFunction(() => window.__bodice.state.style === '');
+  await pg.click('.tab[data-view=view-pattern]');
 
   // The Full CAD check, engines downloaded once on a fast network.
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });

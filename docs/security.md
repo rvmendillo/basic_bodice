@@ -46,7 +46,7 @@ An item that does not apply says why.
 | **M6 Inadequate Privacy Controls** | No analytics or third parties. In the background the notes are veiled at once, so the app switcher shows nothing, and they lock after 5 minutes. Tag secrets are taken out of the address bar at once. |
 | **M7 Insufficient Binary Protections** | N/A for a web app. There is no binary to protect, and the code is public on purpose. The secrets are in the encryption, not in hidden code. |
 | **M8 Security Misconfiguration** | The manifest keeps the app in its own scope (`scope: ./`). Otherwise as A02. |
-| **M9 Insecure Data Storage** | The only stored data is measurements and settings; with the app lock on, they are encrypted on the device (AES-256-GCM; key wrapped by Face ID's PRF and Argon2id of the lock passphrase). The notes are kept offline only as the encrypted file; decrypted photos exist only as `blob:` URLs while the sheet is open. |
+| **M9 Insecure Data Storage** | The only stored data is measurements and settings; with the app lock on, they are encrypted on the device (AES-256-GCM; key wrapped by Face ID's PRF and Argon2id of the lock passphrase). The notes are kept offline only as the encrypted file; decrypted photos exist only as `blob:` URLs while the sheet is open. For a user behind the app lock, the notes' data key is kept in memory (never stored) for the app session, so the notes reopen without asking; it is dropped when the app locks again (reload), on a user switch, and when the lock is turned off, and is never kept for a user without a lock. |
 | **M10 Insufficient Cryptography** | As A04. |
 
 ## OWASP Top 10 Client-Side Security Risks

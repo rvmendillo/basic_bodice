@@ -88,6 +88,7 @@ Back is blue, front is red, guides are dashed, and the current step is orange.
 ### 3D view
 **View in 3D** (Pattern tab) shows the pattern sewn and draped on a body shaped to your bust, waist, hip and back waist length:
 - the bodice hangs from the shoulders; the skirt from its waist band;
+- a chosen style (Measure › Style) is sewn from its own pieces: skirts hang from the waist, bodices and blazers from the shoulders, sleeves are set into the bodice's armholes and collars sewn to its neckline. A style that cannot be shown yet says so, with the reason;
 - **Front**, **Side** and **Back**, or drag to turn and pinch to zoom;
 - four fabric colours, and **Seams** to show or hide the seam lines.
 It is a quick look at the shape. For fabric, ease and fit studies, export **For CLO3D / Style3D (DXF-AAMA)** and use those apps. The body file (about 0.6 MB) and the 3D library load only when the view opens, and work offline once stored (About › Offline).
@@ -101,7 +102,7 @@ It is a quick look at the shape. For fabric, ease and fit studies, export **For 
 Your choices are kept with the profile.
 
 ### Styles
-**Measure › Style** opens the style picker. Choose **Bodice** or **Skirt**, search by name, and tap a style: each card is that style drafted from your measurements. Styles start from their block, so the Steps tab shows the block's steps first and then the style's (for example, the panel skirt: remove the second front dart, panel seams, panel notches, cut). The pattern shows the style's pieces under the block, with their cut counts; with seam allowance on, each edge gets the allowance from the notes (none on a fold). Switching between Bodice and Skirt goes back to the block. The 3D view shows the block for now.
+**Measure › Style** opens the style picker. Choose **Bodice** or **Skirt**, search by name, and tap a style: each card is that style drafted from your measurements. Styles start from their block, so the Steps tab shows the block's steps first and then the style's (for example, the panel skirt: remove the second front dart, panel seams, panel notches, cut). The pattern shows the style's pieces under the block, with their cut counts; with seam allowance on, each edge gets the allowance from the notes (none on a fold). Switching between Bodice and Skirt goes back to the block. The 3D view shows the chosen style, sewn from its own pieces.
 
 The **Blazer**, **Sleeve** and **Collar** families use your bodice measurements:
 - **Bodice:** style 2 (shoulder bust dart, ½ Bust ÷ 9), style 3 (side bust dart), style 4 (princess from the shoulder) and style 5 (princess from the armhole), all from the bodice block with one front dart.
@@ -109,7 +110,7 @@ The **Blazer**, **Sleeve** and **Collar** families use your bodice measurements:
 - **Sleeve:** the basic sleeve block (loose: ¾ of the armhole; fitted: 7/10), the basic blazer sleeve and the tailored two-piece sleeve. The armhole and its depth are measured on your drafted bodice or blazer. Enter the sleeve length and the cuff; a sleeve shorter than its armhole depth, or a cuff wider than the sleeve, says so under the form.
 - **Collar:** the neckline adjustment (4/8 lower at CF, collar raise ½ neck ÷ 15), the collar stand, the basic collar fall, the trubenized and sports collars, and the shawl and tailored notch collars on the blazer (enter the top button's place; the notch collar also the lapel width).
 
-Anything the notes leave open is standard practice and the steps say so. The 3D view shows the bodice block for these families.
+Anything the notes leave open is standard practice and the steps say so. In the 3D view, a blazer hangs from the shoulders, buttoned at CF; a sleeve is shown set into the basic bodice's armholes and a collar sewn to the neckline.
 
 ### Match my face
 **Match my face from a photo** fits the person's face to yours:
@@ -171,7 +172,7 @@ Notes:
 
 About, **This device**: turn on **Lock the app at startup**, type a lock passphrase (8 characters or more) and tap **Turn on the lock**. If the device is approved for the class notes, Face ID asks once and is added.
 
-From then on, opening the app on that device shows only the lock screen. **Unlock with Face ID**, or type the lock passphrase. The measurements and profiles saved on the device stay encrypted. After Face ID, the class notes open without asking again (unless that device needs a PIN or code for them); after the lock passphrase they open too if it is also the notes passphrase. Switching away for 5 minutes locks the app again. Turn the switch off to remove the lock. Forgetting the lock passphrase on a device without Face ID means clearing the app's data there.
+From then on, opening the app on that device shows only the lock screen. **Unlock with Face ID**, or type the lock passphrase. The measurements and profiles saved on the device stay encrypted. After Face ID, the class notes open without asking again (unless that device needs a PIN or code for them); after the lock passphrase they open too if it is also the notes passphrase. Once the notes have opened (by the lock or by asking once), they open without asking for the rest of that app session, until the app locks again or you switch users. A user without an app lock (Notes only, or no users) is asked every time the notes open. Switching away for 5 minutes locks the app again. Turn the switch off to remove the lock. Forgetting the lock passphrase on a device without Face ID means clearing the app's data there.
 
 ### Back up and restore
 

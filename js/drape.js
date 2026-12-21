@@ -166,7 +166,7 @@ export function garmentOf(c, h = SPACING) {
 }
 
 /** The torso's centre line (front to back), from the body's vertices near the middle, arms left out. */
-function torsoCentre(pos, arm) {
+export function torsoCentre(pos, arm) {
   let cy = 0, k = 0;
   for (let i = 0; i < pos.length; i += 3) if (!arm[i / 3] && Math.abs(pos[i]) < 0.12) { cy += pos[i + 1]; k++; }
   return cy / (k || 1);
@@ -289,40 +289,11 @@ export function drape(c, body, { waistZ = body.landmarks.waist, steps = 220, ite
       pieces.push({ name: mirror > 0 ? p.name : `${p.name} (other half)`, start: s0, count: m.uv.length });
     }
   });
-  const V = P.length / 3, X = new Float64Array(P), prev = new Float64Array(P);
-  // stretch and bend constraints from the pattern's own lengths
-  const edgeSet = new Map(), cons = [];
-  const addEdge = (a, b, L, k) => { const key = a < b ? `${a},${b}` : `${b},${a}`; if (!edgeSet.has(key)) { edgeSet.set(key, 1); cons.push([a, b, L, k]); } };
-  g.pieces.forEach((p, i) => start[i].forEach((s0) => {
-    const uv = meshes[i].uv, scale = p.side === 'band' ? [1, 0.5] : [1, 1];
-    const L = (a, b) => Math.hypot((uv[a].x - uv[b].x) * scale[0], (uv[a].y - uv[b].y) * scale[1]) * M;
-    const opposite = new Map();
-    for (const t of meshes[i].tris) {
-      for (let e = 0; e < 3; e++) {
-        const a = t[e], b = t[(e + 1) % 3], o = t[(e + 2) % 3];
-        addEdge(a + s0, b + s0, L(a, b), 1);
-        const key = a < b ? `${a},${b}` : `${b},${a}`;
-        if (opposite.has(key)) { const o2 = opposite.get(key); cons.push([o + s0, o2 + s0, L(o, o2), 0.15]); } else opposite.set(key, o);
-      }
-    }
-  }));
-  // tethers: maximum lengths to vertices a few cells away, so the cloth cannot stretch (stiffness reaches across the piece at once)
-  const tethers = [];
-  g.pieces.forEach((p, i) => start[i].forEach((s0) => {
-    const uv = meshes[i].uv, sy = p.side === 'band' ? 0.5 : 1;
-    for (let a = 0; a < uv.length; a++) {
-      for (let b = a + 1; b < uv.length; b += 17) {
-        const L = Math.hypot(uv[a].x - uv[b].x, (uv[a].y - uv[b].y) * sy);
-        if (L > 3 * h && L < 9 * h) tethers.push([a + s0, b + s0, L * M]);
-      }
-    }
-  }));
-  const tether = (a, b, L) => {
-    const ax = a * 3, bx = b * 3, dx = X[bx] - X[ax], dy = X[bx + 1] - X[ax + 1], dz = X[bx + 2] - X[ax + 2], d = Math.hypot(dx, dy, dz);
-    if (d <= L * 1.02) return;
-    const f = ((d - L * 1.02) / d) * 0.5;
-    X[ax] += dx * f; X[ax + 1] += dy * f; X[ax + 2] += dz * f; X[bx] -= dx * f; X[bx + 1] -= dy * f; X[bx + 2] -= dz * f;
-  };
+  const X = new Float64Array(P), prev = new Float64Array(P);
+  // stretch and bend constraints from the pattern's own lengths; tethers
+  const edgeSet = new Map(), cons = [], tethers = [];
+  g.pieces.forEach((p, i) => start[i].forEach((s0) => clothOf(meshes[i], s0, p.side === 'band' ? 0.5 : 1, cons, edgeSet)));
+  g.pieces.forEach((p, i) => start[i].forEach((s0) => tethersOf(meshes[i].uv, s0, p.side === 'band' ? 0.5 : 1, h, tethers)));
   // seams: run against run, point for point; darts: leg against leg; the fold and the centre back: each half against its mirror
   const sewn = [], drawn = [], strips = [];
   const sew = (A, B, { line = true } = {}) => {
@@ -365,7 +336,55 @@ export function drape(c, body, { waistZ = body.landmarks.waist, steps = 220, ite
       bandSewn.push(lower[j]);
     });
   }
-  const field = bodyField(pos, body.indices), GAP = 0.006, dt = 1 / 60, G = -9.81 * dt * dt * gravity;
+  const field = bodyField(pos, body.indices);
+  // The waist band is tacked at the body's waist (as a pin in CLO), so the skirt's weight cannot drag it over the hips.
+  const held = [];
+  g.pieces.forEach((p, i) => {
+    if (p.side !== 'band') return;
+    for (let v = start[i][0]; v < start[i][0] + meshes[i].uv.length; v++) held.push([v, P[v * 3 + 2] - LIFT]);
+  });
+  settle(X, prev, { cons, tethers, sewn, field, held, steps, iterations, gravity });
+  return finish(X, tris, strips, drawn, sewn, field, pieces);
+}
+
+/** Stretch and bend constraints of one placed piece (vertex ids from `s0`), from the pattern's own lengths. */
+export function clothOf({ uv, tris }, s0, sy, cons, edgeSet) {
+  const addEdge = (a, b, L, k) => { const key = a < b ? `${a},${b}` : `${b},${a}`; if (!edgeSet.has(key)) { edgeSet.set(key, 1); cons.push([a, b, L, k]); } };
+  const L = (a, b) => Math.hypot(uv[a].x - uv[b].x, (uv[a].y - uv[b].y) * sy) * M;
+  const opposite = new Map();
+  for (const t of tris) {
+    for (let e = 0; e < 3; e++) {
+      const a = t[e], b = t[(e + 1) % 3], o = t[(e + 2) % 3];
+      addEdge(a + s0, b + s0, L(a, b), 1);
+      const key = a < b ? `${a},${b}` : `${b},${a}`;
+      if (opposite.has(key)) { const o2 = opposite.get(key); cons.push([o + s0, o2 + s0, L(o, o2), 0.15]); } else opposite.set(key, o);
+    }
+  }
+}
+/** Tethers: maximum lengths to vertices a few cells away, so the cloth cannot stretch (stiffness reaches across the piece at once). */
+export function tethersOf(uv, s0, sy, h, tethers) {
+  for (let a = 0; a < uv.length; a++) {
+    for (let b = a + 1; b < uv.length; b += 17) {
+      const L = Math.hypot(uv[a].x - uv[b].x, (uv[a].y - uv[b].y) * sy);
+      if (L > 3 * h && L < 9 * h) tethers.push([a + s0, b + s0, L * M]);
+    }
+  }
+}
+
+/**
+ * Settle the cloth `X` (previous positions `prev`) with position-based dynamics: sewing first (no gravity), then the
+ * garment hangs. `held`: [vertex, lowest z] (tacked); `pins`: [vertex, x, y, z] (pinned where a seam meets the body);
+ * `tacks`: vertices that, once sewn, are lowered onto the body and stay there (a jacket's shoulder seams, as pins in CLO);
+ * `anchors`: [vertex, pinned vertex, length]: never further from the pin than that (long-range attachments).
+ */
+export function settle(X, prev, { cons, tethers, sewn, field, held = [], pins = [], tacks = [], anchors = [], steps, iterations, gravity }) {
+  const V = X.length / 3, GAP = 0.006, dt = 1 / 60, G = -9.81 * dt * dt * gravity;
+  const tether = (a, b, L) => {
+    const ax = a * 3, bx = b * 3, dx = X[bx] - X[ax], dy = X[bx + 1] - X[ax + 1], dz = X[bx + 2] - X[ax + 2], d = Math.hypot(dx, dy, dz);
+    if (d <= L * 1.02) return;
+    const f = ((d - L * 1.02) / d) * 0.5;
+    X[ax] += dx * f; X[ax + 1] += dy * f; X[ax + 2] += dz * f; X[bx] -= dx * f; X[bx + 1] -= dy * f; X[bx + 2] -= dz * f;
+  };
   const solve = (a, b, L, k) => {
     const ax = a * 3, bx = b * 3, dx = X[bx] - X[ax], dy = X[bx + 1] - X[ax + 1], dz = X[bx + 2] - X[ax + 2];
     const d = Math.hypot(dx, dy, dz) || 1e-9, f = ((d - L) / d) * 0.5 * k;
@@ -389,14 +408,15 @@ export function drape(c, body, { waistZ = body.landmarks.waist, steps = 220, ite
       X[ax] += nx * push; X[ax + 1] += ny * push; X[ax + 2] += nz * push; X[bx] += nx * push; X[bx + 1] += ny * push; X[bx + 2] += nz * push;
     }
   };
-  // The waist band is tacked at the body's waist (as a pin in CLO), so the skirt's weight cannot drag it over the hips.
-  const held = [];
-  g.pieces.forEach((p, i) => {
-    if (p.side !== 'band') return;
-    for (let v = start[i][0]; v < start[i][0] + meshes[i].uv.length; v++) held.push([v, P[v * 3 + 2] - LIFT]);
-  });
+  const pin = () => { for (const [v, x, y, z] of pins) { X[v * 3] = prev[v * 3] = x; X[v * 3 + 1] = prev[v * 3 + 1] = y; X[v * 3 + 2] = prev[v * 3 + 2] = z; } };
+  pin();
   const SEW = Math.round(steps * 0.4); // sewing first (no gravity), then the garment hangs and settles
   for (let step = 0; step < steps; step++) {
+    if (step === SEW) for (const v of tacks) { // lowered onto the body (sphere tracing down), then held there
+      const top = X[v * 3 + 2]; // at most 5 cm down: a shoulder wider than the body's stays where it was sewn
+      for (let k = 0, d = field.sdf(X[v * 3], X[v * 3 + 1], X[v * 3 + 2]); k < 30 && d > GAP * 2; k++, d = field.sdf(X[v * 3], X[v * 3 + 1], X[v * 3 + 2])) X[v * 3 + 2] = Math.max(top - 0.05, X[v * 3 + 2] - (d - GAP));
+      pins.push([v, X[v * 3], X[v * 3 + 1], X[v * 3 + 2]]);
+    }
     const g = step < SEW ? 0 : G * Math.min(1, (step - SEW + 1) / 40);
     for (let v = 0; v < V * 3; v += 3) { // verlet: inertia (damped) and gravity
       for (let k = 0; k < 3; k++) { const x = X[v + k]; X[v + k] += (x - prev[v + k]) * 0.95 + (k === 2 ? g : 0); prev[v + k] = x; }
@@ -411,17 +431,31 @@ export function drape(c, body, { waistZ = body.landmarks.waist, steps = 220, ite
     if (step >= SEW) for (const [a, b] of sewn) solve(a, b, 0, 1); // stitches hold: sewn points meet
     collide(true, true);
     for (const [v, z] of held) if (X[v * 3 + 2] < z) { X[v * 3 + 2] = z; prev[v * 3 + 2] = z; } // tacked: the band does not drop below the waist
+    pin();
+    for (const [v, a, L] of anchors) {
+      const dx = X[v * 3] - X[a * 3], dy = X[v * 3 + 1] - X[a * 3 + 1], dz = X[v * 3 + 2] - X[a * 3 + 2], d = Math.hypot(dx, dy, dz);
+      if (d > L) { const f = L / d; X[v * 3] = X[a * 3] + dx * f; X[v * 3 + 1] = X[a * 3 + 1] + dy * f; X[v * 3 + 2] = X[a * 3 + 2] + dz * f; }
+    }
   }
+  return collide;
+}
+
+/** The draped garment for the view: positions, normals, triangles (seam strips both ways round), seam lines, stats. */
+export function finish(X, tris, strips, drawn, sewn, field, pieces) {
+  const V = X.length / 3;
   const out = Float32Array.from(X), idx = Uint32Array.from([...tris, ...strips, ...strips.map((_, k) => strips[k - (k % 3) + 2 - (k % 3)])]); // strips both ways round
   const seams = new Float32Array(drawn.length * 6);
   drawn.forEach(([a, b], k) => { for (let j = 0; j < 3; j++) { seams[k * 6 + j] = out[a * 3 + j]; seams[k * 6 + 3 + j] = out[b * 3 + j]; } });
   let gap = 0;
   for (const [a, b] of sewn) gap = Math.max(gap, Math.hypot(out[a * 3] - out[b * 3], out[a * 3 + 1] - out[b * 3 + 1], out[a * 3 + 2] - out[b * 3 + 2]));
   let inner = 0, far = 0;
+  const sd = new Float64Array(V);
   for (let v = 0; v < V * 3; v += 3) {
     const d = field.sdf(out[v], out[v + 1], out[v + 2]);
+    sd[v / 3] = d;
     if (d < -0.005) inner++;
     if (d > 0.08) far++;
   }
-  return { positions: out, normals: normals(out, idx), indices: idx, seams, pieces, stats: { vertices: V, triangles: idx.length / 3, seamGap: gap, inside: inner, away: far } };
+  const median = sd.sort()[V >> 1]; // the middle of the cloth's distances from the body (negative: mostly inside)
+  return { positions: out, normals: normals(out, idx), indices: idx, seams, pieces, stats: { vertices: V, triangles: idx.length / 3, seamGap: gap, inside: inner, away: far, median } };
 }
