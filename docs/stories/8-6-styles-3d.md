@@ -1,6 +1,6 @@
 # Story 8.6: Every style in 3D
 
-Status: in-progress
+Status: done
 
 ## Story
 As a student, I want to see any style I choose on the 3D person, not only the basic blocks.

@@ -1,6 +1,6 @@
 # Story 8.8: Smaller voices (Opus 16 kbps)
 
-Status: in-progress
+Status: done
 
 ## Story
 As a user, I want the voiced notes to download fast and take little space, with speech still clear.

@@ -43,3 +43,16 @@ Traces: Story 8.8 AC1–AC5. Shrink the sealed voices to Opus 16 kbps mono in MP
 - Helper `voiceUnsupported(canPlayType)` and `VOICE_UNSUPPORTED` in `js/ebook.js` (unit-tested); e2e stubs `canPlayType` once.
 - `OFFLINE_MB` is a fixed number checked against the real files: left with a TODO for the orchestrator (set after re-encode; update `about N MB` in index.html and the user guide).
 - Re-running `notes-reencode.mjs` re-encodes already-Opus voices again (a second lossy pass): run it once.
+
+## Review Triage Log
+Lenses: blind-hunter, edge-case-hunter, verification-gap, intent-alignment; constitution (passphrase from env only, plain audio only in temp, removed on error).
+
+| # | Finding | Lens | Verdict | Action |
+|---|---------|------|---------|--------|
+| 1 | `notes-reencode.mjs`: passphrase from env only, never printed; plain audio only in `mkdtemp` dir, `rmSync` in `finally`; vault written only after every voice encodes (atomic `.tmp` + rename). | constitution | pass | none |
+| 2 | Re-running `notes-reencode.mjs` adds a second lossy pass. | edge-case | accepted | documented in the script header usage and Deviations; run once |
+| 3 | `playVoice()` unsupported path calls `stopBook()`, dropping the book page's `src`; the next Play shows the same message again. | edge-case | accepted | no harm: the device still cannot play it |
+| 4 | Stale docs said voices are AAC 32 kbps (openspec/specs/app-size, docs/decisions.md, specs/007, js/vault.js comment) and the user guide said the notes file is about 4.7 MB. | intent-alignment | fixed | updated to Opus 16 kbps mono MP4, 32 MB; old CHANGELOG entries kept |
+| 5 | No CHANGELOG entry for 8.8; no user-guide mention of the iOS 17 need. | verification-gap | fixed | CHANGELOG 1.32.0 bullet; user-guide line with the message |
+| 6 | `encodeVoice` (ffmpeg spawn) is not run by unit tests; only `VOICE_ARGS` is. | verification-gap | accepted | ffmpeg not in CI; args are tested exactly; manual scratch-vault run recorded in Deviations; coverage gate stays 100% |
+| 7 | `OFFLINE_MB` TODO resolved: 92, matching index.html and the user guide; notes file 31,979,808 bytes (AC5 "about 25 MB" target missed, 32 MB). | intent-alignment | noted | the 16 kbps choice was the user's; flag to orchestrator |

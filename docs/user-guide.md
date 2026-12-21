@@ -158,7 +158,7 @@ The lines are the outline, darts, seam allowance and grainlines. There are no la
 Your class notes are kept encrypted inside the app, so they are never visible on the public site. That covers the full typed-out text, with the handwritten answers, and the photos of the sheets and book pages.
 
 1. Tap the **book** button on the brand card, next to **i**, or **Class notes** in About.
-2. Enter the passphrase and tap **Unlock**, or press Go or Enter. The first time, the app downloads the encrypted file (about 4.7 MB). Opening it then takes about a second.
+2. Enter the passphrase and tap **Unlock**, or press Go or Enter. The first time, the app downloads the encrypted file (about 32 MB). Opening it then takes about a second.
 3. The typed notes open first; tap their title to fold them away. The photos follow, each with a caption.
 
 Notes:
@@ -221,7 +221,7 @@ After unlocking, **Read as a book** opens the typed notes one page at a time:
 - **Contents** lists every page by chapter. Tap one to open it.
 - A page for a drafting step shows the app's drawing of that step for Size 8; the new lines are drawn in, in orange. (With Reduce Motion on, the drawing is still.)
 - **Play** reads the page aloud; with **Read on**, the next page opens and plays when one ends. ‹ and › (or the arrow keys) turn pages.
-- The voice is inside the encrypted notes file, like the photos, so it opens with the same Face ID, tag or passphrase, and works offline. Closing the notes closes the book.
+- The voice is inside the encrypted notes file, like the photos, so it opens with the same Face ID, tag or passphrase, and works offline. It needs iOS 17 or later (or Android, or a desktop browser); an older device says "This device can't play the voice (needs iOS 17 or later)." Closing the notes closes the book.
 - **Book | Comic** at the top switches to the comic: the drawing first, then Tala, a pattern-maker, and a student talking the page through in speech bubbles (two columns in landscape). **Play** reads the bubbles in order in their two voices and highlights the one speaking; a page without comic voices says "No voice for this page". The choice stays until the app is closed.
 
 ### Everything offline

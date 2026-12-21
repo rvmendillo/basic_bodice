@@ -19,7 +19,7 @@
 import { argon2idAsync } from '../vendor/noble-hashes/argon2.js';
 
 export const NOTES_ERROR = 'Wrong passphrase or damaged file';
-export const NOTE_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'text/markdown', 'audio/mp4', 'audio/mpeg', 'application/json']); // audio: the ebook's voiceover (AAC; MP3 in files sealed before 1.23.0); JSON: the comic's dialogue
+export const NOTE_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'text/markdown', 'audio/mp4', 'audio/mpeg', 'application/json']); // audio: the ebook's voiceover (Opus in MP4 since 1.32.0, AAC before; MP3 in files sealed before 1.23.0); JSON: the comic's dialogue
 const MAX_ITERATIONS = 10_000_000; // a damaged count must not lock up the page
 
 /** Bytes -> base64, in chunks: spreading a whole photo into String.fromCharCode would overflow the call stack. */

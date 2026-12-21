@@ -1,6 +1,6 @@
 # Story 8.4: Comic version of the notes ebook
 
-Status: done (sealing pending)
+Status: done
 
 ## Story
 As a student, I want the notes ebook as a comic, with a mentor (Tala, a pattern-maker) and a student talking me through each page, so the notes are easier to follow.

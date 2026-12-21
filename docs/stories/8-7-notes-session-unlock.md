@@ -1,6 +1,6 @@
 # Story 8.7: The app lock opens the notes; no lock means the notes ask
 
-Status: in-progress
+Status: done
 
 ## Story
 As a user who unlocked the app at the lock screen, I don't want to authenticate again for the typed notes. As a user without an app lock, I want the notes to still ask for authentication.
