@@ -214,7 +214,8 @@ export const tagRecipients = (text) => (vaultRecipients(text).length ? parse(tex
  *       | { totp: base32 secret | null } (sets or drops the in-app code check; set: every way in asks for it)
  *       | { setCode: { ref: recipient id | 'passphrase' | 'recovery', on } } (that way in asks for the code, or not)
  *       | { setAlt: { id, alt: { iv, wrapped } } } | { dropAlt: id } (a PIN entry's PIN becomes optional, or required again)
- *       | { edit: { id, name?, owner? } } | { rewrap: { id, iv, wrapped, pin?, alt? } } (rename; a new wrap, e.g. a new PIN).
+ *       | { edit: { id, name?, owner? } } | { rewrap: { id, iv, wrapped, pin?, alt? } } (rename; a new wrap, e.g. a new PIN)
+ *       | { convert: { id, dev, iv, wrapped, pin?, alt? } } (bound to its device: epk dropped, dev set, the wrap replaced).
  * Kdf options as sealVault.
  * The last way in can never be removed: a file must keep a passphrase or a recovery code.
  */
@@ -250,6 +251,15 @@ export async function changeVault(text, key, change, opts = {}) {
       if (r.id !== id) return r;
       const { pin: _p, alt: _a, ...rest } = r; // eslint-disable-line no-unused-vars
       return { ...rest, iv, wrapped, ...(pin ? { pin } : {}), ...(alt ? { alt } : {}) };
+    });
+  } else if (change.convert) { // a request-approved or older entry bound to its device: its epk goes, dev and the new wrap come
+    const { id, dev, iv, wrapped, pin, alt } = change.convert;
+    const ok = typeof dev === 'string' && /^[A-Za-z0-9+/]{22}==$/.test(dev) && validAlt({ iv, wrapped }) && validPin(pin) && validAlt(alt);
+    if (!ok || !list.some((r) => r.id === id && r.type === 'passkey' && r.kind !== 'key' && !r.server && (!r.dev || r.dev === dev))) throw new Error('Notes: no such device to update.');
+    list = list.map((r) => {
+      if (r.id !== id) return r;
+      const { pin: _p, alt: _a, epk: _e, dev: _d, ...rest } = r; // eslint-disable-line no-unused-vars
+      return { ...rest, dev, iv, wrapped, ...(pin ? { pin } : {}), ...(alt ? { alt } : {}) };
     });
   } else if (change.setAlt || change.dropAlt) { // a PIN entry that also opens without its PIN (alt: the key wrapped by the device or tag alone)
     const id = change.setAlt?.id ?? change.dropAlt;

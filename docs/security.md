@@ -98,7 +98,7 @@ An item that does not apply says why.
 - Tests and demos never use a real person's face: they render one from the avatar.
 
 ## Device keys (1.24.0)
-- A Face ID approval opens the notes with HKDF(passkey PRF ‖ device secret). The device secret comes from a non-extractable WebCrypto HKDF key in IndexedDB (`bodice-device`); script on the page can use it but never read it, and it is not synced. A copied synced passkey alone, or the device key alone, opens nothing.
+- A Face ID approval opens the notes with HKDF(passkey PRF ‖ device secret). The device secret comes from a non-extractable WebCrypto HKDF key in IndexedDB (`bodice-device`); script on the page can use it but never read it, and it is not synced. A copied synced passkey alone, or the device key alone, opens nothing. A device approved by request keeps its ECDH private key and its chosen unlock options (PIN, PIN optional, scope) sealed in localStorage under HKDF(passkey PRF); on its first Face ID unlock, or on Update to this device's ID, the key is re-wrapped bound to the device (`dev` + device secret) and the `epk` wrap dropped (vault change `convert`, which accepts only a Face ID passkey entry without another device's ID). Only the device holding the sealed request key (or, for an older direct entry, the passkey) can do it; elsewhere it is refused (ELSEWHERE / "This can only be done on …'s device.") before any face check. The device ID is public; keys and PINs never leave the device or appear in logs.
 
 ## NFC tags
 

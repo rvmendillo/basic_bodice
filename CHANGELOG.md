@@ -2,6 +2,13 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.33.0 (21 Dec)
+- "PIN optional" on an approval without a device ID now asks you to update it to this device's ID first, so it never adds a way in that works on other devices.
+- **This device's ID:** About › This device shows the device ID (public: it names the device an approval is bound to, it unlocks nothing) with Copy; Approved devices marks "(this device)".
+- **PIN and options for devices registered by request:** the registration form has PIN, "PIN optional" and "Face ID opens the whole app". The options stay on the requesting device, sealed with its Face ID secret, and are applied the first time the approval opens there: the entry becomes bound to that device's ID (`dev`, key wrapped with the device key joined in), the request wrap is removed, and the change waits to be published. Edit can then set, change or remove its PIN.
+- **Update to this device's ID:** older approvals with no device ID (by request or direct, before 1.24.0) keep working; on their own device, Update to this device's ID (list and Edit) re-wraps the key bound to that device (a PIN is typed again). The button is shown on every device; elsewhere it says "This can only be done on <name>'s device." and changes nothing. No entry is ever re-wrapped without a device binding. Story 9.4, OpenSpec change add-device-id-binding.
+- **Fix: voices on iPhone:** the book and comic no longer ask `canPlayType` first (iOS Safari answers "" for Opus in MP4 yet plays it); "This device can't play the voice" shows only when playing reports an unsupported format.
+
 ## 1.32.0 (21 Dec)
 - **Every style in 3D:** the 3D view drapes the chosen style from its own pieces, not the block. Each piece's outline is split where its edge kind changes and sewn by kind: side and panel seams to the next piece round the body (CB to CF), the centre back, a fold or a CF seam to the piece's other half, shoulders back to front, darts leg to leg; cut-2 pieces are mirrored, fold pieces opened about the fold, cut-4 and cut-8 pieces repeated round the body.
 - Skirts (circle, pleated, gored, culottes) hang from the waist; a yoke skirt is sewn to its yoke, a flounce to the hem above it, godets into their seams, a lining as a second layer. Bodices and blazers hang from the shoulders (a blazer buttoned at CF, a shawl collar sewn to the back neck). Sleeves are set into the basic bodice's armholes, collars sewn to the neckline.

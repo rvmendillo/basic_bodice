@@ -140,7 +140,8 @@ const ecdhBits = async (priv, x, y) => new Uint8Array(await crypto.subtle.derive
   { name: 'ECDH', public: await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x, y, ext: true }, ECDH, true, []) }, priv, 256));
 
 /** New device: a passkey (Face ID) plus a sealed key pair; the request code to send to someone with an approved device. */
-export async function registerDevice(name, owner = '', text = '') {
+export async function registerDevice(name, owner = '', text = '', { pin = '', pinOptional = false, scope = 'notes' } = {}) {
+  checkPin(pin);
   const here = await deviceKey(), taken = passkeyRecipients(text).find((r) => r.dev === here.id);
   if (taken) throw new Error(`This device is already approved as ${taken.name}. Edit or remove it instead.`);
   const cred = await navigator.credentials.create({ publicKey: {
@@ -157,10 +158,18 @@ export async function registerDevice(name, owner = '', text = '') {
   const priv = new TextEncoder().encode(JSON.stringify(await crypto.subtle.exportKey('jwk', pair.privateKey)));
   const iv = rand(12);
   const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await regKey(prf), priv));
-  writeJSON(REG_KEY, { ...(readJSON(REG_KEY) ?? {}), [id]: { iv: bytesToB64(iv), sealed: bytesToB64(sealed) } });
+  // The unlock options chosen here stay on this device, sealed like the key: applied when the approval first opens here.
+  const want = pin || scope === 'app' ? await sealReg(prf, { pin, pinOptional: !!pin && !!pinOptional, scope: scope === 'app' ? 'app' : 'notes' }) : null;
+  writeJSON(REG_KEY, { ...(readJSON(REG_KEY) ?? {}), [id]: { iv: bytesToB64(iv), sealed: bytesToB64(sealed), ...(want ? { pend: want } : {}) } });
   const { x, y } = await crypto.subtle.exportKey('jwk', pair.publicKey);
   return REQUEST_PREFIX + url64(new TextEncoder().encode(JSON.stringify({ v: 1, id, name, owner, x, y, at: today(), dev: here.id })));
 }
+
+async function sealReg(prf, obj) {
+  const iv = rand(12);
+  return { iv: bytesToB64(iv), sealed: bytesToB64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await regKey(prf), new TextEncoder().encode(JSON.stringify(obj))))) };
+}
+const openReg = async (prf, { iv, sealed }) => JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(iv) }, await regKey(prf), b64ToBytes(sealed))));
 
 /** A request code read back: { id, name, owner, x, y, at }, or an error that says what is wrong. */
 export function readRequest(code) {
@@ -188,7 +197,7 @@ export async function approveRequest(code, key, text = '') {
 async function regUnwrap(prf, entry) {
   const rec = readJSON(REG_KEY)?.[entry.id];
   if (!rec) throw new Error(`${entry.name} was registered on another device: its key is not on this one.`);
-  const jwk = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(rec.iv) }, await regKey(prf), b64ToBytes(rec.sealed))));
+  const jwk = await openReg(prf, rec).catch(() => { throw new Error(`This device could not open ${entry.name}'s registration key: register it again.`); });
   const priv = await crypto.subtle.importKey('jwk', jwk, ECDH, false, ['deriveBits']);
   return unwrapKey(await ecdhBits(priv, entry.epk.x, entry.epk.y), entry);
 }
@@ -206,6 +215,41 @@ export async function rewrapEntry(entry, key, opts) {
   return { id: entry.id, ...(await wrapFields(await bound((await signIn([entry.id])).prf, entry), key, opts)) };
 }
 
+/** Whether `entry` can be bound to this device's ID here: a Face ID passkey with no device ID, or a request entry made here. */
+export async function canBindHere(entry) {
+  if (!bindable(entry)) return false;
+  const { id } = await deviceKey();
+  if (entry.dev && entry.dev !== id) return false;
+  return entry.epk ? !!readJSON(REG_KEY)?.[entry.id] : !entry.dev;
+}
+/** Whether `entry` is one that "Update to this device's ID" is for (on its own device): request-approved or with no device ID. */
+export const bindable = (entry) => entry?.type === 'passkey' && entry.kind !== 'key' && !entry.server && (!!entry.epk || !entry.dev);
+const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+/** The entry's new wrap bound to this device (dev + bound()), after checking `prf` really opens it on this device. */
+async function convertWith(prf, entry, key, opts) {
+  if (!(await canBindHere(entry))) throw new Error(ELSEWHERE(entry.name));
+  const here = await deviceKey();
+  const check = entry.epk ? regUnwrap(prf, entry) : !entry.pin || entry.alt ? unwrapKey(prf, entry.alt ?? entry) : null; // a PIN-only entry: the PIN is typed again
+  if (check && !same(await check.catch(() => new Uint8Array(0)), key)) throw new Error('This passkey did not open the notes.');
+  return { id: entry.id, dev: here.id, ...(await wrapFields(await bound(prf, { dev: here.id, name: entry.name }), key, opts)) };
+}
+/**
+ * A device approved by request (epk), or an older entry with no device ID, becomes a direct entry bound to this device:
+ * one face check with its passkey, then the key wrapped with this device's key joined in, with `opts` ({ pin, pinOptional }).
+ * Refused (ELSEWHERE) on any other device: its sealed request key, or its device ID, is not here.
+ */
+export async function convertRequestEntry(entry, key, opts = {}) {
+  checkPin(opts.pin ?? '');
+  if (!(await canBindHere(entry))) throw new Error(ELSEWHERE(entry.name));
+  return convertWith((await signIn([entry.id])).prf, entry, key, opts);
+}
+
+/** Mark the registration options of `id` as queued (applied to a vault awaiting publication): not applied again. */
+export function markQueued(id) {
+  const all = readJSON(REG_KEY) ?? {};
+  if (all[id]) writeJSON(REG_KEY, { ...all, [id]: { ...all[id], queued: true } });
+}
+
 /** Make an existing PIN entry's PIN optional: one face check with that passkey, then the key wrapped without the PIN. */
 export async function altFor(entry, key) {
   return wrapKey(await bound((await signIn([entry.id])).prf, entry), key);
@@ -221,7 +265,13 @@ export async function unlockWithFaceId(text, pin = '', share = null) {
   if (!approved.length) throw new Error('This device is not approved yet: a passkey synced from another device opens the notes only there. Unlock with the passphrase, then approve this device.');
   const { id, prf } = await signIn(approved.map((r) => r.id));
   const entry = approved.find((r) => r.id === id);
-  if (entry.epk) return { key: await regUnwrap(prf, entry), name: entry.name, id };
+  if (entry.epk) {
+    const key = await regUnwrap(prf, entry), rec = readJSON(REG_KEY)[entry.id], pend = rec.pend; // regUnwrap first: it explains a missing key
+    if (!pend || rec.queued) return { key, name: entry.name, id };
+    // Options chosen at registration: applied now with the same face check (the change waits to be published).
+    const want = await openReg(prf, pend);
+    return { key, name: entry.name, id, convert: await convertWith(prf, entry, key, want), scope: want.scope };
+  }
   const secret = await bound(prf, entry); // another device with the same synced passkey stops here
   if (entry.pin && !pin && !entry.alt) throw new Error(`${entry.name} also needs its PIN: enter it, then try again.`);
   if (entry.server && !share) throw new Error(`${entry.name} also needs an authenticator code: enter it, then try again.`);

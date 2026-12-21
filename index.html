@@ -280,6 +280,7 @@
   <p class="muted small" id="update-status" aria-live="polite"></p>
   <div class="group-title">This device</div>
   <div class="group">
+    <div class="cell"><span class="cell-label">This device's ID</span><span class="cell-value muted small" id="device-id">…</span><button class="nav-text" id="device-id-copy" aria-label="Copy this device's ID">Copy</button></div>
     <label class="cell"><span class="cell-label">Lock the app at startup</span><input type="checkbox" class="switch" id="lock-app"></label>
     <div id="lock-setup" hidden>
       <label class="cell"><span class="cell-label">Your name</span><input type="text" id="lock-name" maxlength="30" autocomplete="off" placeholder="Owner"></label>
@@ -355,6 +356,9 @@
       <div id="reg-form">
         <label class="cell"><span class="cell-label">Device name</span><input type="text" id="reg-name" maxlength="40" autocomplete="off" placeholder="e.g. Bea's iPhone"></label>
         <label class="cell"><span class="cell-label">Owner</span><input type="text" id="reg-owner" maxlength="40" autocomplete="off" placeholder="Your name"></label>
+        <label class="cell"><span class="cell-label">PIN (optional)</span><input type="password" id="reg-pin" inputmode="numeric" autocomplete="new-password" maxlength="64" placeholder="6 or more; kept on this device"></label>
+        <label class="cell"><span class="cell-label">PIN optional (opens with or without it)</span><input type="checkbox" class="switch" id="reg-pinopt"></label>
+        <label class="cell"><span class="cell-label">Face ID opens the whole app</span><input type="checkbox" class="switch" id="reg-app"></label>
         <button class="cell cell-button" id="reg-go">Create a request (Face ID) <span class="chev">›</span></button>
       </div>
       <div id="reg-out" hidden>
@@ -382,6 +386,7 @@
           <label class="cell"><span class="cell-label">PIN</span><select id="edit-pin-action"><option value="keep">Keep as is</option><option value="set">Set a new PIN</option><option value="remove">Remove the PIN</option></select></label>
           <label class="cell" id="edit-pin-cell" hidden><span class="cell-label">New PIN</span><input type="password" id="edit-pin" inputmode="numeric" autocomplete="new-password" maxlength="64" placeholder="6 or more characters"></label>
         </div>
+        <button class="cell cell-button" id="edit-bind" hidden>Update to this device's ID</button>
         <button class="cell cell-button" id="edit-tag-link" hidden>Show the tag link again</button>
         <button class="cell cell-button" id="edit-save">Save <span class="chev">›</span></button>
         <button class="cell cell-button" id="edit-cancel">Cancel</button>

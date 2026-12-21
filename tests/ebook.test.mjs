@@ -88,10 +88,10 @@ test('voices: Opus 16 kbps mono, speech-tuned, in MP4; a device without Opus in 
     '-application', 'voip', '-movflags', '+faststart', '-f', 'mp4', 'b.m4a']);
   assert.equal(VOICE_TYPE, 'audio/mp4');
   assert.equal(VOICE_CODEC, 'audio/mp4; codecs="opus"');
-  const asked = [];
-  assert.equal(voiceUnsupported((t) => { asked.push(t); return 'probably'; }), null);
-  assert.equal(voiceUnsupported(() => 'maybe'), null);
-  assert.equal(voiceUnsupported(() => ''), VOICE_UNSUPPORTED);
+  assert.equal(voiceUnsupported('NotAllowedError', undefined), null, 'no sound allowed yet: not a format problem');
+  assert.equal(voiceUnsupported('NotSupportedError'), VOICE_UNSUPPORTED);
+  assert.equal(voiceUnsupported('', 4), VOICE_UNSUPPORTED, 'MEDIA_ERR_SRC_NOT_SUPPORTED');
+  assert.equal(voiceUnsupported('', 3), VOICE_UNSUPPORTED, 'MEDIA_ERR_DECODE');
+  assert.equal(voiceUnsupported('AbortError', 1), null);
   assert.equal(VOICE_UNSUPPORTED, "This device can't play the voice (needs iOS 17 or later).");
-  assert.deepEqual(asked, [VOICE_CODEC]);
 });

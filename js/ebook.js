@@ -13,8 +13,12 @@ export const VOICE_TYPE = 'audio/mp4'; // Opus 16 kbps mono (speech-tuned) in MP
 /** The codec string a device must play for the sealed voices. */
 export const VOICE_CODEC = 'audio/mp4; codecs="opus"';
 export const VOICE_UNSUPPORTED = "This device can't play the voice (needs iOS 17 or later).";
-/** The message to show instead of playing, or null when `canPlayType` (an audio element's) accepts the voices. */
-export const voiceUnsupported = (canPlayType) => (canPlayType(VOICE_CODEC) ? null : VOICE_UNSUPPORTED);
+/**
+ * After a failed play: the "can't play" message when the failure says the format is not supported (play() rejected
+ * with NotSupportedError, or the element's MediaError is MEDIA_ERR_DECODE 3 or MEDIA_ERR_SRC_NOT_SUPPORTED 4), else null.
+ * No canPlayType pre-check: iOS Safari answers "" for Opus in MP4 and still plays it.
+ */
+export const voiceUnsupported = (name, mediaCode) => (name === 'NotSupportedError' || mediaCode === 3 || mediaCode === 4 ? VOICE_UNSUPPORTED : null);
 
 const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'page';
 const STEP = /\(app step ([0-9A-Z]+[a-z]?)\)/;

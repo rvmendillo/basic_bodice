@@ -1,7 +1,7 @@
 import './tt.js'; // first: the Trusted Types policy must exist before any innerHTML
 import { cadReport } from './cad.js';
 import { OFFLINE_FILES, OFFLINE_MB, downloadAll, offlineStatus } from './offline.js';
-import { bookChapters, bookPages, voiceName, VOICE_TYPE, voiceUnsupported, comicVoiceName, comicName, COMIC_TYPE } from './ebook.js';
+import { bookChapters, bookPages, voiceName, VOICE_TYPE, VOICE_UNSUPPORTED, voiceUnsupported, comicVoiceName, comicName, COMIC_TYPE } from './ebook.js';
 import { comicDialogue, readComic } from './comic.js';
 import { character, poseFor } from './comic-art.js';
 import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
@@ -21,7 +21,7 @@ import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
 import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag, rewrapTag, tagLink } from './tag.js';
 import qrcode from '../vendor/qrcode/qrcode.js';
-import { faceIdAvailable, usableHere, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest } from './faceid.js';
+import { faceIdAvailable, usableHere, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import { deviceKey, useDeviceSlot } from './devicekey.js';
 import { cleanLook, HAIRSTYLES, PRESETS } from './look.js';
@@ -1584,14 +1584,15 @@ function playClip(i) {
 }
 /** Play the page's voice; a refusal (no sound allowed yet, a broken file) leaves the button on Play and says so. */
 function playVoice() {
-  const a = $('#book-audio'), no = voiceUnsupported((t) => a.canPlayType(t));
-  if (no) { // an older iPhone cannot play Opus in MP4: say so instead of failing silently
-    stopBook();
-    if (comicQ) $('#comic-status').textContent = no;
-    toast(no);
-    return;
-  }
-  a.play().catch(() => { $('#book-play').textContent = 'Play'; toast('The voice could not play. Tap Play again.'); });
+  const a = $('#book-audio');
+  a.play().catch((e) => voiceFailed(voiceUnsupported(e?.name, a.error?.code)));
+}
+/** A voice that did not play: a format this device cannot play says so (an older iPhone); anything else, tap Play again. */
+function voiceFailed(no) {
+  if (!no) { $('#book-play').textContent = 'Play'; toast('The voice could not play. Tap Play again.'); return; }
+  stopBook();
+  if (comicQ) $('#comic-status').textContent = no;
+  toast(no);
 }
 /** Voice stopped and its blob URL let go. */
 function stopBook() {
@@ -1637,6 +1638,7 @@ function bindBook() {
     animateBookArt();
   };
   a.onplay = () => { $('#book-play').textContent = 'Pause'; };
+  a.onerror = () => { if (a.getAttribute('src') && voiceUnsupported('', a.error?.code)) voiceFailed(VOICE_UNSUPPORTED); }; // the file itself would not decode
   a.onpause = () => { $('#book-play').textContent = 'Play'; };
   a.onended = () => {
     if (comicQ && comicQ.i < comicQ.clips.length - 1) { playClip(comicQ.i + 1); return; }
@@ -1650,7 +1652,8 @@ function bindBook() {
   });
 }
 /** Face ID's errors in words: a cancelled or failed check, or the device's own reason. */
-const faceError = (e) => (e.name === 'NotAllowedError' ? 'Face ID did not unlock the notes (cancelled or not recognised).' : e.message);
+// Never silent: a WebCrypto failure (OperationError) has no message of its own.
+const faceError = (e, what = 'the notes') => (e.name === 'NotAllowedError' ? `Face ID did not unlock ${what} (cancelled or not recognised).` : e.message || `That did not unlock ${what}: check and try again.`);
 /** Unlock with the passphrase (how = false), Face ID or a security key (true) or the NFC tag just read ('tag'). */
 async function unlockNotes(how = false) {
   const face = how === true, tag = how === 'tag', pre = how === 'pre'; // pre: the app lock's Face ID or passphrase
@@ -1665,7 +1668,7 @@ async function unlockNotes(how = false) {
   notesBusy(true);
   $('#notes-msg').textContent = 'Unlocking…'; // the key takes about a second on a phone
   const got = await fetchNotes();
-  let opened = null, error = got.error;
+  let opened = null, error = got.error, applied = null;
   const code = $('#notes-code').value.trim();
   if (got.text != null) {
     try {
@@ -1673,6 +1676,7 @@ async function unlockNotes(how = false) {
       const by = pre ? await preNotesKey(got.text) : tag ? await unlockWithTag(tagRecipients(got.text), tagRead, $('#notes-pin').value)
         : face ? await unlockWithFaceId(got.text, $('#notes-pin').value, share) : { passphrase: phrase };
       opened = await openVault(got.text, by);
+      applied = by.convert ? by : null; // options chosen at registration, applied with this face check
       opened.via = by.id ?? opened.via; // the device, key or tag, or 'passphrase' / 'recovery'
     } catch (e) {
       const stale = pre && sessionKey(); if (stale) sessionNotes = null; // the vault was sealed again: the kept key is no use
@@ -1693,7 +1697,7 @@ async function unlockNotes(how = false) {
   notesBusy(false);
   if (!opened) {
     $('#notes-msg').textContent = error;
-    const f = askCode ? $('#notes-code') : pass;
+    const f = askCode ? $('#notes-code') : /PIN/.test(error) && !$('#notes-pin').hidden ? $('#notes-pin') : pass; // the field the error is about
     f.focus(); f.select();
     return;
   }
@@ -1723,7 +1727,24 @@ async function unlockNotes(how = false) {
   $('#notes-search').hidden = !texts.length;
   prepareBook(texts, items);
   list.focus({ preventScroll: true });
-  syncFaceId();
+  await syncFaceId();
+  if (applied) {
+    const pin = applied.convert.pin ? ` with its PIN${applied.convert.alt ? ' (optional)' : ''}` : '';
+    const app = applied.scope === 'app' ? ' To open the whole app with Face ID, choose Face ID opens › Whole app once it is published.' : '';
+    await changeNotes(() => ({ convert: applied.convert }), `Applied the options chosen at registration: ${applied.name} opens on this device only${pin}. ${pendingNote}${app}`);
+    if (!passkeyRecipients(notesText).find((r) => r.id === applied.id)?.epk) markQueued(applied.id); // queued once: later unlocks do not queue it again
+  }
+}
+/** Whether this device holds the sealed request key for a registered entry (it was registered here). */
+const regHere = (id) => !!readJSON(REG_KEY)?.[id];
+const onlyThere = (d) => `This can only be done on ${d.name}'s device.`;
+/** "Update to this device's ID": the entry's key re-wrapped bound to this device; on any other device, an error and no change. */
+async function bindNow(id) {
+  const d = passkeyRecipients(notesText).find((r) => r.id === id);
+  if (!(await canBindHere(d))) { $('#notes-msg').textContent = onlyThere(d); return; }
+  // Its PIN is part of the wrap: typed again in Edit to keep it.
+  if (d.pin) { openEdit(id); $('#edit-pin-action').value = 'set'; $('#edit-pin-cell').hidden = false; $('#notes-msg').textContent = `Type ${d.name}'s PIN again to keep it (or remove it), then Save.`; return; }
+  await changeNotes(async () => ({ convert: await convertRequestEntry(d, notesKey) }), `Updated ${d.name} to this device's ID. ${pendingNote}`);
 }
 /** Face ID unlock on devices that have it; while unlocked, the approved devices, the passphrase switch and the pending download. */
 async function syncFaceId() {
@@ -1735,7 +1756,8 @@ async function syncFaceId() {
   $('#notes-tag-group').hidden = $('#notes-scan').hidden && $('#notes-tag').hidden;
   const rs = vaultRecipients(notesText), v3 = rs.length > 0, devices = rs.filter((x) => x.type === 'passkey' || x.type === 'tag');
   const here = (await deviceKey().catch(() => null))?.id; // this device's id: its own approval is marked
-  const face = (d) => (!d.dev ? 'Face ID (synced: any device on the Apple ID)' : d.dev === here ? 'Face ID (this device)' : 'Face ID (one device)');
+  const face = (d) => (d.epk ? 'Face ID (registered by request)' : !d.dev ? 'Face ID (synced: any device on the Apple ID)' : d.dev === here ? 'Face ID (this device)' : 'Face ID (one device)');
+  const mine = (d) => (d.epk ? regHere(d.id) && (!d.dev || d.dev === here) : !!d.dev && d.dev === here); // a request entry: its sealed key is here
   const rows = devices.map((d) => {
     const remove = elem('button', [txt('Remove')], 'nav-text faceid-remove');
     remove.dataset.id = d.id;
@@ -1748,7 +1770,9 @@ async function syncFaceId() {
     if (pinBtn) { pinBtn.dataset.id = d.id; pinBtn.dataset.on = d.pinOptional ? '1' : ''; pinBtn.setAttribute('aria-label', `${d.name}: make the PIN ${d.pinOptional ? 'required' : 'optional'}`); }
     const who = [d.owner, d.registered].filter(Boolean).join(', '); // registered devices: owner and date
     const edit = elem('button', [txt('Edit')], 'nav-text faceid-edit'); edit.dataset.id = d.id; edit.setAttribute('aria-label', `Edit ${d.name}`);
-    return elem('div', [elem('span', [txt(d.name)], 'cell-label'), ...(who ? [elem('span', [txt(who)], 'muted small reg-who')] : []), elem('span', [txt(tags)], 'cell-value muted'), ...(totp ? [codeSwitch(d.id, d.name, d.code !== false)] : []), ...(pinBtn ? [pinBtn] : []), edit, remove], 'cell');
+    const bind = bindable(d) ? elem('button', [txt('Update to this device\'s ID')], 'nav-text faceid-bind') : null;
+    if (bind) { bind.dataset.id = d.id; bind.setAttribute('aria-label', `${d.name}: update to this device's ID`); }
+    return elem('div', [elem('span', [txt(d.name)], 'cell-label'), ...(mine(d) ? [elem('span', [txt('(this device)')], 'muted small this-dev')] : []), ...(who ? [elem('span', [txt(who)], 'muted small reg-who')] : []), elem('span', [txt(tags)], 'cell-value muted'), ...(totp ? [codeSwitch(d.id, d.name, d.code !== false)] : []), ...(pinBtn ? [pinBtn] : []), ...(bind ? [bind] : []), edit, remove], 'cell');
   });
   const typed = rs.find((x) => x.type === 'passphrase') ?? rs.find((x) => x.type === 'recovery');
   if (totp && typed) { // the passphrase (or recovery code) can ask for the code too
@@ -1840,18 +1864,19 @@ function openEdit(id) {
   $('#edit-name').value = d.name; $('#edit-owner').value = d.owner ?? '';
   $('#edit-pin-action').value = 'keep'; $('#edit-pin').value = ''; $('#edit-pin-cell').hidden = true;
   $('#edit-pin-action').querySelector('[value=remove]').disabled = !d.pin;
-  const canPin = !d.epk && !d.server && (d.type === 'passkey' || tagRead?.id === d.id);
+  const canPin = !d.server && (d.type === 'passkey' || tagRead?.id === d.id);
   $('#edit-pin-group').hidden = !canPin;
+  $('#edit-bind').hidden = !bindable(d); // seen on every device; only its own device can do it (others get an error)
   $('#edit-note').textContent = canPin
-    ? (d.type === 'tag' ? 'A new PIN uses the tag you just opened the notes with.' : 'A new or removed PIN asks for Face ID with this device (or a device that shares its passkey).')
-    : d.type === 'tag' ? 'To change this tag\'s PIN, open the notes with the tag first.' : d.epk ? 'A registered device\'s PIN cannot be changed here: remove it and register it again.' : 'This entry\'s PIN cannot be changed here.';
+    ? (d.type === 'tag' ? 'A new PIN uses the tag you just opened the notes with.' : bindable(d) ? `A new or removed PIN, or the update, binds ${d.name} to its own device's ID with Face ID: only on that device.` : 'A new or removed PIN asks for Face ID with this device.')
+    : d.type === 'tag' ? 'To change this tag\'s PIN, open the notes with the tag first.' : 'This entry\'s PIN cannot be changed here.';
   $('#edit-tag-link').hidden = !(d.type === 'tag' && tagRead?.id === d.id);
   $('#edit-panel').hidden = false;
   $('#edit-panel').scrollIntoView({ block: 'nearest' });
   $('#edit-name').focus();
 }
 function closeEdit() { editId = null; $('#edit-panel').hidden = true; $('#edit-pin').value = ''; }
-async function saveEdit() {
+async function saveEdit(bind = false) {
   const id = editId, d = vaultRecipients(notesText).find((x) => x.id === id);
   if (!d) { closeEdit(); return; }
   const action = $('#edit-pin-action').value, pin = $('#edit-pin').value;
@@ -1859,15 +1884,21 @@ async function saveEdit() {
   let done = false;
   await changeNotes(async () => {
     let t = await changeVault(notesText, notesKey, { edit: { id, name, owner } });
-    if (action !== 'keep') {
-      const full = [...passkeyRecipients(notesText), ...tagRecipients(notesText)].find((r) => r.id === id);
+    const full = [...passkeyRecipients(notesText), ...tagRecipients(notesText)].find((r) => r.id === id);
+    if (action !== 'keep' || bind) {
       const opts = { pin: action === 'remove' ? '' : pin, pinOptional: !!full.alt && action !== 'remove' };
-      const w = full.type === 'tag' ? await rewrapTag(tagRead, notesKey, opts) : await rewrapEntry(full, notesKey, opts);
-      t = await changeVault(t, notesKey, { rewrap: w });
+      if (bindable(full)) { // never re-wrapped unbound: a request-approved or older entry becomes bound to its own device
+        if (!(await canBindHere(full))) throw new Error(onlyThere(full));
+        if (action === 'keep' && full.pin) throw new Error(`Type ${full.name}'s PIN again to keep it (Set a new PIN), or remove it.`);
+        t = await changeVault(t, notesKey, { convert: await convertRequestEntry(full, notesKey, opts) });
+      } else {
+        const w = full.type === 'tag' ? await rewrapTag(tagRead, notesKey, opts) : await rewrapEntry(full, notesKey, opts);
+        t = await changeVault(t, notesKey, { rewrap: w });
+      }
     }
     done = true;
     return t;
-  }, `Saved ${name.trim() || d.name}${action === 'remove' ? ' (PIN removed)' : action === 'set' ? ' (new PIN)' : ''}. ${pendingNote}`);
+  }, `Saved ${name.trim() || d.name}${action === 'remove' ? ' (PIN removed)' : action === 'set' ? ' (new PIN)' : ''}${bindable(d) && (bind || action !== 'keep') ? ', bound to this device\'s ID' : ''}. ${pendingNote}`);
   if (done) closeEdit();
 }
 async function addTag() {
@@ -1963,7 +1994,8 @@ function bindNotes() {
   $('#totp-show').onclick = showTotpKey;
   $('#totp-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret($('#totp-key').textContent.replace(/\s/g, ''))) ? 'Key copied (it is wiped from the clipboard in a minute). Paste it into the authenticator app.' : 'Could not copy: type the key into the app.'; };
   $('#tag-add').onclick = addTag;
-  $('#edit-save').onclick = saveEdit;
+  $('#edit-save').onclick = () => saveEdit();
+  $('#edit-bind').onclick = () => saveEdit(true);
   $('#edit-cancel').onclick = closeEdit;
   $('#edit-tag-link').onclick = () => {
     $('#tag-url').value = tagLink(tagRead, location.origin + location.pathname);
@@ -1971,11 +2003,16 @@ function bindNotes() {
     $('#notes-msg').textContent = 'The tag link is below: write it to a new tag if you need one.';
   };
   $('#edit-pin-action').onchange = (e) => { $('#edit-pin-cell').hidden = e.target.value !== 'set'; };
+  // About › This device: its ID (public: it names the device an approval is bound to, it does not unlock anything).
+  deviceKey().then((d) => { $('#device-id').textContent = d.id; }, () => { $('#device-id').textContent = 'Not available in this browser'; $('#device-id-copy').hidden = true; });
+  $('#device-id-copy').onclick = async () => toast((await copyText($('#device-id').textContent)) ? 'Device ID copied' : 'Could not copy: select the ID and copy it');
   // Registration: the new device makes a request; an approved device approves it (then the file is published as usual).
   $('#reg-go').onclick = async () => {
     const name = $('#reg-name').value.trim().slice(0, 40) || 'Device', owner = $('#reg-owner').value.trim().slice(0, 40);
     try {
-      $('#reg-code').value = await registerDevice(name, owner, notesText);
+      const opts = { pin: $('#reg-pin').value, pinOptional: $('#reg-pinopt').checked, scope: $('#reg-app').checked ? 'app' : 'notes' };
+      $('#reg-code').value = await registerDevice(name, owner, notesText, opts);
+      $('#reg-pin').value = '';
       $('#reg-out').hidden = false; $('#reg-form').hidden = true;
       $('#reg-share').hidden = typeof navigator.share !== 'function';
       $('#notes-msg').textContent = 'Send this request to someone with an approved device. Once they approve it and the notes file is published, this device opens the notes with Face ID.';
@@ -2009,10 +2046,17 @@ function bindNotes() {
   $('#faceid-list').addEventListener('click', (e) => {
     const ed = e.target.closest('.faceid-edit');
     if (ed) { openEdit(ed.dataset.id); return; }
+    const bd = e.target.closest('.faceid-bind');
+    if (bd) { bindNow(bd.dataset.id); return; }
     const b = e.target.closest('.pin-toggle');
     if (!b) return;
     const { id } = b.dataset, d = vaultRecipients(notesText).find((x) => x.id === id);
     if (!d) return; // the list changed since it was drawn
+    const pk = passkeyRecipients(notesText).find((x) => x.id === id);
+    if (!b.dataset.on && bindable(pk)) { // never an unbound wrap: the entry is bound to its device first
+      canBindHere(pk).then((ok) => { $('#notes-msg').textContent = ok ? `Update ${d.name} to this device's ID first, then make its PIN optional.` : onlyThere(d); });
+      return;
+    }
     if (b.dataset.on) changeNotes(() => ({ dropAlt: id }), `${d.name} needs its PIN again. ${pendingNote}`);
     else changeNotes(async () => ({ setAlt: { id, alt: d.type === 'tag' ? await altForTag(tagRead, notesKey) : await altFor(passkeyRecipients(notesText).find((x) => x.id === id), notesKey) } }), `${d.name} opens with or without its PIN. ${pendingNote}`);
   });
@@ -2383,11 +2427,12 @@ function appLock() {
     pick(users.find((u) => u.id === readJSON(LAST_USER)) ?? users[0]);
     $('#lock-open').onclick = () => finish(null, null);
     $('#lock-faceid').onclick = async () => {
+      if (!lockRec.passkey) { msg('Face ID is not set up for this user: use the passphrase.'); $('#lock-pass').focus(); return; }
       try {
         const r = await faceBoth([lockRec.passkey.id]);
         await finish(await openLock(lockRec, { prf2: r.prf2, pin: $('#lock-pin').value }), { id: r.id, prf: r.prf });
         $('#lock-pin').value = '';
-      } catch (e) { msg(faceError(e)); if (e.message === LOCK_PIN_ERROR) $('#lock-pin').select(); }
+      } catch (e) { msg(faceError(e, 'the app')); if (e.message === LOCK_PIN_ERROR) $('#lock-pin').select(); }
     };
     const byPass = async () => {
       const phrase = $('#lock-pass').value;

@@ -536,7 +536,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.32.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.33.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -580,7 +580,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.32.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.33.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -594,7 +594,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.32.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.33.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -1093,10 +1093,14 @@ try {
   await vp.click('#book-play');
   ok('book: a voice the browser refuses to play says so and stays on Play', await vp.waitForFunction(() => document.querySelector('.toast-msg')?.textContent === 'The voice could not play. Tap Play again.').then(() => true, () => false)
     && (await vp.textContent('#book-play')) === 'Play');
-  await vp.evaluate(() => { const real = HTMLMediaElement.prototype.canPlayType; HTMLMediaElement.prototype.canPlayType = function () { HTMLMediaElement.prototype.canPlayType = real; return ''; }; });
+  await vp.evaluate(() => { HTMLMediaElement.prototype.canPlayType = () => ''; }); // as iOS Safari answers for Opus in MP4: not asked any more
+  await vp.evaluate(() => { const real = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { HTMLMediaElement.prototype.play = real; return Promise.reject(new DOMException('no', 'NotSupportedError')); }; });
   await vp.click('#book-play');
-  ok('book: a device that cannot play Opus in MP4 says so (needs iOS 17)', await vp.waitForFunction(() => document.querySelector('.toast-msg')?.textContent === "This device can't play the voice (needs iOS 17 or later).").then(() => true, () => false)
+  ok('book: a device that cannot play Opus in MP4 says so when play() refuses the format (needs iOS 17)', await vp.waitForFunction(() => document.querySelector('.toast-msg')?.textContent === "This device can't play the voice (needs iOS 17 or later).").then(() => true, () => false)
     && (await vp.textContent('#book-play')) === 'Play');
+  await vp.evaluate(() => { document.querySelector('.toast-msg')?.remove(); const a = document.getElementById('book-audio'); a.getAttribute = () => 'blob:x'; Object.defineProperty(a, 'error', { configurable: true, get: () => ({ code: 4 }) }); a.dispatchEvent(new Event('error')); delete a.error; delete a.getAttribute; });
+  ok('book: an element error (format not supported) says so too', await vp.waitForFunction(() => document.querySelector('.toast-msg')?.textContent === "This device can't play the voice (needs iOS 17 or later).").then(() => true, () => false));
+  await vp.evaluate(() => { const a = document.getElementById('book-audio'); a.removeAttribute('src'); a.dispatchEvent(new Event('error')); });
   await vp.click('#book-next');
   await vp.keyboard.press('ArrowRight');
   ok('book: arrow keys turn pages; the last page has no Next', (await vp.textContent('#book-title')) === 'Extra' && await vp.isDisabled('#book-next'));
@@ -1291,6 +1295,14 @@ try {
   ok('pin optional: the right PIN opens it too', fs.imgs === 2, JSON.stringify(fs));
   await fp.click('#faceid-list .pin-toggle'); await msgStarts('Pinned needs its PIN again.');
   ok('pin optional: PIN required again drops the optional wrap', bare(await fp.textContent('#faceid-list .cell-value')) === 'Face ID + PIN');
+  { // An older entry with no device ID: PIN optional never adds an unbound wrap; it asks for the update first.
+    const v = JSON.parse(live), p = v.recipients.find((r) => r.name === 'Pinned'), keep = live;
+    const { dev, alt, ...old } = p; v.recipients.push({ ...old, id: btoa('o'.repeat(16)), name: 'Old' }); live = JSON.stringify(v);
+    await reopen(); await fp.fill('#notes-pin', '432198'); fs = await byFace();
+    await fp.click('#faceid-list .cell:last-child .pin-toggle'); await msgStarts('Update Old to this device\'s ID first');
+    ok('pin optional: an entry with no device ID is not re-wrapped unbound', JSON.stringify(v) === live && dev !== undefined && alt !== undefined);
+    live = keep; await reopen(); await fp.fill('#notes-pin', '432198'); fs = await byFace();
+  }
   // Edit an approved device: rename and owner (no Face ID); then the PIN: change, then remove (Face ID each time).
   await fp.click('#faceid-list .faceid-edit');
   ok('edit: the panel opens with the current name, owner and PIN choices', !(await fp.isHidden('#edit-panel')) && (await fp.inputValue('#edit-name')) === 'Pinned' && !(await fp.isHidden('#edit-pin-group')));
@@ -1762,7 +1774,7 @@ try {
     ok('lock: passphrase-only lock: no Face ID button', await lp.isHidden('#lock-face-group'));
     await lp.evaluate(() => { document.getElementById('lock-face-group').hidden = false; });
     await lp.click('#lock-faceid'); await lp.waitForFunction(() => document.getElementById('lock-msg').textContent !== '');
-    ok('lock: Face ID without a passkey in the record fails and stays locked', await lp.isVisible('#app-lock'));
+    ok('lock: Face ID without a passkey in the record says so and stays locked (was a script error)', await lp.isVisible('#app-lock') && (await lp.textContent('#lock-msg')) === 'Face ID is not set up for this user: use the passphrase.');
     await lp.fill('#lock-pass', 'e2e-pass'); await lp.click('#lock-unlock'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     await lp.waitForSelector('#mtable tr', { state: 'attached' });
     await lp.click('#btn-notes'); await lp.click('#notes-unlock').catch(() => {}); await lmsg('Unlocked');
@@ -1873,7 +1885,11 @@ try {
     // New device: Face ID with no approval yet says so; then Register.
     await newDev.pg.click('#btn-notes'); await newDev.pg.click('#reg-box > summary');
     await newDev.pg.evaluate(() => { navigator.share = async (d) => { window.__shared = d; }; });
-    await newDev.pg.fill('#reg-name', 'Bea iPhone'); await newDev.pg.fill('#reg-owner', 'Bea'); await newDev.pg.click('#reg-go'); await msgOf(newDev.pg, 'Send this request');
+    ok('device ID: About shows this device\'s ID (public, base64)', /^[A-Za-z0-9+/]{22}==$/.test(await newDev.pg.textContent('#device-id')));
+    await newDev.pg.evaluate(() => { document.getElementById('device-id-copy').click(); });
+    await newDev.pg.waitForFunction(() => /^(Device ID copied|Could not copy)/.test(document.querySelector('.toast-msg')?.textContent ?? ''));
+    ok('device ID: Copy copies it', (await newDev.pg.evaluate(() => navigator.clipboard.readText().catch(() => ''))) === await newDev.pg.textContent('#device-id'));
+    await newDev.pg.fill('#reg-name', 'Bea iPhone'); await newDev.pg.fill('#reg-owner', 'Bea'); await newDev.pg.fill('#reg-pin', '246813'); await newDev.pg.click('#reg-go'); await msgOf(newDev.pg, 'Send this request');
     const request = await newDev.pg.inputValue('#reg-code');
     ok('register: the new device gets a request code (no secret in it), and keeps its sealed key', request.startsWith('BBREQ1.') && await newDev.pg.isHidden('#reg-form')
       && await newDev.pg.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('bodice.reg.v1'))).length === 1));
@@ -1887,19 +1903,62 @@ try {
     await approver.pg.fill('#reg-paste', request); await approver.pg.click('#reg-approve'); await msgOf(approver.pg, 'Approved: Bea iPhone (Bea).');
     ok('register: the list shows the device with its owner and date', (await approver.pg.textContent('#faceid-list .cell-label')) === 'Bea iPhone'
       && /^Bea, \d{4}-\d\d-\d\d$/.test(await approver.pg.textContent('#faceid-list .reg-who')));
+    // On another device the update is shown and enabled, but only refuses with a reason: nothing changes.
+    await approver.pg.click('#faceid-list .faceid-bind'); await msgOf(approver.pg, 'This can only be done on Bea iPhone\'s device.');
+    await approver.pg.click('#faceid-list .faceid-edit');
+    ok('bind: on another device Update is visible and enabled', await approver.pg.isVisible('#edit-bind') && await approver.pg.isEnabled('#edit-bind'));
+    await approver.pg.click('#edit-bind'); await msgOf(approver.pg, 'This can only be done on Bea iPhone\'s device.');
+    await approver.pg.selectOption('#edit-pin-action', 'set'); await approver.pg.fill('#edit-pin', '111222'); await approver.pg.click('#edit-save'); await msgOf(approver.pg, 'This can only be done on Bea iPhone\'s device.');
+    await approver.pg.click('#edit-cancel');
+    ok('bind: on another device the entry is unchanged (still by request)', (await approver.pg.textContent('#faceid-list .cell-value')).startsWith('Face ID (registered by request)'));
     await axe(approver.pg, 'class notes, approve a registration');
     { const [dl] = await Promise.all([approver.pg.waitForEvent('download'), approver.pg.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); }
     const entry = JSON.parse(live).recipients.find((r) => r.name === 'Bea iPhone');
     ok('register: the file entry has the owner, date and an ephemeral key, never the notes key in the clear', entry?.owner === 'Bea' && !!entry.epk?.x && !!entry.registered);
     // New device: Face ID now opens the notes.
     await newDev.pg.click('#sheet-notes [data-close]'); await newDev.pg.click('#btn-notes');
-    await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Unlocked');
+    await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Applied the options chosen at registration: Bea iPhone opens on this device only with its PIN.');
     ok('register: once approved and published, the new device opens the notes with Face ID', await imgs(newDev.pg) === 2);
+    let bound;
+    { const [dl] = await Promise.all([newDev.pg.waitForEvent('download'), newDev.pg.click('#vault-download')]); bound = readFileSync(await dl.path(), 'utf8'); }
+    const be = JSON.parse(bound).recipients.find((r) => r.name === 'Bea iPhone');
+    ok('register: the PIN chosen at registration makes the entry bound to the device (dev, PIN, no epk)', !be.epk && be.dev === await newDev.pg.textContent('#device-id') && !!be.pin);
+    // An older approval with no options (like Tintin's): Update to this device's ID, on its own device.
+    await newDev.pg.click('#sheet-notes [data-close]');
+    await newDev.pg.evaluate(() => { const k = 'bodice.reg.v1', r = JSON.parse(localStorage.getItem(k)); for (const v of Object.values(r)) delete v.pend; localStorage.setItem(k, JSON.stringify(r)); });
+    await newDev.pg.click('#btn-notes'); await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Unlocked');
+    ok('bind: on its own device the entry is marked (this device), Update enabled', (await newDev.pg.textContent('#faceid-list .this-dev')) === '(this device)' && await newDev.pg.isEnabled('#faceid-list .faceid-bind'));
+    await newDev.pg.click('#faceid-list .faceid-bind'); await msgOf(newDev.pg, 'Updated Bea iPhone to this device\'s ID.');
+    ok('bind: after the update the entry is bound to this device', (await newDev.pg.textContent('#faceid-list .cell-value')).startsWith('Face ID (this device)'));
+    await newDev.pg.click('#sheet-notes [data-close]'); await newDev.pg.click('#btn-notes'); await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Unlocked');
+    await newDev.pg.click('#faceid-list .faceid-edit'); await newDev.pg.click('#edit-bind'); await msgOf(newDev.pg, 'Saved Bea iPhone, bound to this device\'s ID.');
+    ok('bind: Edit › Update to this device\'s ID works on its own device', (await newDev.pg.textContent('#faceid-list .cell-value')).startsWith('Face ID (this device)'));
     // Its sealed key is needed: without it, Face ID says the device was registered elsewhere.
     await newDev.pg.click('#sheet-notes [data-close]');
+    const regSaved = await newDev.pg.evaluate(() => localStorage.getItem('bodice.reg.v1'));
+    await newDev.pg.evaluate(() => { const k = 'bodice.reg.v1', r = JSON.parse(localStorage.getItem(k)); for (const v of Object.values(r)) v.sealed = btoa('x'.repeat(40)); localStorage.setItem(k, JSON.stringify(r)); });
+    await newDev.pg.click('#btn-notes'); await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'This device could not open Bea iPhone\'s registration key');
+    ok('errors: a damaged registration key says so (was a blank message)', await imgs(newDev.pg) === 0);
+    await newDev.pg.click('#sheet-notes [data-close]');
+    await newDev.pg.evaluate((v) => localStorage.setItem('bodice.reg.v1', v), regSaved);
     await newDev.pg.evaluate(() => localStorage.removeItem('bodice.reg.v1'));
     await newDev.pg.click('#btn-notes'); await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Bea iPhone was registered on another device');
     ok('register: without its sealed key the device cannot open the notes', await imgs(newDev.pg) === 0);
+    // The bound entry, published: Face ID with its PIN; its PIN edited on this device; refused on another device.
+    live = bound;
+    await newDev.pg.click('#sheet-notes [data-close]'); await newDev.pg.click('#btn-notes');
+    await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Bea iPhone also needs its PIN');
+    ok('errors: a PIN error puts the focus on the PIN field', await newDev.pg.evaluate(() => document.activeElement.id) === 'notes-pin');
+    await newDev.pg.fill('#notes-pin', '000000'); await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Wrong PIN for this device.');
+    await newDev.pg.fill('#notes-pin', '246813'); await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Unlocked');
+    await newDev.pg.click('#faceid-list .faceid-edit'); await newDev.pg.selectOption('#edit-pin-action', 'set'); await newDev.pg.fill('#edit-pin', '975310');
+    await newDev.pg.click('#edit-save'); await msgOf(newDev.pg, 'Saved Bea iPhone (new PIN).');
+    ok('bind: the PIN is edited on the registered device', true);
+    await newDev.pg.click('#sheet-notes [data-close]');
+    await newDev.pg.evaluate(() => window.__bodice.asDevice('bea-ipad')); // same synced passkey, another device key
+    await newDev.pg.click('#btn-notes'); await newDev.pg.fill('#notes-pin', '246813'); await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'This device is not approved yet');
+    ok('bind: another device with the same passkey cannot open the bound entry', await imgs(newDev.pg) === 0);
+    await newDev.pg.evaluate(() => window.__bodice.asDevice('device'));
     // A Face ID that fails during registration says so.
     await newDev.pg.click('#sheet-notes [data-close]'); await newDev.pg.click('#btn-notes');
     await newDev.pg.evaluate(() => { document.getElementById('reg-box').open = true; document.getElementById('reg-form').hidden = false; navigator.credentials.create = async () => { throw new DOMException('no', 'NotAllowedError'); }; });

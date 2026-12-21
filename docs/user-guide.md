@@ -216,6 +216,10 @@ On the new device: open Class notes, tap **New device? Register it**, type the d
 
 On the approved device: unlock the notes, paste the code under **Approve a registration**, and tap **Approve the device**. Download the updated vault and send it to Claude. Once it is published, the new device opens the notes with **Unlock with Face ID or key**. The request holds no secret: only the new device can open what the approval wraps for it.
 
+Before **Create a request**, you can set a **PIN** (6 or more), **PIN optional** and **Face ID opens the whole app**. They stay on the new device and are applied the first time it opens the notes after the approval is published: the entry is then bound to this device's ID; download the updated vault and send it to be published. Afterwards **Edit** on that device can set, change or remove the PIN.
+
+**This device's ID** is in About › This device (Copy). It is not secret. Older approvals with no device ID show **Update to this device's ID**: tap it on that device (one more Face ID; type its PIN again if it has one). On any other device the button says "This can only be done on <name>'s device." and changes nothing.
+
 #### Read as a book
 After unlocking, **Read as a book** opens the typed notes one page at a time:
 - **Contents** lists every page by chapter. Tap one to open it.
