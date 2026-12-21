@@ -55,7 +55,7 @@ A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` br
 
 ## Class notes ebook
 - `js/ebook.js` splits the typed notes into chapters and pages (a page per `###` heading or per "(app step N)" paragraph) and turns a page into spoken text. The book view draws a step page with `buildOps(c, { upto })` and animates the highlighted (new) lines with the Web Animations API.
-- `scripts/notes-book.mjs` makes the voice (Piper, AAC .m4a) and re-seals the notes with `changeVault(text, key, { items })`: the same data key, so the recipients are unchanged.
+- `scripts/notes-book.mjs` makes the voice (Piper, then Opus 16 kbps mono in MP4 via `scripts/voice-encode.mjs`; `scripts/notes-reencode.mjs` re-encodes voices already sealed) and re-seals the notes with `changeVault(text, key, { items })`: the same data key, so the recipients are unchanged.
 
 ## Published site
 - `scripts/build-pages.mjs` writes `_site/`: only served files, code and CSS minified by esbuild (modules kept as modules), the manifest and markup trimmed. `npm run e2e:pages` runs the full browser suite on it; `scripts/deploy-pages.sh` publishes it as gh-pages.

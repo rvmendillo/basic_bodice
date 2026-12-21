@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The ebook's comic: writes each page's dialogue by rule from the notes text (js/comic.js, no invented content), speaks
-// every bubble with Piper in its character's voice (Tala: ljspeech, the student: ryan), encodes it as AAC-LC 32 kbps mono
+// every bubble with Piper in its character's voice (Tala: ljspeech, the student: ryan), encodes it as Opus 16 kbps mono in MP4
 // and seals the `comic/<id>.json` dialogue and the `voice/comic/<id>-<n>.m4a` clips in the notes file under the same
 // data key. Earlier comic items are replaced; everything else is kept.
 // NOTES_PASSPHRASE=… PIPER=/path/piper TALA_VOICE=/path/en_US-ljspeech-high.onnx STUDENT_VOICE=/path/en_US-ryan-high.onnx \
@@ -11,6 +11,7 @@ import { readFileSync, writeFileSync, renameSync, mkdtempSync, rmSync } from 'no
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { encodeVoice } from './voice-encode.mjs';
 import { openVault, changeVault, b64ToBytes, bytesToB64 } from '../js/vault.js';
 import { bookChapters, bookPages, comicName, comicVoiceName, COMIC_TYPE, VOICE_TYPE } from '../js/ebook.js';
 import { dialogueFromNotes, replaceComic } from '../js/comic.js';
@@ -39,7 +40,7 @@ try {
     for (const [n, b] of dialogue.entries()) {
       const wav = join(dir, 'b.wav'), m4a = join(dir, 'b.m4a');
       execFileSync(PIPER, ['-m', VOICE[b.who], '-f', wav, '--length-scale', '1.0'], { input: b.text, stdio: ['pipe', 'ignore', 'ignore'] });
-      execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', wav, '-ac', '1', '-ar', '22050', '-codec:a', 'aac', '-b:a', '32k', '-movflags', '+faststart', m4a]); // AAC-LC
+      encodeVoice(wav, m4a); // Opus 16 kbps mono MP4
       fresh.push({ name: comicVoiceName(p.id, n), caption: `${p.title} ${n + 1}`, type: VOICE_TYPE, data: bytesToB64(readFileSync(m4a)) });
       clips++;
     }

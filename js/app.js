@@ -1,7 +1,7 @@
 import './tt.js'; // first: the Trusted Types policy must exist before any innerHTML
 import { cadReport } from './cad.js';
 import { OFFLINE_FILES, OFFLINE_MB, downloadAll, offlineStatus } from './offline.js';
-import { bookChapters, bookPages, voiceName, VOICE_TYPE, comicVoiceName, comicName, COMIC_TYPE } from './ebook.js';
+import { bookChapters, bookPages, voiceName, VOICE_TYPE, voiceUnsupported, comicVoiceName, comicName, COMIC_TYPE } from './ebook.js';
 import { comicDialogue, readComic } from './comic.js';
 import { character, poseFor } from './comic-art.js';
 import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
@@ -1584,7 +1584,14 @@ function playClip(i) {
 }
 /** Play the page's voice; a refusal (no sound allowed yet, a broken file) leaves the button on Play and says so. */
 function playVoice() {
-  $('#book-audio').play().catch(() => { $('#book-play').textContent = 'Play'; toast('The voice could not play. Tap Play again.'); });
+  const a = $('#book-audio'), no = voiceUnsupported((t) => a.canPlayType(t));
+  if (no) { // an older iPhone cannot play Opus in MP4: say so instead of failing silently
+    stopBook();
+    if (comicQ) $('#comic-status').textContent = no;
+    toast(no);
+    return;
+  }
+  a.play().catch(() => { $('#book-play').textContent = 'Play'; toast('The voice could not play. Tap Play again.'); });
 }
 /** Voice stopped and its blob URL let go. */
 function stopBook() {

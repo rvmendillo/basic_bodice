@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The ebook's voiceover: reads every page of the typed notes with Piper (offline neural voice), encodes it as AAC (.m4a) and
+// The ebook's voiceover: reads every page of the typed notes with Piper (offline neural voice), encodes it as Opus 16 kbps mono in MP4 (.m4a) and
 // seals it in the notes file under the same data key, so every way in (passphrase, devices, tags) keeps working.
 // NOTES_PASSPHRASE=… PIPER=/path/piper PIPER_VOICE=/path/en_US-ryan-high.onnx node scripts/notes-book.mjs [vault=notes/notes.enc.json]
 // The passphrase is read from the environment only; the audio exists in plain form only in a temporary folder, removed after.
@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync, renameSync, mkdtempSync, rmSync } from 'no
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { encodeVoice } from './voice-encode.mjs';
 import { openVault, changeVault, b64ToBytes, bytesToB64 } from '../js/vault.js';
 import { bookChapters, bookPages, speakable, voiceName, VOICE_TYPE } from '../js/ebook.js';
 import { DEFAULTS, compute } from '../js/calc.js';
@@ -30,7 +31,7 @@ try {
     const words = `${speakable(p.title)} ${speakable(p.md)}`;
     const wav = join(dir, 'p.wav'), m4a = join(dir, 'p.m4a');
     execFileSync(PIPER, ['-m', PIPER_VOICE, '-f', wav, '--length-scale', '1.0', '--sentence-silence', '0.35'], { input: words, stdio: ['pipe', 'ignore', 'ignore'] });
-    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', wav, '-ac', '1', '-ar', '22050', '-codec:a', 'aac', '-b:a', '32k', '-movflags', '+faststart', m4a]); // AAC-LC
+    encodeVoice(wav, m4a); // Opus 16 kbps mono MP4
     voice.push({ name: voiceName(p.id), caption: p.title, type: VOICE_TYPE, data: bytesToB64(readFileSync(m4a)) });
     process.stderr.write(`\r${i + 1}/${pages.length} pages`);
   }

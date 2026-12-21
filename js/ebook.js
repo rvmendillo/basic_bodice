@@ -9,7 +9,12 @@ export const comicVoiceName = (id, n) => `voice/comic/${id}-${n}.m4a`;
 /** A page's sealed comic dialogue: `comic/<page id>.json`, a list of { who: 'tala'|'student', text }. */
 export const comicName = (id) => `comic/${id}.json`;
 export const COMIC_TYPE = 'application/json';
-export const VOICE_TYPE = 'audio/mp4'; // AAC-LC, 32 kbps mono: what every iPhone plays, the smallest at this quality
+export const VOICE_TYPE = 'audio/mp4'; // Opus 16 kbps mono (speech-tuned) in MP4: iOS 17 and later, Android, desktop browsers
+/** The codec string a device must play for the sealed voices. */
+export const VOICE_CODEC = 'audio/mp4; codecs="opus"';
+export const VOICE_UNSUPPORTED = "This device can't play the voice (needs iOS 17 or later).";
+/** The message to show instead of playing, or null when `canPlayType` (an audio element's) accepts the voices. */
+export const voiceUnsupported = (canPlayType) => (canPlayType(VOICE_CODEC) ? null : VOICE_UNSUPPORTED);
 
 const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'page';
 const STEP = /\(app step ([0-9A-Z]+[a-z]?)\)/;

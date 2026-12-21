@@ -18,7 +18,7 @@ export const OFFLINE_FILES = Object.freeze([
   ...WHEELS.map((w) => `vendor/pyodide/wheels/${w}`),
 ]);
 /** About how much space it takes, in MB (checked against the files by tests/offline.test.mjs). */
-export const OFFLINE_MB = 69;
+export const OFFLINE_MB = 69; // TODO(orchestrator): after notes-reencode.mjs, set to the measured total (tests/offline.test.mjs) and update `about N MB` in index.html and the user guide
 
 /**
  * Fetch every file (through the service worker, which stores it). `onProgress(done, total)` after each file.

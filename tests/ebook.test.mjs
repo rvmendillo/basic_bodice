@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bookChapters, bookPages, speakable, voiceName, VOICE_TYPE } from '../js/ebook.js';
+import { bookChapters, bookPages, speakable, voiceName, VOICE_TYPE, VOICE_CODEC, VOICE_UNSUPPORTED, voiceUnsupported } from '../js/ebook.js';
+import { VOICE_ARGS } from '../scripts/voice-encode.mjs';
 import { sealVault, openVault, changeVault, NOTE_TYPES } from '../js/vault.js';
 
 // Made-up notes only (never the real class notes).
@@ -80,4 +81,17 @@ test('vault: the voiceover is sealed under the same key; every way in still open
   assert.deepEqual(opened.items.map((i) => i.type), ['text/markdown', VOICE_TYPE]);
   assert.deepEqual([...opened.key], [...key]);
   await assert.rejects(changeVault(text, key, { items: [] }), /at least one/);
+});
+
+test('voices: Opus 16 kbps mono, speech-tuned, in MP4; a device without Opus in MP4 is told so', () => {
+  assert.deepEqual(VOICE_ARGS('a.wav', 'b.m4a'), ['-y', '-loglevel', 'error', '-i', 'a.wav', '-ac', '1', '-codec:a', 'libopus', '-b:a', '16k',
+    '-application', 'voip', '-movflags', '+faststart', '-f', 'mp4', 'b.m4a']);
+  assert.equal(VOICE_TYPE, 'audio/mp4');
+  assert.equal(VOICE_CODEC, 'audio/mp4; codecs="opus"');
+  const asked = [];
+  assert.equal(voiceUnsupported((t) => { asked.push(t); return 'probably'; }), null);
+  assert.equal(voiceUnsupported(() => 'maybe'), null);
+  assert.equal(voiceUnsupported(() => ''), VOICE_UNSUPPORTED);
+  assert.equal(VOICE_UNSUPPORTED, "This device can't play the voice (needs iOS 17 or later).");
+  assert.deepEqual(asked, [VOICE_CODEC]);
 });

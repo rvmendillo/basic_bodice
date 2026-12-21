@@ -1093,6 +1093,10 @@ try {
   await vp.click('#book-play');
   ok('book: a voice the browser refuses to play says so and stays on Play', await vp.waitForFunction(() => document.querySelector('.toast-msg')?.textContent === 'The voice could not play. Tap Play again.').then(() => true, () => false)
     && (await vp.textContent('#book-play')) === 'Play');
+  await vp.evaluate(() => { const real = HTMLMediaElement.prototype.canPlayType; HTMLMediaElement.prototype.canPlayType = function () { HTMLMediaElement.prototype.canPlayType = real; return ''; }; });
+  await vp.click('#book-play');
+  ok('book: a device that cannot play Opus in MP4 says so (needs iOS 17)', await vp.waitForFunction(() => document.querySelector('.toast-msg')?.textContent === "This device can't play the voice (needs iOS 17 or later).").then(() => true, () => false)
+    && (await vp.textContent('#book-play')) === 'Play');
   await vp.click('#book-next');
   await vp.keyboard.press('ArrowRight');
   ok('book: arrow keys turn pages; the last page has no Next', (await vp.textContent('#book-title')) === 'Extra' && await vp.isDisabled('#book-next'));
