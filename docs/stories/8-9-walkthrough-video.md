@@ -1,6 +1,6 @@
 # Story 8.9: Walkthrough video covers every feature
 
-Status: in-progress
+Status: done
 
 ## Acceptance Criteria
 1. `scripts/walkthrough.mjs` shows, with demo data only: one style per family (bodice, skirt, blazer, sleeve, collar); a style draped in 3D; the Comic mode of the notes (a made-up comic page); the notes opening without asking after the app lock; Check for updates in About.

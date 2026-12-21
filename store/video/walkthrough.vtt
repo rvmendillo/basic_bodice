@@ -1,169 +1,249 @@
 WEBVTT
 
 1
-00:00:00.000 --> 00:00:01.664
+00:00:00.000 --> 00:00:01.640
 [Basic Bodice Block]
 
 2
-00:00:01.664 --> 00:00:08.208
+00:00:01.640 --> 00:00:08.230
 This is Basic Bodice Block, an app that drafts your bodice and skirt blocks step by step, from your own measurements.
 
 3
-00:00:08.208 --> 00:00:14.905
+00:00:08.230 --> 00:00:14.647
 It is free, it works offline, and you can add it to your Home Screen from Safari, with Share, then Add to Home Screen.
 
 4
-00:00:14.905 --> 00:00:16.713
+00:00:14.647 --> 00:00:16.459
 [1 · Measurements]
 
 5
-00:00:16.713 --> 00:00:23.096
+00:00:16.459 --> 00:00:22.738
 Start on the Measure tab. Type each measurement in inches, with fractions like thirty five and four eighths.
 
 6
-00:00:23.096 --> 00:00:26.330
+00:00:22.738 --> 00:00:25.856
 Or type centimeters, and the app converts them for you.
 
 7
-00:00:26.330 --> 00:00:32.447
+00:00:25.857 --> 00:00:32.022
 A value that cannot be right is caught straight away, with a clear message. Fix it, and the draft comes back.
 
 8
-00:00:32.447 --> 00:00:39.921
+00:00:32.022 --> 00:00:39.356
 Round to an eighth or a sixteenth of an inch, and pick pattern one, with two front darts, or pattern two, with one.
 
 9
-00:00:39.921 --> 00:00:45.316
+00:00:39.356 --> 00:00:44.762
 Under Advanced, tune the standard curves: the armhole guide, the neckline and the hip.
 
 10
-00:00:45.316 --> 00:00:47.125
+00:00:44.762 --> 00:00:46.571
 [2 · Profiles]
 
 11
-00:00:47.125 --> 00:00:52.883
+00:00:46.571 --> 00:00:52.491
 Each client gets a profile. Add a new one, duplicate it, rename it, and switch between them.
 
 12
-00:00:52.883 --> 00:00:58.768
+00:00:52.491 --> 00:00:58.341
 Share a profile by link. The person who opens it sees a preview first, and adds it only if they want to.
 
 13
-00:00:58.768 --> 00:01:00.575
+00:00:58.341 --> 00:01:00.148
 [3 · Steps]
 
 14
-00:01:00.575 --> 00:01:06.170
+00:01:00.148 --> 00:01:05.859
 The Steps tab follows the class notes. Every step shows its calculation, to the eighth of an inch.
 
 15
-00:01:06.170 --> 00:01:10.323
+00:01:05.859 --> 00:01:10.116
 Tick each step as you draft it on paper. Continue takes you to the next one.
 
 16
-00:01:10.323 --> 00:01:12.133
+00:01:10.116 --> 00:01:11.924
 [4 · Pattern]
 
 17
-00:01:12.133 --> 00:01:18.063
+00:01:11.924 --> 00:01:17.783
 The Pattern tab draws the front and back to scale, with the darts below the waist and a three inch gap between them.
 
 18
-00:01:18.063 --> 00:01:22.774
+00:01:17.783 --> 00:01:22.434
 Step through the draft full screen, and watch each line appear in order.
 
 19
-00:01:22.774 --> 00:01:26.555
+00:01:22.434 --> 00:01:26.191
 Zoom in to check a detail, then tap Fit to see it all again.
 
 20
-00:01:26.555 --> 00:01:31.543
+00:01:26.191 --> 00:01:31.386
 Turn on line lengths to measure every line, and switch labels, grid and guides on or off.
 
 21
-00:01:31.543 --> 00:01:36.464
+00:01:31.386 --> 00:01:36.425
 Add a seam allowance, and the grainline and cutting notes appear. It is ready to cut.
 
 22
-00:01:36.465 --> 00:01:38.273
+00:01:36.425 --> 00:01:38.233
 [5 · Skirt]
 
 23
-00:01:38.274 --> 00:01:43.877
+00:01:38.233 --> 00:01:43.998
 Switch to Skirt, and the same steps draft the skirt block and its waist band from your waist and hip.
 
 24
-00:01:43.877 --> 00:01:45.686
-[6 · Export and print]
+00:01:43.998 --> 00:01:45.810
+[6 · Styles]
 
 25
-00:01:45.686 --> 00:01:54.870
-Export a PNG, an SVG, or a P D F that fits one page, or is tiled to print full size on letter or A4 paper.
+00:01:45.810 --> 00:01:53.972
+Tap Style to open the style library. Choose Bodice or Skirt, search by name, and see each style drafted from your own measurements.
 
 26
-00:01:54.870 --> 00:02:00.847
-The steps P D F prints every calculation. For patterns you sell, add a for-sale label with the size.
+00:01:53.972 --> 00:02:02.131
+Pick the panel skirt. The steps start from the basic skirt, then cut the panels on the dart lines, with notches and the sewing allowances from the notes.
 
 27
-00:02:00.847 --> 00:02:02.657
-[7 · Class notes]
+00:02:02.131 --> 00:02:10.697
+Circle skirts use the radius formulas from the notes. Styles the notes only name, like the peplum, are drafted by standard practice and marked so.
 
 28
-00:02:02.657 --> 00:02:08.668
-Your class notes travel with the app, sealed. Nobody can read them without a way in, not even the website.
+00:02:10.697 --> 00:02:15.906
+The library has five families: Bodice, Skirt, Blazer, Sleeve and Collar.
 
 29
-00:02:08.668 --> 00:02:13.204
-Unlock them with the passphrase. The typed notes come first, then the photos.
+00:02:15.906 --> 00:02:19.221
+The three-panel blazer, drafted on the blazer table.
 
 30
-00:02:13.204 --> 00:02:20.689
-Approve this device, and from then on Face ID opens the notes. Add a PIN for a second factor, and make it optional if you like.
+00:02:19.221 --> 00:02:22.061
+The tailored sleeve, drafted from the armhole.
 
 31
-00:02:20.689 --> 00:02:25.897
-Add an NFC tag: write its link to a sticker, and hold your phone to it to open the notes.
+00:02:22.061 --> 00:02:26.000
+And the notch collar, with its lapel.
 
 32
-00:02:25.897 --> 00:02:32.917
-Turn on an authenticator code from Microsoft or Google Authenticator. Pick your app, copy the key, and paste it there.
+00:02:26.000 --> 00:02:27.808
+[7 · Geometry check]
 
 33
-00:02:32.917 --> 00:02:37.805
-Then choose, for every way in, whether it also needs the code. Any mix works.
+00:02:27.808 --> 00:02:38.796
+Under every pattern, a geometry check confirms each piece is closed, nothing crosses, and the seams and dart legs match. The Full CAD check rebuilds the pieces in a CAD kernel.
 
 34
-00:02:37.805 --> 00:02:39.615
-[8 · New devices]
+00:02:38.796 --> 00:02:40.604
+[8 · 3D fitting]
 
 35
-00:02:39.615 --> 00:02:44.802
-On a new phone, tap Register this device. It makes a request code with no secret in it.
+00:02:40.604 --> 00:02:46.350
+Every style drapes in 3D, like this mermaid skirt.
 
 36
-00:02:44.802 --> 00:02:51.059
-On a phone that is already approved, paste the request and approve it. Only the new phone can open what it gets.
+00:02:46.350 --> 00:02:53.850
+View in 3D drapes the pattern on a body shaped to your measurements. Turn it with a finger, or choose front, side or back.
 
 37
-00:02:51.059 --> 00:02:52.868
-[9 · Lock and users]
+00:02:53.850 --> 00:03:02.738
+Customize the person like a game: female or male, a hairstyle, and skin, hair, eye and fabric colours with the colour picker, alpha included.
 
 38
-00:02:52.868 --> 00:02:59.552
-In About, lock the app at startup. Each person on the device gets their own user, with their own profiles and their own lock.
+00:03:02.738 --> 00:03:04.547
+[9 · Match my face]
 
 39
-00:02:59.552 --> 00:03:06.120
-Opening the app asks who you are, then Face ID or your passphrase. Everyone shares the class notes.
+00:03:04.547 --> 00:03:15.836
+Match my face reads a photo on your phone. It fits the face shape, picks a hairstyle, and puts the face from the photo on the person. A checker shows how close the match is. The photo is never uploaded.
 
 40
-00:03:06.120 --> 00:03:07.931
-[10 · Private by design]
+00:03:15.836 --> 00:03:21.000
+Use it, and the 3D person wears your face. Delete face removes it whenever you like.
 
 41
-00:03:07.931 --> 00:03:14.610
-Your measurements stay on your device. Nothing is uploaded, and there is no tracking. Switch away, and the notes hide at once.
+00:03:21.000 --> 00:03:22.809
+[10 · Export and print]
 
 42
-00:03:14.610 --> 00:03:18.787
+00:03:22.809 --> 00:03:32.081
+Export a PNG, an SVG, or a P D F that fits one page, or is tiled to print full size on letter or A4 paper.
+
+43
+00:03:32.081 --> 00:03:38.103
+The steps P D F prints every calculation. For patterns you sell, add a for-sale label with the size.
+
+44
+00:03:38.103 --> 00:03:39.911
+[11 · Class notes]
+
+45
+00:03:39.911 --> 00:03:45.875
+Your class notes travel with the app, sealed. Nobody can read them without a way in, not even the website.
+
+46
+00:03:45.875 --> 00:03:50.400
+Unlock them with the passphrase. The typed notes come first, then the photos.
+
+47
+00:03:50.400 --> 00:03:55.468
+Read them as a book, or switch to Comic, where the steps are told in speech bubbles.
+
+48
+00:03:55.468 --> 00:04:02.697
+Approve this device, and from then on Face ID opens the notes. Add a PIN for a second factor, and make it optional if you like.
+
+49
+00:04:02.697 --> 00:04:07.904
+Add an NFC tag: write its link to a sticker, and hold your phone to it to open the notes.
+
+50
+00:04:07.904 --> 00:04:14.761
+Turn on an authenticator code from Microsoft or Google Authenticator. Pick your app, copy the key, and paste it there.
+
+51
+00:04:14.761 --> 00:04:19.706
+Then choose, for every way in, whether it also needs the code. Any mix works.
+
+52
+00:04:19.706 --> 00:04:21.515
+[12 · New devices]
+
+53
+00:04:21.515 --> 00:04:26.771
+On a new phone, tap Register this device. It makes a request code with no secret in it.
+
+54
+00:04:26.771 --> 00:04:33.168
+On a phone that is already approved, paste the request and approve it. Only the new phone can open what it gets.
+
+55
+00:04:33.168 --> 00:04:34.976
+[13 · Lock and users]
+
+56
+00:04:34.976 --> 00:04:41.962
+In About, lock the app at startup. Each person on the device gets their own user, with their own profiles and their own lock.
+
+57
+00:04:41.962 --> 00:04:48.449
+Opening the app asks who you are, then Face ID or your passphrase. Everyone shares the class notes.
+
+58
+00:04:48.449 --> 00:04:53.147
+Unlocked at startup, the notes open without asking again, and reopen the same way.
+
+59
+00:04:53.147 --> 00:04:54.957
+[14 · Private by design]
+
+60
+00:04:54.957 --> 00:05:00.538
+About shows the version. Check for updates says whether a newer one is ready, even offline.
+
+61
+00:05:00.538 --> 00:05:07.564
+Your measurements stay on your device. Nothing is uploaded, and there is no tracking. Switch away, and the notes hide at once.
+
+62
+00:05:07.564 --> 00:05:11.672
 Basic Bodice Block. Free, it works offline, and it is yours.
