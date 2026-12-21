@@ -185,7 +185,9 @@ say('Unlock them with the passphrase. The typed notes come first, then the photo
 });
 say('Read them as a book, or switch to Comic, where the steps are told in speech bubbles.', 'Book or Comic', async (p) => {
   await click(p, '#book-open'); await p.waitForTimeout(600); await click(p, '#book-mode button[data-v="comic"]'); await p.waitForTimeout(500);
-  await click(p, '#book-next'); await p.waitForTimeout(1400); await click(p, '#sheet-book [data-close]');
+  await click(p, '#book-next'); await p.waitForTimeout(500);
+  await p.evaluate(() => document.querySelector('#comic-panels .bubble')?.scrollIntoView({ behavior: 'smooth', block: 'center' })); await hold(p, 1500);
+  await click(p, '#sheet-book [data-close]');
 });
 say('Approve this device, and from then on Face ID opens the notes. Add a PIN for a second factor, and make it optional if you like.', 'Face ID and PIN', async (p) => {
   await sheetTo(p, '#faceid-title'); await type(p, '#faceid-name', 'My iPhone'); await click(p, '#faceid-add'); await waitMsg(p, 'Approved'); await download(p);
@@ -257,8 +259,17 @@ async function pickStyle(p, fam, id) {
   await tab(p, 'view-measure'); await click(p, '#btn-style'); await type(p, '#style-search', '');
   await click(p, `#seg-family button[data-v="${fam}"]`); await p.waitForTimeout(400); await click(p, `.style-card[data-id="${id}"]`);
   await p.waitForFunction((x) => window.__bodice?.state.result?.style === x, id, { timeout: 5000 }).catch(() => {});
-  await tab(p, 'view-pattern'); await p.selectOption('#step-select', ''); await p.waitForTimeout(700);
+  await tab(p, 'view-pattern'); await p.selectOption('#step-select', ''); await p.waitForTimeout(500);
+  // The style's pieces are drawn below the block: bring the first piece's name into view, then hold.
+  await p.evaluate((fam) => {
+    const names = (window.__bodice?.state.result?.pieces ?? []).map((x) => x.name.toUpperCase());
+    const texts = [...document.querySelectorAll('#pattern-canvas svg text')].filter((e) => names.includes(e.textContent.trim()));
+    const t = texts.find((e) => e.textContent.toLowerCase().includes(fam)) ?? texts[0]; // the collar or sleeve itself, else the first piece
+    t?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+  }, fam);
+  await hold(p, 1500);
 }
+const hold = (p, ms) => p.waitForTimeout(ms);
 async function lockNotes(p) { await closeSheets(p); await p.waitForTimeout(200); }
 
 // ---------- voice ----------
