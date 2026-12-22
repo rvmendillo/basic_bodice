@@ -49,7 +49,7 @@ const notesJSON = (body) => (route) => route.fulfill({ contentType: 'application
 // With a virtual authenticator each approval makes its own passkey, as the tests expect, unless a test turns
 // "Use my existing passkey" on (the app's default) itself.
 const newPasskeys = () => { if (localStorage.getItem('bodice.passkeyChoice') === null) localStorage.setItem('bodice.passkeyChoice', '"new"'); };
-// Split notes (vault v4, 1.35.0): the users file, the notes part (typed notes and photos by topic), the voice and the comic.
+// Split notes (vault v4, 1.36.0): the users file, the notes part (typed notes and photos by topic), the voice and the comic.
 const V4 = await sealFiles({
   notes: [{ ...TYPED, data: Buffer.from(BOOK_MD).toString('base64') }, { ...PHOTOS[0], name: 'photos/01-01.png', caption: 'Topic A · Page 1' }, { ...PHOTOS[1], name: 'photos/02-01.png', caption: 'Topic B · Page 1' }],
   voice: [{ name: 'voice/2-step-1-square.m4a', caption: 'Step 1', type: 'audio/mp4', data: SILENT_M4A }],
@@ -546,7 +546,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.35.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.36.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -590,7 +590,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.35.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.36.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -604,7 +604,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.35.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.36.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -1694,6 +1694,7 @@ try {
     await lp.click('#btn-about');
     ok('lock: off by default on a device', !(await lp.isChecked('#lock-app')) && await lp.isHidden('#lock-setup'));
     // Backup: save, then restore (add, then replace) into a fresh profile set.
+    await lp.click('#backup-go'); await toastHas('Type a backup passphrase, or unlock the app with Face ID for a backup with no passphrase.');
     await lp.fill('#backup-pass', 'short'); await lp.click('#backup-go'); await toastHas('Use a lock passphrase of at least 8 characters.');
     await lp.fill('#backup-pass', 'backup-pass-1');
     const [bdl] = await Promise.all([lp.waitForEvent('download'), lp.click('#backup-go')]); await toastHas('Backup saved.');
@@ -1941,6 +1942,27 @@ try {
     ok('face only: Face ID without the PIN, or with a wrong one, stays locked', await lp.isVisible('#app-lock'));
     await lp.fill('#lock-pin', '135790'); await lp.click('#lock-faceid'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     ok('face only: Face ID and the right PIN open the app; the PIN field is cleared', (await lp.inputValue('#lock-pin')) === '');
+    // Automatic backups (1.36.0): unlocked with Face ID, a backup is made a little after each change (no passphrase), the
+    // last ones kept on this device; one can be restored, saved to Files, and opened again with the same Face ID.
+    await lp.evaluate(() => { window.__backupMs = 30; });
+    await lp.fill('#f-bust', '36'); await lp.press('#f-bust', 'Tab');
+    await lp.waitForFunction(() => (JSON.parse(localStorage.getItem('bodice.backups.v1') ?? '{}')[JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].id] ?? []).length === 1);
+    await lp.fill('#profile-name', 'After the backup'); await lp.press('#profile-name', 'Tab');
+    await lp.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('bodice.backups.v1') ?? '{}'))[0]?.length === 2);
+    await lp.click('#btn-about');
+    ok('auto backup: on with Face ID, one kept per change, only ciphertext on the device', (await lp.textContent('#auto-backup-state')) === 'On (Face ID): 2 kept on this device'
+      && (await lp.$$('#auto-backup-list .auto-restore')).length === 2 && await lp.evaluate(() => !localStorage.getItem('bodice.backups.v1').includes('After the backup')));
+    await axe(lp, 'about, automatic backups');
+    await lp.click('#auto-backup-list .auto-restore >> nth=1'); await toastHas('Added 1 profile(s) from the backup.');
+    ok('auto backup: an earlier one restores (its profiles added)', true);
+    const [adl] = await Promise.all([lp.waitForEvent('download'), lp.click('#auto-backup-save')]);
+    const autoPath = await adl.path();
+    ok('auto backup: Save the latest to Files gives a Face ID backup file', JSON.parse(readFileSync(autoPath, 'utf8')).face?.id?.length > 0);
+    await lp.setInputFiles('#restore-file', autoPath); await lp.click('#restore-go'); await toastHas('Added');
+    ok('auto backup: the saved file opens again with the same Face ID (no passphrase)', true);
+    const [fdl] = await Promise.all([lp.waitForEvent('download'), lp.click('#backup-go')]); await toastHas('Backup saved. It opens with your Face ID');
+    ok('backup: with no passphrase, Back up my profiles makes a Face ID backup', JSON.parse(readFileSync(await fdl.path(), 'utf8')).v === 2);
+    await lp.click('#sheet-about [data-close]');
     await closeContext(lctx);
   }
 
@@ -2044,7 +2066,7 @@ try {
     await newDev.pg.click('#reg-go'); await msgOf(newDev.pg, 'Face ID did not unlock');
     ok('register: a cancelled Face ID leaves no request', true);
     await closeContext(newDev.ctx); await closeContext(approver.ctx);
-    // 1.35.0, first start on an approved device: no passkey to reuse yet (the switch goes off, one more tap makes one), then
+    // 1.36.0, first start on an approved device: no passkey to reuse yet (the switch goes off, one more tap makes one), then
     // once published the app opens on "Who's sewing?" with this device's tile, and its Face ID alone locks the app.
     const fresh = await phone('first-start');
     await fresh.pg.click('#btn-notes'); await fresh.pg.fill('#notes-pass', 'e2e-pass'); await fresh.pg.click('#notes-unlock'); await msgOf(fresh.pg, 'Unlocked');

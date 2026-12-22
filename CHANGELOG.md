@@ -2,6 +2,10 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.36.0 (22 Dec)
+- **Automatic backups, no passphrase:** while the app is unlocked with Face ID, a backup is made a little after each change and the last 10 are kept on this device (encrypted). About › **Automatic backups** lists them with **Restore**, and **Save the latest to Files** puts one in Files or iCloud Drive. Story 10.4.
+- **Backups that open with Face ID:** **Back up my profiles** with no passphrase makes a backup sealed with your Face ID passkey's secret: it opens on any device that has your passkey (iCloud Keychain), so it restores on a new phone. Passphrase backups still work.
+
 ## 1.35.0 (22 Dec)
 - **The whole app locks on approved devices:** once a device's approval is published, the app starts on **Who's sewing?** with a tile for each person on this device and for every approved device in the notes, also the ones that cannot open here (their tile says "<Name>'s Face ID works only on <Name>'s device."). This device's tile opens with its own Face ID alone: no passphrase needed. The data is sealed in the lock and the plain copy removed; About cannot turn an approved device's lock off. Story 10.1.
 - **Your existing passkey:** Approve this device and New device? Register it use the passkey you already have for the app (**Use my existing passkey**, on by default and remembered). When none is chosen, the switch goes off and one more tap makes a new one. One passkey can now serve several devices, each still bound by its own device ID.

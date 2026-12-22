@@ -11,7 +11,7 @@ import { pngWithDpi } from './png.js';
 import { toDXF } from './dxf.js';
 import { VERSION } from './version.js';
 import { BRAND, logoSVG } from './brand.js';
-import { makeBackup, readBackup, restoreInto } from './backup.js';
+import { makeBackup, readBackup, restoreInto, backupKeyFrom, makeFaceBackup, readFaceBackup, backupInfo, keepAutoBackup, autoBackups, dropAutoBackups } from './backup.js';
 import { readJSON, writeJSON, storageAvailable, protect, unprotect, prime, removeKey } from './store.js';
 import { LOCK_KEY, LOCK_ERROR, USERS_KEY, loadUsers, newUserId, cleanUserName, makeLock, openLock, openLocal, sealLocal, isOpenUser, needsLockScreen, rewrapPass, LOCK_PIN_ERROR } from './applock.js';
 import { openVault, openPart, changeVault, vaultRecipients, passkeyRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
@@ -89,6 +89,7 @@ function save() {
   Object.assign(p, { m: { ...state.m }, den: state.den, removeSecondDart: state.removeSecondDart, garment: state.garment, style: state.style, curves: { ...state.curves }, done: [...state.done], saleSize: state.saleSize, updated: Date.now() });
   data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides, seam: state.seam, lengths: state.lengths, forSale: state.forSale };
   writeJSON(DATA_KEY, data);
+  scheduleBackup();
 }
 const saveDone = save;
 
@@ -1989,7 +1990,7 @@ async function approveThisDevice(securityKey = false) {
     const { lockFace, ...r } = await approveDevice(name, notesKey, { pin, securityKey, server, pinOptional: $('#faceid-pinopt').checked, owner: $('#faceid-owner').value.trim().slice(0, 40), text: notesText,
       both: addFace, existing, group: $('#faceid-group').value }).catch((e) => { throw noExisting(e, existing, '#faceid-existing', 'Approve this device'); });
     ok = true;
-    if (lockFace) lockNote = ` ${await enableLock('', lockFace)}`; // the app lock's secret never goes into the notes file
+    if (lockFace) { lockNote = ` ${await enableLock('', lockFace)}`; await useFaceBackups(lockFace); } // the app lock's secret never goes into the notes file
     else if (!securityKey) lockNote = ' Once it is published, the app opens with this device\'s Face ID (Who\'s sewing).';
     return { addPasskey: withCode(r) };
   }, `Approved: ${name}${pin ? ' (with PIN)' : ''}${useCode ? ' (with authenticator code)' : ''}. ${pendingNote}`);
@@ -2619,6 +2620,7 @@ function appLock(approvals = { text: '', mine: [] }) {
           else { lockRec = { id: newUserId(), name: cleanUserName(device.owner || device.name, 'Owner'), device: device.id, ...record }; users = [...users, lockRec]; }
           saveUsers();
           if (!users.some((u) => u.id !== lockRec.id)) removeKey(DATA_KEY); // the plain copy goes: the data is now sealed in the lock
+          await useFaceBackups(r);
           await finish(K, { id: r.id, prf: r.prf });
         } catch (e) { msg(faceError(e, 'the app')); }
         return;
@@ -2626,7 +2628,9 @@ function appLock(approvals = { text: '', mine: [] }) {
       if (!lockRec.passkey) { msg('Face ID is not set up for this user: use the passphrase.'); $('#lock-pass').focus(); return; }
       try {
         const r = await faceBoth([lockRec.passkey.id]);
-        await finish(await openLock(lockRec, { prf2: r.prf2, pin: $('#lock-pin').value }), { id: r.id, prf: r.prf });
+        const K = await openLock(lockRec, { prf2: r.prf2, pin: $('#lock-pin').value });
+        await useFaceBackups(r);
+        await finish(K, { id: r.id, prf: r.prf });
         $('#lock-pin').value = '';
       } catch (e) { msg(faceError(e, 'the app')); if (e.message === LOCK_PIN_ERROR) $('#lock-pin').select(); }
     };
@@ -2770,26 +2774,66 @@ function stepHit(dir) {
 async function backupNow() {
   const pass = $('#backup-pass').value;
   try {
-    const text = await makeBackup(data, pass);
+    if (!pass && !backupFace) throw new Error('Type a backup passphrase, or unlock the app with Face ID for a backup with no passphrase.');
+    const text = pass ? await makeBackup(data, pass) : await makeFaceBackup(data, backupFace.key, backupFace.id);
     $('#backup-pass').value = '';
     await deliver(new Blob([text], { type: 'application/json' }), `basic-bodice-backup-${new Date().toISOString().slice(0, 10)}.json`);
-    toast('Backup saved. Keep it with its passphrase: without it, the file cannot be opened.');
+    toast(pass ? 'Backup saved. Keep it with its passphrase: without it, the file cannot be opened.' : 'Backup saved. It opens with your Face ID on any device that has your passkey.');
   } catch (err) { toast(err.message); }
 }
 async function restoreNow() {
   const file = $('#restore-file').files[0];
   if (!file) { toast('Choose a backup file first.'); return; }
   try {
-    const back = await readBackup(await file.text(), $('#restore-pass').value);
-    const how = $('#restore-how').value;
-    if (how === 'replace' && !window.confirm(`Replace your ${data.profiles.length} profile(s) on this device with the ${back.profiles.length} in the backup?`)) return;
-    data = restoreInto(data, back, how);
-    if (!data.profiles.some((p) => p.id === data.current)) data.current = data.profiles[0].id;
-    writeJSON(DATA_KEY, data);
-    $('#restore-pass').value = ''; $('#restore-file').value = '';
-    applyProfile(); renderProfileHeader(); buildFields(); buildCurves(); update();
-    toast(how === 'replace' ? `Restored ${back.profiles.length} profile(s) from the backup.` : `Added ${back.profiles.length} profile(s) from the backup.`);
-  } catch (err) { toast(err.message); }
+    const text = await file.text(), face = backupInfo(text)?.face;
+    const back = face ? await readFaceBackup(text, await faceBackupKey(face)) : await readBackup(text, $('#restore-pass').value);
+    if (applyRestore(back, $('#restore-how').value)) { $('#restore-pass').value = ''; $('#restore-file').value = ''; }
+  } catch (err) { toast(faceError(err, 'the backup')); }
+}
+/** Put a backup's profiles in ("replace" asks first); true when done. */
+function applyRestore(back, how) {
+  if (how === 'replace' && !window.confirm(`Replace your ${data.profiles.length} profile(s) on this device with the ${back.profiles.length} in the backup?`)) return false;
+  data = restoreInto(data, back, how);
+  if (!data.profiles.some((p) => p.id === data.current)) data.current = data.profiles[0].id;
+  writeJSON(DATA_KEY, data);
+  applyProfile(); renderProfileHeader(); buildFields(); buildCurves(); update();
+  toast(how === 'replace' ? `Restored ${back.profiles.length} profile(s) from the backup.` : `Added ${back.profiles.length} profile(s) from the backup.`);
+  return true;
+}
+// ---------- Automatic backups (1.36.0): after changes, sealed with the Face ID backup key, the last 10 kept on this device ----------
+let backupFace = null; // { key, id } while the app is open after Face ID: the backup key (from the lock's Face ID secret) and its passkey
+let backupTimer = 0, lastBacked = '';
+async function useFaceBackups({ id, prf2 }) {
+  backupFace = { key: await backupKeyFrom(prf2), id };
+}
+/** The backup key of passkey `id`: this session's, or one more Face ID with that passkey (a file from another device). */
+async function faceBackupKey(id) {
+  if (backupFace?.id === id) return backupFace.key;
+  return backupKeyFrom((await faceBoth([id])).prf2);
+}
+function scheduleBackup() {
+  if (!backupFace || !lockRec) return;
+  clearTimeout(backupTimer);
+  backupTimer = setTimeout(autoBackup, window.__backupMs ?? 30000); // a pause in the typing, not every key
+}
+async function autoBackup() {
+  const json = JSON.stringify(data);
+  if (!backupFace || !lockRec || json === lastBacked) return;
+  keepAutoBackup(lockRec.id, await makeFaceBackup(data, backupFace.key, backupFace.id));
+  lastBacked = json;
+  renderAutoBackups();
+}
+/** About › Backup: whether automatic backups are on, and the ones kept, each with Restore. */
+function renderAutoBackups() {
+  const list = lockRec ? autoBackups(lockRec.id) : [];
+  $('#auto-backup-state').textContent = backupFace ? `On (Face ID): ${list.length} kept on this device` : 'Off: they need the app lock with Face ID';
+  $('#auto-backup-save').disabled = !list.length;
+  $('#auto-backup-list').replaceChildren(...list.map((b, i) => {
+    const r = elem('button', [txt('Restore')], 'nav-text auto-restore');
+    r.dataset.i = String(i); r.disabled = !backupFace;
+    r.setAttribute('aria-label', `Restore the backup of ${new Date(b.at).toLocaleString()}`);
+    return elem('div', [elem('span', [txt(new Date(b.at).toLocaleString())], 'cell-label'), r], 'cell');
+  }));
 }
 function bindAppLock() {
   $('#search-q').addEventListener('input', (e) => searchNotes(e.target.value));
@@ -2798,8 +2842,14 @@ function bindAppLock() {
   $('#search-prev').onclick = () => stepHit(-1);
   $('#backup-go').onclick = backupNow;
   $('#restore-go').onclick = restoreNow;
+  $('#auto-backup-list').addEventListener('click', async (e) => {
+    const b = e.target.closest('.auto-restore');
+    if (!b) return;
+    try { applyRestore(await readFaceBackup(autoBackups(lockRec.id)[Number(b.dataset.i)].text, backupFace?.key), $('#restore-how').value); } catch (err) { toast(err.message); }
+  });
+  $('#auto-backup-save').onclick = () => deliver(new Blob([autoBackups(lockRec.id)[0].text], { type: 'application/json' }), `basic-bodice-backup-${new Date().toISOString().slice(0, 10)}.json`);
   segmented('#seg-lockafter', () => data.prefs.lockAfter, (v) => { data.prefs.lockAfter = Number(v); save(); });
-  $('#btn-about').addEventListener('click', () => { $('#lock-setup').hidden = true; renderUsers(); if (users.length || $('#lock-app').checked) fetchLockIds(); });
+  $('#btn-about').addEventListener('click', () => { $('#lock-setup').hidden = true; renderUsers(); renderAutoBackups(); if (users.length || $('#lock-app').checked) fetchLockIds(); });
   $('#lock-app').onchange = async (e) => {
     if (!e.target.checked && approvedHere) { e.target.checked = true; toast('This device is approved for the class notes, so the whole app stays locked.'); return; }
     if (!e.target.checked) {
@@ -2876,7 +2926,7 @@ function bindAppLock() {
     if (!b) return;
     const u = users.find((x) => x.id === b.dataset.id);
     if (!window.confirm(`Remove ${u.name} and their saved measurements on this device? This cannot be undone.`)) return;
-    users = users.filter((x) => x.id !== u.id); saveUsers();
+    users = users.filter((x) => x.id !== u.id); saveUsers(); dropAutoBackups(u.id);
     renderUsers();
     toast(`Removed ${u.name}.`);
   });
