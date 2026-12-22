@@ -49,11 +49,12 @@ const notesJSON = (body) => (route) => route.fulfill({ contentType: 'application
 // With a virtual authenticator each approval makes its own passkey, as the tests expect, unless a test turns
 // "Use my existing passkey" on (the app's default) itself.
 const newPasskeys = () => { if (localStorage.getItem('bodice.passkeyChoice') === null) localStorage.setItem('bodice.passkeyChoice', '"new"'); };
-// Split notes (vault v4, 1.36.1): the users file, the notes part (typed notes and photos by topic), the voice and the comic.
+// Split notes (vault v4, 1.37.0): the users file, the notes part (typed notes and photos by topic), the voice and the comic.
 const V4 = await sealFiles({
   notes: [{ ...TYPED, data: Buffer.from(BOOK_MD).toString('base64') }, { ...PHOTOS[0], name: 'photos/01-01.png', caption: 'Topic A · Page 1' }, { ...PHOTOS[1], name: 'photos/02-01.png', caption: 'Topic B · Page 1' }],
   voice: [{ name: 'voice/2-step-1-square.m4a', caption: 'Step 1', type: 'audio/mp4', data: SILENT_M4A }],
-  comic: [{ name: 'comic/2-step-1-square.json', caption: 'Step 1', type: 'application/json', data: Buffer.from(COMIC_JSON).toString('base64') },
+  comic: [{ name: 'comic/story.json', caption: 'Story', type: 'application/json', data: Buffer.from('{"title":"Made-up story","chapters":{}}').toString('base64') },
+    { name: 'comic/2-step-1-square.json', caption: 'Step 1', type: 'application/json', data: Buffer.from(JSON.stringify({ scene: 'night', lines: JSON.parse(COMIC_JSON) })).toString('base64') },
     { name: 'voice/comic/2-step-1-square-0.m4a', caption: 'Step 1 1', type: 'audio/mp4', data: SILENT_M4A }],
 }, crypto.getRandomValues(new Uint8Array(32)), { passphrase: 'e2e-pass', argon2: { m: 64, t: 1, p: 1 } });
 /** The vault with one base64 character of the ciphertext changed. */
@@ -546,7 +547,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.36.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.37.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -590,7 +591,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.36.1).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.37.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -604,7 +605,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.36.1 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.37.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -770,8 +771,9 @@ try {
   const p2 = await newPage(d, 'desktop');
   await p2.goto(URL0);
   ok('no install hint on desktop without an install prompt', !(await p2.isVisible('#install-hint')));
+  await p2.waitForSelector('#mtable tr', { state: 'attached' }); // the app listens for the install prompt once it has started
   await p2.evaluate(() => { const e = new Event('beforeinstallprompt'); e.prompt = () => { window.__prompted = true; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); window.dispatchEvent(e); });
-  ok('install prompt offers an Install button', await p2.isVisible('#btn-install'));
+  ok('install prompt offers an Install button', await p2.waitForSelector('#btn-install', { state: 'visible', timeout: 5000 }).then(() => true, () => false));
   await p2.click('#btn-install');
   ok('Install calls the browser prompt', await p2.evaluate(() => window.__prompted === true));
   await p2.click('.tab[data-view=view-pattern]');
@@ -1153,19 +1155,29 @@ try {
     art: !!document.querySelector('#book-comic #book-art'), svgs: document.querySelectorAll('#comic-panels svg[aria-hidden="true"]').length, status: document.getElementById('comic-status').textContent }));
   let cs = await comicState();
   ok('comic: the toggle shows panels with the fallback dialogue (the student asks the title, Tala reads)', cs.comic && cs.text && cs.pressed === 'comic' && cs.art && cs.svgs === 2
-    && cs.bubbles.join('|') === 'Student Introduction?|Tala Welcome.', JSON.stringify(cs));
+    && cs.bubbles.join('|') === 'Mika Introduction?|Tala Welcome.', JSON.stringify(cs));
+  ok('comic: animated: the panels come in one by one, the characters breathe and blink; no scene without a sealed one', await vp.evaluate(() => {
+    const panels = [...document.querySelectorAll('#comic-panels .panel')], cs = (e) => getComputedStyle(e);
+    return panels.length === 2 && cs(panels[0]).animationName === 'comic-in' && cs(panels[1]).animationDelay === '0.11s'
+      && cs(panels[0].querySelector('.char .body')).animationName === 'comic-breathe' && cs(panels[0].querySelector('.char .eyes')).animationName === 'comic-blink'
+      && cs(panels[0].querySelector('.char .mouth')).animationName === 'none' && document.getElementById('comic-panels').dataset.scene === '';
+  }));
+  await vp.emulateMedia({ reducedMotion: 'reduce' });
+  ok('comic: still with Reduce Motion', await vp.evaluate(() => ['.panel', '.char .body', '.char .eyes'].every((q) => getComputedStyle(document.querySelector(`#comic-panels ${q}`)).animationName === 'none')));
+  await vp.emulateMedia({ reducedMotion: 'no-preference' });
   await vp.click('#book-play');
   cs = await comicState();
   ok('comic: Play with no voice items says so', cs.status === 'No voice for this page', JSON.stringify(cs));
   await vp.$eval('#book-auto', (c) => { c.checked = false; });
   await vp.click('#book-next');
   cs = await comicState();
-  ok('comic: sealed dialogue as sealed, as text; unknown speakers left out', cs.bubbles.join('|') === 'Student What comes first?|Tala Draw a square. <b>bold</b>'
+  ok('comic: sealed dialogue as sealed, as text; unknown speakers left out', cs.bubbles.join('|') === 'Mika What comes first?|Tala Draw a square. <b>bold</b>'
     && !(await vp.$('#comic-panels b')), JSON.stringify(cs));
-  await vp.evaluate(() => { window.__order = []; document.getElementById('book-audio').addEventListener('play', () => window.__order.push(document.querySelector('#comic-panels .speaking')?.dataset.n)); });
+  await vp.evaluate(() => { window.__order = []; window.__talk = []; document.getElementById('book-audio').addEventListener('play', () => { const sp = document.querySelector('#comic-panels .speaking'); window.__order.push(sp?.dataset.n); window.__talk.push(sp && getComputedStyle(sp.closest('.panel').querySelector('.mouth')).animationName); }); });
   await vp.click('#book-play');
   const played = await vp.waitForFunction(() => window.__order.length === 2 && !document.querySelector('#comic-panels .speaking') && document.getElementById('book-audio').paused, null, { timeout: 8000 }).then(() => true, () => false);
   ok('comic: Play reads each voiced bubble in order, the current one highlighted', played && (await vp.evaluate(() => window.__order.join(','))) === '0,2', await vp.evaluate(() => window.__order.join(',')));
+  ok('comic: the one speaking moves its mouth', (await vp.evaluate(() => window.__talk.join(','))) === 'comic-talk,comic-talk', await vp.evaluate(() => window.__talk.join(',')));
   await vp.click('#sheet-book [data-close]'); await vp.click('#book-open');
   ok('comic: the choice is remembered for the session', (await comicState()).pressed === 'comic');
   await vp.setViewportSize({ width: 844, height: 390 });
@@ -1202,7 +1214,8 @@ try {
   await vp.click('#book-mode button[data-v="comic"]');
   await vp.waitForFunction(() => document.querySelectorAll('#comic-panels .bubble').length > 0, null, { timeout: 10000 }).catch(() => {});
   ok('v4: the comic is fetched when Comic is chosen; its sealed dialogue shows', partHits.join() === 'voice.enc.json,comic.enc.json'
-    && (await vp.$$eval('#comic-panels .bubble', (b) => b.map((x) => x.textContent).join('|'))).startsWith('Student What comes first?'), partHits.join());
+    && (await vp.$$eval('#comic-panels .bubble', (b) => b.map((x) => x.textContent).join('|'))).startsWith('Mika What comes first?'), partHits.join());
+  ok('v4: the comic\'s scene ({ scene, lines }) sets the backdrop (night)', await vp.$eval('#comic-panels', (e) => e.dataset.scene === 'night' && getComputedStyle(e).backgroundImage.includes('gradient')));
   await vp.click('#book-mode button[data-v="book"]');
   await vp.click('#sheet-book [data-close]');
   await vp.click('#sheet-notes [data-close]');
@@ -1958,7 +1971,7 @@ try {
     ok('face only: Face ID without the PIN, or with a wrong one, stays locked', await lp.isVisible('#app-lock'));
     await lp.fill('#lock-pin', '135790'); await lp.click('#lock-faceid'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     ok('face only: Face ID and the right PIN open the app; the PIN field is cleared', (await lp.inputValue('#lock-pin')) === '');
-    // Automatic backups (1.36.1): unlocked with Face ID, a backup is made a little after each change (no passphrase), the
+    // Automatic backups (1.37.0): unlocked with Face ID, a backup is made a little after each change (no passphrase), the
     // last ones kept on this device; one can be restored, saved to Files, and opened again with the same Face ID.
     await lp.evaluate(() => { window.__backupMs = 30; });
     await lp.fill('#f-bust', '36'); await lp.press('#f-bust', 'Tab');
@@ -2091,7 +2104,7 @@ try {
     await newDev.pg.click('#reg-go'); await msgOf(newDev.pg, 'Face ID did not unlock');
     ok('register: a cancelled Face ID leaves no request', true);
     await closeContext(newDev.ctx); await closeContext(approver.ctx);
-    // 1.36.1, first start on an approved device: no passkey to reuse yet (the switch goes off, one more tap makes one), then
+    // 1.37.0, first start on an approved device: no passkey to reuse yet (the switch goes off, one more tap makes one), then
     // once published the app opens on "Who's sewing?" with this device's tile, and its Face ID alone locks the app.
     const fresh = await phone('first-start');
     await fresh.pg.click('#btn-notes'); await fresh.pg.fill('#notes-pass', 'e2e-pass'); await fresh.pg.click('#notes-unlock'); await msgOf(fresh.pg, 'Unlocked');

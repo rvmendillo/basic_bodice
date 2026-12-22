@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { comicDialogue, dialogueFromNotes, fallbackDialogue, readComic, splitSentences, replaceComic, isComicItem, BUBBLE_MAX } from '../js/comic.js';
+import { comicDialogue, dialogueFromNotes, fallbackDialogue, readComic, splitSentences, replaceComic, isComicItem, storyDialogue, BUBBLE_MAX, NAMES, SCENES } from '../js/comic.js';
 import { character, poseFor, POSES } from '../js/comic-art.js';
 import { comicVoiceName, comicName, COMIC_TYPE, withPages } from '../js/ebook.js';
 import { NOTE_TYPES } from '../js/vault.js';
@@ -44,19 +44,43 @@ test('dialogueFromNotes: title question, explanation, then "Step N?" and the ste
 
 test('comicDialogue: sealed bubbles as sealed, unknown speakers ignored, places kept for the voices', () => {
   const sealed = [{ who: 'student', text: 'Why?' }, { who: 'narrator', text: 'x' }, null, { who: 'tala', text: '  ' }, { who: 'tala', text: 'Because.' }];
-  assert.deepEqual(comicDialogue(PAGE, sealed), { sealed: true, bubbles: [{ who: 'student', text: 'Why?', n: 0 }, { who: 'tala', text: 'Because.', n: 4 }] });
-  for (const s of [null, undefined, [], [{ who: 'x', text: 'y' }]]) {
+  assert.deepEqual(comicDialogue(PAGE, sealed), { sealed: true, bubbles: [{ who: 'student', text: 'Why?', n: 0 }, { who: 'tala', text: 'Because.', n: 4 }], scene: null });
+  assert.deepEqual(comicDialogue(PAGE, { scene: 'night', lines: sealed }), { sealed: true, bubbles: [{ who: 'student', text: 'Why?', n: 0 }, { who: 'tala', text: 'Because.', n: 4 }], scene: 'night' });
+  for (const s of [null, undefined, [], [{ who: 'x', text: 'y' }], { scene: 'night', lines: [] }, { scene: 'night' }]) {
     const d = comicDialogue(PAGE, s);
     assert.equal(d.sealed, false);
     assert.equal(d.bubbles[0].text, 'Demo page?');
     assert.deepEqual(d.bubbles.map((b) => b.n), d.bubbles.map((_, i) => i));
+    assert.equal(d.scene, null);
   }
 });
 
-test('readComic: a JSON list, or null', () => {
-  assert.deepEqual(readComic('[{"who":"tala","text":"Hi."}]'), [{ who: 'tala', text: 'Hi.' }]);
-  assert.equal(readComic('{"who":"tala"}'), null);
-  assert.equal(readComic('not json'), null);
+test('readComic: { scene, lines } (1.37.0) or a JSON list (1.31.0), else null', () => {
+  assert.deepEqual(readComic('[{"who":"tala","text":"Hi."}]'), { scene: null, lines: [{ who: 'tala', text: 'Hi.' }] });
+  assert.deepEqual(readComic('{"scene":"night","lines":[{"who":"tala","text":"Hi."}]}'), { scene: 'night', lines: [{ who: 'tala', text: 'Hi.' }] });
+  assert.deepEqual(readComic('{"scene":"moon","lines":[]}'), { scene: null, lines: [] }); // an unknown scene is left out
+  for (const bad of ['{"who":"tala"}', 'null', '"x"', '{"lines":"x"}', 'not json']) assert.equal(readComic(bad), null);
+});
+
+test('storyDialogue: the chapter opener on its first page, Mika reacts after every third step, the closer on its last page', () => {
+  const steps = Array.from({ length: 7 }, (_, i) => `${i + 1}. Step text ${i + 1}.`).join('\n');
+  const page = { id: '2-x', title: 'Many steps', md: `Intro.\n\n${steps}` };
+  const beats = { scene: 'cutting', opener: [['student', 'Hello!'], ['tala', 'Welcome.']], closer: [['tala', 'Done.']] };
+  const plain = dialogueFromNotes(page);
+  const mid = storyDialogue(page, beats);
+  assert.equal(mid.scene, 'cutting');
+  const extra = mid.lines.filter((b) => !plain.some((p) => p.who === b.who && p.text === b.text));
+  assert.deepEqual(extra.map((b) => b.who), ['student', 'student']); // after step 3 and step 6, not after the 7th
+  assert.ok(mid.lines.findIndex((b) => b.text === 'Step 4?') - mid.lines.findIndex((b) => b === extra[0]) === 1);
+  assert.equal(mid.lines.length, plain.length + 2);
+  const both = storyDialogue(page, beats, { first: true, last: true });
+  assert.deepEqual(both.lines.slice(0, 2), [{ who: 'student', text: 'Hello!' }, { who: 'tala', text: 'Welcome.' }]);
+  assert.deepEqual(both.lines.at(-1), { who: 'tala', text: 'Done.' });
+  assert.deepEqual(storyDialogue(page, undefined, { first: true, last: true }), { scene: null, lines: mid.lines });
+  assert.equal(storyDialogue(page, { scene: 'moon' }).scene, null);
+  assert.deepEqual(storyDialogue({ title: 'T', md: 'One. Two.' }, null).lines, dialogueFromNotes({ title: 'T', md: 'One. Two.' }));
+  assert.deepEqual(NAMES, { tala: 'Tala', student: 'Mika' });
+  assert.ok(SCENES.includes('showcase') && SCENES.length === 5);
 });
 
 test('replaceComic: earlier comic items out, the rest kept', () => {
@@ -87,5 +111,6 @@ test('character art: each character in each pose, decorative SVG', () => {
 });
 
 test('character: inherited property names fall back to the student', () => {
-  for (const who of ['constructor', 'toString', '__proto__']) assert.match(character(who, 'ask'), /class="char char-student"/);
+  for (const who of ['constructor', 'toString', '__proto__']) assert.match(character(who, 'ask'), /class="char char-student pose-ask"/);
+  for (const pose of ['constructor', 'toString', '__proto__']) assert.match(character('tala', pose), /class="char char-tala pose-explain"[^]*d="M22 40 L12 52 M42 40 L54 30"/);
 });

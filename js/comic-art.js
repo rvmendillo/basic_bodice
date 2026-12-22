@@ -1,5 +1,6 @@
 // The comic's two characters as small inline SVG: original flat shapes, no outline style borrowed from any comic.
-// Tala: a pattern-maker with a bun and a tape measure. The student: short hair and a notebook. Three poses each.
+// Tala: a pattern-maker with a bun and a tape measure. Mika, the student: short hair and a notebook. Three poses each.
+// Animated by CSS (css/styles.css): the body breathes, the eyes blink, and while a bubble speaks its mouth and arms move.
 export const POSES = Object.freeze(['explain', 'point', 'ask']);
 
 const LOOK = {
@@ -15,15 +16,15 @@ const ARMS = {
 
 /** A character in a pose, as an SVG string (decorative: the bubble names the speaker). Unknown values fall back. */
 export function character(who, pose) {
-  const known = Object.hasOwn(LOOK, who), c = known ? LOOK[who] : LOOK.student, arms = ARMS[pose] ?? ARMS.explain;
-  return `<svg class="char char-${known ? who : 'student'}" viewBox="0 0 64 80" width="64" height="80" aria-hidden="true" focusable="false">`
+  const known = Object.hasOwn(LOOK, who), c = known ? LOOK[who] : LOOK.student, p = Object.hasOwn(ARMS, pose) ? pose : 'explain', arms = ARMS[p];
+  return `<svg class="char char-${known ? who : 'student'} pose-${p}" viewBox="0 0 64 80" width="64" height="80" aria-hidden="true" focusable="false"><g class="body">`
     + `<rect x="20" y="38" width="24" height="34" rx="10" fill="${c.top}"/>`
-    + `<path d="${arms}" stroke="${c.skin}" stroke-width="5" stroke-linecap="round" fill="none"/>`
-    + `<circle cx="32" cy="24" r="12" fill="${c.skin}"/>`
+    + `<path class="arms" d="${arms}" stroke="${c.skin}" stroke-width="5" stroke-linecap="round" fill="none"/>`
+    + `<g class="head"><circle cx="32" cy="24" r="12" fill="${c.skin}"/>`
     + `<path d="M20 22 q12 -16 24 0 q-12 -6 -24 0z" fill="${c.hair}"/>`
-    + `<circle cx="28" cy="25" r="1.5" fill="#1d1d1f"/><circle cx="36" cy="25" r="1.5" fill="#1d1d1f"/>`
-    + `<path d="M28 30 q4 ${pose === 'ask' ? 0 : 3} 8 0" stroke="#1d1d1f" stroke-width="1.5" fill="none"/>`
-    + `${c.extra}</svg>`;
+    + `<g class="eyes"><circle cx="28" cy="25" r="1.5" fill="#1d1d1f"/><circle cx="36" cy="25" r="1.5" fill="#1d1d1f"/></g>`
+    + `<path class="mouth" d="M28 30 q4 ${p === 'ask' ? 0 : 3} 8 0" stroke="#1d1d1f" stroke-width="1.5" fill="none"/></g>`
+    + `${c.extra}</g></svg>`;
 }
 
 /** The pose of a bubble: the student asks; Tala explains, and points at the drawing on every other line. */

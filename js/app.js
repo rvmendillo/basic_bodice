@@ -1686,15 +1686,18 @@ function showComic(p, play) {
       () => { if (still()) $('#comic-status').textContent = 'The comic could not load: connect to the internet once, or download Comic for offline (About › Downloads).'; });
     return;
   }
-  const { comicDialogue, readComic, character, poseFor } = comicLib;
+  const { comicDialogue, readComic, character, poseFor, NAMES } = comicLib;
   const sealed = book.comic.get(comicName(p.id));
-  const { sealed: isSealed, bubbles } = comicDialogue(p, sealed ? readComic(new TextDecoder().decode(b64ToBytes(sealed))) : null);
+  const { sealed: isSealed, bubbles, scene } = comicDialogue(p, sealed ? readComic(new TextDecoder().decode(b64ToBytes(sealed))) : null);
+  $('#comic-panels').dataset.scene = scene ?? ''; // the chapter's backdrop: atelier, cutting table, fitting room, night, showcase
   $('#comic-panels').replaceChildren(...bubbles.map((b, i) => {
     const art = elem('span', [], 'comic-art');
     art.innerHTML = character(b.who, poseFor(b.who, i)); // our own constant SVG; the words below are text only
-    const bubble = elem('p', [elem('strong', [txt(b.who === 'tala' ? 'Tala' : 'Student')], 'who'), txt(` ${b.text}`)], 'bubble');
+    const bubble = elem('p', [elem('strong', [txt(NAMES[b.who])], 'who'), txt(` ${b.text}`)], 'bubble');
     bubble.dataset.n = String(b.n);
-    return elem('div', [art, bubble], `panel panel-${b.who}`);
+    const panel = elem('div', [art, bubble], `panel panel-${b.who}`);
+    panel.style.setProperty('--i', String(Math.min(i, 8))); // the panels come in one after another
+    return panel;
   }));
   $('#comic-status').textContent = '';
   // Only sealed bubbles have voices: their `n` names the clip. Fallback bubbles must not pick up stray clips.
@@ -1714,7 +1717,9 @@ function playClip(i) {
   const c = comicQ.clips[i];
   book.url = URL.createObjectURL(new Blob([b64ToBytes(c.data)], { type: VOICE_TYPE }));
   $('#book-audio').src = book.url;
-  $(`#comic-panels .bubble[data-n="${c.n}"]`).classList.add('speaking');
+  const bubble = $(`#comic-panels .bubble[data-n="${c.n}"]`);
+  bubble.classList.add('speaking');
+  bubble.closest('.panel').scrollIntoView({ block: 'nearest' }); // the one speaking stays in view
   $('#comic-status').textContent = `Bubble ${i + 1} of ${comicQ.clips.length}`;
   playVoice();
 }

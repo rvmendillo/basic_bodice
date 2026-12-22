@@ -2,6 +2,11 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.37.0 (22 Dec)
+- **The comic tells a story:** Mika, Tala's new student, has four weeks before the class showcase. Each chapter opens and closes with a short scene (from the first bodice block and the waist band that would not close, to princess lines, the mermaid skirt, Tala's blazer, the sleeve that would not fit and the collar the night before), and Mika reacts as the steps go; the steps keep the notes' own numbers. Story 10.5.
+- **Animated:** the panels come in one by one; Tala and Mika breathe and blink; the one speaking moves its mouth and arms and stays in view; each chapter has its own scene behind the panels (atelier, cutting table, fitting room, night, showcase). Still with Reduce Motion.
+- The new lines are voiced in the same two voices; the earlier clips are kept, so the comic grew by 0.6 MB (Comic download 17.2 MB).
+
 ## 1.36.1 (22 Dec)
 - **Register from the lock screen:** the lock screen has **New device? Register it** (name, owner, Use my existing passkey, This is). Tapping another device's tile opens it with **Another app on <device>** chosen, so the Home Screen app (or Safari) can ask to join that device as its other place. Copy the request and send it to an approved device.
 

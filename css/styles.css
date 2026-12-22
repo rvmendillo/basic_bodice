@@ -468,3 +468,26 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 
 /* Choices in a cell (This is: …), tall enough to tap */
 .cell select { min-height: 44px; max-width: 60%; border: 0; border-radius: 8px; background: var(--fill); color: var(--label); font: inherit; padding: 0 8px; }
+
+/* The comic, animated (1.37.0): panels come in one by one; the characters breathe and blink; the one speaking moves its
+   mouth and arms; each chapter has a scene behind the panels. Still for prefers-reduced-motion. */
+@keyframes comic-in { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes comic-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.2px); } }
+@keyframes comic-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+@keyframes comic-talk { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(2.4); } }
+@keyframes comic-gesture { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-7deg); } }
+.comic-panels .panel { animation: comic-in .42s ease-out both; animation-delay: calc(var(--i, 0) * 110ms); }
+.char .body { animation: comic-breathe 3.4s ease-in-out infinite; transform-box: view-box; transform-origin: 32px 72px; }
+.char .eyes { animation: comic-blink 4.8s infinite; transform-box: view-box; transform-origin: 32px 25px; }
+.char-student .eyes { animation-duration: 5.6s; }
+.panel:has(.bubble.speaking) .char .mouth { animation: comic-talk .2s ease-in-out infinite; transform-box: view-box; transform-origin: 32px 30px; }
+.panel:has(.bubble.speaking) .char .arms { animation: comic-gesture .9s ease-in-out infinite; transform-box: view-box; transform-origin: 32px 40px; }
+.panel:has(.bubble.speaking) .comic-art { transform: scale(1.06); transition: transform .2s; }
+.comic-panels[data-scene] { border-radius: 14px; padding: 10px; }
+.comic-panels[data-scene="atelier"] { background: linear-gradient(#fbe9d3 0 62%, #d9b48c 62% 64%, #f3dcc0 64%); }
+.comic-panels[data-scene="cutting"] { background: repeating-linear-gradient(0deg, transparent 0 23px, rgba(0,90,60,.12) 23px 24px), repeating-linear-gradient(90deg, transparent 0 23px, rgba(0,90,60,.12) 23px 24px), #dcefe4; }
+.comic-panels[data-scene="fitting"] { background: repeating-linear-gradient(90deg, #f2d6e4 0 18px, #ead0dc 18px 36px); }
+.comic-panels[data-scene="night"] { background: radial-gradient(circle at 20% 18%, #fff 0 1px, transparent 2px), radial-gradient(circle at 70% 30%, #fff 0 1px, transparent 2px), radial-gradient(circle at 45% 12%, #fff 0 1px, transparent 2px), linear-gradient(#1b2a4a, #2f4570); }
+.comic-panels[data-scene="night"] .bubble { box-shadow: 0 2px 0 rgba(0,0,0,.35); }
+.comic-panels[data-scene="showcase"] { background: radial-gradient(ellipse at 50% 0, #fff7d1 0 35%, transparent 60%), linear-gradient(#5b2a6e, #2b1236); }
+@media (prefers-reduced-motion: reduce) { .comic-panels .panel, .char .body, .char .eyes, .panel:has(.bubble.speaking) .char .mouth, .panel:has(.bubble.speaking) .char .arms { animation: none; } }

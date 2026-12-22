@@ -1,8 +1,15 @@
-// The notes ebook as a comic: Tala (a pattern-maker) and a student talk each page through in speech bubbles.
+// The notes ebook as a comic: Tala (a pattern-maker) and Mika, her new student, talk each page through in speech
+// bubbles, with a storyline across the chapters (1.37.0): Mika's four weeks to the class showcase.
 // Pure: used by the app and by scripts/notes-comic.mjs, which seals the dialogue and its two voices, so both agree.
 import { speakable } from './ebook.js';
 
 export const WHO = Object.freeze(['tala', 'student']);
+/** The names shown in the bubbles ("student" stays the voice's key). */
+export const NAMES = Object.freeze({ tala: 'Tala', student: 'Mika' });
+/** Where a chapter's scene is set: each has its own backdrop in the app. */
+export const SCENES = Object.freeze(['atelier', 'cutting', 'fitting', 'night', 'showcase']);
+// Mika's short reactions between steps: no notes content, only the storyline's voice.
+const REACTIONS = Object.freeze(['Got it.', 'Oh, that is why.', 'Let me try that.', 'Measure twice, draw once.', 'That makes sense now.', 'Okay, next one.']);
 export const BUBBLE_MAX = 200; // characters per bubble: about two lines on a phone
 
 /** Sentences of spoken text, each at most `max` characters (a longer sentence is cut at a space). */
@@ -43,12 +50,36 @@ export function dialogueFromNotes(page) {
     ...steps.flatMap((s) => [{ who: 'student', text: `Step ${s.n}?` }, ...tala(s.text)])];
 }
 
-/** Sealed dialogue from its JSON text: a list of { who, text }; anything else gives null. */
+/**
+ * Sealed dialogue from its JSON text: { scene, lines } (1.37.0) or a list of { who, text } (1.31.0, no scene), as
+ * { scene, lines }; anything else gives null. An unknown scene is left out.
+ */
 export function readComic(json) {
   try {
     const v = JSON.parse(json);
-    return Array.isArray(v) ? v : null;
+    if (Array.isArray(v)) return { scene: null, lines: v };
+    return v && Array.isArray(v.lines) ? { scene: SCENES.includes(v.scene) ? v.scene : null, lines: v.lines } : null;
   } catch { return null; }
+}
+
+/**
+ * A page's dialogue in the storyline: the chapter's opening scene on its first page, then the page by rule (as
+ * dialogueFromNotes, with a short reaction from Mika after every third step), then the chapter's closing scene on its
+ * last page. `beats`: { scene, opener: [[who, text]], closer: [[who, text]] } for the chapter, or none.
+ */
+export function storyDialogue(page, beats, { first = false, last = false } = {}) {
+  const say = ([who, text]) => ({ who, text });
+  const lines = [];
+  let steps = 0;
+  for (const b of dialogueFromNotes(page)) {
+    if (b.who === 'student' && /^Step \S+\?$/.test(b.text)) {
+      if (steps && steps % 3 === 0) lines.push({ who: 'student', text: REACTIONS[(steps / 3 - 1) % REACTIONS.length] }); // after steps 3, 6, 9…
+      steps++;
+    }
+    lines.push(b);
+  }
+  return { scene: SCENES.includes(beats?.scene) ? beats.scene : null,
+    lines: [...(first ? (beats?.opener ?? []).map(say) : []), ...lines, ...(last ? (beats?.closer ?? []).map(say) : [])] };
 }
 
 /**
@@ -56,10 +87,11 @@ export function readComic(json) {
  * keeps `n`, its place in the sealed list, which names its voice item (`voice/comic/<id>-<n>.m4a`).
  */
 export function comicDialogue(page, sealed) {
-  const ok = (sealed ?? []).map((b, n) => ({ who: b?.who, text: b?.text, n }))
+  const lines = Array.isArray(sealed) ? sealed : sealed?.lines ?? [];
+  const ok = lines.map((b, n) => ({ who: b?.who, text: b?.text, n }))
     .filter((b) => WHO.includes(b.who) && typeof b.text === 'string' && b.text.trim());
-  if (ok.length) return { sealed: true, bubbles: ok };
-  return { sealed: false, bubbles: fallbackDialogue(page).map((b, n) => ({ ...b, n })) };
+  if (ok.length) return { sealed: true, bubbles: ok, scene: sealed?.scene ?? null };
+  return { sealed: false, bubbles: fallbackDialogue(page).map((b, n) => ({ ...b, n })), scene: null };
 }
 
 /** True for the comic's own sealed items: the dialogue (`comic/…`) and its voices (`voice/comic/…`). */

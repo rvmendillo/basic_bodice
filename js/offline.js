@@ -11,7 +11,7 @@ import { HAIRSTYLES } from './look.js';
 export const PACKAGES = Object.freeze([
   { id: 'notes', name: 'Class notes', about: 'Typed notes and photos, still encrypted', mb: 2.7, files: ['notes/users.enc.json', 'notes/notes.enc.json'] },
   { id: 'voice', name: 'Book voice', about: 'The notes read aloud, still encrypted', mb: 13, files: ['notes/voice.enc.json'] },
-  { id: 'comic', name: 'Comic', about: 'Tala and the student, with their voices, still encrypted', mb: 16.6, files: ['notes/comic.enc.json', 'js/comic.js', 'js/comic-art.js'] },
+  { id: 'comic', name: 'Comic', about: 'Mika and Tala\'s story, with their voices, still encrypted', mb: 17.2, files: ['notes/comic.enc.json', 'js/comic.js', 'js/comic-art.js'] },
   { id: 'styles', name: 'Styles', about: 'Every style beyond the basic blocks, and styles in 3D', mb: 0.2,
     files: ['js/styles/draft.js', 'js/styles/skirts.js', 'js/styles/skirts2.js', 'js/styles/bodice.js', 'js/styles/blazer.js', 'js/styles/sleeves.js', 'js/styles/collars.js', 'js/drapestyle.js'] },
   { id: 'person', name: '3D person', about: 'The body, hairstyles and textures for View in 3D', mb: 3.5,
@@ -27,7 +27,7 @@ export const PACKAGES = Object.freeze([
 ]);
 export const OFFLINE_FILES = Object.freeze(PACKAGES.flatMap((p) => p.files));
 /** About how much space everything takes, in MB (the packages added up; checked against the files by the tests). */
-export const OFFLINE_MB = 94; // keep `about N MB` in index.html and the user guide in step
+export const OFFLINE_MB = 95; // keep `about N MB` in index.html and the user guide in step
 
 /**
  * Fetch every file (through the service worker, which stores it). `onProgress(done, total)` after each file.
