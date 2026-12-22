@@ -27,7 +27,7 @@ export function similarity(a, b) {
     sxx += ax * bx + ay * by; sxy += ax * by - ay * bx; saa += ax * ax + ay * ay;
   }
   const s = Math.hypot(sxx, sxy) / (saa || 1), th = Math.atan2(sxy, sxx), c = Math.cos(th) * s, sn = Math.sin(th) * s;
-  return { apply: ([x, y]) => [c * (x - ca[0]) - sn * (y - ca[1]) + cb[0], sn * (x - ca[0]) + c * (y - ca[1]) + cb[1]] };
+  return { s, apply: ([x, y]) => [c * (x - ca[0]) - sn * (y - ca[1]) + cb[0], sn * (x - ca[0]) + c * (y - ca[1]) + cb[1]] };
 }
 /** Solve (A + λI) x = b (a small dense system, Gaussian elimination with pivoting). */
 export function solve(A, b, lambda = 0) {
@@ -161,14 +161,21 @@ export function hairColour(rgba, mask) {
  * spread over the head as a harmonic field on the mesh (cotangent weights, triangles `idx`), which never overshoots the
  * face points' own offsets: from `radius` metres away from every face point (neck, ears, back of the head) nothing moves.
  * A triangle that would turn over has its free corners held with its face points (moved as one) and the field solved again.
- * Depth (y) is kept. `pos` is the morphed body (Float32Array xyz), `ids` the landmark vertex of each point; face points
- * on one vertex get the average of their targets. Returns { ids: Uint32Array (vertices moved), dx, dz: Float32Array (m) }.
+ * Depth (y) is kept, unless `depth` gives a face point's depth (y in metres, the front being -y; null keeps it): the
+ * profile from a 3D face (js/facecloud.js). `pos` is the morphed body (Float32Array xyz), `ids` the landmark vertex of each
+ * point; face points on one vertex get the average of their targets. Returns { ids: Uint32Array (vertices moved),
+ * dx, dz, dy: Float32Array (m) }.
  */
-export function exactFace(pos, idx, ids, targets, { radius = 0.03, rounds = 8 } = {}) {
+export function exactFace(pos, idx, ids, targets, { radius = 0.03, rounds = 8, depth = null } = {}) {
   const V = pos.length / 3, at = (v, k) => pos[v * 3 + k];
   const byVertex = new Map();
-  ids.forEach((v, i) => { if (!targets[i]) return; const t = byVertex.get(v) ?? { x: 0, z: 0, n: 0 }; t.x += targets[i][0]; t.z += -targets[i][1]; t.n++; byVertex.set(v, t); });
-  const pinned = new Map([...byVertex].map(([v, t]) => [v, [t.x / t.n - at(v, 0), t.z / t.n - at(v, 2)]]));
+  ids.forEach((v, i) => {
+    if (!targets[i]) return;
+    const t = byVertex.get(v) ?? { x: 0, z: 0, n: 0, y: 0, m: 0 }; t.x += targets[i][0]; t.z += -targets[i][1]; t.n++;
+    if (depth?.[i] != null) { t.y += depth[i]; t.m++; }
+    byVertex.set(v, t);
+  });
+  const pinned = new Map([...byVertex].map(([v, t]) => [v, [t.x / t.n - at(v, 0), t.z / t.n - at(v, 2), t.m ? t.y / t.m - at(v, 1) : 0]]));
   const centres = [...pinned.keys()], points = new Set(centres), near = new Uint8Array(V);
   for (let v = 0; v < V; v++) near[v] = centres.some((c) => (at(v, 0) - at(c, 0)) ** 2 + (at(v, 1) - at(c, 1)) ** 2 + (at(v, 2) - at(c, 2)) ** 2 < radius * radius) ? 1 : 0;
   // cotangent weights of the edges in the region (clamped positive so the field keeps the maximum principle)
@@ -182,34 +189,34 @@ export function exactFace(pos, idx, ids, targets, { radius = 0.03, rounds = 8 } 
   }
   const nbr = Array.from({ length: V }, () => []);
   for (const [k, w] of edges) { const a = Math.floor(k / V), b = k % V, c = Math.max(1e-3, w); nbr[a].push(b, c); nbr[b].push(a, c); }
-  const ox = new Float64Array(V), oz = new Float64Array(V);
+  const ox = new Float64Array(V), oz = new Float64Array(V), oy = new Float64Array(V);
   const front = (p, a, b, c) => (p(b, 0) - p(a, 0)) * (p(c, 2) - p(a, 2)) - (p(b, 2) - p(a, 2)) * (p(c, 0) - p(a, 0));
   const was = (v, k) => at(v, k), now = (v, k) => at(v, k) + (k === 0 ? ox[v] : k === 2 ? oz[v] : 0);
   for (let round = 0; round < rounds; round++) {
-    harmonic(V, near, nbr, pinned, ox, oz);
+    harmonic(V, near, nbr, pinned, [ox, oz, oy]);
     let held = 0;
     for (let t = 0; t < idx.length; t += 3) {
       const tri = [idx[t], idx[t + 1], idx[t + 2]], s0 = front(was, ...tri);
       if (s0 * front(now, ...tri) > 0 || !tri.some((v) => ox[v] || oz[v]) || Math.abs(s0) < 0.3 * area3(pos, ...tri)) continue;
       const fixed = tri.filter((v) => points.has(v)), src = fixed.length ? fixed : tri; // moved as one with its face points
-      const o = [src.reduce((s, v) => s + ox[v], 0) / src.length, src.reduce((s, v) => s + oz[v], 0) / src.length];
+      const o = [ox, oz, oy].map((u) => src.reduce((s, v) => s + u[v], 0) / src.length);
       for (const v of tri) if (!points.has(v)) { pinned.set(v, o); held++; }
     }
     if (!held) break;
   }
-  const outIds = [], dx = [], dz = [];
-  for (let v = 0; v < V; v++) if (ox[v] || oz[v]) { outIds.push(v); dx.push(ox[v]); dz.push(oz[v]); }
-  return { ids: Uint32Array.from(outIds), dx: Float32Array.from(dx), dz: Float32Array.from(dz) };
+  const outIds = [], dx = [], dz = [], dy = [];
+  for (let v = 0; v < V; v++) if (ox[v] || oz[v] || oy[v]) { outIds.push(v); dx.push(ox[v]); dz.push(oz[v]); dy.push(oy[v]); }
+  return { ids: Uint32Array.from(outIds), dx: Float32Array.from(dx), dz: Float32Array.from(dz), dy: Float32Array.from(dy) };
 }
-/** The harmonic field (offsets `ox`, `oz`, filled in) over the `near` vertices, `pinned` held, 0 outside (Jacobi-preconditioned CG). */
-function harmonic(V, near, nbr, pinned, ox, oz) {
+/** The harmonic field (the offsets `fields`, filled in) over the `near` vertices, `pinned` held, 0 outside (Jacobi-preconditioned CG). */
+function harmonic(V, near, nbr, pinned, fields) {
   const free = [], at = new Int32Array(V).fill(-1);
   for (let v = 0; v < V; v++) if (near[v] && !pinned.has(v)) { at[v] = free.length; free.push(v); }
   const n = free.length, diag = new Float64Array(n);
   free.forEach((v, i) => { for (let j = 1; j < nbr[v].length; j += 2) diag[i] += nbr[v][j]; });
-  ox.fill(0); oz.fill(0);
-  for (const [v, [x, z]] of pinned) { ox[v] = x; oz[v] = z; }
-  for (const u of [ox, oz]) {
+  for (const u of fields) u.fill(0);
+  for (const [v, o] of pinned) fields.forEach((u, k) => { u[v] = o[k] ?? 0; });
+  for (const u of fields) {
     const b = new Float64Array(n);
     free.forEach((v, i) => { for (let j = 0; j < nbr[v].length; j += 2) if (at[nbr[v][j]] < 0) b[i] += nbr[v][j + 1] * u[nbr[v][j]]; });
     const x = new Float64Array(n), r = Float64Array.from(b), z = r.map((q, i) => q / (diag[i] || 1)), p = Float64Array.from(z), Ap = new Float64Array(n);
@@ -239,27 +246,36 @@ function area3(p, a, b, c) {
 /** Apply an exactFace result to body positions (in place) and return them. */
 export function applyExact(pos, e) {
   if (!e) return pos;
-  for (let i = 0; i < e.ids.length; i++) { pos[e.ids[i] * 3] += e.dx[i]; pos[e.ids[i] * 3 + 2] += e.dz[i]; }
+  for (let i = 0; i < e.ids.length; i++) { pos[e.ids[i] * 3] += e.dx[i]; pos[e.ids[i] * 3 + 1] += e.dy?.[i] ?? 0; pos[e.ids[i] * 3 + 2] += e.dz[i]; }
   return pos;
 }
-/** Pack an exactFace result for storage: [count u32][ids u32…][dx i16…][dz i16…] at 1/100 mm. */
+const i16 = (m) => Math.max(-32768, Math.min(32767, Math.round(m * 1e5))); // metres at 1/100 mm
+/**
+ * Pack an exactFace result for storage: [count u32][ids u32…][dx i16…][dz i16…] at 1/100 mm, then [dy i16…] when the
+ * shape has a depth (1.38.0); without one, the bytes are as before.
+ */
 export function packExact(e) {
-  const n = e.ids.length, buf = new ArrayBuffer(4 + n * 8), dv = new DataView(buf);
+  const n = e.ids.length, deep = e.dy?.some((d) => i16(d) !== 0) ?? false, buf = new ArrayBuffer(4 + n * (deep ? 10 : 8)), dv = new DataView(buf);
   dv.setUint32(0, n, true);
   for (let i = 0; i < n; i++) {
     dv.setUint32(4 + i * 4, e.ids[i], true);
-    dv.setInt16(4 + n * 4 + i * 2, Math.max(-32768, Math.min(32767, Math.round(e.dx[i] * 1e5))), true);
-    dv.setInt16(4 + n * 6 + i * 2, Math.max(-32768, Math.min(32767, Math.round(e.dz[i] * 1e5))), true);
+    dv.setInt16(4 + n * 4 + i * 2, i16(e.dx[i]), true);
+    dv.setInt16(4 + n * 6 + i * 2, i16(e.dz[i]), true);
+    if (deep) dv.setInt16(4 + n * 8 + i * 2, i16(e.dy[i]), true);
   }
   return new Uint8Array(buf);
 }
-/** Unpack packExact bytes; null when they are not a whole packed shape (truncated or corrupt). */
+/** Unpack packExact bytes (with or without a depth); null when they are not a whole packed shape (truncated or corrupt). */
 export function unpackExact(bytes) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), n = bytes.byteLength >= 4 ? dv.getUint32(0, true) : -1;
-  if (n < 0 || bytes.byteLength !== 4 + n * 8) return null;
-  const ids = new Uint32Array(n), dx = new Float32Array(n), dz = new Float32Array(n);
-  for (let i = 0; i < n; i++) { ids[i] = dv.getUint32(4 + i * 4, true); dx[i] = dv.getInt16(4 + n * 4 + i * 2, true) / 1e5; dz[i] = dv.getInt16(4 + n * 6 + i * 2, true) / 1e5; }
-  return { ids, dx, dz };
+  const deep = n >= 0 && bytes.byteLength === 4 + n * 10 && n > 0;
+  if (n < 0 || (bytes.byteLength !== 4 + n * 8 && !deep)) return null;
+  const ids = new Uint32Array(n), dx = new Float32Array(n), dz = new Float32Array(n), dy = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    ids[i] = dv.getUint32(4 + i * 4, true); dx[i] = dv.getInt16(4 + n * 4 + i * 2, true) / 1e5; dz[i] = dv.getInt16(4 + n * 6 + i * 2, true) / 1e5;
+    if (deep) dy[i] = dv.getInt16(4 + n * 8 + i * 2, true) / 1e5;
+  }
+  return { ids, dx, dz, dy };
 }
 
 /** True when segments p1–p2 and p3–p4 cross (not merely touch at a shared end). */
@@ -272,9 +288,9 @@ const crosses = (p1, p2, p3, p4) => {
  * front-view `targets` as frontOf): [{ id, label, ok, detail }] for the landmark error (1:1 under 0.5% of the eye
  * distance; face points sharing a vertex are measured to their average), flipped triangles (those facing the camera),
  * the face outline crossing itself, smoothness (the largest offset gradient where the warp is interpolated, under 1) and
- * the neck and the rest of the head unchanged.
+ * the neck and the rest of the head unchanged; with `depth` (exactFace's), the profile on the 3D face's too.
  */
-export function faceChecks(pos0, pos1, idx, ids, targets) {
+export function faceChecks(pos0, pos1, idx, ids, targets, depth = null) {
   const n = Math.min(ids.length, targets.length), mm = (m) => `${(m * 1000).toFixed(3)} mm`;
   const f1 = frontOf(pos1, ids), iod = Math.hypot(f1[EYE_OUTER[1]][0] - f1[EYE_OUTER[0]][0], f1[EYE_OUTER[1]][1] - f1[EYE_OUTER[0]][1]);
   const goal = new Map();
@@ -282,7 +298,7 @@ export function faceChecks(pos0, pos1, idx, ids, targets) {
   let worst = 0, shared = 0;
   for (const [v, [x, y, k]] of goal) { worst = Math.max(worst, Math.hypot(pos1[v * 3] - x / k, -pos1[v * 3 + 2] - y / k)); if (k > 1) shared += k; }
   const moved = new Uint8Array(pos0.length / 3);
-  for (let v = 0; v < moved.length; v++) if (pos0[v * 3] !== pos1[v * 3] || pos0[v * 3 + 2] !== pos1[v * 3 + 2]) moved[v] = 1;
+  for (let v = 0; v < moved.length; v++) if (pos0[v * 3] !== pos1[v * 3] || pos0[v * 3 + 1] !== pos1[v * 3 + 1] || pos0[v * 3 + 2] !== pos1[v * 3 + 2]) moved[v] = 1;
   const area2 = (p, a, b, c) => (p[b * 3] - p[a * 3]) * (p[c * 3 + 2] - p[a * 3 + 2]) - (p[b * 3 + 2] - p[a * 3 + 2]) * (p[c * 3] - p[a * 3]);
   let flipped = 0, grad = 0, given = 0;
   for (let t = 0; t < idx.length; t += 3) {
@@ -311,13 +327,20 @@ export function faceChecks(pos0, pos1, idx, ids, targets) {
   let far = 0;
   for (let v = 0; v < moved.length; v++) {
     if (!moved[v] || !(pos0[v * 3 + 2] < chinZ - 0.03 || away(v))) continue;
-    far = Math.max(far, Math.hypot(pos1[v * 3] - pos0[v * 3], pos1[v * 3 + 2] - pos0[v * 3 + 2]));
+    far = Math.max(far, Math.hypot(pos1[v * 3] - pos0[v * 3], pos1[v * 3 + 1] - pos0[v * 3 + 1], pos1[v * 3 + 2] - pos0[v * 3 + 2]));
   }
+  // the profile: each face point's depth on the 3D face's (their average where points share a vertex)
+  const deep = new Map();
+  if (depth) for (let i = 0; i < n; i++) if (depth[i] != null) { const g = deep.get(ids[i]) ?? [0, 0]; g[0] += depth[i]; g[1]++; deep.set(ids[i], g); }
+  let worstY = 0;
+  for (const [v, [y, k]] of deep) worstY = Math.max(worstY, Math.abs(pos1[v * 3 + 1] - y / k));
+  const profile = depth ? [{ id: 'profile', label: 'Profile on the 3D face\'s (1:1)', ok: worstY < 0.005 * iod, detail: `${deep.size} face points, worst ${mm(worstY)}` }] : [];
   return [
     { id: 'landmarks', label: 'Face points on the photo\'s (1:1)', ok: worst < 0.005 * iod, detail: `worst ${mm(worst)}, ${((worst / (iod || 1)) * 100).toFixed(3)}% of the eye distance${shared ? `; ${shared} points share a vertex, measured to their average` : ''}` },
     { id: 'flipped', label: 'No flipped triangles in the face', ok: flipped === 0, detail: `${flipped} flipped` },
     { id: 'outline', label: 'Face outline does not cross itself', ok: crossing === 0, detail: `${crossing} crossings` },
     { id: 'smooth', label: 'Smooth warp', ok: grad < 1, detail: `largest offset gradient ${grad.toFixed(3)} (between the photo's own points ${given.toFixed(3)})` },
     { id: 'neck', label: 'Neck and back of the head unchanged', ok: far < 1e-4, detail: `moved at most ${mm(far)}` },
+    ...profile,
   ];
 }

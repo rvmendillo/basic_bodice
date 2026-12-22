@@ -9,16 +9,16 @@ import { HAIRSTYLES } from './look.js';
  * Downloads): { id, name, about, mb (about how much, checked by tests/offline.test.mjs), files }.
  */
 export const PACKAGES = Object.freeze([
-  { id: 'notes', name: 'Class notes', about: 'Typed notes and photos, still encrypted', mb: 2.7, files: ['notes/users.enc.json', 'notes/notes.enc.json'] },
+  { id: 'notes', name: 'Class notes', about: 'Typed notes and photos, still encrypted', mb: 2.7, files: ['notes/users.enc.json', 'notes/notes.enc.json', 'vendor/qrcode/qrcode.js'] },
   { id: 'voice', name: 'Book voice', about: 'The notes read aloud, still encrypted', mb: 13, files: ['notes/voice.enc.json'] },
   { id: 'comic', name: 'Comic', about: 'Mika and Tala\'s story, with their voices, still encrypted', mb: 17.2, files: ['notes/comic.enc.json', 'js/comic.js', 'js/comic-art.js'] },
   { id: 'styles', name: 'Styles', about: 'Every style beyond the basic blocks, and styles in 3D', mb: 0.2,
     files: ['js/styles/draft.js', 'js/styles/skirts.js', 'js/styles/skirts2.js', 'js/styles/bodice.js', 'js/styles/blazer.js', 'js/styles/sleeves.js', 'js/styles/collars.js', 'js/drapestyle.js'] },
   { id: 'person', name: '3D person', about: 'The body, hairstyles and textures for View in 3D', mb: 3.5,
-    files: ['vendor/three/three.js', 'assets/avatar.bin', 'assets/parts.bin', 'assets/face-landmarks.json', 'assets/skin-female.webp', 'assets/skin-male.webp',
+    files: ['vendor/three/three.js', 'js/drape.js', 'js/drapeworker.js', 'assets/avatar.bin', 'assets/parts.bin', 'assets/face-landmarks.json', 'assets/skin-female.webp', 'assets/skin-male.webp',
       'assets/eyes.webp', 'assets/eyebrows.webp', 'assets/eyelashes.webp', ...Object.keys(HAIRSTYLES).flatMap((h) => [`assets/hair-${h}.bin`, `assets/hair-${h}.webp`])] },
   { id: 'face', name: 'Match my face', about: 'The face model, on this device only', mb: 18,
-    files: ['js/facefit.js', 'js/facetex.js', 'js/facestore.js', 'js/faceworker.js', 'vendor/mediapipe/vision.js', 'vendor/mediapipe/vision_wasm_internal.js',
+    files: ['js/facefit.js', 'js/facetex.js', 'js/facestore.js', 'js/faceworker.js', 'js/facecloud.js', 'vendor/mediapipe/vision.js', 'vendor/mediapipe/vision_wasm_internal.js',
       'vendor/mediapipe/vision_wasm_internal.wasm', 'vendor/mediapipe/face_landmarker.task', 'vendor/mediapipe/hair_segmenter.task'] },
   { id: 'cad', name: 'Full CAD check', about: 'OpenCascade and ezdxf, kept across app updates', mb: 40.2,
     files: ['js/cad.js', 'js/cadworker.js', 'vendor/opencascade/replicad_single.js', 'vendor/opencascade/replicad_single.wasm',

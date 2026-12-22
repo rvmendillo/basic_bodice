@@ -2,6 +2,11 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.38.0 (22 Dec)
+- **Match my face, higher quality (optional):** the match on the phone is made from the front, so the profile (nose, brow, chin) was estimated. Now **Improve the profile on the free server…** sends the photo to a free public research server (Pixel3DMM on Hugging Face), which makes a 3D face; the app lines it up with the photo on the eyes and gives the 1:1 shape the depth of each of the 468 face points, checked (Profile on the 3D face's). Only when you tap and confirm, each time; the photo goes re-encoded, without its location or other details. The free server needs a free Hugging Face account token, kept on the phone only if you choose. If the server's free allowance is used up or it is busy, it says so and the match made on the phone stays. Story 10.6; constitution 1.3.0 (VI).
+- The 1:1 face shape now keeps a depth too (older shapes open as before).
+- Smaller app shell: the QR code, the cloth simulation and its worker load when first used (in the Class notes and 3D person downloads).
+
 ## 1.37.0 (22 Dec)
 - **The comic tells a story:** Mika, Tala's new student, has four weeks before the class showcase. Each chapter opens and closes with a short scene (from the first bodice block and the waist band that would not close, to princess lines, the mermaid skirt, Tala's blazer, the sleeve that would not fit and the collar the night before), and Mika reacts as the steps go; the steps keep the notes' own numbers. Story 10.5.
 - **Animated:** the panels come in one by one; Tala and Mika breathe and blink; the one speaking moves its mouth and arms and stays in view; each chapter has its own scene behind the panels (atelier, cutting table, fitting room, night, showcase). Still with Reduce Motion.

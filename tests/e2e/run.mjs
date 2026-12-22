@@ -3,6 +3,7 @@
 // COV_DIR=dir also writes the V8 coverage of js/*.js from every page there, for c8 (npm run coverage).
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, statSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { glb as glbOf, head as madeHead } from '../helpers/glb.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -49,7 +50,7 @@ const notesJSON = (body) => (route) => route.fulfill({ contentType: 'application
 // With a virtual authenticator each approval makes its own passkey, as the tests expect, unless a test turns
 // "Use my existing passkey" on (the app's default) itself.
 const newPasskeys = () => { if (localStorage.getItem('bodice.passkeyChoice') === null) localStorage.setItem('bodice.passkeyChoice', '"new"'); };
-// Split notes (vault v4, 1.37.0): the users file, the notes part (typed notes and photos by topic), the voice and the comic.
+// Split notes (vault v4, 1.38.0): the users file, the notes part (typed notes and photos by topic), the voice and the comic.
 const V4 = await sealFiles({
   notes: [{ ...TYPED, data: Buffer.from(BOOK_MD).toString('base64') }, { ...PHOTOS[0], name: 'photos/01-01.png', caption: 'Topic A · Page 1' }, { ...PHOTOS[1], name: 'photos/02-01.png', caption: 'Topic B · Page 1' }],
   voice: [{ name: 'voice/2-step-1-square.m4a', caption: 'Step 1', type: 'audio/mp4', data: SILENT_M4A }],
@@ -317,6 +318,50 @@ try {
   const worstMm = Number(/worst ([\d.]+) mm/.exec(exact.one)?.[1] ?? 99);
   ok('face: 1:1, every face point where the photo has it (worst under 0.1 mm), and every face geometry check ✓', worstMm < 0.1 && exact.checks.length === 5 && exact.checks.every((t) => t.startsWith('✓')), JSON.stringify(exact));
   await axe(pg, 'match my face');
+  // Higher quality (1.38.0): the free server, mocked here: it answers with a made-up head (never a real person's), which the
+  // app lines up on the photo's eyes; the photo goes only when confirmed, re-encoded, with the token if one is given.
+  const cloud = { asked: [], fail: null }, cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+  await pg.route('https://alexnasa-pixel3dmm.hf.space/**', async (route) => {
+    const req = route.request(), path = new URL(req.url()).pathname;
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    cloud.asked.push({ path, auth: (await req.allHeaders()).authorization ?? '', body: req.postDataBuffer() });
+    const json = (x) => route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(x) });
+    if (path === '/config') return json({ dependencies: [{ id: 3, api_name: 'generate_results_and_mesh', targets: [[7, 'click']] }] });
+    if (path.endsWith('/upload')) return json(['/tmp/gradio/e2e/face.jpg']);
+    if (path.endsWith('/queue/join')) return json({ event_id: 'e2e' });
+    if (path.endsWith('/queue/data')) {
+      const done = cloud.fail ? { msg: 'process_completed', success: false, title: 'ZeroGPU quota exceeded', output: { error: cloud.fail } }
+        : { msg: 'process_completed', success: true, output: { data: ['✅ done', null, null, null, null, { path: '/tmp/gradio/e2e/00000.glb', url: 'https://alexnasa-pixel3dmm.hf.space/gradio_api/file=/tmp/gradio/e2e/00000.glb' }] } };
+      return route.fulfill({ status: 200, contentType: 'text/event-stream', headers: cors, body: [{ msg: 'estimation', rank: 1 }, { msg: 'process_starts' }, done].map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') });
+    }
+    if (path.includes('/gradio_api/file=')) { const h = madeHead({ eyeY: 0.045 }); return route.fulfill({ status: 200, contentType: 'model/gltf-binary', headers: cors, body: Buffer.from(glbOf(h.positions, h.indices)) }); }
+    return route.fulfill({ status: 404, headers: cors });
+  });
+  pg.once('dialog', (d) => d.dismiss());
+  await pg.click('#face-cloud');
+  await pg.waitForTimeout(300);
+  ok('higher quality: nothing goes to the free server unless confirmed', cloud.asked.length === 0 && (await pg.textContent('#face-cloud-status')) === '');
+  await pg.fill('#face-hf-token', 'hf_e2e_token'); await pg.check('#face-hf-remember');
+  let asked = '';
+  pg.once('dialog', (d) => { asked = d.message(); d.accept(); });
+  await pg.click('#face-cloud');
+  await pg.waitForFunction(() => /^Done:|kept\.$/.test(document.getElementById('face-cloud-status').textContent), null, { timeout: 60000 });
+  const up = cloud.asked.find((a) => a.path.endsWith('/upload'))?.body ?? Buffer.alloc(0), jpeg = up.indexOf(Buffer.from([0xff, 0xd8, 0xff]));
+  ok('higher quality: confirmed, the photo goes once, as a JPEG with no metadata, with the token, to the server only',
+    asked.startsWith('Upload this photo to the free public server') && jpeg > 0 && up.indexOf('Exif') < 0 && cloud.asked.filter((a) => a.path.endsWith('/upload')).length === 1
+    && cloud.asked.every((a) => a.auth === 'Bearer hf_e2e_token'), `${asked} | ${cloud.asked.map((a) => `${a.path} ${a.auth}`).join(', ')}`);
+  const deep = await pg.evaluate(() => ({ status: document.getElementById('face-cloud-status').textContent, checks: [...document.querySelectorAll('#face-checks li')].map((e) => e.textContent), kept: localStorage.getItem('bodice.hfToken') }));
+  ok('higher quality: the profile follows the server\'s 3D face, every face check ✓ with the profile\'s', /^Done: the profile follows the free server's 3D face at \d+ face points/.test(deep.status)
+    && deep.checks.length === 6 && deep.checks.every((t) => t.startsWith('✓')) && deep.checks.some((t) => t.includes('Profile on the 3D face\'s (1:1)')), JSON.stringify(deep));
+  ok('higher quality: the token is kept on this phone only when asked', deep.kept === '"hf_e2e_token"');
+  cloud.fail = 'You have exceeded your ZeroGPU runs limit.'; await pg.uncheck('#face-hf-remember');
+  pg.once('dialog', (d) => d.accept());
+  await pg.click('#face-cloud');
+  await pg.waitForFunction(() => /kept\.$/.test(document.getElementById('face-cloud-status').textContent), null, { timeout: 60000 });
+  ok('higher quality: the free server\'s limit says so, and the match made on the phone is kept; the token is forgotten',
+    /daily allowance is used up.* The match made on this phone is kept\.$/.test(await pg.textContent('#face-cloud-status')) && await pg.evaluate(() => localStorage.getItem('bodice.hfToken') === null), await pg.textContent('#face-cloud-status'));
+  await axe(pg, 'match my face, higher quality');
+  await pg.unroute('https://alexnasa-pixel3dmm.hf.space/**');
   await pg.click('#face-use');
   await pg.waitForFunction(() => document.getElementById('view3d-status').hidden && !document.querySelector('#sheet-face[open]'), null, { timeout: 60000 });
   const used = await look3d();
@@ -547,7 +592,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.37.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.38.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -591,7 +636,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.37.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.38.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -605,7 +650,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.37.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.38.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -1971,7 +2016,7 @@ try {
     ok('face only: Face ID without the PIN, or with a wrong one, stays locked', await lp.isVisible('#app-lock'));
     await lp.fill('#lock-pin', '135790'); await lp.click('#lock-faceid'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     ok('face only: Face ID and the right PIN open the app; the PIN field is cleared', (await lp.inputValue('#lock-pin')) === '');
-    // Automatic backups (1.37.0): unlocked with Face ID, a backup is made a little after each change (no passphrase), the
+    // Automatic backups (1.38.0): unlocked with Face ID, a backup is made a little after each change (no passphrase), the
     // last ones kept on this device; one can be restored, saved to Files, and opened again with the same Face ID.
     await lp.evaluate(() => { window.__backupMs = 30; });
     await lp.fill('#f-bust', '36'); await lp.press('#f-bust', 'Tab');
@@ -2104,7 +2149,7 @@ try {
     await newDev.pg.click('#reg-go'); await msgOf(newDev.pg, 'Face ID did not unlock');
     ok('register: a cancelled Face ID leaves no request', true);
     await closeContext(newDev.ctx); await closeContext(approver.ctx);
-    // 1.37.0, first start on an approved device: no passkey to reuse yet (the switch goes off, one more tap makes one), then
+    // 1.38.0, first start on an approved device: no passkey to reuse yet (the switch goes off, one more tap makes one), then
     // once published the app opens on "Who's sewing?" with this device's tile, and its Face ID alone locks the app.
     const fresh = await phone('first-start');
     await fresh.pg.click('#btn-notes'); await fresh.pg.fill('#notes-pass', 'e2e-pass'); await fresh.pg.click('#notes-unlock'); await msgOf(fresh.pg, 'Unlocked');

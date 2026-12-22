@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src blob:; font-src 'self'; connect-src 'self' https://*.workers.dev; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; require-trusted-types-for 'script'; trusted-types default">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src blob:; font-src 'self'; connect-src 'self' https://*.workers.dev https://alexnasa-pixel3dmm.hf.space; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; require-trusted-types-for 'script'; trusted-types default">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -538,6 +538,14 @@
     <p class="footnote" id="face-hints"></p>
     <label class="face-keep"><input type="checkbox" class="switch" id="face-keep" checked><span>Wear my face from the photo (kept encrypted on this phone only)</span></label>
     <div class="group"><button class="cell cell-button" id="face-use">Use this face, hairstyle and colours <span class="chev">›</span></button></div>
+    <div class="group-title">Higher quality: your profile (optional)</div>
+    <div class="group" id="face-cloud-group">
+      <label class="cell"><span class="cell-label">Hugging Face token</span><input type="password" id="face-hf-token" autocomplete="off" spellcheck="false" placeholder="hf_… (free account)"></label>
+      <label class="cell"><span class="cell-label">Remember the token on this phone</span><input type="checkbox" class="switch" id="face-hf-remember"></label>
+      <button class="cell cell-button" id="face-cloud">Improve the profile on the free server… <span class="chev">›</span></button>
+    </div>
+    <p class="footnote" id="face-cloud-status" role="status"></p>
+    <p class="footnote">The match above is made on this phone, from the front: one photo cannot show depth, so the profile (nose, brow, chin) is estimated. For a closer profile, a free public research server (Pixel3DMM on Hugging Face, for personal, non-commercial use) can make a 3D face from the photo. <strong>This uploads the photo:</strong> Hugging Face and the server's author receive it and may keep it. Nothing is sent unless you tap the button and confirm, each time; the photo goes without its location or other details. The free server needs a free Hugging Face account: paste an access token (huggingface.co › Settings › Access Tokens; Read is enough). It is kept on this phone only if you choose.</p>
   </div>
   <div class="group"><button class="cell cell-button" id="face-again">Try another photo <span class="chev">›</span></button></div>
 </dialog>

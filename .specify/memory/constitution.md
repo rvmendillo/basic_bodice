@@ -5,7 +5,7 @@ Rules every change must meet. They come from the decisions recorded in `docs/dec
 ## Core Principles
 
 ### I. The class notes stay private (NON-NEGOTIABLE)
-The notes, the photos of them and any text from them are never published in plain form: not in the repository, GitHub Pages, the Claude artifact, store assets, videos, logs or tests. They live only in `notes/notes.enc.json`, encrypted (vault v3). Demos and tests use made-up notes. Base64 alone is never used without encryption. Passphrases, recovery codes, PINs and keys are never written to the repository, CI or chat logs beyond what the owner asked for.
+The notes, the photos of them and any text from them are never published in plain form: not in the repository, GitHub Pages, the Claude artifact, store assets, videos, logs or tests. They live only in `notes/`, encrypted (vault v4: the ways in, `users.enc.json`, and the parts `notes`, `voice` and `comic.enc.json`, each under its own key from the master key). Demos and tests use made-up notes. Base64 alone is never used without encryption. Passphrases, recovery codes, PINs and keys are never written to the repository, CI or chat logs beyond what the owner asked for.
 
 ### II. Every line and function of `js/` is tested
 `npm run check` (lint, unit and browser tests, `npm audit`) must pass, with 100% of lines and functions covered in every `js/` file. New code comes with its tests in the same change. Vendored code in `vendor/` is pinned by SHA-256 and excluded from coverage.
@@ -21,7 +21,11 @@ Every feature is mapped in `docs/security.md` (Top 10 2025, Mobile Top 10, Clien
 
 ### VI. A face photo stays on the phone (NON-NEGOTIABLE)
 A photo used to match a face is processed on the device only (in a worker), never uploaded, stored, cached or logged,
-and is dropped once matched. Kept: the fitted numbers (face weights, colours, hairstyle) in the profile, and, if the
+and is dropped once matched (or when Match my face closes). The one exception is the person's own choice, each time: the
+optional higher-quality profile sends that one photo, re-encoded without its metadata, to the named free public server
+(Pixel3DMM on Hugging Face) only after a confirmation that says Hugging Face and the server's author receive it and may
+keep it; never automatically, never in the background, and with nothing else (no measurements, names or notes). The
+server's answer (a 3D head) is used on the device and dropped; only the fitted shape is kept, as below. Kept: the fitted numbers (face weights, colours, hairstyle) in the profile, and, if the
 user chooses, the face texture made from the photo, encrypted (AES-GCM) under this device's non-extractable key in this
 device's IndexedDB, never synced, exported, backed up or uploaded, and deleted with "Delete face". Tests, demos and
 store assets never use a real person's face: they use faces rendered from the avatar itself.
@@ -37,4 +41,4 @@ store assets never use a real person's face: they use faces rendered from the av
 
 Version in 4 places (`js/version.js`, `sw.js`, `package.json`, `tests/e2e/run.mjs`); CHANGELOG and decisions updated; privacy checks (no images outside `icons/`, `store/` and the CC0 3D textures in `assets/`, no passphrase in the repository); then commit, push, deploy to `gh-pages` and check the live version.
 
-**Version**: 1.2.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-20 (VI: encrypted face texture on the device)
+**Version**: 1.3.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-22 (VI: the opt-in free server for the profile, confirmed each time; I: vault v4)

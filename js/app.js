@@ -18,7 +18,6 @@ import { openVault, openPart, changeVault, vaultRecipients, passkeyRecipients, t
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
 import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag, rewrapTag, tagLink } from './tag.js';
-import qrcode from '../vendor/qrcode/qrcode.js';
 import { faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import { deviceKey, useDeviceSlot } from './devicekey.js';
@@ -412,6 +411,8 @@ let lookTarget = 'fabric';
 // Match my face: the photo is decoded here, its landmarks found in js/faceworker.js, the face fitted by js/facefit.js.
 // The photo is never stored or sent; the canvas that shows it is cleared when the sheet closes.
 let faceWorker = null, faceMatch = null, faceIds = null, faceBusy = false;
+let faceCtx = null; // while the sheet is open, after a match: what the free server's profile needs (the photo's pixels among it)
+const HF_KEY = 'bodice.hfToken'; // the Hugging Face token, only if the person chose to keep it
 const faceDeltas = new Map();
 async function matchFace(file) {
   if (faceBusy) return; // one photo at a time: the worker answers in order
@@ -477,7 +478,7 @@ async function pixelCheck(F, T, A, avatar, parts, lk, faceCanvas, px, w, h, pts,
 async function matchFaceNow(file) {
   openSheet('#sheet-face');
   const status = $('#face-status'), canvas = $('#face-canvas');
-  $('#face-report').hidden = true; faceMatch = null;
+  $('#face-report').hidden = true; faceMatch = null; faceCtx = null; $('#face-cloud-status').textContent = '';
   status.textContent = 'Finding your face and hair (the first time loads the face models, about 19 MB)…';
   try {
     const [F, T, A, { avatar, parts }] = await Promise.all([import('./facefit.js'), import('./facetex.js'), import('./avatar.js'), personFiles()]);
@@ -512,6 +513,7 @@ async function matchFaceNow(file) {
     const layer = await faceLayer(F, T, A, avatar, px, w, h, pts, look, exact);
     const likeness = await pixelCheck(F, T, A, avatar, parts, look, layer.canvas, px, w, h, pts, layer.tris, exact).catch(() => null);
     faceMatch.layer = layer.canvas; faceMatch.exact = exact;
+    faceCtx = { F, T, A, avatar, px: px.slice(), w, h, pts, matrix: res.faces[0].matrix, look, ids, fitted, targets, k: toModel.s };
     // the photo's points (green) and the matched face put back on the photo (orange)
     const back = F.similarity(r.model, r.aligned.map((_, i) => pts[i]));
     for (const [list, colour] of [[pts, '#34c759'], [r.model.map(back.apply), '#ff9500']]) { g.fillStyle = colour; for (const [x, y] of list) g.fillRect(x - 1, y - 1, 2, 2); }
@@ -521,14 +523,46 @@ async function matchFaceNow(file) {
       `By part: ${Object.entries(r.regions).map(([part, e]) => `${part} ${pct(e)}`).join(', ')}`,
       likeness == null ? 'Pixel likeness: could not be measured' : `Pixel likeness of the 3D face to the photo: ${Math.round(likeness * 100)}% (SSIM)`,
       `1:1 shape: ${checks[0].detail} (every face point where the photo has it)`, hairNote, `Head turn: ${Math.round(Math.abs(r.pose.yaw))}°, tilt ${Math.round(Math.abs(r.pose.roll))}°`].map((t) => elem('li', [txt(t)])));
-    $('#face-hints').textContent = [...r.hints, 'Off is the average distance between the photo\'s face points and the matched face, as a share of the distance between the eyes. Pixel likeness compares the 3D face with the photo, 100% being the same. 1:1 is the front view: depth comes from one photo, so the profile is estimated, and the light differs, so pixel likeness is never a literal 100%.'].join(' ');
-    $('#face-checks').replaceChildren(...checks.map((c) => elem('li', [txt(`${c.ok ? '✓' : '✗'} ${c.label}: ${c.detail}`)], c.ok ? 'ok' : 'bad')));
+    $('#face-hints').textContent = [...r.hints, 'Off is the average distance between the photo\'s face points and the matched face, as a share of the distance between the eyes. Pixel likeness compares the 3D face with the photo, 100% being the same. 1:1 is the front view: depth comes from one photo, so the profile is estimated (closer with the free server below), and the light differs, so pixel likeness is never a literal 100%.'].join(' ');
+    showFaceChecks(checks);
     $('#face-use').disabled = r.verdict === 'Poor';
     $('#face-report').hidden = false;
     status.textContent = 'Matched on this phone. Nothing was uploaded.';
   } catch (e) {
     status.textContent = `Your face could not be matched: ${stopped(e)}`;
   }
+}
+function showFaceChecks(checks) {
+  $('#face-checks').replaceChildren(...checks.map((c) => elem('li', [txt(`${c.ok ? '✓' : '✗'} ${c.label}: ${c.detail}`)], c.ok ? 'ok' : 'bad')));
+}
+/**
+ * Higher quality (1.38.0), only when asked and confirmed: the photo (re-encoded, so without its location or other details)
+ * goes to the free public server, whose 3D head gives the 1:1 shape its profile; the face layer is baked again on it.
+ */
+async function improveProfile() {
+  const ctx = faceCtx, status = $('#face-cloud-status');
+  if (!ctx || faceBusy) return;
+  if (!window.confirm('Upload this photo to the free public server (Pixel3DMM on Hugging Face)? Hugging Face and the server\'s author receive the photo and may keep it. Only the photo is sent, without its location or other details.')) return;
+  const token = $('#face-hf-token').value.trim();
+  if ($('#face-hf-remember').checked && token) writeJSON(HF_KEY, token); else removeKey(HF_KEY);
+  faceBusy = true; $('#face-cloud').disabled = true;
+  try {
+    const C = await import('./facecloud.js'), { F, T, A, avatar, pts } = ctx;
+    const shot = new OffscreenCanvas(ctx.w, ctx.h); shot.getContext('2d').putImageData(new ImageData(ctx.px, ctx.w, ctx.h), 0, 0);
+    const glb = await C.serverHead(await shot.convertToBlob({ type: 'image/jpeg', quality: 0.92 }), { token, onStatus: (t) => { status.textContent = t; } });
+    const face = pts.slice(0, 468), eyes = pts.length >= 478 ? [pts[468], pts[473]] : [[33, 133], [362, 263]].map(([a, b]) => [(pts[a][0] + pts[b][0]) / 2, (pts[a][1] + pts[b][1]) / 2]);
+    const d = C.headDepth(C.readGlb(glb), face, eyes);
+    if (d.coverage < 0.9 || d.noseOff > 0.25) throw new Error('The free server\'s 3D face did not line up with the photo: try a clearer, front-facing photo.');
+    const depth = C.profileTargets(d.depth, face, ctx.matrix, ctx.k, ctx.ids.map((v) => ctx.fitted[v * 3 + 1]));
+    const exact = F.exactFace(ctx.fitted, avatar.indices, ctx.ids, ctx.targets, { depth });
+    showFaceChecks(F.faceChecks(ctx.fitted, F.applyExact(Float32Array.from(ctx.fitted), exact), avatar.indices, ctx.ids, ctx.targets, depth));
+    const layer = await faceLayer(F, T, A, avatar, ctx.px, ctx.w, ctx.h, pts, ctx.look, exact);
+    if (faceCtx !== ctx || !faceMatch) return; // the sheet closed, or another photo, meanwhile
+    faceMatch.layer = layer.canvas; faceMatch.exact = exact;
+    status.textContent = `Done: the profile follows the free server's 3D face at ${depth.filter((y) => y != null).length} face points. Use this face to keep it.`;
+  } catch (e) {
+    status.textContent = `${e.message} The match made on this phone is kept.`;
+  } finally { faceBusy = false; $('#face-cloud').disabled = false; }
 }
 /** Keep the face layer and the 1:1 face shape for this profile, encrypted on this device, and show them. */
 async function useFace(layer, exact) {
@@ -561,7 +595,9 @@ async function showLookPanel() {
   createColorPicker($('#look-picker'), { value: lk[lookTarget], label: `${{ skin: 'Skin', hairColor: 'Hair', eyes: 'Eye', fabric: 'Fabric' }[lookTarget]} colour`, presets: PRESETS[lookTarget], onChange: (hex) => saveLook({ [lookTarget]: hex }) });
 }
 function bindLook() {
-  $('#sheet-face').addEventListener('close', () => { const c = $('#face-canvas'); c.width = 0; c.height = 0; faceMatch = null; }); // the photo is let go, however the sheet closes (Done, Esc, backdrop)
+  $('#sheet-face').addEventListener('close', () => { const c = $('#face-canvas'); c.width = 0; c.height = 0; faceMatch = null; faceCtx = null; }); // the photo is let go, however the sheet closes (Done, Esc, backdrop)
+  $('#face-cloud').onclick = improveProfile;
+  { const kept = readJSON(HF_KEY); if (typeof kept === 'string') { $('#face-hf-token').value = kept; $('#face-hf-remember').checked = true; } }
   $('#face-pick').onclick = () => $('#face-file').click();
   $('#face-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) matchFace(f); };
   $('#face-again').onclick = () => $('#face-file').click();
@@ -1438,7 +1474,10 @@ let totpSecret = ''; // the in-app code being set up
 let tagRead = null; // { id, secret } of an NFC tag just read, kept only while the notes sheet is open
 
 /** Draw `text` as a QR code on `canvas`; the link opens the authenticator app on this device; the key is for typing in. */
-function showCode(prefix, uri, secret) {
+async function showCode(prefix, uri, secret) {
+  $(`#${prefix}-link`).href = uri;
+  $(`#${prefix}-key`).textContent = secret.replace(/(.{4})/g, '$1 ').trim();
+  const { default: qrcode } = await import('../vendor/qrcode/qrcode.js'); // loaded the first time a code is set up
   const qr = qrcode(0, 'M');
   qr.addData(uri); qr.make();
   const canvas = $(`#${prefix}-qr`), n = qr.getModuleCount(), cell = Math.floor(canvas.width / (n + 8)), at = Math.floor((canvas.width - cell * n) / 2);
@@ -1446,8 +1485,6 @@ function showCode(prefix, uri, secret) {
   g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
   g.fillStyle = '#000';
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) g.fillRect(at + c * cell, at + r * cell, cell, cell);
-  $(`#${prefix}-link`).href = uri;
-  $(`#${prefix}-key`).textContent = secret.replace(/(.{4})/g, '$1 ').trim();
 }
 
 function notesBusy(on) {

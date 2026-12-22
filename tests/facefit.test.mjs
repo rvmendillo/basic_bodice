@@ -131,6 +131,25 @@ test('1:1: every face point lands on its target to 1e-4 m, vertices over 3 cm aw
   assert.deepEqual(morph(avatar, {}, { face: Object.fromEntries(avatar.face.map((t) => [t.name, 0])), exact: e }), applyExact(morph(avatar, {}), e), 'morph applies the offsets last');
 });
 
+test('1:1 with a profile (1.38.0): each face point also at its depth, the rest of the head unchanged; checked', () => {
+  const { pos, targets } = fitted(other);
+  // a made-up profile: the nose and the chin forward, the cheeks back (pixels of no photo: metres here), one point unknown
+  const depth = ids468.map((v, i) => (i === 5 ? null : pos[v * 3 + 1] + 0.004 * Math.sin(i)));
+  const e = exactFace(pos, avatar.indices, ids468, targets, { depth }), out = applyExact(Float32Array.from(pos), e);
+  const shared = new Map(); ids468.forEach((v) => shared.set(v, (shared.get(v) ?? 0) + 1));
+  ids468.forEach((v, i) => { if (shared.get(v) === 1 && depth[i] != null) assert.ok(Math.abs(out[v * 3 + 1] - depth[i]) < 1e-4, `point ${i} depth`); });
+  if (shared.get(ids468[5]) === 1) assert.ok(Math.abs(out[ids468[5] * 3 + 1] - pos[ids468[5] * 3 + 1]) < 1e-9, 'no depth for it: its depth kept');
+  assert.equal(e.dy.length, e.ids.length);
+  const checks = Object.fromEntries(faceChecks(pos, out, avatar.indices, ids468, targets, depth).map((c) => [c.id, c]));
+  assert.ok(checks.profile.ok && checks.landmarks.ok && checks.neck.ok && checks.smooth.ok, JSON.stringify(checks));
+  assert.match(checks.profile.detail, /^\d+ face points, worst [\d.]+ mm$/);
+  const off = Object.fromEntries(faceChecks(pos, out, avatar.indices, ids468, targets, depth.map((y) => (y == null ? y : y + 0.01))).map((c) => [c.id, c]));
+  assert.equal(off.profile.ok, false, 'a profile 1 cm away fails');
+  assert.deepEqual(morph(avatar, {}, { face: Object.fromEntries(avatar.face.map((t) => [t.name, 0])), exact: e }), applyExact(morph(avatar, {}), e), 'morph moves the depth too');
+  const back = unpackExact(packExact(e));
+  assert.ok(back.dy.every((d, i) => Math.abs(d - e.dy[i]) <= 1e-5), 'the depth kept in the packed shape');
+});
+
 test('1:1: two face points on one vertex are averaged and the system stays solvable', () => {
   const { pos, targets } = fitted(other);
   const two = [ids468[1], ids468[1], ids468[33]], tg = [[targets[1][0] + 0.002, targets[1][1]], [targets[1][0] - 0.002, targets[1][1]], targets[33]];
@@ -152,6 +171,15 @@ test('1:1: offsets packed (int16, 1/100 mm) and unpacked to 1e-5 m', () => {
   assert.deepEqual([...unpackExact(at.subarray(5)).ids], [...e.ids], 'a view into a larger buffer');
   assert.equal(unpackExact(inner.subarray(0, inner.length - 1)), null, 'truncated');
   assert.equal(unpackExact(new Uint8Array(2)), null, 'too short for a count');
+  assert.equal(inner.length, 4 + 3 * 8, 'no depth: packed as before 1.38.0');
+  assert.deepEqual([...u.dy], [0, 0, 0], 'a shape packed before 1.38.0: no depth');
+  const deep = packExact({ ...e, dy: Float32Array.from([0.002, 0, -0.003]) });
+  assert.equal(deep.length, 4 + 3 * 10);
+  assert.deepEqual([...unpackExact(deep).dy].map((d) => Math.round(d * 1e5)), [200, 0, -300]);
+  assert.equal(unpackExact(deep.subarray(0, deep.length - 2)), null, 'truncated depth');
+  assert.equal(unpackExact(new Uint8Array([0, 0, 0, 0])).ids.length, 0, 'an empty shape');
+  const flat = new Float32Array(6); applyExact(flat, { ids: Uint32Array.from([1]), dx: Float32Array.from([1]), dz: Float32Array.from([2]) });
+  assert.deepEqual([...flat], [0, 0, 0, 1, 0, 2], 'an older shape (no dy) applies as before');
 });
 
 test('1:1: a folded warp fails the flipped-triangle and smoothness checks, a far one the neck check', () => {
