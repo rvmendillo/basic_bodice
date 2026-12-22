@@ -54,10 +54,18 @@ public struct Measurements: Codable, Equatable, Sendable {
         "bustDistance": \.bustDistance, "shoulderLength": \.shoulderLength, "frontChest": \.frontChest,
         "backChest": \.backChest, "waistHipLevel": \.waistHipLevel, "skirtLength": \.skirtLength,
     ] }
+    /// A style's own measurements (floor length, godet notch, riser, …) by key (story 9.6). Optional, so profiles saved
+    /// before the styles still open.
+    public var extra: [String: Double]? = nil
+
     public subscript(key: String) -> Double {
-        get { Measurements.keyPaths[key].map { self[keyPath: $0] } ?? .nan }
-        set { if let kp = Measurements.keyPaths[key] { self[keyPath: kp] = newValue } }
+        get { Measurements.keyPaths[key].map { self[keyPath: $0] } ?? extra?[key] ?? .nan }
+        set {
+            if let kp = Measurements.keyPaths[key] { self[keyPath: kp] = newValue } else { extra = (extra ?? [:]).merging([key: newValue]) { $1 } }
+        }
     }
+    /// A measurement if it is set: a style's own measurement may not be (then the style uses its default, as js `m[k] ?? d`).
+    public func value(_ key: String) -> Double? { Measurements.keyPaths[key].map { self[keyPath: $0] } ?? extra?[key] }
 }
 
 public enum Garment: String, Codable, CaseIterable, Sendable { case bodice, skirt }

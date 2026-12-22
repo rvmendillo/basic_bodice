@@ -8,6 +8,7 @@ import { DEFAULTS, compute, fmt, parseInches, roundTo } from '../js/calc.js';
 import { computeSkirt } from '../js/skirt.js';
 import { pieceOutlines, offsetOutline } from '../js/draw.js';
 import { toDXF } from '../js/dxf.js';
+import { draftStyle } from '../js/styles/draft.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const GOLDEN_DIR = join(ROOT, 'ios/BodiceKit/Tests/BodiceKitTests/Golden');
@@ -103,10 +104,32 @@ export function fractionsGolden() {
   };
 }
 
+/** The styles in the native app so far (story 9.6, in slices); each at sizes 8 and 16, without and with seam allowance. */
+export const NATIVE_STYLES = ['skirt-one-dart', 'skirt-aline-semi', 'skirt-aline-medium', 'skirt-aline-full', 'skirt-pencil', 'skirt-yoke', 'skirt-panel', 'skirt-godet', 'skirt-wrap'];
+/** A style's own measurements, and one it cannot draft (the error the native app must show too). */
+const STYLE_EXTRAS = [['skirt-godet', { godetStart: 10 }], ['skirt-godet', { godetStart: 30 }]];
+const pieceOf = (pc) => ({
+  name: pc.name, pts: pc.pts.map(P), kinds: pc.kinds, cut: pc.cut, color: pc.color,
+  darts: (pc.darts ?? []).map((d) => ({ l: P(d.l), apex: P(d.apex), r: P(d.r) })), notches: (pc.notches ?? []).map(P),
+  lines: (pc.lines ?? []).map((l) => l.map(P)), sa: pc.sa ?? [], area: pc.area ?? 0,
+});
+export function stylesGolden(ids = NATIVE_STYLES) {
+  const cases = [];
+  for (const id of ids) for (const size of [8, 16]) for (const seam of [0, 0.625]) cases.push({ id, size, input: SIZES[size], opt: { pattern: 1, den: 8, seam } });
+  for (const [id, extra] of STYLE_EXTRAS) if (ids.includes(id)) cases.push({ id, size: 8, input: { ...SIZES[8], ...extra }, opt: { pattern: 1, den: 8, seam: 0 } });
+  return cases.map(({ id, size, input, opt }) => {
+    try {
+      const r = draftStyle(id, input, opt);
+      return { id, size, input, opt, error: null, pieces: r.pieces.map(pieceOf), steps: r.steps.map((st) => ({ n: st.n, title: st.title, text: st.text })),
+        allowances: r.allowances, width: r.width, bottom: r.bottom, firstStyleStep: r.firstStyleStep };
+    } catch (e) { return { id, size, input, opt, error: e.message }; }
+  });
+}
+
 /** All golden files: name -> JSON text. */
 export function goldenFiles() {
   const j = (v) => JSON.stringify(v, null, 1) + '\n';
-  return { 'bodice.json': j(bodiceGolden()), 'skirt.json': j(skirtGolden()), 'errors.json': j(errorGolden()), 'fractions.json': j(fractionsGolden()) };
+  return { 'bodice.json': j(bodiceGolden()), 'skirt.json': j(skirtGolden()), 'errors.json': j(errorGolden()), 'fractions.json': j(fractionsGolden()), 'styles.json': j(stylesGolden()) };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

@@ -4,9 +4,9 @@ name: ios
 
 on:
   push:
-    paths: ['ios/**', 'js/calc.js', 'js/skirt.js', 'js/draw.js', 'js/dxf.js', 'js/vault.js', 'js/faceid.js', 'scripts/ios-golden.mjs', 'scripts/ios-vault-golden.mjs', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'js/calc.js', 'js/skirt.js', 'js/draw.js', 'js/dxf.js', 'js/vault.js', 'js/faceid.js', 'js/styles/**', 'scripts/ios-golden.mjs', 'scripts/ios-vault-golden.mjs', '.github/workflows/ios.yml']
   pull_request:
-    paths: ['ios/**', 'js/calc.js', 'js/skirt.js', 'js/draw.js', 'js/dxf.js', 'js/vault.js', 'js/faceid.js', 'scripts/ios-golden.mjs', 'scripts/ios-vault-golden.mjs', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'js/calc.js', 'js/skirt.js', 'js/draw.js', 'js/dxf.js', 'js/vault.js', 'js/faceid.js', 'js/styles/**', 'scripts/ios-golden.mjs', 'scripts/ios-vault-golden.mjs', '.github/workflows/ios.yml']
   workflow_dispatch:
 
 permissions:
