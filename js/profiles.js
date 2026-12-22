@@ -9,7 +9,9 @@ export const NAME_MAX = 40;
 export const MIN_IN = 1;
 export const MAX_IN = 120;
 export const SAMPLE_NAME = 'Size 8 (class sample)';
-export const DEFAULT_PREFS = Object.freeze({ paper: 'letter', labels: true, grid: true, guides: true, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false, authApp: 'microsoft', lockAfter: 5 });
+export const DEFAULT_PREFS = Object.freeze({ paper: 'letter', labels: true, grid: true, guides: true, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false, authApp: 'microsoft', lockAfter: 5, fabric: 45 });
+/** Fabric widths the Cut tab lays out on (inches), as js/cutting.js FABRIC_WIDTHS. */
+export const FABRICS = Object.freeze([45, 54, 60]);
 /** Minutes in the background before the notes (or a locked app) lock again; 0 = never. */
 export const LOCK_AFTER = Object.freeze([1, 5, 15, 0]);
 /** Authenticator apps the class-notes code setup gives steps for. */
@@ -56,6 +58,18 @@ export function uniqueName(name, profiles) {
 export const STYLE_KEYS = Object.freeze(['godetStart', 'floorLength', 'ballGore', 'serpentinaGore', 'riser', 'mermaidSpread', 'peplumLength', 'kneeLevel', 'kneeRound', 'blazerLength', 'sleeveLength', 'cuff', 'buttonLevel', 'lapelWidth']);
 /** A style id as stored (checked against the library when drafting): letters, digits and dashes, or ''. */
 export const cleanStyle = (s) => (typeof s === 'string' && /^[a-z0-9-]{1,40}$/.test(s) ? s : '');
+/** A client's fitting date (YYYY-MM-DD, or '') and notes (up to 1000 characters). */
+export const cleanClient = (c) => ({
+  fitting: typeof c?.fitting === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.fitting) && !Number.isNaN(Date.parse(c.fitting)) ? c.fitting : '',
+  notes: typeof c?.notes === 'string' ? c.notes.slice(0, 1000) : '',
+});
+/** Days from `today` to fitting date `d` (both YYYY-MM-DD; whole days, negative when past), or null without a date. */
+export const daysTo = (d, today) => (d ? Math.round((Date.parse(d) - Date.parse(today)) / 864e5) : null);
+/** Clients in order: the next fitting first (soonest first), then the rest by name. */
+export function clientOrder(profiles, today) {
+  const next = (p) => { const n = daysTo(p.client?.fitting, today); return n != null && n >= 0 ? n : Infinity; };
+  return [...profiles].sort((a, b) => next(a) - next(b) || a.name.localeCompare(b.name));
+}
 function cleanProfile(p, used) {
   if (!p || typeof p !== 'object') return null;
   const m = {};
@@ -68,8 +82,9 @@ function cleanProfile(p, used) {
   return {
     id, name: cleanName(p.name), m, den: p.den === 16 ? 16 : 8, removeSecondDart: typeof p.removeSecondDart === 'boolean' ? p.removeSecondDart : true,
     curves: cleanCurves(p.curves), garment: cleanGarment(p.garment), style: cleanStyle(p.style), saleSize: typeof p.saleSize === 'string' ? p.saleSize.slice(0, 40) : '',
-    done: Array.isArray(p.done) ? [...new Set(p.done.filter((d) => typeof d === 'string' && d.length <= 4))] : [],
+    done: Array.isArray(p.done) ? [...new Set(p.done.filter((d) => typeof d === 'string' && /^[a-z0-9:-]{1,48}$/i.test(d)))] : [], // a block's step ("7"), a skirt's ("skirt:3") or a style's ("a-line:4")
     ...(p.look ? { look: cleanLook(p.look) } : {}), // the 3D person (js/look.js), once customized
+    ...(p.client ? { client: cleanClient(p.client) } : {}), // the dressmaker's: the next fitting and notes (1.39.0)
     created: ts(p.created), updated: ts(p.updated),
   };
 }
@@ -97,6 +112,7 @@ export function sanitize(raw) {
     advancedOpen: bool(r.advancedOpen, false),
     authApp: AUTH_APPS.includes(r.authApp) ? r.authApp : 'microsoft',
     lockAfter: LOCK_AFTER.includes(r.lockAfter) ? r.lockAfter : 5,
+    fabric: FABRICS.includes(r.fabric) ? r.fabric : 45,
   };
   return { v: 2, current, profiles, prefs };
 }

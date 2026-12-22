@@ -8,8 +8,9 @@ import { VERSION } from '../js/version.js';
 import { OFFLINE_FILES } from '../js/offline.js';
 import { BRAND, logoSVG, logoPathD } from '../js/brand.js';
 import {
-  sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement, SAMPLE_NAME, NAME_MAX,
+  sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement, SAMPLE_NAME, NAME_MAX, cleanClient, daysTo, clientOrder, FABRICS,
 } from '../js/profiles.js';
+import { FABRIC_WIDTHS } from '../js/cutting.js';
 
 test('version is the same in the app, the service worker, package.json and the browser tests', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -68,7 +69,7 @@ test('sanitize: corrupt values fall back one by one, never throws', () => {
   assert.notEqual(b.id, a.id, 'duplicate ids are made unique');
   assert.equal(b.name, 'Untitled');
   assert.equal(d.current, a.id);
-  assert.deepEqual(d.prefs, { paper: 'a4', labels: false, grid: true, guides: false, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false, authApp: 'microsoft', lockAfter: 5 });
+  assert.deepEqual(d.prefs, { paper: 'a4', labels: false, grid: true, guides: false, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false, authApp: 'microsoft', lockAfter: 5, fabric: 45 });
 });
 
 test('v1 data migrates into one profile with its checkmarks', () => {
@@ -280,4 +281,24 @@ test('prefs: lock after 1, 5, 15 minutes or never (0); anything else is 5', asyn
   const base = defaultData();
   for (const v of [1, 5, 15, 0]) assert.equal(sanitize({ ...base, prefs: { lockAfter: v } }).prefs.lockAfter, v);
   for (const v of [2, '5', null, -1]) assert.equal(sanitize({ ...base, prefs: { lockAfter: v } }).prefs.lockAfter, 5);
+});
+
+test('clients (1.39.0): a fitting date and notes cleaned, days to the fitting, the next fitting first', () => {
+  assert.deepEqual(cleanClient({ fitting: '2026-12-26', notes: 'Hem 1/2" shorter.' }), { fitting: '2026-12-26', notes: 'Hem 1/2" shorter.' });
+  assert.deepEqual(cleanClient({ fitting: '26/12/2026', notes: 7 }), { fitting: '', notes: '' });
+  assert.deepEqual(cleanClient({ fitting: '2026-13-45' }), { fitting: '', notes: '' }, 'no such day');
+  assert.deepEqual(cleanClient(null), { fitting: '', notes: '' });
+  assert.equal(cleanClient({ notes: 'x'.repeat(1200) }).notes.length, 1000);
+  assert.equal(daysTo('2026-12-26', '2026-12-22'), 4); assert.equal(daysTo('2026-12-20', '2026-12-22'), -2); assert.equal(daysTo('', '2026-12-22'), null);
+  const ps = [{ name: 'Zoe', client: { fitting: '2026-12-30' } }, { name: 'Ana' }, { name: 'Bea', client: { fitting: '2026-12-23' } }, { name: 'Cy', client: { fitting: '2026-12-01' } }, { name: 'Ben', client: { fitting: '2026-12-22' } }];
+  assert.deepEqual(clientOrder(ps, '2026-12-22').map((p) => p.name), ['Ben', 'Bea', 'Zoe', 'Ana', 'Cy']);
+  const d = sanitize({ profiles: [{ id: 'a', name: 'Ana', m: { ...DEFAULTS }, client: { fitting: '2026-12-26', notes: 'n' } }, { id: 'b', name: 'Bo', m: { ...DEFAULTS } }], prefs: { fabric: 54 } });
+  assert.deepEqual(d.profiles[0].client, { fitting: '2026-12-26', notes: 'n' }); assert.equal('client' in d.profiles[1], false);
+  assert.equal(d.prefs.fabric, 54); assert.equal(sanitize({ profiles: [{ m: { ...DEFAULTS } }], prefs: { fabric: 33 } }).prefs.fabric, 45);
+  assert.deepEqual(FABRICS, FABRIC_WIDTHS);
+});
+
+test('checkmarks: a block\'s, a skirt\'s and a style\'s steps are kept; anything else is dropped', () => {
+  const d = sanitize({ profiles: [{ m: { ...DEFAULTS }, done: ['7', '4a', 'skirt:3', 'skirt-panel:12', '<b>', 'x'.repeat(60), 5] }] });
+  assert.deepEqual(d.profiles[0].done, ['7', '4a', 'skirt:3', 'skirt-panel:12']);
 });

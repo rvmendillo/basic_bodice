@@ -30,6 +30,13 @@ function readDXF(text) {
   return { blocks, inserts };
 }
 
+test('dxf: a band\'s grain runs along its length, the other pieces\' along their centre lines', () => {
+  const pieces = dxfPieces(computeSkirt({ ...DEFAULTS }, { seam: 0.5 }));
+  assert.deepEqual(pieces.map((p) => [p.name, p.grain]), [['Skirt back', 'y'], ['Skirt front', 'y'], ['Waist band', 'x']]);
+  const { blocks } = readDXF(toDXF(computeSkirt({ ...DEFAULTS }, { seam: 0.5 })));
+  assert.equal(Object.values(blocks).filter((b) => b.lines.some((l) => l.layer === AAMA.GRAIN)).length, 3, 'a grain line on every piece');
+});
+
 test('dxf: one block per bodice piece; cut and sew lines match the outlines; fold and grain; AAMA text', () => {
   const c = compute({ ...DEFAULTS }, { seam: 0.625 });
   const text = toDXF(c, { size: '8' });

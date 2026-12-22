@@ -2,6 +2,13 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.39.0 (22 Dec)
+- **The dressmaker's layout:** the tabs are now **Clients**, **Measure**, **Draft** and **Cut** (your pick of "one switch, two layouts"; the Designer layout and the switch come next). Draft is the steps with **See the pattern** and the pattern one tap away; Cut holds the cutting list, the fabric and the exports. Story 10.7.
+- **Clients:** every profile as a client, the next fitting first ("in 4 days", "today", "last fitting"), with bust, waist and hip; a fitting date and notes each, kept with the profile.
+- **Cut:** the cutting list (piece, how many, on the fold, size), the pieces laid on 45", 54" or 60" fabric folded selvage to selvage, and how much to buy in yards and metres (plus 10%, to 1/8 yard).
+- **Cutting-table mode:** one step at a time in large type with the pattern at that step, Back, Drafted and Next (← →), the screen kept awake.
+- **Fixed:** a skirt's and a style's step checkmarks were lost when the app was closed; they are kept now. A waist band's straight grain runs along its length (also in the DXF-AAMA export).
+
 ## 1.38.0 (22 Dec)
 - **Match my face, higher quality (optional):** the match on the phone is made from the front, so the profile (nose, brow, chin) was estimated. Now **Improve the profile on the free server…** sends the photo to a free public research server (Pixel3DMM on Hugging Face), which makes a 3D face; the app lines it up with the photo on the eyes and gives the 1:1 shape the depth of each of the 468 face points, checked (Profile on the 3D face's). Only when you tap and confirm, each time; the photo goes re-encoded, without its location or other details. The free server needs a free Hugging Face account token, kept on the phone only if you choose. If the server's free allowance is used up or it is busy, it says so and the match made on the phone stays. Story 10.6; constitution 1.3.0 (VI).
 - The 1:1 face shape now keeps a depth too (older shapes open as before).

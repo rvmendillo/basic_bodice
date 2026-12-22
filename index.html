@@ -81,6 +81,16 @@
   <p class="footnote notes-msg" id="lock-msg" role="status"></p>
 </div>
 <main id="views">
+  <!-- Clients (the dressmaker's) -->
+  <section class="view" role="tabpanel" id="view-clients" data-title="Clients">
+    <header class="nav"><div class="nav-bar"><span class="nav-small">Clients</span></div></header><h1 class="large-title">Clients</h1>
+    <div class="content">
+      <div class="group"><button class="cell cell-button" id="client-new">New client with Size 8 values <span class="chev">›</span></button></div>
+      <div class="client-list" id="client-list"></div>
+      <p class="footnote">Each client is a profile: their measurements, style, step checkmarks, next fitting and notes, on this device only (encrypted with the app lock when it is on). The next fitting comes first.</p>
+    </div>
+  </section>
+
   <!-- Measurements -->
   <section class="view active" role="tabpanel" id="view-measure" data-title="Measurements">
     <header class="nav"><div class="nav-bar"><span class="nav-small">Measurements</span></div></header><h1 class="large-title">Measurements</h1>
@@ -146,12 +156,18 @@
   <!-- Steps -->
   <section class="view" role="tabpanel" id="view-steps" data-title="Steps">
     <header class="nav"><div class="nav-bar"><span class="nav-small" data-g="steps">Bodice steps</span></div></header><h1 class="large-title" data-g="steps">Bodice steps</h1>
-    <div class="content" id="steps-list"></div>
+    <div class="content">
+      <div class="group">
+        <button class="cell cell-button" id="btn-see-pattern">See the pattern <span class="chev">›</span></button>
+        <button class="cell cell-button" id="btn-table-draft">Cutting-table mode <span class="chev">›</span></button>
+      </div>
+      <div id="steps-list"></div>
+    </div>
   </section>
 
   <!-- Pattern -->
   <section class="view" role="tabpanel" id="view-pattern" data-title="Pattern">
-    <header class="nav"><div class="nav-bar"><span class="nav-small" data-g="pattern">Bodice pattern</span><button class="nav-btn" id="btn-share-top">Export</button></div></header><h1 class="large-title" data-g="pattern">Bodice pattern</h1>
+    <header class="nav"><div class="nav-bar"><button class="nav-back" id="pattern-back">‹ Draft</button><span class="nav-small" data-g="pattern">Bodice pattern</span><button class="nav-btn" id="btn-share-top">Export</button></div></header><h1 class="large-title" data-g="pattern">Bodice pattern</h1>
     <div class="content">
       <div class="group stepper-group">
         <div class="stepper">
@@ -201,7 +217,7 @@
 
   <!-- Export -->
   <section class="view" role="tabpanel" id="view-export" data-title="Export">
-    <header class="nav"><div class="nav-bar"><span class="nav-small">Export</span></div></header><h1 class="large-title">Export</h1>
+    <header class="nav"><div class="nav-bar"><button class="nav-back" id="export-back">‹ Cut</button><span class="nav-small">Export</span></div></header><h1 class="large-title">Export</h1>
     <div class="content">
       <div class="group-title">For sale</div>
       <div class="group">
@@ -236,14 +252,56 @@
       </div>
     </div>
   </section>
+
+  <!-- Cut (the dressmaker's) -->
+  <section class="view" role="tabpanel" id="view-cut" data-title="Cut">
+    <header class="nav"><div class="nav-bar"><span class="nav-small">Cut</span></div></header><h1 class="large-title">Cut</h1>
+    <div class="content">
+      <div class="group-title">Cutting list</div>
+      <div class="group table-wrap" tabindex="0" role="region" aria-label="Cutting list"><table class="mtable cut-table" id="cut-table"></table></div>
+      <div class="group-title">Fabric</div>
+      <div class="group">
+        <div class="cell">
+          <span class="cell-label">Width</span>
+          <div class="segmented" id="seg-fabric" aria-label="Fabric width"><button data-v="45" class="on">45"</button><button data-v="54">54"</button><button data-v="60">60"</button></div>
+        </div>
+      </div>
+      <p class="cut-need" id="cut-need" role="status"></p>
+      <div class="cut-layout" id="cut-layout" tabindex="0" role="region" aria-label="The pieces on the fabric"></div>
+      <p class="footnote">Laid on fabric folded selvage to selvage (the fold at the top), the grain along the length: a pair is cut through both layers at once, an on-fold piece against the fold. The length adds 10% for shrinkage and matching; add more for a nap or a print to match.</p>
+      <div class="group">
+        <button class="cell cell-button" id="btn-table">Cutting-table mode <span class="chev">›</span></button>
+        <button class="cell cell-button" id="cut-pdf">Print full size (1:1 PDF) <span class="chev">›</span></button>
+        <button class="cell cell-button" id="cut-more">More exports <span class="chev">›</span></button>
+      </div>
+    </div>
+  </section>
 </main>
 
 <nav class="tabbar" aria-label="Sections"><div class="tabs" role="tablist">
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-clients" data-view="view-clients"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 19c.6-3.3 2.8-5 5.5-5s4.9 1.7 5.5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="17" cy="9" r="2.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.8 14.2c2.4-.2 4.2 1.2 4.7 4.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>Clients</span></button>
   <button class="tab active" role="tab" aria-selected="true" aria-controls="view-measure" data-view="view-measure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v10H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 7v4M11 7v6M15 7v4M19 7v6" stroke="currentColor" stroke-width="1.6"/></svg><span>Measure</span></button>
-  <button class="tab" role="tab" aria-selected="false" aria-controls="view-steps" data-view="view-steps"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="4.5" cy="6" r="1.5" fill="currentColor"/><circle cx="4.5" cy="12" r="1.5" fill="currentColor"/><circle cx="4.5" cy="18" r="1.5" fill="currentColor"/></svg><span>Steps</span></button>
-  <button class="tab" role="tab" aria-selected="false" aria-controls="view-pattern" data-view="view-pattern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V9l3-4h3l1 2 1-2h3l3 4v11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20l1-6 1 6M14 20l1-6 1 6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span>Pattern</span></button>
-  <button class="tab" role="tab" aria-selected="false" aria-controls="view-export" data-view="view-export"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 11H5v10h14V11h-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>Export</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-steps" data-view="view-steps" data-also="view-pattern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V9l3-4h3l1 2 1-2h3l3 4v11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20l1-6 1 6M14 20l1-6 1 6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span>Draft</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-cut" data-view="view-cut" data-also="view-export"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="6" cy="6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.2 7.6L20 17M8.2 16.4L20 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Cut</span></button>
 </div></nav>
+
+<dialog class="sheet table-mode" id="sheet-table" aria-labelledby="ttl-table">
+  <div class="sheet-head"><span></span><h2 id="ttl-table">Cutting table</h2><button class="nav-text" data-close>Done</button></div>
+  <div class="tm-body" tabindex="0" role="region" aria-label="This step">
+    <div class="tm-art" id="tm-art"></div>
+    <div class="tm-text">
+      <p class="tm-num" id="tm-num" aria-live="polite"></p>
+      <h3 class="tm-title" id="tm-title"></h3>
+      <p class="tm-step" id="tm-step"></p>
+      <div class="tm-lines" id="tm-lines"></div>
+    </div>
+  </div>
+  <div class="tm-bar">
+    <button id="tm-prev"><span aria-hidden="true">‹ </span>Back</button>
+    <button id="tm-done" aria-pressed="false">Drafted</button>
+    <button id="tm-next">Next<span aria-hidden="true"> ›</span></button>
+  </div>
+</dialog>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <div class="sr-only" id="ex-status" role="status" aria-live="polite"></div>

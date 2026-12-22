@@ -49,8 +49,14 @@ const NOTES_COMIC = await seal([{ ...TYPED, data: Buffer.from(BOOK_MD).toString(
 const notesJSON = (body) => (route) => route.fulfill({ contentType: 'application/json', body });
 // With a virtual authenticator each approval makes its own passkey, as the tests expect, unless a test turns
 // "Use my existing passkey" on (the app's default) itself.
+/** Pick a family's block in the style picker (from Measure). */
+const pickBlock = async (pg, fam) => { await pg.click('.tab[data-view=view-measure]'); await pg.click('#btn-style'); await pg.click(`#seg-family button[data-v="${fam}"]`); await pg.click(`.style-card[data-id="${fam}-basic"]`); };
+/** The pattern: Draft, then See the pattern (1.39.0: the pattern sits inside the dressmaker's Draft tab). */
+const toPattern = async (p) => { await p.click('.tab[data-view="view-steps"]'); await p.click('#btn-see-pattern'); };
+/** The exports: Cut, then More exports (1.39.0: the exports sit inside the dressmaker's Cut tab). */
+const toExport = async (p) => { await p.click('.tab[data-view="view-cut"]'); await p.click('#cut-more'); };
 const newPasskeys = () => { if (localStorage.getItem('bodice.passkeyChoice') === null) localStorage.setItem('bodice.passkeyChoice', '"new"'); };
-// Split notes (vault v4, 1.38.0): the users file, the notes part (typed notes and photos by topic), the voice and the comic.
+// Split notes (vault v4, 1.39.0): the users file, the notes part (typed notes and photos by topic), the voice and the comic.
 const V4 = await sealFiles({
   notes: [{ ...TYPED, data: Buffer.from(BOOK_MD).toString('base64') }, { ...PHOTOS[0], name: 'photos/01-01.png', caption: 'Topic A · Page 1' }, { ...PHOTOS[1], name: 'photos/02-01.png', caption: 'Topic B · Page 1' }],
   voice: [{ name: 'voice/2-step-1-square.m4a', caption: 'Step 1', type: 'audio/mp4', data: SILENT_M4A }],
@@ -318,7 +324,7 @@ try {
   const worstMm = Number(/worst ([\d.]+) mm/.exec(exact.one)?.[1] ?? 99);
   ok('face: 1:1, every face point where the photo has it (worst under 0.1 mm), and every face geometry check ✓', worstMm < 0.1 && exact.checks.length === 5 && exact.checks.every((t) => t.startsWith('✓')), JSON.stringify(exact));
   await axe(pg, 'match my face');
-  // Higher quality (1.38.0): the free server, mocked here: it answers with a made-up head (never a real person's), which the
+  // Higher quality (1.39.0): the free server, mocked here: it answers with a made-up head (never a real person's), which the
   // app lines up on the photo's eyes; the photo goes only when confirmed, re-encoded, with the token if one is given.
   const cloud = { asked: [], fail: null }, cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
   await pg.route('https://alexnasa-pixel3dmm.hf.space/**', async (route) => {
@@ -395,7 +401,7 @@ try {
     await fp3.addInitScript(() => { window.Worker = class { constructor() { setTimeout(() => this.onerror?.(new ErrorEvent('error', { message: 'no worker here' })), 20); } postMessage() {} terminate() {} }; });
     await fp3.route('**/js/view3d.js', (r) => r.abort());
     await fp3.goto(URL0); await fp3.waitForSelector('#mtable tr', { state: 'attached' });
-    await fp3.click('.tab[data-view=view-pattern]'); await fp3.waitForSelector('#pattern-canvas svg');
+    await toPattern(fp3); await fp3.waitForSelector('#pattern-canvas svg');
     await fp3.click('#view-3d');
     await fp3.waitForFunction(() => /could not be made/.test(document.getElementById('view3d-status').textContent));
     ok('3D: a view module that does not load says so', (await fp3.textContent('#view3d-status')).startsWith('The 3D view could not be made: '));
@@ -592,14 +598,14 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.38.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.39.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
   ok('Escape closes the sheet', !(await pg.$('#sheet-about[open]')));
 
   // export tab, offline
-  await pg.click('.tab[data-view=view-export]');
+  await toExport(pg);
   await axe(pg, 'export');
   // iPhone: a file goes to the share sheet (Save to Files, AirDrop); cancel is quiet; a failure downloads it instead
   await fakeShare();
@@ -636,7 +642,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.38.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.39.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -650,7 +656,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.38.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.39.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -705,7 +711,7 @@ try {
   await axe(pg, 'about, offline');
   await pg.click('#sheet-about [data-close]');
   await ctx.setOffline(true); await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
-  await pg.click('.tab[data-view=view-pattern]'); await pg.click('#cad-run');
+  await toPattern(pg); await pg.click('#cad-run');
   const offCad = await pg.waitForFunction(() => document.querySelectorAll('#cad-out li.geo-ok').length >= 3, null, { timeout: 180000 }).then(() => true, () => false);
   ok('offline: the Full CAD check runs with no internet once stored', offCad, await pg.$$eval('#cad-out li', (l) => l.map((x) => x.textContent).join(' | ')));
   await ctx.setOffline(false);
@@ -770,6 +776,113 @@ try {
   await axe(ip, 'iPad measure, dark');
   await closeContext(lctx); await closeContext(ictx);
 
+  // The dressmaker's layout (1.39.0, story 10.7): Clients, Measure, Draft (the pattern inside), Cut (the exports inside).
+  const dmctx = await b.newContext({ ...devices['iPhone 13'] });
+  const dm = await newPage(dmctx, 'dressmaker');
+  await dm.goto(URL0); await dm.waitForSelector('#mtable tr', { state: 'attached' });
+  ok('dressmaker: the tab bar is Clients, Measure, Draft, Cut; the app opens on Measure', (await dm.$$eval('.tab', (t) => t.map((x) => x.textContent.trim()))).join() === 'Clients,Measure,Draft,Cut' && await dm.isVisible('#view-measure'));
+  await dm.click('.tab[data-view="view-steps"]'); await dm.click('#btn-see-pattern');
+  ok('draft: See the pattern shows the whole pattern, Draft stays selected; ‹ Draft goes back', await dm.isVisible('#pattern-canvas svg') && (await dm.getAttribute('.tab[data-view="view-steps"]', 'aria-selected')) === 'true' && (await dm.evaluate(() => location.hash)) === '#pattern');
+  await dm.click('#pattern-back');
+  ok('draft: back on the steps', await dm.isVisible('#steps-list .progress'));
+  // the cut: the list, the fabric and how much to buy
+  await dm.click('.tab[data-view="view-cut"]');
+  const cut = await dm.evaluate(() => ({ rows: [...document.querySelectorAll('#cut-table tbody tr')].map((r) => [...r.cells].map((c) => c.textContent)), need: document.getElementById('cut-need').textContent, shapes: document.querySelectorAll('#cut-layout path').length, hash: location.hash }));
+  ok('cut: the cutting list, the fabric needed (yards and metres) and the pieces laid out', cut.rows.length === 2 && cut.rows[0][0] === 'Bodice back' && cut.rows[0][1] === '2' && /^\d[\d /]*" × \d[\d /]*"$/.test(cut.rows[0][3])
+    && /^You need [\d /]+ yd \([\d.]+ m\) of 45" fabric\.$/.test(cut.need) && cut.shapes === 2 && cut.hash === '#cut', JSON.stringify(cut));
+  const yd = (t) => { const m = /You need (\d+)?(?: ?(\d)\/(\d))? yd/.exec(t); return Number(m[1] ?? 0) + (m[2] ? m[2] / m[3] : 0); };
+  await dm.click('#seg-fabric button[data-v="60"]');
+  const wide = await dm.textContent('#cut-need');
+  ok('cut: wider fabric needs no more; the width is kept', yd(wide) <= yd(cut.need) && wide.includes('of 60" fabric') && await dm.evaluate(() => window.__bodice.data().prefs.fabric === 60), `${cut.need} | ${wide}`);
+  await dm.click('.tab[data-view="view-measure"]');
+  await dm.click('#btn-style'); await dm.click('#seg-family button[data-v="skirt"]'); await dm.click('.style-card[data-id="skirt-panel"]');
+  await dm.waitForFunction(() => window.__bodice.state.result?.style === 'skirt-panel');
+  await dm.click('.tab[data-view="view-cut"]');
+  ok('cut: a style\'s pieces and its waist band', (await dm.$$eval('#cut-table tbody tr td:first-child', (t) => t.map((x) => x.textContent))).join() === 'CB,SB,SF,CF,Waist band');
+  await dm.evaluate(() => { const b = document.querySelector('#seg-fabric button[data-v="45"]'); b.dataset.v = '8'; b.click(); b.dataset.v = '45'; }); // a made-up 8" fabric: too narrow
+  ok('cut: a piece wider than the folded fabric says so', /wider than the folded fabric, cut from open fabric\.$/.test(await dm.textContent('#cut-need')) && await dm.$eval('#cut-need', (e) => e.classList.contains('warn')));
+  await dm.click('#seg-fabric button[data-v="45"]');
+  await dm.click('#cut-more');
+  ok('cut: More exports opens Export, Cut stays selected; ‹ Cut goes back', await dm.isVisible('#ex-pdf-tiled') && (await dm.getAttribute('.tab[data-view="view-cut"]', 'aria-selected')) === 'true');
+  await dm.click('#export-back');
+  ok('cut: back on the cut', await dm.isVisible('#cut-table'));
+  const [pdf] = await Promise.all([dm.waitForEvent('download'), dm.click('#cut-pdf')]);
+  ok('cut: Print full size gives the 1:1 tiled PDF', /1to1/.test(pdf.suggestedFilename()), pdf.suggestedFilename());
+  ok('cut: tap targets >= 44px', (await dm.evaluate(smallTargets)).length === 0, (await dm.evaluate(smallTargets)).join(' '));
+  await dm.screenshot({ path: `${OUT}/m-cut.png` });
+  await axe(dm, 'cut');
+  await pickBlock(dm, 'bodice');
+  // the cutting-table mode: one step at a time, large, the pattern beside it, the screen kept awake
+  await dm.evaluate(() => {
+    window.__wl = { asked: 0, released: 0 };
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => { window.__wl.asked++; if (window.__wl.asked === 1) throw new Error('low battery'); return { release: async () => { window.__wl.released++; } }; } } });
+  });
+  await dm.click('.tab[data-view="view-steps"]'); await dm.click('.step-check[data-step="1"]');
+  await dm.click('#btn-table-draft');
+  const tm = await dm.evaluate(() => ({ num: document.getElementById('tm-num').textContent, title: document.getElementById('tm-title').textContent, art: document.querySelector('#tm-art svg')?.getAttribute('aria-label'), size: parseFloat(getComputedStyle(document.getElementById('tm-title')).fontSize), lines: document.querySelectorAll('#tm-lines .step-line').length }));
+  ok('cutting table: opens on the first step not drafted, in large type, with the pattern at that step', tm.num === 'Step 2 of 26' && tm.art === 'Pattern after step 2' && tm.size >= 28, JSON.stringify(tm));
+  await dm.click('#tm-done');
+  ok('cutting table: Drafted ticks the step (and the Draft list)', (await dm.getAttribute('#tm-done', 'aria-pressed')) === 'true' && (await dm.textContent('.progress-label')).startsWith('2 of 26'));
+  await dm.keyboard.press('ArrowRight');
+  ok('cutting table: → the next step', (await dm.textContent('#tm-num')) === 'Step 3 of 26');
+  await dm.click('#tm-next');
+  ok('cutting table: Next too', (await dm.textContent('#tm-num')) === 'Step 4 of 26');
+  await dm.click('#tm-prev'); await dm.keyboard.press('ArrowLeft'); await dm.keyboard.press('ArrowLeft'); await dm.keyboard.press('ArrowLeft');
+  ok('cutting table: Back and ←, never before step 1', (await dm.textContent('#tm-num')) === 'Step 1 of 26' && await dm.isDisabled('#tm-prev'));
+  await dm.click('#tm-done');
+  ok('cutting table: Drafted again unticks', (await dm.getAttribute('#tm-done', 'aria-pressed')) === 'false');
+  await dm.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  ok('cutting table: the screen is kept awake (asked again after a refusal)', await dm.waitForFunction(() => window.__wl.asked === 2, null, { timeout: 3000 }).then(() => true, () => false));
+  await dm.screenshot({ path: `${OUT}/m-cutting-table.png` });
+  await axe(dm, 'cutting table');
+  ok('cutting table: tap targets >= 44px', (await dm.evaluate(smallTargets)).length === 0, (await dm.evaluate(smallTargets)).join(' '));
+  await dm.setViewportSize({ width: 844, height: 390 });
+  ok('cutting table: in landscape the pattern sits beside the step', await dm.$eval('.tm-body', (e) => getComputedStyle(e).gridTemplateColumns.split(' ').length === 2));
+  await dm.screenshot({ path: `${OUT}/m-cutting-table-landscape.png` });
+  await dm.setViewportSize(devices['iPhone 13'].viewport);
+  await dm.click('#sheet-table [data-close]');
+  ok('cutting table: Done lets the screen sleep again', await dm.waitForFunction(() => window.__wl.released === 1, null, { timeout: 3000 }).then(() => true, () => false));
+  // clients: the next fitting first, a date and notes each, a new client
+  await dm.click('.tab[data-view="view-clients"]');
+  ok('clients: every profile as a client, the current one marked, no fitting set yet', (await dm.$$('.client')).length === 1 && await dm.isVisible('.client.current') && (await dm.textContent('.client-fit')) === 'No fitting set');
+  const inDays = (n) => { const d = new Date(Date.now() + n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const openCard = () => dm.$eval('.client.current .client-more', (d) => { d.open = true; });
+  await openCard();
+  await dm.fill('.client.current .client-date', inDays(3));
+  await dm.fill('.client.current .client-notes', 'Made-up note: lower the bust point 1/4".');
+  await dm.locator('.client-notes').blur();
+  ok('clients: the fitting date and notes are kept with the profile', await dm.evaluate((d) => { const b = window.__bodice.data(), p = b.profiles.find((q) => q.id === b.current); return p.client?.fitting === d && p.client.notes.startsWith('Made-up note'); }, inDays(3))
+    && /\(in 3 days\)$/.test(await dm.textContent('.client-fit')));
+  await dm.click('#client-new');
+  ok('clients: New client adds one with the Size 8 values and opens Measure', await dm.isVisible('#view-measure') && (await dm.inputValue('#profile-name')) === 'New client');
+  await dm.click('.tab[data-view="view-clients"]');
+  ok('clients: the next fitting first, then by name', (await dm.$$eval('.client-name', (n) => n.map((x) => x.textContent))).join() === 'Size 8 (class sample),New client');
+  await openCard();
+  await dm.fill('.client.current .client-date', inDays(0)); await dm.locator('.client.current .client-date').dispatchEvent('change');
+  ok('clients: a fitting today comes first and says so', (await dm.$$eval('.client-name', (n) => n.map((x) => x.textContent)))[0] === 'New client' && /^Fitting today/.test(await dm.textContent('.client-fit')));
+  await openCard();
+  await dm.fill('.client.current .client-date', inDays(-2)); await dm.locator('.client.current .client-date').dispatchEvent('change');
+  ok('clients: a past fitting says so and goes after the next one', (await dm.$$eval('.client-fit', (n) => n.map((x) => x.textContent)))[1].startsWith('Last fitting'));
+  await dm.click('.client-open >> nth=0');
+  ok('clients: tapping a client opens their measurements', await dm.isVisible('#view-measure') && (await dm.inputValue('#profile-name')) === 'Size 8 (class sample)');
+  await dm.reload(); await dm.waitForSelector('#mtable tr', { state: 'attached' });
+  await dm.evaluate(() => { location.hash = '#clients'; });
+  await dm.waitForSelector('.client');
+  ok('clients: kept after a reload (#clients opens them)', (await dm.$$('.client')).length === 2 && (await dm.$$eval('.client-fit', (n) => n.map((x) => x.textContent)))[0].endsWith('(in 3 days)'));
+  ok('clients: tap targets >= 44px', (await dm.evaluate(smallTargets)).length === 0, (await dm.evaluate(smallTargets)).join(' '));
+  await dm.screenshot({ path: `${OUT}/m-clients.png` });
+  await axe(dm, 'clients');
+  await dm.setViewportSize({ width: 844, height: 390 });
+  ok('clients: two columns in landscape', await dm.$eval('#client-list', (e) => getComputedStyle(e).gridTemplateColumns.split(' ').length === 2));
+  await axe(dm, 'clients (landscape)');
+  // a style's step checkmarks survive a reload (a skirt's "skirt:3", a style's "skirt-panel:4")
+  await dm.setViewportSize(devices['iPhone 13'].viewport);
+  await dm.click('.tab[data-view="view-measure"]'); await pickBlock(dm, 'skirt');
+  await dm.click('.tab[data-view="view-steps"]'); await dm.click('.step-check[data-step="3"]');
+  await dm.reload(); await dm.waitForSelector('.progress');
+  ok('steps: a skirt\'s checkmarks are kept after a reload', await dm.evaluate(() => window.__bodice.state.done.has('skirt:3')));
+  await closeContext(dmctx);
+
   // v1 migration
   const mctx = await b.newContext();
   await mctx.addInitScript(() => {
@@ -821,7 +934,7 @@ try {
   ok('install prompt offers an Install button', await p2.waitForSelector('#btn-install', { state: 'visible', timeout: 5000 }).then(() => true, () => false));
   await p2.click('#btn-install');
   ok('Install calls the browser prompt', await p2.evaluate(() => window.__prompted === true));
-  await p2.click('.tab[data-view=view-pattern]');
+  await toPattern(p2);
   await p2.keyboard.press('ArrowLeft');
   ok('ArrowLeft steps back', (await p2.$eval('#step-select', (e) => e.value)) === 'C');
   await p2.keyboard.press('Control+ArrowRight');
@@ -841,14 +954,14 @@ try {
   await p2.click('#seg-seam button[data-v="0.625"]');
   ok('seam allowance 5/8 drawn and remembered', await p2.evaluate(() => window.__bodice.state.result.seam === 0.625 && window.__bodice.data().prefs.seam === 0.625));
   await p2.click('#seg-seam button[data-v="0"]');
-  await p2.click('.tab[data-view=view-pattern]');
+  await toPattern(p2);
   await p2.check('#opt-lengths');
   ok('line lengths shown on the pattern', await p2.evaluate(() => [...document.querySelectorAll('#pattern-canvas text')].some((t) => /^\d.*"$/.test(t.textContent))) && await p2.evaluate(() => window.__bodice.data().prefs.lengths === true));
   await p2.uncheck('#opt-lengths');
   await p2.click('.tab[data-view=view-measure]');
   await p2.click('#btn-curves-reset');
   ok('standard curves restored', await p2.evaluate(() => window.__bodice.state.curves.armBack === 1.25) && (await p2.inputValue('#c-armBack')) === '1.25');
-  await p2.click('.tab[data-view=view-export]');
+  await toExport(p2);
   const busy = await p2.evaluate(() => { document.getElementById('ex-pdf-all').click(); const b = document.getElementById('ex-pdf-all');
     return b.classList.contains('busy') && b.getAttribute('aria-busy') === 'true' && [...document.querySelectorAll('#view-export .cell-button[id^="ex-"]')].every((x) => x.disabled); });
   await p2.waitForEvent('download');
@@ -877,7 +990,7 @@ try {
   ok('PNG: encoding fails, a message', (await failedPng()) === 'Export failed: PNG encode failed');
   await p2.evaluate(() => { HTMLCanvasElement.prototype.toBlob = window.__toBlob; });
   const tiled = (await p2.textContent('#tile-info'));
-  await p2.click('.tab[data-view=view-pattern]'); await p2.click('label:has(#opt-guides)'); await p2.click('.tab[data-view=view-export]');
+  await toPattern(p2); await p2.click('label:has(#opt-guides)'); await toExport(p2);
   const [dl2] = await Promise.all([p2.waitForEvent('download'), p2.click('#ex-svg')]);
   const f2 = `${OUT}/outline.svg`; await dl2.saveAs(f2);
   ok('Guides off: exports have no guides', !readFileSync(f2, 'utf8').includes('stroke="#8e8e93"') && svg.includes('stroke="#8e8e93"'));
@@ -899,7 +1012,6 @@ try {
   errs.splice(0, errs.length, ...errs.filter((e) => !e.includes('boom')));
 
   // ---------------- skirt (story 4-6) ----------------
-  const pickBlock = async (pg, fam) => { await pg.click('.tab[data-view=view-measure]'); await pg.click('#btn-style'); await pg.click(`#seg-family button[data-v="${fam}"]`); await pg.click(`.style-card[data-id="${fam}-basic"]`); };
   await pickBlock(p2, 'skirt');
   const skFields = await p2.$$eval('#fields input', (e) => e.map((i) => i.dataset.k).join());
   ok('skirt: only skirt fields', skFields === 'waist,hip,bustDistance,waistHipLevel,skirtLength', skFields);
@@ -912,7 +1024,7 @@ try {
   const skSteps = await p2.textContent('#steps-list');
   ok('skirt: steps show BSS 8 2/8, FSS 8 4/8, 1st front dart 3 4/8, band 29 6/8 x 3', ['8 2/8"', '8 4/8"', '3 4/8"', '29 6/8"', '3"'].every((v) => skSteps.includes(v)) && skSteps.includes('Waist Band'));
   ok('skirt: 16 steps', (await p2.textContent('.progress-label')).includes('of 16'));
-  await p2.click('.tab[data-view=view-pattern]');
+  await toPattern(p2);
   const skTexts = await p2.$$eval('#pattern-canvas text', (t) => t.map((x) => x.textContent));
   ok('skirt: pattern draws back, front and waist band with cut counts', ['BACK', 'FRONT', 'WAIST BAND', 'Cut 2', 'Cut 1 on fold', 'Cut 1'].every((x) => skTexts.includes(x)), skTexts.join(','));
   const skLc = await p2.evaluate(labelCheck);
@@ -928,7 +1040,7 @@ try {
   await p2.fill('#f-skirtLength', '22');
   ok('skirt: recovers', await p2.$eval('#error', (e) => e.hidden));
   await p2.click('#seg-seam button[data-v="0.625"]');
-  await p2.click('.tab[data-view=view-export]');
+  await toExport(p2);
   for (const id of ['ex-png', 'ex-svg', 'ex-pdf-tiled', 'ex-pdf-all']) {
     const [dl] = await Promise.all([p2.waitForEvent('download'), p2.click('#' + id)]);
     const f = `${OUT}/${dl.suggestedFilename()}`; await dl.saveAs(f);
@@ -974,7 +1086,7 @@ try {
   ok('styles: picking the panel skirt drafts it (CB, SB, SF, CF) and names it', pr.pieces.join() === 'CB,SB,SF,CF' && pr.name === 'Panel skirt' && /panel skirt/.test(pr.tag) && !pr.sheet, JSON.stringify(pr));
   await p2.click('.tab[data-view="view-steps"]');
   ok('styles: its steps follow the block (Panel seam, Panel notch)', /Panel seam/.test(await p2.textContent('#steps-list')) && /Panel notch/.test(await p2.textContent('#steps-list')));
-  await p2.click('.tab[data-view="view-pattern"]');
+  await toPattern(p2);
   ok('styles: the pattern draws its pieces', (await p2.innerHTML('#pattern-canvas')).includes('>SF<'));
   await p2.reload(); await p2.waitForSelector('#mtable tr', { state: 'attached' });
   ok('styles: the style persists after reload', await p2.evaluate(() => window.__bodice.state.style === 'skirt-panel' && window.__bodice.state.result.pieces.length === 4));
@@ -996,7 +1108,7 @@ try {
   await p2.waitForFunction(() => window.__bodice.state.result?.style === 'blazer-three-panel');
   const bz = await p2.evaluate(() => ({ g: window.__bodice.state.garment, pieces: window.__bodice.state.result.pieces.map((p) => p.name).join(), head: document.querySelector('#mtable tr').textContent, len: document.getElementById('f-blazerLength')?.value }));
   ok('blazer: the three-panel blazer drafts on the blazer table (+3) with the blazer length field', bz.g === 'bodice' && bz.pieces === 'Back,Side back,Side front,Front' && bz.head.includes('+3') && bz.len === '26', JSON.stringify(bz));
-  await p2.click('.tab[data-view="view-pattern"]');
+  await toPattern(p2);
   ok('blazer: the pattern draws the block and its pieces', (await p2.innerHTML('#pattern-canvas')).includes('>SIDE FRONT<'));
   await p2.click('.tab[data-view="view-measure"]');
   await p2.click('#btn-style');
@@ -1022,14 +1134,14 @@ try {
   for (const [fam, id, piece] of [['skirt', 'skirt-panel', 'SB'], ['bodice', 'bodice-princess-armhole', 'SF'], ['blazer', 'blazer-three-panel', 'Side front'], ['sleeve', 'sleeve-basic', 'Sleeve'], ['collar', 'collar-notch', 'Notch collar']]) {
     await p2.click('#btn-style'); await p2.click(`#seg-family button[data-v="${fam}"]`); await p2.click(`.style-card[data-id="${id}"]`);
     await p2.waitForFunction((x) => window.__bodice.state.result?.style === x, id);
-    await p2.click('.tab[data-view="view-pattern"]'); await p2.click('#view-3d');
+    await toPattern(p2); await p2.click('#view-3d');
     const shown = await p2.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 90000 }).then(() => true, () => false);
     const names = await p2.evaluate(() => window.__bodice.shown3d());
     ok(`3D: ${id} is draped from its own pieces (no "not available" note)`, shown && names.includes(piece) && !/not available/.test(await p2.textContent('#sheet-3d')), names.join());
     await p2.click('#sheet-3d [data-close]'); await p2.click('.tab[data-view="view-measure"]');
   }
   const waist = await p2.evaluate(() => { const w = window.__bodice.state.m.waist; window.__bodice.state.m.waist = 'x'; return w; }); // a measurement the style cannot be drafted from
-  await p2.click('.tab[data-view="view-pattern"]'); await p2.click('#view-3d');
+  await toPattern(p2); await p2.click('#view-3d');
   await p2.waitForFunction(() => /can't be shown/.test(document.getElementById('view3d-status').textContent), null, { timeout: 90000 });
   ok('3D: a style that cannot be draped says why and keeps the view', (await p2.textContent('#view3d-status')) === 'This style can\'t be shown in 3D yet: Waist must be a positive number.' && (await p2.evaluate(() => window.__bodice.shown3d())).includes('Notch collar'));
   await p2.click('#sheet-3d [data-close]'); await p2.click('.tab[data-view="view-measure"]');
@@ -2016,7 +2128,7 @@ try {
     ok('face only: Face ID without the PIN, or with a wrong one, stays locked', await lp.isVisible('#app-lock'));
     await lp.fill('#lock-pin', '135790'); await lp.click('#lock-faceid'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     ok('face only: Face ID and the right PIN open the app; the PIN field is cleared', (await lp.inputValue('#lock-pin')) === '');
-    // Automatic backups (1.38.0): unlocked with Face ID, a backup is made a little after each change (no passphrase), the
+    // Automatic backups (1.39.0): unlocked with Face ID, a backup is made a little after each change (no passphrase), the
     // last ones kept on this device; one can be restored, saved to Files, and opened again with the same Face ID.
     await lp.evaluate(() => { window.__backupMs = 30; });
     await lp.fill('#f-bust', '36'); await lp.press('#f-bust', 'Tab');
@@ -2149,7 +2261,7 @@ try {
     await newDev.pg.click('#reg-go'); await msgOf(newDev.pg, 'Face ID did not unlock');
     ok('register: a cancelled Face ID leaves no request', true);
     await closeContext(newDev.ctx); await closeContext(approver.ctx);
-    // 1.38.0, first start on an approved device: no passkey to reuse yet (the switch goes off, one more tap makes one), then
+    // 1.39.0, first start on an approved device: no passkey to reuse yet (the switch goes off, one more tap makes one), then
     // once published the app opens on "Who's sewing?" with this device's tile, and its Face ID alone locks the app.
     const fresh = await phone('first-start');
     await fresh.pg.click('#btn-notes'); await fresh.pg.fill('#notes-pass', 'e2e-pass'); await fresh.pg.click('#notes-unlock'); await msgOf(fresh.pg, 'Unlocked');
@@ -2179,7 +2291,7 @@ try {
       if (window.__saveFail) throw window.__saveFail;
       window.__saved.push([filename, data.size]); return { status: 'saved' }; } } : null) };
   });
-  await p3.goto(URL0); await p3.click('.tab[data-view=view-export]');
+  await p3.goto(URL0); await toExport(p3);
   await p3.click('#ex-pdf-tiled'); await p3.waitForFunction(() => window.__saved.length === 1);
   ok('artifact: saves through the downloads capability', (await p3.evaluate(() => window.__saved[0][0])).startsWith('bodice-1to1-letter-pattern2-size-8-class-sample-'));
   await p3.click('.tab[data-view=view-measure]');
@@ -2198,7 +2310,7 @@ try {
   await p3.evaluate(() => { document.execCommand = (c) => c === 'copy'; });
   ok('artifact: Copy link', (await linkCopy()) === 'Link copied');
   await p3.click('#sheet-link [data-close]');
-  await p3.click('.tab[data-view=view-export]');
+  await toExport(p3);
   const artifactSave = async () => { await p3.click('#ex-svg'); await p3.waitForFunction(() => !document.querySelector('#ex-svg.busy')); return p3.textContent('#toast .toast-msg'); };
   await p3.evaluate(() => { document.execCommand = () => false; });
   await p3.click('#ex-copy'); await p3.waitForFunction(() => !document.querySelector('#ex-copy.busy'));
@@ -2209,7 +2321,7 @@ try {
   ok('artifact: save failed, with the reason', (await artifactSave()) === 'Could not save: disk full');
   const p4 = await newPage(a, 'artifact-no-downloads');
   await p4.addInitScript(() => { window.claude = { use: async () => { throw new Error('no capability'); } }; });
-  await p4.goto(URL0); await p4.click('.tab[data-view=view-export]');
+  await p4.goto(URL0); await toExport(p4);
   await p4.click('#ex-svg'); await p4.waitForFunction(() => !document.querySelector('#ex-svg.busy'));
   ok('artifact without the downloads capability: says so', (await p4.textContent('#toast .toast-msg')) === 'Saving files is not available in this view.');
   await a.route('**/notes/notes.enc.json', notesJSON(NOTES)); // the context sees requests from the service worker too

@@ -24,12 +24,13 @@ import { deviceKey, useDeviceSlot } from './devicekey.js';
 import { cleanLook, HAIRSTYLES, PRESETS } from './look.js';
 import {
   DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
-  sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement,
+  sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement, cleanClient, daysTo, clientOrder,
 } from './profiles.js';
+import { cuttingList, layOut, yardage, eighths } from './cutting.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-const VIEWS = { measure: 'view-measure', steps: 'view-steps', pattern: 'view-pattern', export: 'view-export' };
+const VIEWS = { clients: 'view-clients', measure: 'view-measure', steps: 'view-steps', pattern: 'view-pattern', export: 'view-export', cut: 'view-cut' };
 /** View id named by the URL hash (#pattern), or null. Own keys only: "#constructor" must not match Object.prototype. */
 const viewFromHash = () => {
   const k = location.hash.slice(1);
@@ -66,7 +67,7 @@ function load() {
   const raw = readJSON(DATA_KEY);
   data = raw ? sanitize(raw) : (migrateV1(readJSON(LEGACY_KEY), readJSON(LEGACY_DONE_KEY)) || defaultData());
   const pr = data.prefs;
-  Object.assign(state, { paper: pr.paper, labels: pr.labels, grid: pr.grid, guides: pr.guides, seam: pr.seam, lengths: pr.lengths, forSale: pr.forSale });
+  Object.assign(state, { paper: pr.paper, labels: pr.labels, grid: pr.grid, guides: pr.guides, seam: pr.seam, lengths: pr.lengths, forSale: pr.forSale, fabric: pr.fabric });
   applyProfile();
   if (!raw) save(); // first run of v1.1: keep the migrated data
 }
@@ -86,7 +87,7 @@ function applyProfile() {
 function save() {
   const p = current();
   Object.assign(p, { m: { ...state.m }, den: state.den, removeSecondDart: state.removeSecondDart, garment: state.garment, style: state.style, curves: { ...state.curves }, done: [...state.done], saleSize: state.saleSize, updated: Date.now() });
-  data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides, seam: state.seam, lengths: state.lengths, forSale: state.forSale };
+  data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides, seam: state.seam, lengths: state.lengths, forSale: state.forSale, fabric: state.fabric };
   writeJSON(DATA_KEY, data);
   scheduleBackup();
 }
@@ -1015,6 +1016,7 @@ function update() {
   renderSteps(state.result);
   renderPattern();
   renderTileInfo();
+  if ($('#view-cut').classList.contains('active')) renderCut();
 }
 
 /** Page count of the 1:1 tiled PDF, laid out exactly as the export lays it out (labels follow the Labels switch). */
@@ -1248,10 +1250,12 @@ function showView(id, { scroll = true } = {}) {
   if (id !== 'view-pattern') closeFullscreen();
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === id));
   $$('.tab').forEach((t) => {
-    const on = t.dataset.view === id;
+    const on = t.dataset.view === id || (t.dataset.also ?? '').split(' ').includes(id); // Draft also holds the pattern, Cut the exports
     t.classList.toggle('active', on);
     t.setAttribute('aria-selected', String(on));
   });
+  if (id === 'view-clients') renderClients();
+  if (id === 'view-cut') renderCut();
   const name = Object.keys(VIEWS).find((k) => VIEWS[k] === id);
   try { history.replaceState(null, '', `#${name}`); } catch { /* sandboxed frames may refuse */ }
   if (scroll) window.scrollTo(0, 0);
@@ -1300,6 +1304,130 @@ function closeSheet(id) {
   if (d.close) d.close(); else { d.removeAttribute('open'); d.dispatchEvent(new Event('close')); } // without <dialog>: the attribute, and close fired by hand
   if (id === '#sheet-book') stopBook();
   if (id === '#sheet-notes') lockNotes(); // at once: "close" comes a moment later, after a new unlock may have started
+}
+
+// ---------- the dressmaker's screens (1.39.0): clients, the cut, the cutting-table mode ----------
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+/** A client's fitting, in words: "Fitting Fri, 26 Dec (in 4 days)", "Fitting today", "Last fitting …", "No fitting set". */
+function fittingText(d, now) {
+  const n = daysTo(d, now);
+  if (n == null) return { text: 'No fitting set', kind: 'none' };
+  const day = new Date(`${d}T12:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  if (n === 0) return { text: `Fitting today (${day})`, kind: 'next' };
+  return n > 0 ? { text: `Fitting ${day} (in ${n} day${n === 1 ? '' : 's'})`, kind: 'next' } : { text: `Last fitting ${day}`, kind: 'past' };
+}
+const openClients = new Set(); // the clients whose fitting and notes are open (kept open when the list is redrawn)
+function renderClients() {
+  const now = today();
+  $('#client-list').replaceChildren(...clientOrder(data.profiles, now).map((p) => {
+    const fit = fittingText(p.client?.fitting, now), id = p.id;
+    const open = elem('button', [elem('span', [txt(p.name)], 'client-name'), elem('span', [txt(fit.text)], `client-fit ${fit.kind}`), elem('span', [txt(summaryOf(p.m, p.garment))], 'client-sum')], 'client-open');
+    open.dataset.id = id; // its name, fitting and measurements are its label
+    const date = elem('input', [], 'client-date'); date.type = 'date'; date.value = p.client?.fitting ?? ''; date.dataset.id = id;
+    const notes = elem('textarea', [], 'client-notes'); notes.maxLength = 1000; notes.value = p.client?.notes ?? ''; notes.dataset.id = id;
+    const more = elem('details', [elem('summary', [txt(p.client?.notes ? 'Fitting and notes ✎' : 'Fitting and notes')]), elem('label', [txt('Next fitting'), date]), elem('label', [txt('Notes'), notes])], 'client-more');
+    more.open = openClients.has(id); more.dataset.id = id;
+    return elem('div', [open, more], `client${id === data.current ? ' current' : ''}`);
+  }));
+}
+/** A client's fitting date or notes changed: kept with their profile. */
+function editClient(e) {
+  const el = e.target, p = data.profiles.find((q) => q.id === el.dataset.id);
+  if (!p) return;
+  p.client = cleanClient({ ...p.client, [el.classList.contains('client-date') ? 'fitting' : 'notes']: el.value });
+  p.updated = Date.now();
+  if (p.id === data.current) save(); else writeJSON(DATA_KEY, data);
+  if (e.type === 'change' && el.classList.contains('client-date')) renderClients(); // the order follows the fitting
+}
+function bindClients() {
+  $('#client-list').addEventListener('click', (e) => {
+    const b = e.target.closest('.client-open');
+    if (!b) return;
+    if (b.dataset.id !== data.current) switchProfile(b.dataset.id);
+    showView('view-measure');
+  });
+  $('#client-list').addEventListener('change', editClient);
+  $('#client-list').addEventListener('toggle', (e) => { const d = e.target; if (d.open) openClients.add(d.dataset.id); else openClients.delete(d.dataset.id); }, true); // toggle does not bubble
+  $('#client-list').addEventListener('input', (e) => { if (e.target.classList.contains('client-notes')) editClient(e); });
+  $('#client-new').onclick = () => { const p = addProfile('New client', DEFAULTS); showView('view-measure'); toast(`Added “${p.name}” with the Size 8 values`); $('#profile-name').focus(); };
+}
+/** The Cut tab: the cutting list, the pieces on the folded fabric, how much to buy. */
+function renderCut() {
+  const c = state.result;
+  if (!c) { $('#cut-table').replaceChildren(); $('#cut-layout').replaceChildren(); $('#cut-need').textContent = $('#error').textContent; return; }
+  const list = cuttingList(c), { length, placed } = layOut(list, state.fabric), need = yardage(length), inch = (v) => `${fmt(v, 8)}"`;
+  $('#cut-table').replaceChildren(elem('thead', [elem('tr', ['Piece', 'Cut', 'Fold', 'Size'].map((h) => elem('th', [txt(h)])))]),
+    elem('tbody', list.map((p) => elem('tr', [elem('td', [txt(p.name)]), elem('td', [txt(String(p.qty))], 'num'), elem('td', [txt(p.fold ? 'On the fold' : '–')]), elem('td', [txt(`${inch(p.w)} × ${inch(p.h)}`)], 'num')]))));
+  const tooWide = placed.filter((p) => !p.fits).map((p) => p.name);
+  $('#cut-need').textContent = `You need ${eighths(need.yards)} yd (${need.metres.toFixed(1)} m) of ${state.fabric}" fabric.${tooWide.length ? ` ${tooWide.join(', ')}: wider than the folded fabric, cut from open fabric.` : ''}`;
+  $('#cut-need').classList.toggle('warn', tooWide.length > 0);
+  // the layout, the length running left to right and the fold along the top
+  const half = state.fabric / 2, L = Math.max(length, 1), S = 8, pad = 0.5;
+  const shapes = placed.map((p) => {
+    const d = p.pts.map((q, i) => `${i ? 'L' : 'M'}${((p.y + q.y + pad) * S).toFixed(1)} ${((p.x + q.x + pad) * S).toFixed(1)}`).join('') + 'Z';
+    const cx = (p.y + p.h / 2 + pad) * S, cy = (p.x + p.w / 2 + pad) * S;
+    const turn = p.w > p.h ? ` transform="rotate(-90 ${cx.toFixed(1)} ${cy.toFixed(1)})"` : ''; // a tall shape: its name along it
+    return `<path d="${d}" fill="${p.fits ? 'rgba(0,98,204,.12)' : 'rgba(215,0,21,.12)'}" stroke="${p.fits ? '#0062cc' : '#d70015'}" stroke-width="1.5"/><text x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" font-size="11" text-anchor="middle" dominant-baseline="middle" fill="currentColor"${turn}>${esc(p.name)}${p.qty > 1 ? ` ×${p.qty}` : ''}</text>`;
+  }).join('');
+  const W = (L + 2 * pad) * S, H = (half + 2 * pad) * S;
+  $('#cut-layout').innerHTML = `<svg viewBox="0 0 ${W.toFixed(0)} ${H.toFixed(0)}" width="${W.toFixed(0)}" height="${H.toFixed(0)}" role="img" aria-label="${esc(`The pieces on ${state.fabric}" fabric folded in half, ${eighths(need.yards)} yards`)}">`
+    + `<rect x="${pad * S}" y="${pad * S}" width="${(L * S).toFixed(1)}" height="${(half * S).toFixed(1)}" fill="none" stroke="#8e8e93"/>`
+    + `<line x1="${pad * S}" y1="${pad * S}" x2="${((L + pad) * S).toFixed(1)}" y2="${pad * S}" stroke="#8e8e93" stroke-dasharray="6 4" stroke-width="2"/>${shapes}</svg>`;
+}
+let tmAt = 0, tmLock = null;
+/** The cutting-table mode: one step at a time, large, the pattern beside it; the screen kept awake. */
+function openTable() {
+  const c = state.result;
+  if (!c) { toast($('#error').textContent || 'Nothing to draft yet.'); return; }
+  const i = c.steps.findIndex((s) => !state.done.has(tick(s.n)));
+  tmAt = i < 0 ? 0 : i;
+  openSheet('#sheet-table');
+  renderTableMode();
+  keepAwake();
+}
+async function keepAwake() {
+  try { tmLock = (await navigator.wakeLock?.request('screen')) ?? null; } catch { tmLock = null; } // refused (low battery) or no Wake Lock: the screen may sleep
+}
+function renderTableMode() {
+  const c = state.result, s = c.steps[tmAt], done = state.done.has(tick(s.n));
+  $('#tm-num').textContent = `Step ${tmAt + 1} of ${c.steps.length}`;
+  $('#tm-title').textContent = s.title;
+  $('#tm-step').textContent = s.text;
+  $('#tm-lines').innerHTML = stepLines(s);
+  $('#tm-done').setAttribute('aria-pressed', String(done)); $('#tm-done').textContent = done ? 'Drafted ✓' : 'Drafted';
+  $('#tm-prev').disabled = tmAt === 0; $('#tm-next').disabled = tmAt === c.steps.length - 1;
+  const S = 20, textIn = screenText(S), all = buildOps(c, { labels: true, guides: true, all: true });
+  const placement = placeLabels(all, textIn, { drop: true, measure: screenEm }), bounds = contentBounds(applyPlacement(all, placement), textIn, 0.3, screenEm);
+  $('#tm-art').innerHTML = toSVG(applyPlacement(buildOps(c, { labels: true, guides: true, upto: s.n }), placement), bounds, { pxPerIn: S, textIn, strokeScale: 1, grid: true });
+  $('#tm-art svg').setAttribute('role', 'img'); $('#tm-art svg').setAttribute('aria-label', `Pattern after step ${s.n}`);
+}
+function bindTableMode() {
+  const go = (d) => { const n = state.result.steps.length; tmAt = Math.max(0, Math.min(n - 1, tmAt + d)); renderTableMode(); };
+  $('#tm-prev').onclick = () => go(-1);
+  $('#tm-next').onclick = () => go(1);
+  $('#tm-done').onclick = () => {
+    const k = tick(state.result.steps[tmAt].n);
+    if (state.done.has(k)) state.done.delete(k); else state.done.add(k);
+    save(); renderSteps(state.result); renderTableMode();
+  };
+  $('#sheet-table').addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1); });
+  $('#sheet-table').addEventListener('close', () => { tmLock?.release().catch(() => {}); tmLock = null; });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && $('#sheet-table').open && !tmLock) keepAwake(); }); // the lock ends when the app is hidden
+  $('#btn-table').onclick = openTable;
+  $('#btn-table-draft').onclick = openTable;
+  $('#btn-see-pattern').onclick = () => { state.upto = null; showView('view-pattern'); renderPattern(); };
+  $('#pattern-back').onclick = () => showView('view-steps');
+  $('#export-back').onclick = () => showView('view-cut');
+  $('#cut-more').onclick = () => showView('view-export');
+  $('#cut-pdf').onclick = () => $('#ex-pdf-tiled').click();
+  $('#seg-fabric').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    state.fabric = Number(b.dataset.v); save();
+    $$('#seg-fabric button').forEach((x) => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
+    renderCut();
+  });
+  $$('#seg-fabric button').forEach((x) => { const on = Number(x.dataset.v) === state.fabric; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
 }
 
 // ---------- profiles ----------
@@ -2511,6 +2639,8 @@ function init() {
   };
   bindExports();
   bindProfiles();
+  bindClients();
+  bindTableMode();
   bindChrome();
   bindNotes();
   bindPinch();

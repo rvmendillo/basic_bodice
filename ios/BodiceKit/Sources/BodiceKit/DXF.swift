@@ -13,8 +13,11 @@ public struct DXFPiece: Equatable, Sendable {
     public let cut: [Pt]
     public let sew: [Pt]?
     public let fold: (Pt, Pt)?
+    /// The axis the straight grain runs along: "y" (the centre lines), or "x" for a band over three times longer than
+    /// it is wide (a waist band is cut with its length along the grain; js `dxfPieces`).
+    public let grain: String
     public static func == (a: DXFPiece, b: DXFPiece) -> Bool {
-        a.name == b.name && a.qty == b.qty && a.cut == b.cut && a.sew == b.sew && a.fold?.0 == b.fold?.0 && a.fold?.1 == b.fold?.1
+        a.name == b.name && a.qty == b.qty && a.cut == b.cut && a.sew == b.sew && a.fold?.0 == b.fold?.0 && a.fold?.1 == b.fold?.1 && a.grain == b.grain
     }
 }
 
@@ -45,8 +48,10 @@ public enum DXF {
             let seamed = c.seam > 0 && anySA
             let fi = piece.sa[0] == 0 && anySA ? 0 : -1
             let fold: (Pt, Pt)? = fi >= 0 ? (piece.pts[fi], piece.pts[(fi + 1) % piece.pts.count]) : nil
+            let xs = piece.pts.map(\.x), ys = piece.pts.map(\.y)
+            let grain = xs.max()! - xs.min()! > 3 * (ys.max()! - ys.min()!) ? "x" : "y"
             return DXFPiece(name: names[i], qty: fold != nil ? 1 : 2, cut: seamed ? offsetOutline(piece) : piece.pts,
-                            sew: seamed ? piece.pts : nil, fold: fold)
+                            sew: seamed ? piece.pts : nil, fold: fold, grain: grain)
         }
     }
 
@@ -56,11 +61,12 @@ public enum DXF {
         for (i, p) in pieces(c).enumerated() {
             let id = "P\(i + 1)"
             let xs = p.cut.map(\.x), ys = p.cut.map(\.y)
-            let midP = P((xs.min()! + xs.max()!) / 2, (ys.min()! + ys.max()!) / 2), h = ys.max()! - ys.min()!
+            let midP = P((xs.min()! + xs.max()!) / 2, (ys.min()! + ys.max()!) / 2), h = ys.max()! - ys.min()!, w = xs.max()! - xs.min()!
             var body = [pair(0, "BLOCK"), pair(8, 0), pair(2, id), pair(70, 0), pair(10, 0), pair(20, 0)]
             body += polyline(p.cut, AAMA.CUT)
             if let sew = p.sew { body += polyline(sew, AAMA.SEW) }
-            body += line(P(midP.x, midP.y - h * 0.3), P(midP.x, midP.y + h * 0.3), AAMA.GRAIN)
+            body += p.grain == "x" ? line(P(midP.x - w * 0.3, midP.y), P(midP.x + w * 0.3, midP.y), AAMA.GRAIN) // a band: along its length
+                : line(P(midP.x, midP.y - h * 0.3), P(midP.x, midP.y + h * 0.3), AAMA.GRAIN)
             if let f = p.fold { body += line(f.0, f.1, AAMA.MIRROR) }
             body += text(P(midP.x - 1, midP.y + 0.6), "Piece Name: \(p.name)", AAMA.TEXT)
             body += text(P(midP.x - 1, midP.y + 0.2), "Size: \(size.isEmpty ? "-" : size)", AAMA.TEXT)

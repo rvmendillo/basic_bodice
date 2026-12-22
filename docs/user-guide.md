@@ -2,8 +2,9 @@
 
 Basic Bodice Block drafts the **bodice block** and the **skirt block with waist band** from the class notes, step by step, and draws them to scale.
 It works on iPhone, iPad and computers, in portrait and landscape, and offline after the first visit.
+The tabs follow a dressmaker's work: **Clients**, **Measure**, **Draft** (the steps, with the pattern one tap away) and **Cut** (the cutting list, the fabric to buy, and the exports).
 
-Contents: [Install](#install-and-offline) · [Measure](#measure) · [Steps](#steps) · [Pattern](#pattern) · [Export](#export) · [For sale](#for-sale-print) · [Class notes](#class-notes-locked) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting)
+Contents: [Install](#install-and-offline) · [Clients](#clients) · [Measure](#measure) · [Draft](#draft) · [Pattern](#pattern) · [Cut](#cut) · [Export](#export) · [For sale](#for-sale-print) · [Class notes](#class-notes-locked) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting)
 
 ## Install and offline
 
@@ -14,9 +15,19 @@ Contents: [Install](#install-and-offline) · [Measure](#measure) · [Steps](#ste
 - The **i** button on the brand card opens About: version, privacy note and links.
 - **Check for updates** (About) looks for a newer version and says what it found: the latest version, a newer one (Reload to get it), downloading it (a **Reload** tip follows), or offline with the version saved on this device. **Reload** is always offered, and works offline: the app reloads from the device.
 
+## Clients
+
+Every profile is a client: their measurements, style, step checkmarks, next fitting and notes. The next fitting comes first ("Fitting Fri, 26 Dec (in 4 days)", "Fitting today"), then everyone else by name; a past fitting says "Last fitting". Each client shows bust, waist and hip.
+
+- Tap a client to open their measurements.
+- **Fitting and notes** opens a client's **Next fitting** date and **Notes** (up to 1000 characters), kept with their profile on this device (encrypted with the app lock when it is on, and in backups).
+- **New client with Size 8 values** adds one and opens Measure to name them.
+
+Two columns in landscape.
+
 ## Measure
 
-**Bodice | Skirt** at the top picks the garment. Each profile remembers its own choice.
+**Style** at the top picks the garment and its style (see [Styles](#styles)). Each profile remembers its own choice.
 
 ### Profile
 - **Name:** shown in export titles and file names.
@@ -54,21 +65,24 @@ Tap **Advanced** to open it; the app remembers whether it is open.
 - **Reset to Size 8:** puts the class sample's values back in this profile.
 - **Measurement table:** the +1, ½, ¼ and front/back table from the notes, worked out for your measurements.
 
-## Steps
+## Draft
 
-Every step from the notes, with its formula, the numbers that go in, and the result. Steps the app adds come at the end: darts below the waist (21), separating front and back (22), and cutting (C).
+**See the pattern** shows the whole pattern; **Cutting-table mode** opens the steps one at a time, large (below). Then every step from the notes, with its formula, the numbers that go in, and the result. Steps the app adds come at the end: darts below the waist (21), separating front and back (22), and cutting (C).
 
 - Tick a step when you have drafted it. The bar at the top counts them.
 - **Done & next** ticks the step and moves to the next one.
 - **Continue** jumps to the first step not yet ticked.
 - Finished steps fold up to their title; tap one to open it again.
-- **Show on pattern** opens the Pattern tab at that step.
+- **Show on pattern** opens the pattern at that step.
 
-Bodice and skirt keep separate ticks.
+Bodice, skirt and each style keep their own ticks, also after the app is closed.
+
+### Cutting-table mode
+For drafting at the table: full screen, one step at a time in large type, the numbers in eighths, the pattern at that step beside it in landscape (above it in portrait). **Back**, **Drafted** (ticks the step, as in the list) and **Next**, or the ← → keys. It opens on the first step not drafted yet, and keeps the screen awake while it is open (where the browser allows it). **Done** closes it.
 
 ## Pattern
 
-Back is blue, front is red, guides are dashed, and the current step is orange.
+Open from **Draft › See the pattern** or a step's **Show on pattern**; **‹ Draft** goes back (Draft stays selected). Back is blue, front is red, guides are dashed, and the current step is orange.
 
 - **‹ ›** or the step menu move through the draft. On a keyboard, use ← →.
 - **Zoom:**
@@ -130,6 +144,13 @@ Under the pattern, one line says whether every piece passed:
 - **True before cutting:** the back and front side seams, or a dart's two legs, differ by more than 1/8". Walk the seam and even them out when you cut.
 
 **Full CAD check** goes further: OpenCascade, a CAD kernel used by engineering tools, rebuilds each piece from its exact curves, and ezdxf audits the DXF file the export makes. The first time it downloads about 17 MB (use Wi-Fi); after that it works offline, also after app updates. Each line shows ✓ or ✗.
+
+## Cut
+
+- **Cutting list:** each piece, how many to cut, whether it goes on the fold, and its size (the cut line, with seam allowance when it is on).
+- **Fabric:** 45", 54" or 60" wide. The pieces are laid on fabric folded selvage to selvage (the fold at the top of the drawing), the grain along the length: a pair is cut through both layers at once, an on-fold piece goes against the fold, and a waist band lies with its length along the grain.
+- **You need … yd (… m)**: the length of the layout plus 10% for shrinkage and matching, rounded up to 1/8 yard. Add more for a nap or a print to match. A piece wider than the folded fabric is shown in red and named: cut it from open fabric.
+- **Cutting-table mode**, **Print full size (1:1 PDF)** and **More exports** (the Export screen; **‹ Cut** goes back).
 
 ## Export
 

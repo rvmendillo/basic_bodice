@@ -242,7 +242,15 @@ say('Basic Bodice Block. Free, it works offline, and it is yours.', BRAND.url.re
 
 // ---------- helpers ----------
 const closeSheets = (p) => p.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
-async function tab(p, id) { await closeSheets(p); await p.click(`.tab[data-view=${id}]`); await p.evaluate(() => window.scrollTo({ top: 0 })); }
+// 1.39.0: the pattern sits inside Draft (See the pattern), the exports inside Cut (More exports)
+const INNER = { 'view-pattern': ['view-steps', '#btn-see-pattern'], 'view-export': ['view-cut', '#cut-more'] };
+async function tab(p, id) {
+  await closeSheets(p);
+  const [owner, link] = INNER[id] ?? [id];
+  await p.click(`.tab[data-view=${owner}]`);
+  if (link) await p.click(link);
+  await p.evaluate(() => window.scrollTo({ top: 0 }));
+}
 const top = (p) => p.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
 const scrollTo = (p, sel) => p.evaluate((s) => document.querySelector(s)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), sel);
 const sheetTo = async (p, sel) => { await p.evaluate((s) => document.querySelector(s)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), sel); await p.waitForTimeout(700); };
