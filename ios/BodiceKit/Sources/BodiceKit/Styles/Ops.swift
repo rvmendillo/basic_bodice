@@ -155,9 +155,9 @@ func arc(_ c: Pt, _ radius: Double, _ a0: Double, _ a1: Double, _ n: Int = 24) -
 func pathBetween(_ poly: [Pt], _ a: Pt, _ b: Pt) throws -> [Pt] {
     let n = poly.count
     guard let i = poly.firstIndex(where: { near($0, a, 1e-6) }), let j = poly.firstIndex(where: { near($0, b, 1e-6) }) else {
-        throw DraftError(message: "pathBetween: point not on the outline")
+        throw DraftError("pathBetween: point not on the outline")
     }
-    if i == j { throw DraftError(message: "pathBetween: the two points are the same") }
+    if i == j { throw DraftError("pathBetween: the two points are the same") }
     var fwd: [Pt] = [], back: [Pt] = []
     var k = i
     while true { fwd.append(poly[k]); if k == j { break }; k = (k + 1) % n }
@@ -218,7 +218,7 @@ func withVertex(_ poly: [TPt], _ q: Pt) throws -> [TPt] {
         let e = dist(q, P(a.x + d.x * t, a.y + d.y * t))
         if e < bd { bd = e; best = i; bt = t }
     }
-    if bd > 1e-6 { throw DraftError(message: "withVertex: the point is not on the outline") }
+    if bd > 1e-6 { throw DraftError("withVertex: the point is not on the outline") }
     let a = poly[best], b = poly[(best + 1) % poly.count]
     if near(a.pt, q, 1e-6) || near(b.pt, q, 1e-6) || bt <= 0 || bt >= 1 { return poly }
     return Array(poly[...best]) + [tag(q, a.k)] + Array(poly[(best + 1)...])

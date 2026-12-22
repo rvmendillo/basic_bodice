@@ -304,7 +304,7 @@ enum SkirtStyles {
     static func godet(_ b: SkirtBlock, _ m: Measurements) throws -> StyleMake {
         let pn = panels(b)
         let start = m.value("godetStart") ?? 8.5, len = -b.hemY - start
-        if !(len > 0) { throw DraftError(message: "The godet must start above the hem.") }
+        if !(len > 0) { throw DraftError("The godet must start above the hem.") }
         let gp = [P(0, 0)] + (0 ..< 17).map { i -> Pt in
             let t = Double.pi / 2 * Double(i) / 16
             return P(len * sin(t), -len * cos(t))
@@ -368,7 +368,7 @@ enum SkirtStyles {
         case "skirt-panel": return panels(b)
         case "skirt-godet": return try godet(b, m)
         case "skirt-wrap": return wrap(b)
-        default: return nil
+        default: return try SkirtStyles2.make(id, b, m)
         }
     }
 
@@ -385,7 +385,7 @@ enum SkirtStyles {
     static func draftSkirtStyle(_ s: StyleInfo, _ m: Measurements, _ opt: DraftOptions) throws -> (pieces: [StylePiece], steps: [Step], allowances: [String: Double]) {
         let mm = styleMeasures(s, m)
         let b = try blockPieces(mm, opt)
-        guard var r = try make(s.id, b, mm) else { throw DraftError(message: "Unknown skirt style: \(s.id)") }
+        guard var r = try make(s.id, b, mm) else { throw DraftError("Unknown skirt style: \(s.id)") }
         if s.floor && m.value("floorLength") == nil {
             r.steps = [step("FL", "Floor length", "Floor length not measured: \(Int(FLOOR_DEFAULT))\" (Size 8) is used. Enter yours on Measure.")] + r.steps
         }

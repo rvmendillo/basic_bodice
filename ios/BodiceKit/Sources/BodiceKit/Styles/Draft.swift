@@ -19,6 +19,8 @@ public struct StyleInfo: Equatable, Sendable {
     public var base: String? = nil
     public var floor = false
     public var blazer = false
+    /// Drafted as its own shape (circles, pleats), not from the block's pieces.
+    public var shape = false
     public var fields: [StyleField] = []
 }
 
@@ -46,7 +48,36 @@ public enum Styles {
         StyleInfo(id: "skirt-godet", family: "skirt", name: "Godet skirt", fromNotes: "notes", base: "skirt-panel",
                   fields: [StyleField(key: "godetStart", label: "Godet notch below waist", value: 8.5)]),
         StyleInfo(id: "skirt-wrap", family: "skirt", name: "Wrap skirt", fromNotes: "notes", base: "skirt-one-dart"),
+        StyleInfo(id: "skirt-ball", family: "skirt", name: "Ball skirt", fromNotes: "notes", base: "skirt-panel", floor: true,
+                  fields: [FLOOR, StyleField(key: "ballGore", label: "Gore width at the hem", value: 10)]),
+        StyleInfo(id: "skirt-trumpet", family: "skirt", name: "Trumpet skirt", fromNotes: "notes", base: "skirt-panel"),
+        StyleInfo(id: "skirt-serpentina", family: "skirt", name: "Serpentina skirt", fromNotes: "notes", base: "skirt-panel", floor: true,
+                  fields: [FLOOR, StyleField(key: "serpentinaGore", label: "Gore width (4\" for 45\" fabric, 6\" for 60\")", value: 6)]),
+        StyleInfo(id: "skirt-mermaid", family: "skirt", name: "Mermaid skirt", fromNotes: "notes", base: "skirt-one-dart", floor: true,
+                  fields: [FLOOR, StyleField(key: "mermaidSpread", label: "Spread at the hem, each cut", value: 2)]),
+        StyleInfo(id: "skirt-culottes", family: "skirt", name: "Culottes", fromNotes: "notes", base: "skirt-aline-full",
+                  fields: [StyleField(key: "riser", label: "Riser (crotch depth)", value: 10.5)]),
+        StyleInfo(id: "skirt-circle-quarter", family: "skirt", name: "¼ circle skirt", fromNotes: "notes", base: "skirt-basic", shape: true),
+        StyleInfo(id: "skirt-circle-half", family: "skirt", name: "½ circle skirt", fromNotes: "notes", base: "skirt-basic", shape: true),
+        StyleInfo(id: "skirt-circle-full", family: "skirt", name: "Full circle skirt", fromNotes: "notes", base: "skirt-basic", shape: true),
+        StyleInfo(id: "skirt-circle-double", family: "skirt", name: "Double full circle skirt", fromNotes: "notes", base: "skirt-basic", shape: true),
+        StyleInfo(id: "skirt-pleat-half-knife", family: "skirt", name: "Half knife pleated skirt", fromNotes: "standard", base: "skirt-basic", shape: true),
+        StyleInfo(id: "skirt-pleat-full-knife", family: "skirt", name: "Full knife pleated skirt", fromNotes: "standard", base: "skirt-basic", shape: true),
+        StyleInfo(id: "skirt-pleat-half-box", family: "skirt", name: "Half box pleated skirt", fromNotes: "standard", base: "skirt-basic", shape: true),
+        StyleInfo(id: "skirt-pleat-full-box", family: "skirt", name: "Full box pleated skirt", fromNotes: "standard", base: "skirt-basic", shape: true),
+        StyleInfo(id: "skirt-var-peplum", family: "skirt", name: "Peplum skirt", fromNotes: "standard", base: "skirt-circle-full", shape: true,
+                  fields: [StyleField(key: "peplumLength", label: "Peplum length", value: 8)]),
+        StyleInfo(id: "skirt-var-mullet", family: "skirt", name: "Mullet (high-low) skirt", fromNotes: "standard", base: "skirt-circle-full", shape: true),
+        StyleInfo(id: "skirt-var-handkerchief", family: "skirt", name: "Handkerchief skirt", fromNotes: "standard", base: "skirt-circle-full", shape: true),
+        StyleInfo(id: "skirt-var-swirl", family: "skirt", name: "Swirl (bias cut-out) skirt", fromNotes: "standard", base: "skirt-circle-full", shape: true),
+        StyleInfo(id: "skirt-var-bubble", family: "skirt", name: "Bubble skirt", fromNotes: "standard", base: "skirt-circle-full", shape: true),
+        StyleInfo(id: "skirt-var-trumpet-knee", family: "skirt", name: "Trumpet with knee cut-out", fromNotes: "standard", base: "skirt-basic", floor: true, shape: true,
+                  fields: [FLOOR] + KNEE),
+        StyleInfo(id: "skirt-var-mermaid-knee", family: "skirt", name: "Mermaid with knee cut-out", fromNotes: "standard", base: "skirt-basic", floor: true, shape: true,
+                  fields: [FLOOR] + KNEE),
     ]
+    static let FLOOR = StyleField(key: "floorLength", label: "Floor length (waist to floor)", value: 40)
+    static let KNEE = [StyleField(key: "kneeLevel", label: "Knee level (waist to knee)", value: 22), StyleField(key: "kneeRound", label: "Knee round", value: 15)]
     public static func byId(_ id: String) -> StyleInfo? { all.first { $0.id == id } }
 
     static let PIECE_GAP = 2.0
@@ -69,7 +100,7 @@ public enum Styles {
 
     /// Draft a style that is not a block: the block's result, the style's steps after the block's, and its pieces.
     public static func draft(_ id: String, _ m: Measurements, _ opt: DraftOptions = DraftOptions()) throws -> StyledDraft {
-        guard let s = byId(id), !s.block else { throw DraftError(message: "Not a style: \(id)") }
+        guard let s = byId(id), !s.block else { throw DraftError("Not a style: \(id)") }
         var base: Block
         let r: (pieces: [StylePiece], steps: [Step], allowances: [String: Double])
         if s.family == "skirt" {
@@ -78,7 +109,7 @@ public enum Styles {
             o.pattern = 1
             base = try Skirt.computeSkirt(SkirtStyles.styleMeasures(s, m), o)
         } else {
-            throw DraftError(message: "\(s.name) is not in the native app yet.")
+            throw DraftError("\(s.name) is not in the native app yet.")
         }
         let top = base.bottom - 3 // below the block (and a skirt block's waist band)
         let pieces = layOut(r.pieces, top)

@@ -105,9 +105,15 @@ export function fractionsGolden() {
 }
 
 /** The styles in the native app so far (story 9.6, in slices); each at sizes 8 and 16, without and with seam allowance. */
-export const NATIVE_STYLES = ['skirt-one-dart', 'skirt-aline-semi', 'skirt-aline-medium', 'skirt-aline-full', 'skirt-pencil', 'skirt-yoke', 'skirt-panel', 'skirt-godet', 'skirt-wrap'];
+export const NATIVE_STYLES = ['skirt-one-dart', 'skirt-aline-semi', 'skirt-aline-medium', 'skirt-aline-full', 'skirt-pencil', 'skirt-yoke', 'skirt-panel', 'skirt-godet', 'skirt-wrap',
+  'skirt-ball', 'skirt-trumpet', 'skirt-serpentina', 'skirt-mermaid', 'skirt-culottes', 'skirt-circle-quarter', 'skirt-circle-half', 'skirt-circle-full', 'skirt-circle-double',
+  'skirt-pleat-half-knife', 'skirt-pleat-full-knife', 'skirt-pleat-half-box', 'skirt-pleat-full-box', 'skirt-var-peplum', 'skirt-var-mullet', 'skirt-var-handkerchief',
+  'skirt-var-swirl', 'skirt-var-bubble', 'skirt-var-trumpet-knee', 'skirt-var-mermaid-knee'];
 /** A style's own measurements, and one it cannot draft (the error the native app must show too). */
-const STYLE_EXTRAS = [['skirt-godet', { godetStart: 10 }], ['skirt-godet', { godetStart: 30 }]];
+const STYLE_EXTRAS = [['skirt-godet', { godetStart: 10 }], ['skirt-godet', { godetStart: 30 }], ['skirt-ball', { floorLength: 38, ballGore: 8 }],
+  ['skirt-serpentina', { serpentinaGore: 4 }], ['skirt-mermaid', { mermaidSpread: 3 }], ['skirt-culottes', { riser: 11 }], ['skirt-culottes', { riser: 25 }],
+  ['skirt-var-peplum', { peplumLength: 6 }], ['skirt-var-trumpet-knee', { kneeLevel: 20, kneeRound: 14 }], ['skirt-var-mermaid-knee', { kneeLevel: 38 }],
+  ['skirt-trumpet', { skirtLength: 18 }]];
 const pieceOf = (pc) => ({
   name: pc.name, pts: pc.pts.map(P), kinds: pc.kinds, cut: pc.cut, color: pc.color,
   darts: (pc.darts ?? []).map((d) => ({ l: P(d.l), apex: P(d.apex), r: P(d.r) })), notches: (pc.notches ?? []).map(P),
