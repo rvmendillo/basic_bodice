@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-check-updates. Update Purpose after archive.
+How a person checks for a newer version of the app and reloads into it, online or offline.
 
 ## Requirements
 

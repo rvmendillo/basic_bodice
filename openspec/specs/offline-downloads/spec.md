@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-notes-split-packages. Update Purpose after archive.
+How each downloadable package (class notes, voices, comic, 3D person, face matching, CAD check, styles) is downloaded for offline use or removed.
 
 ## Requirements
 

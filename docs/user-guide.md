@@ -209,7 +209,14 @@ About, **Backup**: type a backup passphrase (8 or more characters) and tap **Bac
 
 ### What needs publishing
 
-Changes to the class notes file (approved devices, keys, tags, PINs, codes, the passphrase, the recovery code) work right away on the device where you made them, until you close the notes. To keep them, and for every other device, tap **Download updated vault** and send the file to Claude. Settings that live on a device (the app lock, users, Whole app or Notes only, profiles and measurements) never need publishing.
+Changes to the class notes file (approved devices, keys, tags, PINs, codes, the passphrase, the recovery code) work right away on the device where you made them, until you close the notes. To keep them, and for every other device, tap **Download updated vault** and send the file to Claude. With your own GitHub token kept in **About › Publishing**, the change publishes itself instead (below). Settings that live on a device (the app lock, users, profiles and measurements) never need publishing.
+
+### Publish from the app (your own GitHub token)
+1. On GitHub: **Settings › Developer settings › Personal access tokens › Fine-grained tokens › Generate new token**. Repository access: **Only select repositories**, this app's repository. Permissions: **Repository permissions › Contents: Read and write**. Set an expiry, then copy the token (it starts with `github_pat_`). A classic token (`ghp_…`) is refused because it reaches every repository you own.
+2. In the app (with the app lock on): **About › Publishing**, paste it in **GitHub token** and tap **Keep the token for me**. It is kept encrypted on this device, for you only, and opens only while you are in.
+3. From then on, each change in Class notes (an approval, a removal, a rename) publishes itself: "Published: live in about a minute, for every device." If it cannot (no internet, an expired token, someone else published first), the message says why; tap **Publish now** to try again, or download the file as before.
+
+If someone published first, close the notes, open them again, and make the change again: the app never writes over a newer file. **Forget my token** removes it from this device; removing a person from the device forgets theirs. Anyone who gets your token could change the app itself: if the device is lost, revoke the token on GitHub at once (**Settings › Developer settings › Fine-grained tokens**).
 
 ### Change the passphrase, the recovery code, a user
 

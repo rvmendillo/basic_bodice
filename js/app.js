@@ -21,6 +21,7 @@ import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTa
 import { faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY, forgetRetired, canForgetPasskeys, restoreHere, restorable } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import { deviceKey, useDeviceSlot } from './devicekey.js';
+import { saveToken, loadToken, hasToken, forgetToken, publishUsers } from './publish.js';
 import { cleanLook, HAIRSTYLES, PRESETS } from './look.js';
 import {
   DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
@@ -1562,6 +1563,7 @@ let noteURLs = []; // blob: URLs of the photos on show
 let notesRun = 0; // bumped by every unlock and every close: an unlock that ends after the sheet closed is dropped
 let notesFetch = null; // the download in progress: closing the sheet aborts it
 let notesKey = null, notesText = '', notesPending = false; // while unlocked: the data key and the vault as changed here; dropped on close
+let notesBase = ''; // the users file as published when the notes were opened: a publish from here must start from it
 let notesParts = null; // v4 while unlocked: the parts' files from the users file ({ name: { file, size } }); null for a v3 file
 const partLoads = new Map(); // a part being fetched and opened: one promise per name
 let recoveryCode = ''; // shown while turning the passphrase off
@@ -1624,7 +1626,7 @@ function notesBusy(on) {
 /** Back to locked: typed notes and photos removed, the photos' URLs revoked, passphrase cleared. */
 function lockNotes() {
   notesRun++;
-  notesKey = null; notesText = ''; notesPending = false; recoveryCode = ''; notesParts = null; partLoads.clear();
+  notesKey = null; notesText = ''; notesBase = ''; notesPending = false; recoveryCode = ''; notesParts = null; partLoads.clear();
   $('#faceid-manage').hidden = true;
   $('#strict-confirm').hidden = true;
   $('#recovery-code').textContent = '';
@@ -1655,7 +1657,7 @@ async function fetchNotes() {
     const users = await fetch(USERS_URL, { cache: 'no-cache', signal: notesFetch.signal }); // v4: the ways in are their own file
     if (!users.ok) return { error: `Could not load the class notes (error ${users.status}).` };
     const raw = await users.text(), mine = withRebound(raw);
-    return { text: mine, part: text, rebound: mine !== raw }; // a restore not yet published: the file to publish has it
+    return { text: mine, part: text, rebound: mine !== raw, raw }; // a restore not yet published: the file to publish has it
   } catch {
     return { error: 'Connect to the internet once to load the notes.' };
   }
@@ -2013,7 +2015,7 @@ async function unlockNotes(how = false) {
     f.focus(); f.select();
     return;
   }
-  notesKey = opened.key; notesText = got.text; notesParts = opened.parts ?? null;
+  notesKey = opened.key; notesText = got.text; notesBase = got.raw ?? got.text; notesParts = opened.parts ?? null;
   if (got.rebound) notesPending = true; // this device was restored (Face ID + PIN): the users file to publish has it
   sessionNotes = lockRec && !isOpenUser(lockRec) ? { user: lockRec.id, key: new Uint8Array(opened.key), via: opened.via } : null; // only behind the app lock
   const items = opened.items;
@@ -2110,6 +2112,7 @@ async function syncFaceId() {
   $('#pass-change').hidden = !v3 || !hasPass;
   $('#recovery-renew').hidden = !v3 || hasPass || !$('#strict-confirm').hidden;
   $('#vault-pending').hidden = !notesPending;
+  $('#vault-publish').hidden = !canPublish();
   $('#faceid-code-cell').hidden = !totp;
   $('#totp-off').hidden = !v3 || totp || !$('#totp-setup').hidden;
   $('#totp-on').hidden = !v3 || !totp;
@@ -2129,11 +2132,42 @@ async function changeNotes(make, done) {
     notesText = typeof change === 'string' ? change : await changeVault(notesText, notesKey, change);
     notesPending = true;
     msg = typeof done === 'function' ? done() : done; // a function: the message from what the change turned out to be
+    if (canPublish()) { // "auto push": with a token kept for the person in, the change publishes itself
+      $('#notes-msg').textContent = 'Publishing…';
+      const why = await publishHere();
+      msg = msg.replace(` ${pendingNote}`, '') + (why ? ` Not published: ${why} Tap Publish now to try again, or download the updated vault below.` : ` ${PUBLISHED}`);
+    }
   } catch (e) { msg = faceError(e); }
   await syncFaceId(); // the list first, then the message: the message says the change is done
   $('#notes-msg').textContent = msg;
 }
 const pendingNote = 'Download the updated vault below and send it to Claude to publish.';
+const PUBLISHED = 'Published: live in about a minute, for every device.';
+/** The person in and their lock key: a GitHub token is kept for them only, and opens only while they are in. */
+const tokenOwner = () => (lockRec && !isOpenUser(lockRec) && curK ? { K: curK, user: lockRec.id } : null);
+/** Publishing from here: split notes (only the small users file changes) and a token kept for the person in. */
+const canPublish = () => !!notesParts && !!tokenOwner() && hasToken(lockRec.id);
+let publishing = Promise.resolve(null); // one publish at a time: each starts from the file the one before published
+/**
+ * Publish the users file as changed here (story 10.9). Resolves to null once published (or nothing new to publish), or
+ * to why it was not. A change made meanwhile waits for the next publish; a publish for notes since closed changes nothing.
+ */
+function publishHere() {
+  const run = notesRun;
+  publishing = publishing.then(async () => {
+    const text = notesText;
+    if (run !== notesRun || text === notesBase) return null; // the notes closed meanwhile, or nothing new since the last publish
+    try {
+      const token = await loadToken(tokenOwner());
+      if (!token) return 'the token kept here does not open: keep it again in About › Publishing.';
+      await publishUsers(text, { base: notesBase, token });
+    } catch (e) { return e.message; }
+    publishedUsers = text;
+    if (run === notesRun) { notesBase = text; notesPending = notesText !== text; }
+    return null;
+  });
+  return publishing;
+}
 /** With "Also need an authenticator code": the first tap makes the code-server entry and shows it; the next, with a code, approves. */
 let lockNote = ''; // what the approval did to the app lock, added to its message
 async function approveThisDevice(securityKey = false) {
@@ -2166,10 +2200,10 @@ async function approveThisDevice(securityKey = false) {
       both: addFace, existing, group: $('#faceid-group').value, fallback }).catch((e) => { throw noExisting(e, existing, '#faceid-existing', 'Approve this device'); });
     ok = true; name = r.name; updated = !!r.replaces;
     if (lockFace) { lockNote = ` ${await enableLock('', lockFace)}`; await useFaceBackups(lockFace); } // the app lock's secret never goes into the notes file
-    else if (!securityKey) lockNote = ' Once it is published, the app opens with this device\'s Face ID (Who\'s sewing).';
+    else if (!securityKey) lockNote = ' Once it is published, the app opens with this device\'s Face ID (Who\'s sewing).'; // dropped below if it published itself
     return asChange(withCode(r));
   }, () => `${updated ? 'Updated' : 'Approved'}: ${name}${pin ? ' (with PIN)' : ''}${useCode ? ' (with authenticator code)' : ''}. ${pendingNote}`);
-  if (lockNote) $('#notes-msg').textContent += lockNote;
+  if (lockNote && !(lockNote.startsWith(' Once it is published') && !notesPending)) $('#notes-msg').textContent += lockNote;
   $('#code-first').value = '';
   if (!ok) return; // the message says why; the entry and the fields stay for another try
   $('#faceid-name').value = ''; $('#faceid-pin').value = ''; $('#faceid-pinopt').checked = false; $('#faceid-owner').value = '';
@@ -3075,7 +3109,15 @@ function bindAppLock() {
   });
   $('#auto-backup-save').onclick = () => deliver(new Blob([autoBackups(lockRec.id)[0].text], { type: 'application/json' }), `basic-bodice-backup-${new Date().toISOString().slice(0, 10)}.json`);
   segmented('#seg-lockafter', () => data.prefs.lockAfter, (v) => { data.prefs.lockAfter = Number(v); save(); });
-  $('#btn-about').addEventListener('click', () => { $('#lock-setup').hidden = true; renderUsers(); renderAutoBackups(); renderOldPasskeys(); if (users.length || $('#lock-app').checked) fetchLockIds(); });
+  $('#btn-about').addEventListener('click', () => { $('#lock-setup').hidden = true; renderUsers(); renderAutoBackups(); renderOldPasskeys(); renderPublishing(); if (users.length || $('#lock-app').checked) fetchLockIds(); });
+  $('#gh-token-save').onclick = keepGitHubToken;
+  $('#gh-token-forget').onclick = () => { forgetToken(lockRec?.id); toast('Token forgotten on this device. Revoke it on GitHub too if it is no longer needed.'); renderPublishing(); };
+  $('#vault-publish').onclick = async () => {
+    $('#notes-msg').textContent = 'Publishing…';
+    const why = await publishHere();
+    await syncFaceId();
+    $('#notes-msg').textContent = why ? `Not published: ${why}` : PUBLISHED;
+  };
   $('#old-passkeys-go').onclick = forgetOldPasskeys;
   $('#lock-app').onchange = async (e) => {
     if (!e.target.checked && approvedHere) { e.target.checked = true; toast('This device is approved for the class notes, so the whole app stays locked.'); return; }
@@ -3151,7 +3193,7 @@ function bindAppLock() {
     if (!b) return;
     const u = users.find((x) => x.id === b.dataset.id);
     if (!window.confirm(`Remove ${u.name} and their saved measurements on this device? This cannot be undone.`)) return;
-    users = users.filter((x) => x.id !== u.id); saveUsers(); dropAutoBackups(u.id);
+    users = users.filter((x) => x.id !== u.id); saveUsers(); dropAutoBackups(u.id); forgetToken(u.id);
     renderUsers();
     toast(`Removed ${u.name}.`);
   });
@@ -3180,6 +3222,19 @@ async function bootApprovals() {
 const GATED_KEY = 'bodice.gated.v1'; // devices are approved for this app: kept so an offline start stays locked too
 let publishedUsers = ''; // the users file as fetched at startup
 /** About › Older passkeys: how many the notes retired, and the button that asks Passwords to remove them (on confirm). */
+/** About › Publishing: whether a token is kept for the person in (the token itself never shows again). */
+function renderPublishing() {
+  const kept = !!lockRec && hasToken(lockRec.id);
+  $('#gh-token-forget').hidden = !kept;
+  $('#gh-token-state').textContent = !tokenOwner() ? 'Turn the app lock on to keep a token: it is kept under your lock.'
+    : kept ? 'Your token is kept here, encrypted: changes to the users file publish themselves.' : 'No token kept for you: changes are downloaded and sent to be published.';
+}
+async function keepGitHubToken() {
+  const typed = $('#gh-token').value;
+  $('#gh-token').value = ''; // never left in the page
+  try { await saveToken(typed, tokenOwner()); toast('Token kept on this device, encrypted, for you only.'); } catch (e) { toast(e.message); }
+  renderPublishing();
+}
 function renderOldPasskeys() {
   const n = retiredCreds(publishedUsers).length;
   $('#old-passkeys').hidden = !n;

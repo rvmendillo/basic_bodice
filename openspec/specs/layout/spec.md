@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-dressmaker-layout. Update Purpose after archive.
+The dressmaker's layout: clients and fittings, measuring, drafting, and cutting with how much fabric to buy.
 
 ## Requirements
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-notes-session-unlock. Update Purpose after archive.
+How the class notes are opened, read and kept: the app lock opens them for the session, they are published as separate sealed files, and their voices stay compact.
 
 ## Requirements
 

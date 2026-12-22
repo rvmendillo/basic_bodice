@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-comic-ebook. Update Purpose after archive.
+The comic mode of the notes ebook: the steps told as speech bubbles with their own voices.
 
 ## Requirements
 

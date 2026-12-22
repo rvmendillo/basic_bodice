@@ -2,6 +2,7 @@
 // Run: npm run e2e   (OUT=dir keeps screenshots and downloads)
 // COV_DIR=dir also writes the V8 coverage of js/*.js from every page there, for c8 (npm run coverage).
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, statSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { glb as glbOf, head as madeHead } from '../helpers/glb.mjs';
 import { tmpdir } from 'node:os';
@@ -602,7 +603,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.39.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.39.2') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -646,7 +647,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.39.1).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.39.2).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -660,7 +661,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.39.1 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.39.2 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -860,12 +861,62 @@ try {
     await rs.waitForFunction(() => (document.querySelector('.toast-msg')?.textContent ?? '').startsWith('Asked Passwords to remove 1 older passkey.'));
     ok('older passkeys: removed on confirm, never the one this app lock uses', (await rs.evaluate(() => window.__forgot.join())) === 'b2xkLXJ2LTE' && (await rs.textContent('.toast-msg')).includes('1 kept'));
     await axe(rs, 'about, older passkeys');
+    // Publishing (1.39.2, story 10.9): a token kept for this person; changes publish themselves to GitHub (mocked here).
+    const gh = { calls: [], remote: {}, stale: false };
+    const blob = (t) => createHash('sha1').update(`blob ${Buffer.byteLength(t)}\0`).update(t).digest('hex');
+    await rs.route('https://api.github.com/**', async (r) => {
+      const req = r.request(), u = new URL(req.url());
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, accept', 'access-control-allow-methods': 'GET, PUT' };
+      if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+      gh.calls.push({ m: req.method(), path: u.pathname + u.search, auth: (await req.allHeaders()).authorization, body: req.postData() });
+      const json = (status, body) => r.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+      if (u.pathname === '/repos/rvmendillo/basic_bodice') return json(200, { default_branch: 'claude/main' });
+      const now = (branch) => gh.remote[branch] ?? pub; // both branches hold what the site serves until something is published
+      if (req.method() === 'GET') return json(200, { sha: gh.stale ? 'f'.repeat(40) : blob(now(u.searchParams.get('ref'))) });
+      await gh.hold; // a slow GitHub, when a test holds it
+      const body = JSON.parse(req.postData());
+      if (body.sha !== blob(now(body.branch))) return json(409, {});
+      gh.remote[body.branch] = Buffer.from(body.content, 'base64').toString();
+      return json(200, {});
+    });
+    const toastIs = (t) => rs.waitForFunction((x) => (document.querySelector('.toast-msg')?.textContent ?? '').startsWith(x), t);
+    ok('publishing: no token kept for this person yet', (await rs.textContent('#gh-token-state')).startsWith('No token kept for you') && await rs.isHidden('#gh-token-forget'));
+    await rs.fill('#gh-token', `ghp_${'x'.repeat(36)}`); await rs.click('#gh-token-save'); await toastIs('A classic token reaches every repository');
+    ok('publishing: a classic token is refused, and not left in the page', (await rs.inputValue('#gh-token')) === '' && await rs.evaluate(() => localStorage.getItem('bodice.ghToken.v1') === null));
+    const madeUp = `github_pat_${'Ex4mple'.repeat(6)}`;
+    await rs.fill('#gh-token', madeUp); await rs.click('#gh-token-save'); await toastIs('Token kept on this device, encrypted, for you only.');
+    ok('publishing: the token is kept encrypted for this person, never readable', (await rs.textContent('#gh-token-state')).startsWith('Your token is kept here')
+      && await rs.evaluate((t) => !Object.values({ ...localStorage }).join().includes(t.slice(11)), madeUp) && !(await rs.isHidden('#gh-token-forget')));
+    await axe(rs, 'about, publishing');
     await rs.click('#sheet-about [data-close]');
     await rs.click('#btn-notes'); await rmsg('Unlocked'); // the same Face ID opened the notes
     const restored = await (async () => { const [dl] = await Promise.all([rs.waitForEvent('download'), rs.click('#vault-download')]); return readFileSync(await dl.path(), 'utf8'); })();
     const ana = JSON.parse(restored).recipients.filter((r) => r.name === 'Ana phone');
     ok('restore: the notes open with Face ID; the users file to publish has the device bound again, once', ana.length === 1 && ana[0].dev !== JSON.parse(pub).recipients.find((r) => r.name === 'Ana phone').dev && !!ana[0].rescue);
-    pub = restored; await rs.click('#sheet-notes [data-close]');
+    ok('publishing: a change waiting from before (the restore) shows Publish now, not published by itself', await rs.isVisible('#vault-publish') && !gh.calls.length);
+    gh.stale = true; await rs.click('#vault-publish'); await rmsg('Not published: The users file changed on GitHub since the notes were opened here');
+    ok('publishing: someone published first: nothing is written, the change keeps waiting', !gh.calls.some((c) => c.m === 'PUT') && await rs.isVisible('#vault-publish'));
+    gh.stale = false; await rs.click('#vault-publish'); await rmsg('Published: live in about a minute');
+    let puts = gh.calls.filter((c) => c.m === 'PUT').map((c) => JSON.parse(c.body));
+    ok('publishing: the users file committed to the source and gh-pages, with this person\'s token, to GitHub only', puts.map((p) => p.branch).join() === 'claude/main,gh-pages'
+      && gh.calls.every((c) => c.auth === `Bearer ${madeUp}`) && gh.remote['gh-pages'] === restored && gh.remote['claude/main'] === restored, JSON.stringify(gh.calls.map((c) => `${c.m} ${c.path}`)));
+    ok('publishing: once published, nothing waits', await rs.isHidden('#vault-pending') && await rs.isHidden('#vault-publish'));
+    await rs.click('#faceid-list .faceid-edit'); await rs.fill('#edit-owner', 'Ana'); await rs.click('#edit-save'); await rmsg('Saved Ana phone.');
+    puts = gh.calls.filter((c) => c.m === 'PUT').map((c) => JSON.parse(c.body));
+    ok('publishing: a change publishes itself ("auto push"), from the file just published', (await rs.textContent('#notes-msg')).includes('Published: live in about a minute')
+      && puts.length === 4 && JSON.parse(gh.remote['gh-pages']).recipients.find((r) => r.name === 'Ana phone')?.owner === 'Ana' && await rs.isHidden('#vault-pending'), await rs.textContent('#notes-msg'));
+    gh.stale = true; await rs.click('#faceid-list .faceid-edit'); await rs.fill('#edit-owner', 'Ana P'); await rs.click('#edit-save'); await rmsg('Saved Ana phone.');
+    ok('publishing: when it cannot publish itself, it says why and the change waits with Publish now and the download', (await rs.textContent('#notes-msg')).includes('Not published: The users file changed on GitHub')
+      && (await rs.textContent('#notes-msg')).includes('Tap Publish now to try again') && await rs.isVisible('#vault-publish') && await rs.isVisible('#vault-download'));
+    let release; gh.stale = false; gh.hold = new Promise((r) => { release = r; });
+    await rs.click('#vault-publish'); await rs.click('#vault-publish'); release(); // tapped twice while GitHub is slow
+    await rmsg('Published: live in about a minute'); await rs.waitForTimeout(300);
+    ok('publishing: one publish at a time; a second tap with nothing new writes nothing more', gh.calls.filter((c) => c.m === 'PUT').length === 6
+      && JSON.parse(gh.remote['claude/main']).recipients.find((r) => r.name === 'Ana phone')?.owner === 'Ana P' && await rs.isHidden('#vault-pending'));
+    pub = gh.remote['gh-pages']; await rs.click('#sheet-notes [data-close]');
+    await rs.click('#btn-about'); await rs.click('#gh-token-forget'); await toastIs('Token forgotten on this device.');
+    ok('publishing: Forget my token removes it from this device', await rs.evaluate(() => localStorage.getItem('bodice.ghToken.v1') === null) && await rs.isHidden('#gh-token-forget'));
+    await rs.click('#sheet-about [data-close]');
     await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
     ok('restore: once published, the copy kept here is forgotten', await rs.evaluate(() => localStorage.getItem('bodice.rebound.v1') === null));
     await closeContext(rsctx);

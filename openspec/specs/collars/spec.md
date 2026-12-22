@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-bodice-blazer-sleeves-collars. Update Purpose after archive.
+The collars drafted from the bodice neckline, following the class notes.
 
 ## Requirements
 

@@ -95,11 +95,13 @@ Claude. If the Worker's URL changes, entries that use it must be approved again.
 
 ## Publishing a vault change from the app
 
-Approving or removing a device, and turning the passphrase off or on, happen in the app. They produce a downloaded `notes.enc.json`. To publish one:
+Approving or removing a device, and the other changes to the ways in, happen in the app. With a publisher's own token (About › Publishing, story 10.9), the app commits `notes/users.enc.json` itself to the default branch and to `gh-pages`. CI then tests the source and deploys it as usual. Without a token, the change is a downloaded `users.enc.json`. To publish one:
 1. Check it with `node scripts/notes-vault.mjs --recipients <file>`.
-2. Copy it over `notes/notes.enc.json`.
+2. Copy it over `notes/users.enc.json`.
 3. Run `npm test`: the committed-vault test checks its structure.
 4. Commit and deploy.
+
+Because the app can publish, `git pull` before a deploy by hand: `scripts/deploy-pages.sh` stops when the local users file differs from the one on origin, so it never puts back an older file. It also stops when origin cannot be checked. In CI, the deploy of an older commit stops the same way when a newer users file was published meanwhile; the newer commit's run deploys it.
 
 The file is encrypted, so it is safe to send.
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-locked-app-whos-sewing. Update Purpose after archive.
+How the app locks on a device: approved devices lock the whole app (Who's sewing, then Face ID or a passphrase), an unregistered device opens only to register once devices are approved, and existing passkeys are reused.
 
 ## Requirements
 

@@ -7,9 +7,13 @@ The system SHALL keep any change to the notes file as a download until it is pub
 - **WHEN** a device is approved
 - **THEN** Download updated vault appears and the change lasts only once published
 
+#### Scenario: Published at once
+- **WHEN** a change is made and the person who is in has a GitHub token kept on this device
+- **THEN** the users file SHALL be committed to the source branch and to gh-pages, and nothing SHALL wait afterwards
+
 #### Scenario: Publish now
-- **WHEN** a change waits and the person who is in has a GitHub token kept on this device
-- **THEN** Publish now SHALL commit the users file to the source branch and to gh-pages, and nothing SHALL wait afterwards
+- **WHEN** publishing fails, or a change waits from before
+- **THEN** the change SHALL keep waiting with Publish now and the download
 
 ## ADDED Requirements
 

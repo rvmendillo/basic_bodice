@@ -527,3 +527,6 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 .tm-bar #tm-done[aria-pressed="true"] { background: var(--green, #248a3d); color: #fff; }
 .tm-bar button:disabled { color: var(--label2); }
 @media (orientation: landscape) { .tm-body { grid-template-columns: 1fr 1fr; align-items: start; } .tm-art svg { max-height: 70dvh; } }
+
+/* A token typed in (About › Publishing): hidden like a password, but not a password field, so no password manager keeps it (1.39.2). */
+.secret-field { -webkit-text-security: disc; }

@@ -2,6 +2,11 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.39.2 (22 Dec)
+- **Publish from the app:** keep your own fine-grained GitHub token in **About › Publishing** (this repository only, Contents: Read and write, an expiry). Each change to the class notes' users file then publishes itself to the source and the live site, live in about a minute. **Publish now** retries when it cannot, and the download stays. The token is kept encrypted on the device, for you only; classic tokens are refused.
+- **No lost updates:** a change made from an older users file is refused before anything is written (someone published first: open the notes again).
+- **Deploy guard:** `scripts/deploy-pages.sh` stops when the local users file differs from origin's, so a deploy never puts back an older one.
+
 ## 1.39.1 (22 Dec)
 - **The whole app locks on every device once devices are approved:** a device or browser that is not registered opens only on **Register this device** (the approved devices listed; tap your device to join it as its other app). It stays locked offline too. No "Class notes only" choice any more: every user locks the whole app. Story 10.8.
 - **Restore after clearing website data:** an approval with a PIN keeps a restore copy; after a clear, **Restore this device (Face ID + PIN)** opens the app and binds it to the new device key, with no other device needed (kept on the device until the users file is published).

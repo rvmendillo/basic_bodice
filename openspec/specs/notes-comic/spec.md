@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-comic-storyline. Update Purpose after archive.
+The notes comic as an animated story with characters, scenes and voices, sealed with the notes.
 
 ## Requirements
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-face-id-backups. Update Purpose after archive.
+How a person's profiles and settings are backed up and restored: encrypted backups with a passphrase or Face ID, made automatically after changes and kept on the device or saved to Files.
 
 ## Requirements
 
