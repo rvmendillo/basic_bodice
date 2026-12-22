@@ -2,6 +2,10 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.42.0 (22 Dec) and native 1.1.0
+- **The class notes in the native iPhone app:** with no Apple Team ID, the app makes its own key, which only Face ID on that iPhone can use. Its request code is approved on the web like any device (Class notes › Approve a registration); then its **Notes** tab opens the typed notes and photos with Face ID. The app keeps only the encrypted files, and closes the notes in the background.
+- The web app accepts and lists the native app ("Face ID (the iOS app, on its iPhone)").
+
 ## 1.41.0 (22 Dec)
 - **The tour:** a guided tour of each layout, offered once at the first start and in **About › Take the tour**. It shows one control at a time and waits for you to use it; **Show me** does it for you. It never changes your measurements or settings.
 - **How to use:** About lists the tour's steps for both layouts as instructions.

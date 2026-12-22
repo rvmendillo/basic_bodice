@@ -18,7 +18,7 @@ import { openVault, openPart, changeVault, vaultRecipients, passkeyRecipients, t
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
 import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag, rewrapTag, tagLink } from './tag.js';
-import { faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY, forgetRetired, canForgetPasskeys, restoreHere, restorable } from './faceid.js';
+import { faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY, forgetRetired, canForgetPasskeys, restoreHere, restorable, NATIVE_PLACE } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import { deviceKey, useDeviceSlot } from './devicekey.js';
 import { cleanLook, HAIRSTYLES, PRESETS } from './look.js';
@@ -2293,7 +2293,7 @@ async function syncFaceId() {
   const joined = (d) => !!d.group || rs.some((y) => y.group === d.id); // a device with more than one place shows which this is
   const label = (d) => { const head = d.group ? (rs.find((y) => y.id === d.group)?.name ?? d.name) : d.name; return joined(d) && d.place ? `${head} · ${d.place}` : head; };
   const here = (await deviceKey().catch(() => null))?.id; // this device's id: its own approval is marked
-  const face = (d) => (d.epk ? 'Face ID (registered by request)' : !d.dev ? 'Face ID (synced: any device on the Apple ID)' : d.dev === here ? 'Face ID (this device)' : 'Face ID (one device)');
+  const face = (d) => (d.place === NATIVE_PLACE ? 'Face ID (the iOS app, on its iPhone)' : d.epk ? 'Face ID (registered by request)' : !d.dev ? 'Face ID (synced: any device on the Apple ID)' : d.dev === here ? 'Face ID (this device)' : 'Face ID (one device)');
   const mine = (d) => (d.epk ? regHere(credOf(d)) && (!d.dev || d.dev === here) : !!d.dev && d.dev === here); // a request entry: its sealed key is here
   const rows = devices.map((d) => {
     const remove = elem('button', [txt('Remove')], 'nav-text faceid-remove');

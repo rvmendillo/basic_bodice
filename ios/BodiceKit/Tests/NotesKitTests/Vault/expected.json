@@ -1,0 +1,16 @@
+{
+  "items": [
+    {
+      "name": "made-up.md",
+      "caption": "A made-up note",
+      "type": "text/markdown",
+      "sha256": "8d6c45a890a5e862ecdba1ca9a2513a8313b591fcd045fa44196b7970b509fe8"
+    },
+    {
+      "name": "made-up.png",
+      "caption": "A made-up photo",
+      "type": "image/png",
+      "sha256": "6b7fa434f92a8b80aab02d9bf1a12e49ffcae424e4013a1c4f68b67e3d2bbcd0"
+    }
+  ]
+}

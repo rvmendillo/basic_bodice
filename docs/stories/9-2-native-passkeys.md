@@ -22,8 +22,8 @@ A native app can use the web app's passkeys only with the Associated Domains ent
 7. Install without a Team ID: sideload the unsigned IPA from CI with a free Apple ID (AltStore/SideStore or Sideloadly), re-signed every 7 days.
 
 ## Tasks
-- [ ] `js/faceid.js`: place "iOS app" in `readRequest`; tests
-- [ ] `scripts/ios-vault-golden.mjs` and the vectors in `ios/BodiceKit/Tests/NotesKitTests/Vault`
-- [ ] `ios/BodiceKit`: the NotesKit target (`Vault.swift`), with its tests
-- [ ] `ios/BodiceBlock`: `DeviceKey.swift`, `NotesStore.swift`, `NotesView.swift`, and a Notes tab; `project.yml` (NotesKit, `NSFaceIDUsageDescription`, 1.1.0)
-- [ ] `.github/workflows/ios.yml` path filters; docs (user guide, security, decisions, CHANGELOG); web 1.42.0
+- [x] `js/faceid.js`: place "iOS app" in `readRequest`; tests
+- [x] `scripts/ios-vault-golden.mjs` and the vectors in `ios/BodiceKit/Tests/NotesKitTests/Vault`
+- [x] `ios/BodiceKit`: the NotesKit target (`Vault.swift`), with its tests
+- [x] `ios/BodiceBlock`: `DeviceKey.swift`, `NotesStore.swift`, `NotesView.swift`, and a Notes tab; `project.yml` (NotesKit, `NSFaceIDUsageDescription`, 1.1.0)
+- [x] `.github/workflows/ios.yml` path filters; docs (user guide, security, decisions, CHANGELOG); web 1.42.0

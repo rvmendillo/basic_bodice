@@ -97,6 +97,14 @@ An item that does not apply says why.
 - Restore copy: the data key under HKDF(the passkey's PRF + Argon2id(PIN)), with no device secret, so it survives a website-data clear. Someone with the same synced passkey (another device on the same Apple ID) also needs the PIN. The PRF cannot be had without the authenticator, so the PIN cannot be guessed offline from the public file (A07).
 - The in-app authenticator code is checked in the app after Face ID or the passphrase (a speed bump, as in 1.13.0); optional per way in.
 
+## The native app's own key (1.42.0, native 1.1.0)
+- No Apple Team ID means no Associated Domains, so no shared passkeys. The native app joins as its own device instead.
+- Its key is a Secure Enclave P-256 key that only Face ID (`.biometryCurrentSet`) can use, on that iPhone only. The Keychain holds only its encrypted handle, the request id and the device id, all this-device-only, never synced or backed up (Mobile M1, M9).
+- Approval uses the web app's own registration request: the approver wraps the data key with ECDH P-256, HKDF and AES-GCM. There is no server and no passkey on that path, and the request holds no secret.
+- The app fetches only ciphertext over HTTPS and caches it with complete file protection. It keeps the notes' key and the opened notes in memory only, dropped when the app leaves the foreground.
+- The approval is revocable: remove the entry on the web, and the next refresh finds no entry (A01).
+- Sideloading signs the app with the user's free Apple ID. Anyone who can sideload onto an unlocked iPhone still needs that iPhone's Face ID to use the key.
+
 ## Publishing from the app (1.39.2)
 - The token is the publisher's own, pasted on their device: never in the code, the repository, CI, logs, backups or exports (A02, A07; Mobile M1 Improper Credential Usage). Only fine-grained tokens are accepted: classic tokens reach every repository of their owner (A01, least privilege: this repository, Contents only, with an expiry).
 - At rest: AES-256-GCM under HKDF(ikm = the person's lock key K, salt = bits from the device's non-extractable key, info = per person). A copy of the storage, another device, another person on the device, or the app while locked cannot open it (M9 Insecure Data Storage).

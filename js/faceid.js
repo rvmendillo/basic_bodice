@@ -145,6 +145,8 @@ const today = () => new Date().toISOString().slice(0, 10);
 // derives a shared secret with an ephemeral key pair and wraps the notes' data key with it: the entry carries the
 // ephemeral public key ("epk"). The new device opens it with Face ID, its sealed private key and that epk. No server.
 export const REG_KEY = 'bodice.reg.v1';
+/** Where the native iOS app asks from (story 9.2): it joins with its own Face ID key (Secure Enclave), not a passkey. */
+export const NATIVE_PLACE = 'iOS app';
 export const REQUEST_PREFIX = 'BBREQ1.';
 const REG_INFO = new TextEncoder().encode('Basic Bodice Block device registration v1');
 const url64 = (b) => bytesToB64(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -199,7 +201,7 @@ export function readRequest(code) {
   if (!s.startsWith(REQUEST_PREFIX) || !r || r.v !== 1 || typeof r.id !== 'string' || !b64u(r.x) || !b64u(r.y)) throw new Error('That is not a registration request from this app.');
   const clean = (t) => String(t ?? '').trim().slice(0, 40);
   const dev = typeof r.dev === 'string' && /^[A-Za-z0-9+/]{22}==$/.test(r.dev) ? { dev: r.dev } : {}; // this device's id (1.24.0 and later)
-  const place = ['Home Screen app', 'Browser'].includes(r.place) ? { place: r.place } : {}; // where on that device (1.35.0)
+  const place = ['Home Screen app', 'Browser', NATIVE_PLACE].includes(r.place) ? { place: r.place } : {}; // where on that device (1.35.0; the iOS app 1.42.0)
   const group = typeof r.group === 'string' && /^[A-Za-z0-9+/=_~-]{1,100}$/.test(r.group) ? { group: r.group } : {}; // the approved device it joins
   return { id: r.id, name: clean(r.name) || 'Device', owner: clean(r.owner), x: r.x, y: r.y, at: typeof r.at === 'string' ? r.at.slice(0, 10) : today(), ...dev, ...place, ...group };
 }

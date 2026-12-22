@@ -15,12 +15,15 @@ targets:
     sources: [BodiceBlock]
     dependencies:
       - package: BodiceKit
+      - package: BodiceKit
+        product: NotesKit
     info:
       path: BodiceBlock/Info.plist
       properties:
         CFBundleDisplayName: Bodice Block
-        CFBundleShortVersionString: "1.0.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "1.1.0"
+        CFBundleVersion: "2"
+        NSFaceIDUsageDescription: Face ID opens the class notes with this app's own key, kept on this iPhone only.
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         ITSAppUsesNonExemptEncryption: false

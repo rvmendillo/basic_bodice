@@ -284,6 +284,15 @@ The app itself always works offline once installed. **About › Downloads** list
 ### One approval per device
 With iCloud Keychain on, a passkey made on your iPhone also appears on your iPad and Mac. Each approval made since 1.24.0 is also tied to a key kept only on that device, so it opens the notes on that device only. Approve each device separately: the list shows "Face ID (this device)", "Face ID (one device)" for another, or "Face ID (synced …)" for approvals from before 1.24.0, which open on any device with the passkey. To move to one approval per device: approve each device again, then remove the synced entry, and send the updated file to publish. Clearing the app's website data, or removing it from the Home Screen, loses the device's key: approve that device again (the passphrase still works).
 
+### The native iPhone app
+The native app (built by CI as an unsigned IPA) drafts the blocks without a browser, and since version 1.1.0 it also opens the class notes. With no Apple Team ID it cannot use your web passkeys, so it joins as its own device:
+1. Install it by sideloading the IPA with a free Apple ID (AltStore/SideStore or Sideloadly). Re-sign it every 7 days.
+2. In the app's **Notes** tab, type a name (for example "Bea's iPhone app") and tap **Register this app**. It makes its own key, which only Face ID on that iPhone can use, and shows a request code. Copy or share it.
+3. On a device that already opens the notes: **Class notes › Approve a registration**, paste the code, approve, and publish (it publishes itself with your GitHub token). The list shows it as "Face ID (the iOS app, on its iPhone)".
+4. In the app, tap **Open the notes with Face ID**.
+
+The app keeps only the encrypted files, for offline use. It closes the notes when it goes to the background. Removing its entry on the web takes the notes away at its next refresh. **Register again** makes a new key; approving it updates the same entry.
+
 ## Privacy while the notes are open
 
 - When you switch away from the app, the notes are hidden at once, so the app switcher shows nothing. After 5 minutes away, they lock.
