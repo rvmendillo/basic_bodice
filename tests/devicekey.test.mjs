@@ -33,7 +33,7 @@ test('the device key: made once, kept, never readable; another device has anothe
   if (idb) globalThis.indexedDB = idb;
 });
 
-test('a passkey approved on one device opens the notes there only; the same device cannot be approved twice', async () => {
+test('a passkey approved on one device opens the notes there only; approving the same device again updates its entry', async () => {
   useDeviceStore(phone);
   const { text, key } = await sealVault([{ name: 'n.md', caption: 'n', type: 'text/markdown', data: btoa('x') }], { passphrase: 'demo-pass-1', ...FAST });
   const entry = await approveDevice('Phone', key, { text });
@@ -43,7 +43,12 @@ test('a passkey approved on one device opens the notes there only; the same devi
   assert.deepEqual([...(await unlockWithFaceId(file)).key], [...key]);
   assert.deepEqual([...(await notesKeyFromPrf(file, entry.id, PRF)).key], [...key]);
   await assert.rejects(unwrapKey(PRF, entry), 'the synced passkey alone does not open it');
-  await assert.rejects(approveDevice('Phone again', key, { text: file }), /already approved as Phone/);
+  const again = await approveDevice('Phone', key, { text: file });
+  assert.equal(again.replaces, entry.id, 'the same device: its entry is updated, not added');
+  const { replaces, ...updated } = again;
+  const file2 = await changeVault(file, key, { replace: { id: replaces, entry: updated } });
+  assert.equal(JSON.parse(file2).recipients.filter((r) => r.type === 'passkey').length, 1);
+  assert.deepEqual([...(await unlockWithFaceId(file2)).key], [...key]);
 
   useDeviceStore(ipad); // the iPad has the same synced passkey, not the phone's device key
   await assert.rejects(unlockWithFaceId(file), /This device is not approved yet: a passkey synced from another device/);
@@ -70,7 +75,7 @@ test('entries from before 1.24.0 (no device) still open on any device with the p
   assert.deepEqual([...(await unlockWithFaceId(file)).key], [...key]);
 });
 
-test('registration requests carry the device, and a device already approved is refused', async () => {
+test('registration requests carry the device; the same device asking again updates its entry', async () => {
   useDeviceStore(phone);
   const { text, key } = await sealVault([{ name: 'n.md', caption: 'n', type: 'text/markdown', data: btoa('x') }], { passphrase: 'demo-pass-1', ...FAST });
   const here = (await deviceKey()).id;
@@ -80,7 +85,9 @@ test('registration requests carry the device, and a device already approved is r
   const entry = await approveRequest(code, key, text);
   assert.equal(entry.dev, here);
   const file = await changeVault(text, key, { addPasskey: entry });
-  await assert.rejects(approveRequest(code, key, file), /already approved as New/);
+  const again = await approveRequest(code, key, file);
+  assert.equal(again.replaces, entry.id);
+  assert.equal(again.name, 'New', 'its own name is not taken by itself');
   const odd = REQUEST_PREFIX + Buffer.from(JSON.stringify({ v: 1, id: 'cmVx', name: 'New', x: pub.x, y: pub.y, dev: 'not a device id' })).toString('base64url');
   assert.equal(readRequest(odd).dev, undefined);
 });

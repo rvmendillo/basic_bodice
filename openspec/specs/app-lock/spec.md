@@ -23,3 +23,24 @@ Approving or registering a device SHALL use a passkey the site already has when 
 #### Scenario: None chosen
 - **WHEN** no existing passkey is chosen
 - **THEN** the app SHALL say so and the next tap SHALL make a new passkey
+
+### Requirement: Locked on every unregistered device
+Once the users file lists approved devices, the app SHALL open on an unregistered device only to register it.
+
+#### Scenario: A new browser
+- **WHEN** a browser that is not registered opens the app
+- **THEN** it SHALL show Register this device and nothing else of the app
+
+### Requirement: Restore after a data clear
+An approval with a PIN SHALL be restorable on the same device with Face ID and the PIN after its website data is cleared.
+
+#### Scenario: Restore
+- **WHEN** the user types the PIN and passes Face ID on the lock screen
+- **THEN** the app SHALL open and the approval SHALL be bound to the new device key
+
+### Requirement: Approvals update, names stay unique
+Approving a device again SHALL update its entry in place, and no two devices, keys or tags SHALL share a name.
+
+#### Scenario: Approved again
+- **WHEN** an approved device is approved again
+- **THEN** its entry SHALL be updated and no second entry added

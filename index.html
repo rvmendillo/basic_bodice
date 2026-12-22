@@ -64,6 +64,10 @@
     <label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="lock-pass" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
     <button class="cell cell-button" id="lock-unlock">Unlock <span class="chev">›</span></button>
   </div>
+  <div class="group" id="lock-restore-group" hidden>
+    <label class="cell"><span class="cell-label">This device's PIN</span><input type="password" id="lock-restore-pin" inputmode="numeric" autocomplete="off"></label>
+    <button class="cell cell-button" id="lock-restore">Restore this device (Face ID + PIN) <span class="chev">›</span></button>
+  </div>
   <details class="group reg-box" id="lock-reg">
     <summary class="cell cell-button">New device? Register it <span class="chev">›</span></summary>
     <div id="lock-reg-form">
@@ -382,6 +386,10 @@
     <label class="cell"><span class="cell-label">Restore by</span><select id="restore-how"><option value="add">Adding its profiles</option><option value="replace">Replacing mine</option></select></label>
     <button class="cell cell-button" id="restore-go">Restore <span class="chev">›</span></button>
   </div>
+  <div class="group" id="old-passkeys" hidden>
+    <div class="cell"><span class="cell-label">Older passkeys no longer used</span><span class="cell-value" id="old-passkeys-count"></span></div>
+    <button class="cell cell-button" id="old-passkeys-go">Remove them from Passwords <span class="chev">›</span></button>
+  </div>
   <div class="group-title">Automatic backups</div>
   <div class="group">
     <div class="cell"><span class="cell-label">Automatic backups</span><span class="cell-value" id="auto-backup-state" role="status"></span></div>
@@ -406,7 +414,6 @@
     </div>
     <div class="group">
       <label class="cell"><span class="cell-label">New user</span><input type="text" id="user-name" maxlength="30" autocomplete="off" placeholder="Name"></label>
-      <label class="cell"><span class="cell-label">Face ID asks for</span><select id="user-scope"><option value="app">The whole app</option><option value="notes">Class notes only</option></select></label>
       <label class="cell"><span class="cell-label">Their passphrase</span><input type="password" id="user-pass" autocomplete="new-password" placeholder="8 or more characters"></label>
       <button class="cell cell-button" id="user-add">Add the user <span class="chev">›</span></button>
       <button class="cell cell-button" id="user-switch">Switch user <span class="chev">›</span></button>

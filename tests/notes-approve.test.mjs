@@ -25,6 +25,9 @@ test('approve: old approvals with the same name go, the request is added bound t
   assert.equal(out.request.dev, devB);
   assert.ok((await openVault(out.text, { passphrase: 'made-up pass phrase' })).items.length === 1);
   assert.ok(describe(out.text).some((l) => l.includes(`device id ${devB}`)));
-  await assert.rejects(approveInVault(out.text, key, await request('Other', devB)), /already approved/);
+  const again = await approveInVault(out.text, key, await request('Other', devB)); // the same device again: updated, not added
+  assert.equal(again.updated, true);
+  assert.deepEqual(passkeyRecipients(again.text).filter((r) => r.dev === devB).map((r) => r.name), ['Other']);
+  await assert.rejects(approveInVault(again.text, key, await request('tintin', 'DDDDDDDDDDDDDDDDDDDDDA==')), /A device called “tintin” is already approved/);
   assert.ok(changeVault);
 });

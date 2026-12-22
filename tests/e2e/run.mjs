@@ -51,12 +51,12 @@ const notesJSON = (body) => (route) => route.fulfill({ contentType: 'application
 // "Use my existing passkey" on (the app's default) itself.
 /** Pick a family's block in the style picker (from Measure). */
 const pickBlock = async (pg, fam) => { await pg.click('.tab[data-view=view-measure]'); await pg.click('#btn-style'); await pg.click(`#seg-family button[data-v="${fam}"]`); await pg.click(`.style-card[data-id="${fam}-basic"]`); };
-/** The pattern: Draft, then See the pattern (1.39.0: the pattern sits inside the dressmaker's Draft tab). */
+/** The pattern: Draft, then See the pattern (1.39.1: the pattern sits inside the dressmaker's Draft tab). */
 const toPattern = async (p) => { await p.click('.tab[data-view="view-steps"]'); await p.click('#btn-see-pattern'); };
-/** The exports: Cut, then More exports (1.39.0: the exports sit inside the dressmaker's Cut tab). */
+/** The exports: Cut, then More exports (1.39.1: the exports sit inside the dressmaker's Cut tab). */
 const toExport = async (p) => { await p.click('.tab[data-view="view-cut"]'); await p.click('#cut-more'); };
 const newPasskeys = () => { if (localStorage.getItem('bodice.passkeyChoice') === null) localStorage.setItem('bodice.passkeyChoice', '"new"'); };
-// Split notes (vault v4, 1.39.0): the users file, the notes part (typed notes and photos by topic), the voice and the comic.
+// Split notes (vault v4, 1.39.1): the users file, the notes part (typed notes and photos by topic), the voice and the comic.
 const V4 = await sealFiles({
   notes: [{ ...TYPED, data: Buffer.from(BOOK_MD).toString('base64') }, { ...PHOTOS[0], name: 'photos/01-01.png', caption: 'Topic A · Page 1' }, { ...PHOTOS[1], name: 'photos/02-01.png', caption: 'Topic B · Page 1' }],
   voice: [{ name: 'voice/2-step-1-square.m4a', caption: 'Step 1', type: 'audio/mp4', data: SILENT_M4A }],
@@ -82,9 +82,13 @@ const provoked = new Set();
 const covPages = new Set();
 let covN = 0;
 /** New page in `context`, watched for errors under `tag`. */
+const unpublished = new WeakSet(); // contexts given the default "no devices approved" users file
 async function newPage(context, tag) {
   const pg = await context.newPage();
   watch(pg, tag);
+  // No devices approved unless a test publishes some (1.39.1: the real file would keep an unregistered page locked).
+  // On the context, so the service worker's own fetches are covered too; a test's page route for the file still comes first.
+  if (!unpublished.has(context)) { unpublished.add(context); await context.route(/\/notes\/users\.enc\.json(\?.*)?$/, (r) => r.fulfill({ contentType: 'application/json', body: V4.users })); } // made up: a passphrase, no device
   if (COV_DIR) { await pg.coverage.startJSCoverage({ resetOnNavigation: false }); covPages.add(pg); }
   return pg;
 }
@@ -324,7 +328,7 @@ try {
   const worstMm = Number(/worst ([\d.]+) mm/.exec(exact.one)?.[1] ?? 99);
   ok('face: 1:1, every face point where the photo has it (worst under 0.1 mm), and every face geometry check ✓', worstMm < 0.1 && exact.checks.length === 5 && exact.checks.every((t) => t.startsWith('✓')), JSON.stringify(exact));
   await axe(pg, 'match my face');
-  // Higher quality (1.39.0): the free server, mocked here: it answers with a made-up head (never a real person's), which the
+  // Higher quality (1.39.1): the free server, mocked here: it answers with a made-up head (never a real person's), which the
   // app lines up on the photo's eyes; the photo goes only when confirmed, re-encoded, with the token if one is given.
   const cloud = { asked: [], fail: null }, cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
   await pg.route('https://alexnasa-pixel3dmm.hf.space/**', async (route) => {
@@ -598,7 +602,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.39.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.39.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -642,7 +646,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.39.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.39.1).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -656,7 +660,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.39.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.39.1 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -776,7 +780,98 @@ try {
   await axe(ip, 'iPad measure, dark');
   await closeContext(lctx); await closeContext(ictx);
 
-  // The dressmaker's layout (1.39.0, story 10.7): Clients, Measure, Draft (the pattern inside), Cut (the exports inside).
+  // 1.39.1: once devices are approved, a copy of the app that is not registered opens only to register; older passkeys are
+  // dropped from the passkey manager (the Signal API); a request from a device approved before updates its entry.
+  {
+    const base = JSON.parse(V4.users), fake = (id, name, owner, dev, extra = {}) => ({ type: 'passkey', id, name, owner, dev, iv: 'AAAAAAAAAAAAAAAA', wrapped: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', registered: '2026-12-22', ...extra });
+    const published = JSON.stringify({ ...base, recipients: [...base.recipients, fake('cnYtaG9tZQ==', 'RV', 'RV', 'AAAAAAAAAAAAAAAAAAAAAA=='), fake('cnYtaG9tZQ==~AQEBAQEB', 'RV (Browser)', 'RV', 'AQEBAQEBAQEBAQEBAQEBAQ==', { cred: 'cnYtaG9tZQ==', place: 'Browser', group: 'cnYtaG9tZQ==' })],
+      retired: ['b2xkLXJ2LTE=', 'b2xkLXJ2LTI='] });
+    const rgctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' });
+    await rgctx.addInitScript(() => {
+      window.__signalled = [];
+      Object.defineProperty(window, 'PublicKeyCredential', { configurable: true, value: { signalUnknownCredential: async (o) => { window.__signalled.push(o.credentialId); } } });
+    });
+    const rg = await newPage(rgctx, 'register-only');
+    await rg.route('**/notes/users.enc.json', (r) => r.fulfill({ contentType: 'application/json', body: published }));
+    await rg.goto(URL0); await rg.waitForSelector('#app-lock', { state: 'visible' });
+    const rgs = await rg.evaluate(() => ({ title: document.getElementById('lock-title').textContent, tiles: [...document.querySelectorAll('#lock-users .tile-name')].map((t) => t.textContent),
+      reg: document.getElementById('lock-reg').open, face: !document.getElementById('lock-face-group').hidden, open: !document.getElementById('lock-open-group').hidden, msg: document.getElementById('lock-msg').textContent }));
+    ok('lock (1.39.1): an unregistered copy of the app opens only to register, with the approved devices listed', rgs.title === 'Register this device' && rgs.tiles.join() === 'RV' && rgs.reg && !rgs.face && !rgs.open
+      && rgs.msg.startsWith('This app opens on registered devices only.'), JSON.stringify(rgs));
+    ok('lock (1.39.1): the lock screen covers the app', await rg.evaluate(() => document.body.classList.contains('app-locked')) && await rg.isVisible('#app-lock'));
+    await rg.click('#lock-users .user-tile');
+    ok('lock (1.39.1): tapping an approved device offers to join it as its other app', (await rg.inputValue('#lock-reg-group')) === 'cnYtaG9tZQ==' && (await rg.textContent('#lock-msg')).startsWith('Is this another app on that device'));
+    ok('passkeys (1.39.1): nothing is deleted from the passkey manager by itself', (await rg.evaluate(() => window.__signalled.length)) === 0);
+    await axe(rg, 'lock screen, register only');
+    ok('lock (1.39.1): tap targets >= 44px', (await rg.evaluate(smallTargets)).length === 0, (await rg.evaluate(smallTargets)).join(' '));
+    await rg.screenshot({ path: `${OUT}/m-register-only.png` });
+    await rg.unroute('**/notes/users.enc.json'); // the file gone (or none approved in it): once devices were approved, it stays locked
+    await rg.reload(); await rg.waitForSelector('#app-lock', { state: 'visible' });
+    ok('lock (1.39.1): once devices were approved, a later start without them stays locked', (await rg.textContent('#lock-title')) === 'Register this device');
+    await closeContext(rgctx);
+
+    // An approval with a PIN survives clearing the website data (a new device key): Face ID + its PIN restore it there.
+    const rsctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true });
+    await rsctx.addInitScript(newPasskeys);
+    await rsctx.addInitScript(() => { window.__forgot = []; PublicKeyCredential.signalUnknownCredential = async (o) => { window.__forgot.push(o.credentialId); }; });
+    const rs = await newPage(rsctx, 'restore');
+    const rcdp = await rsctx.newCDPSession(rs);
+    await rcdp.send('WebAuthn.enable');
+    await rcdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, hasPrf: true } });
+    let pub = V4.users;
+    await rs.route('**/notes/users.enc.json', (r) => r.fulfill({ contentType: 'application/json', body: pub }));
+    await rs.route('**/notes/notes.enc.json', (r) => r.fulfill({ contentType: 'application/json', body: V4.files['notes.enc.json'] }));
+    await rs.goto(URL0); await rs.waitForSelector('#mtable tr', { state: 'attached' });
+    const rmsg = (t) => rs.waitForFunction((x) => document.getElementById('notes-msg').textContent.includes(x), t, { timeout: 30000 });
+    await rs.click('#btn-notes'); await rs.fill('#notes-pass', 'e2e-pass'); await rs.click('#notes-unlock'); await rmsg('Unlocked');
+    await rs.fill('#faceid-name', 'Ana phone'); await rs.fill('#faceid-pin', '246810'); await rs.check('#faceid-pinopt');
+    await rs.click('#faceid-add'); await rmsg('Approved: Ana phone');
+    { const [dl] = await Promise.all([rs.waitForEvent('download'), rs.click('#vault-download')]); pub = readFileSync(await dl.path(), 'utf8'); }
+    ok('restore (1.39.1): a PIN brings a restore copy, not bound to the device', !!JSON.parse(pub).recipients.find((r) => r.name === 'Ana phone')?.rescue);
+    await rs.click('#sheet-notes [data-close]');
+    await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    await rs.click('#lock-faceid'); await rs.waitForSelector('#app-lock', { state: 'hidden' });
+    ok('restore: published, this device opens with Face ID alone', await rs.isVisible('#view-measure'));
+    // Settings › Safari › Clear History and Website Data: the device key and everything stored go; the passkey stays.
+    await rs.evaluate(async () => { localStorage.clear(); await new Promise((r) => { const q = indexedDB.deleteDatabase('bodice-device'); q.onsuccess = q.onerror = q.onblocked = () => r(); }); });
+    await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    ok('restore: after the clear, it opens only to register or restore (Face ID + PIN)', (await rs.textContent('#lock-title')) === 'Register this device' && await rs.isVisible('#lock-restore')
+      && (await rs.textContent('#lock-msg')).includes('Restore it with Face ID and its PIN'));
+    await axe(rs, 'lock screen, restore');
+    await rs.fill('#lock-restore-pin', '111111'); await rs.click('#lock-restore');
+    await rs.waitForFunction(() => document.getElementById('lock-msg').textContent === 'Wrong PIN for this device.');
+    ok('restore: a wrong PIN is refused', await rs.isVisible('#app-lock'));
+    await rs.fill('#lock-restore-pin', '246810'); await rs.click('#lock-restore');
+    await rs.waitForSelector('#app-lock', { state: 'hidden' });
+    ok('restore: Face ID + the PIN restore it: the app opens, bound to the new device key (kept here until published)', await rs.evaluate(() => {
+      const kept = JSON.parse(localStorage.getItem('bodice.rebound.v1') ?? '{}'), u = JSON.parse(localStorage.getItem('bodice.users.v1')).users[0];
+      return Object.keys(kept).length === 1 && !!u.passkey && !u.pass;
+    }));
+    const lockCred = await rs.evaluate(() => JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].passkey.id);
+    pub = JSON.stringify({ ...JSON.parse(pub), retired: ['b2xkLXJ2LTE=', lockCred] }); // an older passkey, and (made up) the one this app lock uses
+    await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    ok('restore: the next start is the usual Face ID lock (not Register)', (await rs.textContent('#lock-title')) !== 'Register this device' && await rs.isVisible('#lock-faceid'));
+    await rs.click('#lock-faceid'); await rs.waitForSelector('#app-lock', { state: 'hidden' });
+    await rs.click('#btn-about');
+    ok('older passkeys: About counts them', (await rs.textContent('#old-passkeys-count')) === '2' && (await rs.evaluate(() => window.__forgot.length)) === 0);
+    rs.once('dialog', (d) => d.dismiss()); await rs.click('#old-passkeys-go'); await rs.waitForTimeout(200);
+    ok('older passkeys: nothing removed unless confirmed', (await rs.evaluate(() => window.__forgot.length)) === 0);
+    rs.once('dialog', (d) => d.accept()); await rs.click('#old-passkeys-go');
+    await rs.waitForFunction(() => (document.querySelector('.toast-msg')?.textContent ?? '').startsWith('Asked Passwords to remove 1 older passkey.'));
+    ok('older passkeys: removed on confirm, never the one this app lock uses', (await rs.evaluate(() => window.__forgot.join())) === 'b2xkLXJ2LTE' && (await rs.textContent('.toast-msg')).includes('1 kept'));
+    await axe(rs, 'about, older passkeys');
+    await rs.click('#sheet-about [data-close]');
+    await rs.click('#btn-notes'); await rmsg('Unlocked'); // the same Face ID opened the notes
+    const restored = await (async () => { const [dl] = await Promise.all([rs.waitForEvent('download'), rs.click('#vault-download')]); return readFileSync(await dl.path(), 'utf8'); })();
+    const ana = JSON.parse(restored).recipients.filter((r) => r.name === 'Ana phone');
+    ok('restore: the notes open with Face ID; the users file to publish has the device bound again, once', ana.length === 1 && ana[0].dev !== JSON.parse(pub).recipients.find((r) => r.name === 'Ana phone').dev && !!ana[0].rescue);
+    pub = restored; await rs.click('#sheet-notes [data-close]');
+    await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    ok('restore: once published, the copy kept here is forgotten', await rs.evaluate(() => localStorage.getItem('bodice.rebound.v1') === null));
+    await closeContext(rsctx);
+  }
+
+  // The dressmaker's layout (1.39.1, story 10.7): Clients, Measure, Draft (the pattern inside), Cut (the exports inside).
   const dmctx = await b.newContext({ ...devices['iPhone 13'] });
   const dm = await newPage(dmctx, 'dressmaker');
   await dm.goto(URL0); await dm.waitForSelector('#mtable tr', { state: 'attached' });
@@ -1476,8 +1571,9 @@ try {
   await fp.click('#sheet-notes [data-close]');
   await fp.click('#btn-notes'); fs = await byPass('e2e-pass');
   await fp.evaluate(() => window.__bodice.asDevice('ana')); await fp.fill('#faceid-name', 'Ana'); await fp.click('#faceid-add'); await msgStarts('Approved: Ana.');
-  await fp.click('#faceid-add'); await msgStarts('This device is already approved as Ana.');
-  ok('devices: the same device cannot be approved twice', (await fp.textContent('#notes-msg')).startsWith('This device is already approved as Ana. Edit or remove it instead.'));
+  await fp.check('#faceid-existing'); await fp.click('#faceid-add'); await msgStarts('Updated: Ana.'); // its existing passkey: nothing new made
+  await fp.uncheck('#faceid-existing');
+  ok('devices (1.39.1): the same device approved again updates its entry (its own name kept), never a second one', (await fp.$$eval('#faceid-list .cell-label', (l) => l.map((x) => x.textContent))).filter((t) => t.startsWith('Ana')).length === 1);
   await fp.evaluate(() => window.__bodice.asDevice('d2')); await fp.click('#faceid-add'); await msgStarts('Approved: Device 2.');
   ok('devices: each approval is marked: this device, or one other device', (await fp.$$eval('#faceid-list .cell-value', (l) => l.map((x) => x.textContent).join('|'))) === 'Face ID (one device)|Face ID (this device)');
   fs = await fState();
@@ -1851,7 +1947,8 @@ try {
     await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, hasPrf: true } });
     await lp.goto(URL0); await lp.waitForSelector('#mtable tr', { state: 'attached' });
     const lmsg = (t) => lp.waitForFunction((x) => document.getElementById('notes-msg').textContent.startsWith(x), t);
-    const toastHas = (t) => lp.waitForFunction((x) => (document.querySelector('.toast-msg')?.textContent ?? '').startsWith(x), t);
+    const toastHas = (t) => lp.waitForFunction((x) => (document.querySelector('.toast-msg')?.textContent ?? '').startsWith(x), t)
+      .catch(async (e) => { throw new Error(`expected a toast "${t}", shown "${await lp.textContent('.toast-msg').catch(() => '')}" (${e.message.split('\n')[0]})`); });
     // Approve this device for the notes, and publish it.
     await lp.click('#btn-notes'); await lp.fill('#notes-pass', 'e2e-pass'); await lp.click('#notes-unlock'); await lmsg('Unlocked');
     await lp.fill('#faceid-name', 'Phone'); await lp.click('#faceid-add'); await lmsg('Approved: Phone.');
@@ -2024,13 +2121,15 @@ try {
     // Per user: a notes-only user opens from the picker without a lock; Face ID scope from Class notes.
     await lp.waitForSelector('#mtable tr', { state: 'attached' });
     await lp.click('#btn-about');
-    await lp.fill('#user-name', 'Cy'); await lp.selectOption('#user-scope', 'notes');
-    ok('scope: a notes-only user needs no passphrase', await lp.isHidden('#user-pass'));
-    await lp.click('#user-add'); await toastHas('Added Cy (notes only, no lock).');
-    await lp.selectOption('#user-scope', 'app');
-    ok('scope: the list says who locks the whole app and who is notes only', (await lp.$$eval('#users-list .cell-value', (l) => l.map((x) => x.textContent).join('|'))).includes('Notes only'));
-    await lp.click('#user-switch'); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    ok('users (1.39.1): no "Class notes only" choice: a new user always locks the whole app', !(await lp.$('#user-scope')));
+    await lp.fill('#user-name', 'Cy'); await lp.click('#user-add'); await toastHas('Use a lock passphrase of at least 8 characters.');
+    // An older notes-only user (made before 1.39.1) still opens without a lock, until this device is approved.
+    await lp.evaluate(() => { const u = JSON.parse(localStorage.getItem('bodice.users.v1')); u.users.push({ id: 'u-cy', name: 'Cy', scope: 'notes', data: JSON.stringify({ v: 2, current: 'p1', profiles: [{ id: 'p1', name: 'Cy draft', m: {} }], prefs: {} }) }); localStorage.setItem('bodice.users.v1', JSON.stringify(u)); });
+    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
     await lp.click('#lock-users button:nth-child(2)'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
+    await lp.click('#btn-about');
+    ok('scope: the list says who locks the whole app and who is notes only', (await lp.$$eval('#users-list .cell-value', (l) => l.map((x) => x.textContent).join('|'))).includes('Notes only'));
+    await lp.click('#sheet-about [data-close]');
     await lp.waitForSelector('#mtable tr', { state: 'attached' });
     ok('scope: tapping a notes-only user opens the app at once, with their own profiles', (await lp.inputValue('#profile-name')) !== 'Secret Sam');
     await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
@@ -2060,9 +2159,11 @@ try {
     // Register from the lock screen: another device's tile opens the request form for this app as that device's other place.
     ok('lock register: the form opens with "Another app on Dee iPad" chosen', await lp.evaluate(() => document.getElementById('lock-reg').open) && (await lp.inputValue('#lock-reg-group')) === 'other-device'
       && (await lp.$$eval('#lock-reg-group option', (o) => o.map((x) => x.textContent))).includes('Another app on Dee iPad'));
-    await lp.fill('#lock-reg-name', 'Dee iPad'); await lp.fill('#lock-reg-owner', 'Dee'); await lp.click('#lock-reg-go');
-    await lp.waitForFunction(() => document.getElementById('lock-msg').textContent.startsWith('This device is already approved as Cy phone.'));
-    ok('lock register: a device already approved is told so (edit or remove it instead)', await lp.isHidden('#lock-reg-out'));
+    await lp.fill('#lock-reg-name', 'Dee iPad'); await lp.fill('#lock-reg-owner', 'Dee'); await lp.check('#lock-reg-existing'); await lp.click('#lock-reg-go'); // its existing passkey
+    await lp.waitForFunction(() => !document.getElementById('lock-reg-out').hidden || document.getElementById('lock-msg').textContent.includes('approved'), null, { timeout: 15000 });
+    ok('lock register (1.39.1): an approved device may ask again: once approved, its entry is updated (a new passkey)', await lp.isVisible('#lock-reg-out')
+      && JSON.parse(Buffer.from((await lp.inputValue('#lock-reg-code')).slice(7), 'base64url').toString()).name === 'Dee iPad');
+    await lp.evaluate(() => { document.getElementById('lock-reg-out').hidden = true; document.getElementById('lock-reg-form').hidden = false; });
     await lp.evaluate(() => window.__bodice.asDevice('dee-ipad-app')); // this app's own storage: another device key
     await lp.evaluate(() => { document.getElementById('lock-msg').textContent = ''; document.getElementById('lock-reg-existing').checked = true; }); // the passkey this site already has
     await lp.click('#lock-reg-go');
@@ -2087,6 +2188,7 @@ try {
     ok('lock 1.35: once Cy is locked with this device, the device has no tile of its own; Cy opens with Face ID', !(await lp.$$eval('#lock-users .tile-name', (t) => t.map((x) => x.textContent))).includes('Cy phone'));
     await lp.click('#lock-users .user-tile:has-text("Cy")'); await lp.click('#lock-faceid'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     await lp.unroute('**/notes/users.enc.json');
+    await lp.evaluate(() => localStorage.removeItem('bodice.gated.v1')); // from here: no devices approved (first setup), as for the local locks below
     // Cy's passphrase for the tests below (Face ID alone so far): set in About, Edit yourself.
     await lp.click('#btn-about'); await lp.click('#users-list .cell:has-text("Cy") .user-edit'); await lp.fill('#ue-pass', 'cy-pass-1234'); await lp.click('#ue-save'); await toastHas('Saved Cy');
     await lp.click('#sheet-about [data-close]');
@@ -2128,7 +2230,7 @@ try {
     ok('face only: Face ID without the PIN, or with a wrong one, stays locked', await lp.isVisible('#app-lock'));
     await lp.fill('#lock-pin', '135790'); await lp.click('#lock-faceid'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     ok('face only: Face ID and the right PIN open the app; the PIN field is cleared', (await lp.inputValue('#lock-pin')) === '');
-    // Automatic backups (1.39.0): unlocked with Face ID, a backup is made a little after each change (no passphrase), the
+    // Automatic backups (1.39.1): unlocked with Face ID, a backup is made a little after each change (no passphrase), the
     // last ones kept on this device; one can be restored, saved to Files, and opened again with the same Face ID.
     await lp.evaluate(() => { window.__backupMs = 30; });
     await lp.fill('#f-bust', '36'); await lp.press('#f-bust', 'Tab');
@@ -2261,7 +2363,7 @@ try {
     await newDev.pg.click('#reg-go'); await msgOf(newDev.pg, 'Face ID did not unlock');
     ok('register: a cancelled Face ID leaves no request', true);
     await closeContext(newDev.ctx); await closeContext(approver.ctx);
-    // 1.39.0, first start on an approved device: no passkey to reuse yet (the switch goes off, one more tap makes one), then
+    // 1.39.1, first start on an approved device: no passkey to reuse yet (the switch goes off, one more tap makes one), then
     // once published the app opens on "Who's sewing?" with this device's tile, and its Face ID alone locks the app.
     const fresh = await phone('first-start');
     await fresh.pg.click('#btn-notes'); await fresh.pg.fill('#notes-pass', 'e2e-pass'); await fresh.pg.click('#notes-unlock'); await msgOf(fresh.pg, 'Unlocked');

@@ -222,13 +222,15 @@ Changes to the class notes file (approved devices, keys, tags, PINs, codes, the 
 
 Unlock the notes and tap **Edit** on the device, key or tag. Change the **Name** or **Owner**, or the **PIN** (keep, set a new one, or remove it), and tap **Save**. A PIN change asks for that device's Face ID, so do it on that device (or another one that shares its passkey through iCloud Keychain); for an NFC tag, open the notes with that tag first. Then download the updated vault and send it to Claude.
 
-### Where Face ID asks: the whole app, or the notes only
+### The whole app is locked
 
-Each person on each device chooses. In Class notes, under **Approved devices**, **Face ID opens**:
-- **Notes only** (the default): the app opens freely; Face ID is asked only for the class notes.
-- **Whole app**: type a **Fallback passphrase** (8 or more characters; it opens the app when Face ID cannot). Then **Approve this device** locks the whole app for you with the same Face ID, or, on a device that is already approved, tap **Lock the whole app (approved device)**. From then on, opening the app from the Home Screen asks for Face ID first, your profiles are encrypted, and the class notes open with that same Face ID.
+Once devices are approved, the app is locked everywhere (1.39.1):
+- **An approved device** opens on **Who's sewing**, then that person's Face ID (and PIN, if set). Its profiles are encrypted, and the class notes open with the same Face ID.
+- **A device or browser that is not registered** opens only on **Register this device**: the approved devices are listed, and registering is the way in (tap your device's tile if this is its other app, for example Safari next to the Home Screen app). Nothing else of the app opens until it is approved and the users file is published. This also holds offline.
+- There is no "Class notes only" choice any more: every user on a device locks the whole app. A user added before 1.39.1 without a lock locks with Face ID the first time an approved device opens.
 
-Choosing **Notes only** again (or turning the lock off in About) undoes it for you; other users on the device keep their own choice.
+### Restore after clearing website data
+Clearing Safari's website data (or removing the Home Screen app) keeps your passkey (it is in iCloud Keychain) but loses this browser's device key, so its approval no longer opens there. If the device was approved **with a PIN**, the lock screen offers **Restore this device (Face ID + PIN)**: type the PIN, look at the phone, and the app opens; the approval is bound to the new device key again, with no other device needed. It counts on this device at once; open Class notes and send the users file to be published so it stays. A device approved without a PIN registers again instead: the approval then replaces its old entry. Profiles kept only in that browser are gone with its data: keep a backup in Files (About › Backup).
 
 ### Users on one device
 
@@ -238,7 +240,7 @@ With the lock on, About shows **Users on this device**. To add someone: type the
 
 On the new device: open Class notes, tap **New device? Register it**, type the device name and its owner, and tap **Create a request (Face ID)**. Copy or share the request code it shows and send it to someone with an approved device.
 
-On the approved device: unlock the notes, paste the code under **Approve a registration**, and tap **Approve the device**. Download the updated vault and send it to Claude. Once it is published, the new device opens the notes with **Unlock with Face ID or key**. The request holds no secret: only the new device can open what the approval wraps for it.
+On the approved device: unlock the notes, paste the code under **Approve a registration**, and tap **Approve the device**. Download the updated vault and send it to Claude. A device asking again (a new passkey, or its website data cleared) updates its own entry instead of adding another. Names stay unique: another app on an approved device is named after it with its place, for example **RV (Browser)**; any other name already in use is refused. Once it is published, the new device opens the notes with **Unlock with Face ID or key**. The request holds no secret: only the new device can open what the approval wraps for it.
 
 Before **Create a request**, you can set a **PIN** (6 or more), **PIN optional** and **Face ID opens the whole app**. They stay on the new device and are applied the first time it opens the notes after the approval is published: the entry is then bound to this device's ID; download the updated vault and send it to be published. Afterwards **Edit** on that device can set, change or remove the PIN.
 
@@ -271,8 +273,12 @@ After you unlock, **Approved devices** appears at the top of the notes.
 2. Tap **Download updated vault** and send the file to Claude. Approval counts once that file is published.
 3. From then on, tap **Unlock with Face ID or key** on that device. No passphrase needed.
 
+Approving this device again (for example with a new passkey) updates its entry instead of adding a second one.
+
+Older passkeys: when a passkey is no longer used by any approved device (removed or replaced), the users file lists it as retired, and it cannot be chosen again for an approval. **About › Older passkeys no longer used › Remove them from Passwords** removes them, after you confirm (iOS 26 and recent Chrome; elsewhere delete them in Settings › Passwords). They go from every device with the same iCloud Keychain, so a passkey an app lock on this device still uses is kept; nothing is ever removed by itself.
+
 Two factors and security keys:
-- **PIN (optional):** fill in a PIN before you tap **Approve this device**. That device then needs Face ID **and** the PIN: type the PIN in **Device PIN** before you tap **Unlock with Face ID or key**. iOS can always accept the iPhone passcode in place of Face ID, so the PIN keeps out someone who only knows your passcode. The file keeps only Argon2id settings for the PIN, never the PIN.
+- **PIN (optional):** fill in a PIN before you tap **Approve this device**. A PIN also keeps a restore copy, so Face ID and the PIN restore this device after its website data is cleared (see Restore after clearing website data). That device then needs Face ID **and** the PIN: type the PIN in **Device PIN** before you tap **Unlock with Face ID or key**. iOS can always accept the iPhone passcode in place of Face ID, so the PIN keeps out someone who only knows your passcode. The file keeps only Argon2id settings for the PIN, never the PIN.
 - **Approve a security key:** adds a hardware key (for example a YubiKey 5 with NFC or USB-C) as another way in. It needs a key that supports hmac-secret (PRF). It works with a PIN too.
 - The list shows how each entry unlocks: **Face ID**, **Security key**, **+ PIN** and **+ code**.
 

@@ -2,6 +2,15 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.39.1 (22 Dec)
+- **The whole app locks on every device once devices are approved:** a device or browser that is not registered opens only on **Register this device** (the approved devices listed; tap your device to join it as its other app). It stays locked offline too. No "Class notes only" choice any more: every user locks the whole app. Story 10.8.
+- **Restore after clearing website data:** an approval with a PIN keeps a restore copy; after a clear, **Restore this device (Face ID + PIN)** opens the app and binds it to the new device key, with no other device needed (kept on the device until the users file is published).
+- **Approving again updates:** a device approved again, or asking again (a new passkey, or its data cleared), updates its own entry instead of adding another; an older entry of the same passkey with no device ID is bound by its new request.
+- **Unique names:** devices, keys and tags keep unique names (any case); another app on a device is named after it with its place ("RV (Browser)").
+- **Older passkeys:** passkeys no device uses any more are listed as retired in the users file and refused for a new approval; **About › Remove them from Passwords** removes them after you confirm (WebAuthn Signal API, iOS 26), never one an app lock on this device still uses, and never by itself.
+- **Microsoft Authenticator:** the in-app authenticator code is back, with the same secret as before (your existing "Class notes (app)" entry works again), optional for every way in: Face ID alone still opens; Face ID (or the passphrase) with a code is accepted and checked.
+- Published users file: Safari renamed "RV (Browser)", the authenticator code restored, four older passkeys retired.
+
 ## 1.39.0 (22 Dec)
 - **The dressmaker's layout:** the tabs are now **Clients**, **Measure**, **Draft** and **Cut** (your pick of "one switch, two layouts"; the Designer layout and the switch come next). Draft is the steps with **See the pattern** and the pattern one tap away; Cut holds the cutting list, the fabric and the exports. Story 10.7.
 - **Clients:** every profile as a client, the next fitting first ("in 4 days", "today", "last fitting"), with bust, waist and hip; a fitting date and notes each, kept with the profile.

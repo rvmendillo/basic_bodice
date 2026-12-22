@@ -138,9 +138,11 @@ const validPin = (p) => p === undefined || (!!p && p.name === 'Argon2id' && vali
 const validAlt = (a) => a === undefined || (!!a && typeof a.iv === 'string' && typeof a.wrapped === 'string');
 const optStr = (v) => v === undefined || typeof v === 'string';
 const validEpk = (e) => e === undefined || (!!e && typeof e.x === 'string' && typeof e.y === 'string');
+/** A restore copy (1.39.1): the key under the passkey's secret and a PIN, not bound to a device ({ pin: Argon2id, iv, wrapped }). */
+const validRescue = (r) => r === undefined || (!!r && validAlt(r) && !!r.pin && r.pin.name === 'Argon2id' && validArgon(r.pin));
 const validRecipient = (r) => !!r && typeof r.iv === 'string' && typeof r.wrapped === 'string' && (r.code === undefined || typeof r.code === 'boolean') && validAlt(r.alt) && optStr(r.owner) && optStr(r.registered) && validEpk(r.epk) && optStr(r.dev) && optStr(r.cred) && optStr(r.place) && optStr(r.group)
   && (r.type === 'tag' ? typeof r.id === 'string' && typeof r.name === 'string' && validPin(r.pin)
-    : r.type === 'passkey' ? typeof r.id === 'string' && typeof r.name === 'string' && (r.pin === undefined || (!!r.pin && r.pin.name === 'Argon2id' && validArgon(r.pin))) && validServer(r.server) : ['passphrase', 'recovery'].includes(r.type) && !!r.kdf && validKdf(r.kdf));
+    : r.type === 'passkey' ? typeof r.id === 'string' && typeof r.name === 'string' && (r.pin === undefined || (!!r.pin && r.pin.name === 'Argon2id' && validArgon(r.pin))) && validServer(r.server) && validRescue(r.rescue) : ['passphrase', 'recovery'].includes(r.type) && !!r.kdf && validKdf(r.kdf));
 const validParts = (p) => !!p && typeof p === 'object' && !Array.isArray(p)
   && Object.entries(p).every(([n, f]) => PART_NAME.test(n) && !!f && typeof f.file === 'string' && FILE_NAME.test(f.file) && Number.isInteger(f.size) && f.size >= 0);
 function parse(text) {
@@ -229,9 +231,12 @@ export const tagRecipients = (text) => (vaultRecipients(text).length ? parse(tex
  *       | { setCode: { ref: recipient id | 'passphrase' | 'recovery', on } } (that way in asks for the code, or not)
  *       | { setAlt: { id, alt: { iv, wrapped } } } | { dropAlt: id } (a PIN entry's PIN becomes optional, or required again)
  *       | { edit: { id, name?, owner? } } | { rewrap: { id, iv, wrapped, pin?, alt? } } (rename; a new wrap, e.g. a new PIN)
- *       | { convert: { id, dev, iv, wrapped, pin?, alt? } } (bound to its device: epk dropped, dev set, the wrap replaced).
+ *       | { convert: { id, dev, iv, wrapped, pin?, alt? } } (bound to its device: epk dropped, dev set, the wrap replaced)
+ *       | { replace: { id, entry } } (an approved device approved again: its entry updated where it was, 1.39.1)
+ *       | { retire: [passkey ids] } (passkeys no longer used: each device asks its passkey manager to drop them).
  * Kdf options as sealVault.
- * The last way in can never be removed: a file must keep a passphrase or a recovery code.
+ * The last way in can never be removed: a file must keep a passphrase or a recovery code. Device, key and tag names
+ * stay unique (any case). A passkey no entry uses any more is added to `retired` (the list devices clean up from).
  */
 export async function changeVault(text, key, change, opts = {}) {
   const o = parse(text);
@@ -255,7 +260,15 @@ export async function changeVault(text, key, change, opts = {}) {
     return JSON.stringify({ ...o, ...(await seal(new Uint8Array(key), pack(change.items))) });
   }
   let list = o.recipients;
-  if (change.edit) { // name and owner: plain fields, no key needed
+  if (change.retire) { // passkeys no longer used, named for the devices to drop
+    if (!Array.isArray(change.retire) || !change.retire.every((id) => typeof id === 'string' && CRED.test(id))) throw new TypeError('Notes: give passkey ids to retire.');
+    return JSON.stringify(withRetired(o, list, change.retire));
+  }
+  if (change.replace) { // an approved device approved again: the entry is updated where it is (a new passkey, wrap or name)
+    const { id, entry } = change.replace;
+    if (!list.some((r) => r.id === id && r.type === 'passkey') || !entry || !validRecipient({ type: 'passkey', ...entry })) throw new Error('Notes: no such device to update.');
+    list = list.map((r) => (r.id === id ? { type: 'passkey', ...entry } : r));
+  } else if (change.edit) { // name and owner: plain fields, no key needed
     const { id, name, owner } = change.edit, clean = (t) => String(t ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
     if (!list.some((r) => r.id === id)) throw new Error('Notes: no such way in.');
     list = list.map((r) => {
@@ -265,21 +278,21 @@ export async function changeVault(text, key, change, opts = {}) {
       return { ...rest, name: name === undefined ? r.name : clean(name) || r.name, ...(o ? { owner: o } : {}) };
     });
   } else if (change.rewrap) { // a new wrap of the key for this entry (PIN set, changed or removed)
-    const { id, iv, wrapped, pin, alt } = change.rewrap;
-    if (!list.some((r) => r.id === id && (r.type === 'passkey' || r.type === 'tag')) || !validAlt({ iv, wrapped }) || !validPin(pin) || !validAlt(alt)) throw new Error('Notes: no such way in.');
+    const { id, iv, wrapped, pin, alt, rescue } = change.rewrap;
+    if (!list.some((r) => r.id === id && (r.type === 'passkey' || r.type === 'tag')) || !validAlt({ iv, wrapped }) || !validPin(pin) || !validAlt(alt) || !validRescue(rescue)) throw new Error('Notes: no such way in.');
     list = list.map((r) => {
       if (r.id !== id) return r;
-      const { pin: _p, alt: _a, ...rest } = r; // eslint-disable-line no-unused-vars
-      return { ...rest, iv, wrapped, ...(pin ? { pin } : {}), ...(alt ? { alt } : {}) };
+      const { pin: _p, alt: _a, rescue: _r, ...rest } = r; // eslint-disable-line no-unused-vars
+      return { ...rest, iv, wrapped, ...(pin ? { pin } : {}), ...(alt ? { alt } : {}), ...(rescue ? { rescue } : {}) }; // a PIN removed: no restore copy either
     });
   } else if (change.convert) { // a request-approved or older entry bound to its device: its epk goes, dev and the new wrap come
-    const { id, dev, iv, wrapped, pin, alt } = change.convert;
-    const ok = typeof dev === 'string' && /^[A-Za-z0-9+/]{22}==$/.test(dev) && validAlt({ iv, wrapped }) && validPin(pin) && validAlt(alt);
+    const { id, dev, iv, wrapped, pin, alt, rescue } = change.convert;
+    const ok = typeof dev === 'string' && /^[A-Za-z0-9+/]{22}==$/.test(dev) && validAlt({ iv, wrapped }) && validPin(pin) && validAlt(alt) && validRescue(rescue);
     if (!ok || !list.some((r) => r.id === id && r.type === 'passkey' && r.kind !== 'key' && !r.server && (!r.dev || r.dev === dev))) throw new Error('Notes: no such device to update.');
     list = list.map((r) => {
       if (r.id !== id) return r;
-      const { pin: _p, alt: _a, epk: _e, dev: _d, ...rest } = r; // eslint-disable-line no-unused-vars
-      return { ...rest, dev, iv, wrapped, ...(pin ? { pin } : {}), ...(alt ? { alt } : {}) };
+      const { pin: _p, alt: _a, epk: _e, dev: _d, rescue: _r, ...rest } = r; // eslint-disable-line no-unused-vars
+      return { ...rest, dev, iv, wrapped, ...(pin ? { pin } : {}), ...(alt ? { alt } : {}), ...(rescue ? { rescue } : {}) };
     });
   } else if (change.setAlt || change.dropAlt) { // a PIN entry that also opens without its PIN (alt: the key wrapped by the device or tag alone)
     const id = change.setAlt?.id ?? change.dropAlt;
@@ -301,7 +314,26 @@ export async function changeVault(text, key, change, opts = {}) {
     list = [...list.filter((r) => !r.kdf), { ...(await secretRecipient('recovery', change.strict, key, opts)), ...(code !== undefined ? { code } : {}) }];
   }
   else throw new TypeError('Notes: nothing to change.');
-  return JSON.stringify({ ...o, recipients: list });
+  const touched = change.addPasskey?.id ?? change.addTag?.id ?? change.replace?.entry?.id ?? (change.edit?.name !== undefined ? change.edit.id : null);
+  const named = (r) => (r.type === 'passkey' || r.type === 'tag') && String(r.name ?? '').trim().toLowerCase();
+  const mine = touched != null && list.find((r) => r.id === touched);
+  if (mine && named(mine) && list.some((r) => r !== mine && named(r) === named(mine))) throw new Error(`Notes: “${mine.name}” is already the name of another device, key or tag.`);
+  return JSON.stringify(withRetired(o, list, []));
+}
+const CRED = /^[A-Za-z0-9+/_-]{4,512}={0,2}$/;
+/** The passkey (credential) id of a passkey entry: its own `cred`, else its id (js/faceid.js credOf). */
+const credIn = (r) => r.cred ?? r.id;
+/** The file with recipients `list`, and `retired` grown by `more` and by every passkey the old list used that the new one does not. */
+function withRetired(o, list, more) {
+  const now = new Set(list.filter((r) => r.type === 'passkey').map(credIn));
+  const gone = o.recipients.filter((r) => r.type === 'passkey' && !now.has(credIn(r))).map(credIn);
+  const retired = [...new Set([...(Array.isArray(o.retired) ? o.retired.filter((id) => typeof id === 'string' && CRED.test(id)) : []), ...gone, ...more])].filter((id) => !now.has(id)).slice(-200);
+  const { retired: _r, ...rest } = o; // eslint-disable-line no-unused-vars
+  return { ...rest, recipients: list, ...(retired.length ? { retired } : {}) };
+}
+/** Passkeys the notes no longer use (most recent last): each device asks its passkey manager to drop them. */
+export function retiredCreds(text) {
+  try { const o = parse(text); return Array.isArray(o.retired) ? o.retired.filter((id) => typeof id === 'string' && CRED.test(id)) : []; } catch { return []; }
 }
 
 // ---------- v4: the users file and the parts ----------

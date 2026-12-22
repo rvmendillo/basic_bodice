@@ -14,11 +14,11 @@ import { BRAND, logoSVG } from './brand.js';
 import { makeBackup, readBackup, restoreInto, backupKeyFrom, makeFaceBackup, readFaceBackup, backupInfo, keepAutoBackup, autoBackups, dropAutoBackups } from './backup.js';
 import { readJSON, writeJSON, storageAvailable, protect, unprotect, prime, removeKey } from './store.js';
 import { LOCK_KEY, LOCK_ERROR, USERS_KEY, loadUsers, newUserId, cleanUserName, makeLock, openLock, openLocal, sealLocal, isOpenUser, needsLockScreen, rewrapPass, LOCK_PIN_ERROR } from './applock.js';
-import { openVault, openPart, changeVault, vaultRecipients, passkeyRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
+import { openVault, openPart, changeVault, vaultRecipients, passkeyRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR, retiredCreds } from './vault.js';
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
 import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag, rewrapTag, tagLink } from './tag.js';
-import { faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY } from './faceid.js';
+import { faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY, forgetRetired, canForgetPasskeys, restoreHere, restorable } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import { deviceKey, useDeviceSlot } from './devicekey.js';
 import { cleanLook, HAIRSTYLES, PRESETS } from './look.js';
@@ -1653,7 +1653,9 @@ async function fetchNotes() {
     const text = await res.text();
     if (!isNotesPart(text)) return { text }; // one file (v3)
     const users = await fetch(USERS_URL, { cache: 'no-cache', signal: notesFetch.signal }); // v4: the ways in are their own file
-    return users.ok ? { text: await users.text(), part: text } : { error: `Could not load the class notes (error ${users.status}).` };
+    if (!users.ok) return { error: `Could not load the class notes (error ${users.status}).` };
+    const raw = await users.text(), mine = withRebound(raw);
+    return { text: mine, part: text, rebound: mine !== raw }; // a restore not yet published: the file to publish has it
   } catch {
     return { error: 'Connect to the internet once to load the notes.' };
   }
@@ -2012,6 +2014,7 @@ async function unlockNotes(how = false) {
     return;
   }
   notesKey = opened.key; notesText = got.text; notesParts = opened.parts ?? null;
+  if (got.rebound) notesPending = true; // this device was restored (Face ID + PIN): the users file to publish has it
   sessionNotes = lockRec && !isOpenUser(lockRec) ? { user: lockRec.id, key: new Uint8Array(opened.key), via: opened.via } : null; // only behind the app lock
   const items = opened.items;
   pass.value = ''; $('#notes-pin').value = ''; $('#notes-code').value = '';
@@ -2120,11 +2123,12 @@ function codeSwitch(ref, name, on) {
 }
 /** Change the vault's recipients here; the result waits as a download until it is published. */
 async function changeNotes(make, done) {
-  let msg = done;
+  let msg;
   try {
     const change = await make(); // a change, or (from several steps) the changed file itself
     notesText = typeof change === 'string' ? change : await changeVault(notesText, notesKey, change);
     notesPending = true;
+    msg = typeof done === 'function' ? done() : done; // a function: the message from what the change turned out to be
   } catch (e) { msg = faceError(e); }
   await syncFaceId(); // the list first, then the message: the message says the change is done
   $('#notes-msg').textContent = msg;
@@ -2134,7 +2138,8 @@ const pendingNote = 'Download the updated vault below and send it to Claude to p
 let lockNote = ''; // what the approval did to the app lock, added to its message
 async function approveThisDevice(securityKey = false) {
   const n = vaultRecipients(notesText).filter((x) => x.type === 'passkey').length + 1;
-  const name = $('#faceid-name').value.trim().slice(0, 40) || (securityKey ? `Security key ${n}` : `Device ${n}`);
+  const typed = $('#faceid-name').value.trim().slice(0, 40), fallback = securityKey ? `Security key ${n}` : `Device ${n}`;
+  let name = typed || fallback, updated = false; // the name as approved (this device approved again keeps its own)
   const pin = $('#faceid-pin').value;
   const useCode = $('#code-server-on').checked;
   if (useCode && !enrolling) {
@@ -2157,13 +2162,13 @@ async function approveThisDevice(securityKey = false) {
     // The whole app locks once the approval is published: the next start shows Who's sewing, and this device's Face ID locks it.
     const existing = !securityKey && $('#faceid-existing').checked;
     const addFace = !securityKey && !!lockRec && !isOpenUser(lockRec) && !lockRec.passkey; // a lock with only a passphrase: the same face check adds Face ID
-    const { lockFace, ...r } = await approveDevice(name, notesKey, { pin, securityKey, server, pinOptional: $('#faceid-pinopt').checked, owner: $('#faceid-owner').value.trim().slice(0, 40), text: notesText,
-      both: addFace, existing, group: $('#faceid-group').value }).catch((e) => { throw noExisting(e, existing, '#faceid-existing', 'Approve this device'); });
-    ok = true;
+    const { lockFace, ...r } = await approveDevice(typed, notesKey, { pin, securityKey, server, pinOptional: $('#faceid-pinopt').checked, owner: $('#faceid-owner').value.trim().slice(0, 40), text: notesText,
+      both: addFace, existing, group: $('#faceid-group').value, fallback }).catch((e) => { throw noExisting(e, existing, '#faceid-existing', 'Approve this device'); });
+    ok = true; name = r.name; updated = !!r.replaces;
     if (lockFace) { lockNote = ` ${await enableLock('', lockFace)}`; await useFaceBackups(lockFace); } // the app lock's secret never goes into the notes file
     else if (!securityKey) lockNote = ' Once it is published, the app opens with this device\'s Face ID (Who\'s sewing).';
-    return { addPasskey: withCode(r) };
-  }, `Approved: ${name}${pin ? ' (with PIN)' : ''}${useCode ? ' (with authenticator code)' : ''}. ${pendingNote}`);
+    return asChange(withCode(r));
+  }, () => `${updated ? 'Updated' : 'Approved'}: ${name}${pin ? ' (with PIN)' : ''}${useCode ? ' (with authenticator code)' : ''}. ${pendingNote}`);
   if (lockNote) $('#notes-msg').textContent += lockNote;
   $('#code-first').value = '';
   if (!ok) return; // the message says why; the entry and the fields stay for another try
@@ -2172,6 +2177,8 @@ async function approveThisDevice(securityKey = false) {
 }
 /** A new way in asks for the code as the approve switch says, while the file has one. */
 const withCode = (r) => (vaultHasTotp(notesText) ? { ...r, code: $('#faceid-code').checked } : r);
+/** An approval as a notes change: a device approved again updates its entry where it is (1.39.1), any other is added. */
+const asChange = ({ replaces, ...entry }) => (replaces ? { replace: { id: replaces, entry } } : { addPasskey: entry });
 // ---------- Edit an approved device, key or tag: name and owner (no key needed); the PIN (a new wrap of the key) ----------
 let editId = null;
 function openEdit(id) {
@@ -2350,7 +2357,7 @@ function bindNotes() {
   $('#reg-approve').onclick = async () => {
     let r;
     try { r = await approveRequest($('#reg-paste').value, notesKey, notesText); } catch (e) { $('#notes-msg').textContent = e.message; return; }
-    await changeNotes(() => ({ addPasskey: withCode(r) }), `Approved: ${r.name}${r.owner ? ` (${r.owner})` : ''}. ${pendingNote}`);
+    await changeNotes(() => asChange(withCode(r)), `${r.replaces ? 'Updated' : 'Approved'}: ${r.name}${r.owner ? ` (${r.owner})` : ''}. ${pendingNote}`);
     $('#reg-paste').value = '';
   };
   $('#tag-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret($('#tag-url').value)) ? 'Tag link copied. Paste it into the NFC writer app (it is wiped from the clipboard in a minute).' : 'Could not copy: select the link and copy it.'; };
@@ -2721,10 +2728,11 @@ async function enterAs(u, K, pre) {
  * also the ones that cannot open here), then that person's Face ID, PIN or passphrase. `approvals`: { text, mine } from
  * bootApprovals(): the users file and this device's own usable entries.
  */
-function appLock(approvals = { text: '', mine: [] }) {
+function appLock(approvals = { text: '', mine: [] }, { register = false } = {}) {
   return new Promise((done) => {
     document.body.classList.add('app-locked');
     $('#app-lock').hidden = false;
+    $('#app-lock').classList.toggle('register-only', register);
     $('#lock-logo').innerHTML = logoSVG({ size: 72, id: 'lglock' });
     const msg = (t) => { $('#lock-msg').textContent = t; };
     const finish = async (K, pre) => {
@@ -2757,6 +2765,14 @@ function appLock(approvals = { text: '', mine: [] }) {
       msg(here ? '' : `${g.owner || g.name}'s Face ID works only on ${g.owner || g.name}'s device.`);
       if (!here) { $('#lock-reg').open = true; $('#lock-reg-group').value = g.id; } // this app on that device: register it as its other place
     };
+    // Not registered: an approved device's tile picks it as the device this app joins (Safari and the Home Screen app are one device).
+    let restoreIds = null; // the passkeys of the device picked (its restore copies)
+    const pickRegister = (id) => {
+      $$('#lock-users button').forEach((b) => { const on = b.dataset.device === id; b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); });
+      restoreIds = restorable(approvals.text).filter((r) => r.id === id || r.group === id).map(credOf);
+      $('#lock-reg').open = true; $('#lock-reg-group').value = id;
+      msg('Is this another app on that device (Safari or the Home Screen app)? Register it as that device\'s other place; otherwise choose A new device.');
+    };
     // "Who's sewing?": a profile tile per user (like a streaming app's profile screen) and per approved device; a lock badge.
     const linked = (g) => users.some((u) => u.device === g.id || (u.passkey && g.places.some((r) => credOf(r) === u.passkey.id)));
     const devices = approved ? groupsOf(passkeyRecipients(approvals.text).filter((r) => r.kind !== 'key')).filter((g) => !linked(g)) : []; // only an approved device shows them
@@ -2780,9 +2796,33 @@ function appLock(approvals = { text: '', mine: [] }) {
       else if (b) pick(users.find((u) => u.id === b.dataset.id), true);
     };
     const last = users.find((u) => u.id === readJSON(LAST_USER));
-    if (last || !devices.length) pick(last ?? users[0]);
+    if (register) { // this copy of the app is not registered: the approved devices are listed, and registering is the way in
+      $('#lock-users').replaceChildren(...groupsOf(passkeyRecipients(approvals.text).filter((r) => r.kind !== 'key')).map((g, i) => tile(g.owner || g.name, i, true, { device: g.id })));
+      $('#lock-users').hidden = false; $('#lock-title').textContent = 'Register this device';
+      $('#lock-users').onclick = (e) => { const b = e.target.closest('button'); if (b) pickRegister(b.dataset.device); };
+      for (const id of ['#lock-face-group', '#lock-pass-group', '#lock-open-group', '#lock-pin-cell']) $(id).hidden = true;
+      const canRestore = restorable(approvals.text).length > 0;
+      $('#lock-restore-group').hidden = !canRestore;
+      $('#lock-reg').open = !canRestore;
+      msg(canRestore ? 'This app opens on registered devices only. Was this device approved before its website data was cleared? Restore it with Face ID and its PIN; otherwise register it.'
+        : 'This app opens on registered devices only. Register this one, then approve it on one of the devices above.');
+    } else if (last || !devices.length) pick(last ?? users[0]);
     else pickDevice(devices.find((g) => g.places.some((r) => mineIds.has(r.id))) ?? devices[0]);
     $('#lock-open').onclick = () => finish(null, null);
+    // Restore (Face ID + PIN): the website data was cleared, so a new device key; the approval is bound here again.
+    $('#lock-restore').onclick = async () => {
+      try {
+        const r = await restoreHere(approvals.text, $('#lock-restore-pin').value, restoreIds?.length ? restoreIds : undefined);
+        writeJSON(REBOUND_KEY, { ...(readJSON(REBOUND_KEY) ?? {}), [r.replaces]: r.entry }); // counts here until it is published
+        const { record, K } = await makeLock(JSON.stringify(readJSON(DATA_KEY) ?? defaultData()), { face: { id: r.id, prf2: r.prf2 } });
+        lockRec = { id: newUserId(), name: cleanUserName(r.entry.owner || r.entry.name, 'Owner'), device: r.entry.group ?? r.entry.id, ...record };
+        users = [...users.filter((u) => !isOpenUser(u)), lockRec]; saveUsers(); removeKey(DATA_KEY);
+        approvedHere = true; $('#lock-restore-pin').value = '';
+        await useFaceBackups(r);
+        toast('Restored with Face ID and its PIN. To keep it after the next update, publish the users file (Class notes).');
+        await finish(K, { id: r.id, prf: r.prf });
+      } catch (e) { msg(faceError(e, 'this device')); $('#lock-restore-pin').select(); }
+    };
     // Register from the lock screen: a request for this device (or for this app as another place of an approved device).
     fillJoin('#lock-reg-group', approvals.text);
     $('#lock-reg-existing').checked = readJSON(PASSKEY_CHOICE) !== 'new';
@@ -3035,7 +3075,8 @@ function bindAppLock() {
   });
   $('#auto-backup-save').onclick = () => deliver(new Blob([autoBackups(lockRec.id)[0].text], { type: 'application/json' }), `basic-bodice-backup-${new Date().toISOString().slice(0, 10)}.json`);
   segmented('#seg-lockafter', () => data.prefs.lockAfter, (v) => { data.prefs.lockAfter = Number(v); save(); });
-  $('#btn-about').addEventListener('click', () => { $('#lock-setup').hidden = true; renderUsers(); renderAutoBackups(); if (users.length || $('#lock-app').checked) fetchLockIds(); });
+  $('#btn-about').addEventListener('click', () => { $('#lock-setup').hidden = true; renderUsers(); renderAutoBackups(); renderOldPasskeys(); if (users.length || $('#lock-app').checked) fetchLockIds(); });
+  $('#old-passkeys-go').onclick = forgetOldPasskeys;
   $('#lock-app').onchange = async (e) => {
     if (!e.target.checked && approvedHere) { e.target.checked = true; toast('This device is approved for the class notes, so the whole app stays locked.'); return; }
     if (!e.target.checked) {
@@ -3060,19 +3101,17 @@ function bindAppLock() {
     } catch (err) { toast(err.message); }
   };
   $('#user-add').onclick = async () => {
-    const passphrase = $('#user-pass').value, name = cleanUserName($('#user-name').value), open = $('#user-scope').value === 'notes';
+    const passphrase = $('#user-pass').value, name = cleanUserName($('#user-name').value);
     if (users.some((u) => u.name.toLowerCase() === name.toLowerCase())) { toast(`There is already a user called ${name}.`); return; }
     try {
-      let entry;
-      if (open) entry = { id: newUserId(), name, scope: 'notes', data: JSON.stringify(defaultData()) };
-      else { const face = await faceForLock(); checkLockPass(passphrase, face); entry = { id: newUserId(), name, ...(await makeLock(JSON.stringify(defaultData()), { passphrase, face })).record }; } // their own empty profiles
+      const face = await faceForLock(); checkLockPass(passphrase, face);
+      const entry = { id: newUserId(), name, ...(await makeLock(JSON.stringify(defaultData()), { passphrase, face })).record }; // their own empty profiles, locked
       users = [...users, entry]; saveUsers();
       $('#user-pass').value = ''; $('#user-name').value = '';
       renderUsers();
-      toast(`Added ${name}${open ? ' (notes only, no lock)' : ''}. To use it, tap Switch user.`);
+      toast(`Added ${name}. To use it, tap Switch user.`);
     } catch (err) { toast(err.message); }
   };
-  $('#user-scope').onchange = (e) => { $('#user-pass').closest('.cell').hidden = e.target.value === 'notes'; };
   // Edit a user: anyone's name; for yourself also your passphrase and whether Face ID opens the app.
   let ueId = null;
   const ueClose = () => { ueId = null; $('#user-edit').hidden = true; $('#ue-pass').value = ''; };
@@ -3128,20 +3167,60 @@ async function bootApprovals() {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000); // a slow network does not hold the app back
   try {
     const res = await fetch(USERS_URL, { cache: 'no-cache', signal: ctl.signal });
-    const text = res.ok ? await res.text() : '';
+    const text = withRebound(res.ok ? await res.text() : ''); // a restore here, not yet published, counts already
     // Only an approval bound to this device (its device ID), or a request registered here, makes this device "approved":
     // an older synced entry with no device ID could be any device's, and must not lock out a visitor.
     const here = (await deviceKey()).id;
     const mine = passkeyRecipients(text).filter((r) => r.kind !== 'key' && !r.server && (r.dev ? r.dev === here : !!r.epk && regHere(credOf(r))));
-    return { text, mine };
-  } catch { return { text: '', mine: [] }; } finally { clearTimeout(t); }
+    const any = passkeyRecipients(text).some((r) => r.kind !== 'key');
+    if (any) writeJSON(GATED_KEY, true); // devices are approved: from now on an unregistered copy of the app opens only to register
+    return { text, mine, gated: any || readJSON(GATED_KEY) === true };
+  } catch { return { text: '', mine: [], gated: readJSON(GATED_KEY) === true }; } finally { clearTimeout(t); }
+}
+const GATED_KEY = 'bodice.gated.v1'; // devices are approved for this app: kept so an offline start stays locked too
+let publishedUsers = ''; // the users file as fetched at startup
+/** About › Older passkeys: how many the notes retired, and the button that asks Passwords to remove them (on confirm). */
+function renderOldPasskeys() {
+  const n = retiredCreds(publishedUsers).length;
+  $('#old-passkeys').hidden = !n;
+  $('#old-passkeys-count').textContent = String(n);
+}
+async function forgetOldPasskeys() {
+  const keep = users.map((u) => u.passkey?.id).filter(Boolean); // an app lock here still opens with it: never removed
+  if (!canForgetPasskeys()) { toast('This browser cannot remove passkeys: delete the older ones in Settings › Passwords (iOS 26 can do it from here).'); return; }
+  if (!window.confirm('Remove the passkeys this app no longer uses from Passwords? They go from every device with the same iCloud Keychain. A passkey an app lock on this device still uses is kept.')) return;
+  const { asked, kept } = await forgetRetired(publishedUsers, keep);
+  toast(`Asked Passwords to remove ${asked} older passkey${asked === 1 ? '' : 's'}.${kept ? ` ${kept} kept: an app lock here still uses it; it goes after you lock the app with your current passkey.` : ''}`);
+}
+const REBOUND_KEY = 'bodice.rebound.v1'; // { [replaced entry id]: entry bound here }: a restore (Face ID + PIN) not yet published
+/**
+ * The users file with this device's restored entries in place of the entries they replace, until it is published with
+ * them (then they are forgotten here). An entry removed from the file meanwhile is not brought back.
+ */
+function withRebound(text) {
+  const kept = readJSON(REBOUND_KEY);
+  if (!kept || !text) return text;
+  try {
+    const o = JSON.parse(text), left = {};
+    let changed = false;
+    for (const [old, entry] of Object.entries(kept)) {
+      if (o.recipients.some((r) => r.type === 'passkey' && r.dev === entry.dev)) continue; // published: nothing to keep
+      const at = o.recipients.findIndex((r) => r.id === old);
+      if (at < 0) continue; // removed meanwhile
+      o.recipients[at] = entry; left[old] = entry; changed = true;
+    }
+    if (Object.keys(left).length) writeJSON(REBOUND_KEY, left); else removeKey(REBOUND_KEY);
+    return changed ? JSON.stringify(o) : text;
+  } catch { return text; }
 }
 async function boot() {
   lockZoom();
   users = loadUsers(readJSON, (list) => { writeJSON(USERS_KEY, { v: 1, users: list }); removeKey(LOCK_KEY); });
   const approvals = await bootApprovals();
   approvedHere = approvals.mine.length > 0;
-  if (needsLockScreen(users) || approvedHere) await appLock(approvals);
+  publishedUsers = approvals.text; // About › Older passkeys
+  if (approvals.gated && !approvedHere) await appLock(approvals, { register: true }); // not registered: only Register (1.39.1)
+  else if (needsLockScreen(users) || approvedHere) await appLock(approvals);
   else if (users.length) await enterAs(users[0], null, null);
   if (state.style) styleLib = await loadStyles().catch(() => { styleFailed = true; return null; }); // a saved style: its code first, so the first draw fits
   init();

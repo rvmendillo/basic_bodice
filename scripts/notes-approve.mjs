@@ -8,12 +8,15 @@ import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
 import { openVault, changeVault, passkeyRecipients, vaultRecipients } from '../js/vault.js';
 import { readRequest, approveRequest } from '../js/faceid.js';
 
-/** The new vault text: approvals named or owned by `replace` removed, then the request approved. */
+/**
+ * The new vault text: approvals named or owned by `replace` removed, then the request approved; a device approved before
+ * (its device ID, or its passkey on an entry with none) has its entry updated where it is (1.39.1).
+ */
 export async function approveInVault(text, key, code, replace = '') {
   const r = readRequest(code);
   for (const old of passkeyRecipients(text).filter((x) => replace && (x.name === replace || x.owner === replace))) text = await changeVault(text, key, { remove: old.id });
-  const entry = await approveRequest(code, key, text);
-  return { text: await changeVault(text, key, { addPasskey: entry }), request: r };
+  const { replaces, ...entry } = await approveRequest(code, key, text);
+  return { text: await changeVault(text, key, replaces ? { replace: { id: replaces, entry } } : { addPasskey: entry }), request: r, updated: !!replaces };
 }
 export const describe = (text) => vaultRecipients(text).map((x) => (x.type === 'passkey' ? `device: ${x.name}${x.owner ? ` (owner ${x.owner})` : ''}${x.pin ? ' (PIN)' : ''}${x.dev ? ` [device id ${x.dev}]` : ''}` : x.type === 'tag' ? `NFC tag: ${x.name}` : x.type));
 
