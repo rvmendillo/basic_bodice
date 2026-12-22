@@ -61,7 +61,7 @@ test('download sizes: the app shell, the on-demand engines, the notes file', () 
   assert.ok(face <= 9, `face model for Match my face (on demand): ${face.toFixed(1)} MB gzipped, budget 9 MB`);
   assert.ok(person <= 3, `3D person: body, parts, hairstyles, textures, three.js (on demand): ${person.toFixed(1)} MB gzipped, budget 3 MB`);
   const notesMB = statSync(new URL('notes/notes.enc.json', root)).size / 1048576;
-  assert.ok(notesMB <= 8, `notes file: ${notesMB.toFixed(1)} MB, budget 8 MB`);
+  assert.ok(notesMB <= 34, `notes file: ${notesMB.toFixed(1)} MB, budget 34 MB`);
 });
 
 test('the published site turns off Jekyll, which would drop files named with a leading underscore', async () => {

@@ -5,6 +5,7 @@ import { DEFAULTS, FIELDS, parseInches, compute } from '../js/calc.js';
 import { buildOps } from '../js/draw.js';
 import { pdfText, fitPage, assemble } from '../js/pdf.js';
 import { VERSION } from '../js/version.js';
+import { OFFLINE_FILES } from '../js/offline.js';
 import { BRAND, logoSVG, logoPathD } from '../js/brand.js';
 import {
   sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement, SAMPLE_NAME, NAME_MAX,
@@ -22,9 +23,10 @@ test('version is the same in the app, the service worker, package.json and the b
 test('every module the app loads is cached for offline use', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   const assets = sw.match(/const ASSETS = \[([^\]]*)\]/)[1];
-  const modules = readdirSync(new URL('../js/', import.meta.url)).filter((f) => f.endsWith('.js')); // every module, new ones too
+  const js = (d) => readdirSync(new URL(`../js/${d}`, import.meta.url)).filter((f) => f.endsWith('.js')).map((f) => `js/${d}${f}`);
+  const modules = [...js(''), ...js('styles/')]; // every module, new ones too: precached, or loaded on first use and in the offline download
   assert.ok(modules.length >= 12);
-  for (const f of modules) assert.ok(assets.includes(`'./js/${f}'`), f);
+  for (const f of modules) assert.ok(assets.includes(`'./${f}'`) || OFFLINE_FILES.includes(f), f);
   assert.ok(!assets.includes('notes'), 'the class notes are never precached');
   for (const f of readdirSync(new URL('../vendor/noble-hashes/', import.meta.url)).filter((n) => n.endsWith('.js'))) assert.ok(assets.includes(`'./vendor/noble-hashes/${f}'`), f);
 });

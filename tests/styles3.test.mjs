@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as O from '../js/styles/ops.js';
-import { STYLES, FAMILIES, draftStyle, garmentOf, styleFields } from '../js/styles/index.js';
+import { STYLES, FAMILIES, garmentOf, styleFields } from '../js/styles/index.js';
+import { draftStyle, STYLES as FULL } from '../js/styles/draft.js';
 import { computeBlazer, BLAZER_LENGTH, BLAZER_ALLOWANCES, backNeckOf, _test as BT } from '../js/styles/blazer.js';
 import { shoulderDart, BODICE_ALLOWANCES } from '../js/styles/bodice.js';
 import { armholeOf, sleeveBlock, _test as ST } from '../js/styles/sleeves.js';
@@ -81,7 +82,7 @@ test('notes: three-panel blazer (A 2" above the bust line; B 6/8 and D 4/8 from 
   const c = draftStyle('blazer-three-panel', M), b = computeBlazer(M), BSG = b.pts.BC.x, FSG = b.pts.FC.x;
   assert.deepEqual(c.pieces.map((p) => p.name), ['Back', 'Side back', 'Side front', 'Front']);
   assert.ok(c.pieces.every((p) => p.kinds.includes('panel')));
-  const raw = (id) => STYLES.find((s) => s.id === id).make(b, M);
+  const raw = (id) => FULL.find((s) => s.id === id).make(b, M);
   const [bk, sb, sf, fr] = raw('blazer-three-panel').pieces;
   assert.ok(near(bk.notches[0].x, BSG - 6 / 8, 1e-9) && near(sb.notches[0].x, BSG + 4 / 8, 1e-9));
   assert.ok(near(sf.notches[0].x, FSG - 12 / 8, 1e-9) && near(fr.notches[0].x, FSG - 2 / 8, 1e-9));

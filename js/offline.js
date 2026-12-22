@@ -7,6 +7,8 @@ import { HAIRSTYLES } from './look.js';
 export const OFFLINE_FILES = Object.freeze([
   'notes/notes.enc.json',
   'js/cad.js', 'js/cadworker.js',
+  'js/styles/draft.js', 'js/styles/skirts.js', 'js/styles/skirts2.js', 'js/styles/bodice.js', 'js/styles/blazer.js', // styles, comic, 3D styles:
+  'js/styles/sleeves.js', 'js/styles/collars.js', 'js/comic.js', 'js/comic-art.js', 'js/drapestyle.js', // loaded on first use
   'vendor/three/three.js', 'assets/avatar.bin', 'assets/parts.bin', 'assets/face-landmarks.json', // the 3D person
   'assets/skin-female.webp', 'assets/skin-male.webp', 'assets/eyes.webp', 'assets/eyebrows.webp', 'assets/eyelashes.webp',
   ...Object.keys(HAIRSTYLES).flatMap((h) => [`assets/hair-${h}.bin`, `assets/hair-${h}.webp`]),

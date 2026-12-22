@@ -30,7 +30,7 @@ self.onmessage = async ({ data }) => {
     let garment;
     if (styled) {
       try {
-        garment = drapeStyle(draftStyle(st.id, data.m, data.opts), body, data.steps ? { steps: Math.min(220, Math.max(1, Math.round(data.steps))) } : {});
+        garment = drapeStyle(await draftStyle(st.id, data.m, data.opts), body, data.steps ? { steps: Math.min(220, Math.max(1, Math.round(data.steps))) } : {});
       } catch (e) { self.postMessage({ styleError: String(e?.message ?? e) }); return; }
       const why = styleProblem(garment);
       if (why) { self.postMessage({ styleError: why }); return; }

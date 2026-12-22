@@ -126,8 +126,8 @@ try {
   ok('one Size 8 profile to start', (await pg.inputValue('#profile-name')) === 'Size 8 (class sample)' && (await pg.textContent('#profile-count')) === '1');
   await pg.screenshot({ path: `${OUT}/m-measure.png` });
   // story 5.1 AC1-AC2: garment control on top, Advanced section
-  ok('5.1 garment control is first and full width', await pg.evaluate(() => { const g = document.getElementById('seg-garment'); const c = g.parentElement;
-    return c.firstElementChild === g && Math.abs(g.getBoundingClientRect().width - c.clientWidth + parseFloat(getComputedStyle(c).paddingLeft) + parseFloat(getComputedStyle(c).paddingRight)) < 2; }));
+  ok('10.0 the Style row comes first and there is no separate garment switch above it', await pg.evaluate(() => {
+    const c = document.querySelector('#view-measure .content'); return !document.getElementById('seg-garment') && c.firstElementChild.contains(document.getElementById('btn-style')); }));
   const titles = await pg.$$eval('#view-measure .content > .group-title', (e) => e.map((t) => t.textContent).join());
   ok('5.1 Measure order: Profile, Body measurements, Options; no Garment group', titles === 'Profile,Body measurements,Options', titles);
   ok('5.1 brand subtitle names the garment', (await pg.textContent('#brand-tag')).includes('bodice'));
@@ -536,7 +536,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.33.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.33.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -580,7 +580,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.33.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.33.1).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -594,7 +594,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.33.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.33.1 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -825,8 +825,8 @@ try {
   errs.splice(0, errs.length, ...errs.filter((e) => !e.includes('boom')));
 
   // ---------------- skirt (story 4-6) ----------------
-  await p2.click('.tab[data-view=view-measure]');
-  await p2.click('#seg-garment button[data-v="skirt"]');
+  const pickBlock = async (pg, fam) => { await pg.click('.tab[data-view=view-measure]'); await pg.click('#btn-style'); await pg.click(`#seg-family button[data-v="${fam}"]`); await pg.click(`.style-card[data-id="${fam}-basic"]`); };
+  await pickBlock(p2, 'skirt');
   const skFields = await p2.$$eval('#fields input', (e) => e.map((i) => i.dataset.k).join());
   ok('skirt: only skirt fields', skFields === 'waist,hip,bustDistance,waistHipLevel,skirtLength', skFields);
   ok('5.1 skirt: brand subtitle and Steps/Pattern titles name the skirt', (await p2.textContent('#brand-tag')).includes('skirt')
@@ -871,7 +871,7 @@ try {
   const skLink = await p2.evaluate(() => navigator.clipboard.readText()).catch(() => '');
   ok('skirt: share link carries g=skirt', skLink.includes('g=skirt') && skLink.includes('skirtLength=22'), skLink.slice(0, 120));
   await p2.reload(); await p2.waitForSelector('#mtable tr', { state: 'attached' });
-  ok('skirt: choice persists after reload', await p2.evaluate(() => window.__bodice.state.garment === 'skirt') && (await p2.getAttribute('#seg-garment button[data-v="skirt"]', 'aria-pressed')) === 'true');
+  ok('skirt: choice persists after reload', await p2.evaluate(() => window.__bodice.state.garment === 'skirt') && (await p2.textContent('#style-name')) === 'Basic skirt block');
   await axe(p2, 'skirt measurements');
 
   // Style library (story 8.1): the picker, a style drafted, its steps, pieces, export and persistence
@@ -911,9 +911,8 @@ try {
   await p2.fill('#f-godetStart', '10');
   await p2.waitForFunction(() => window.__bodice.state.result?.pieces.at(-1).pts.some((q) => q.y < -11.9));
   ok('styles: a later godet notch makes a shorter godet', await p2.evaluate(() => { const g = window.__bodice.state.result.pieces.at(-1).pts; const ys = g.map((q) => q.y); return Math.abs((Math.max(...ys) - Math.min(...ys)) - 12) < 1e-6; }));
-  await p2.click('#seg-garment button[data-v="bodice"]');
-  ok('styles: switching garment goes back to its block', await p2.evaluate(() => window.__bodice.state.style === '' && !window.__bodice.state.result.pieces));
-  await p2.click('#seg-garment button[data-v="bodice"]');
+  await pickBlock(p2, 'bodice');
+  ok('styles: choosing the bodice block goes back to the block', await p2.evaluate(() => window.__bodice.state.style === '' && !window.__bodice.state.result.pieces));
   ok('bodice again: all bodice fields', (await p2.$$('#fields input')).length === 12);
   // Bodice styles, blazer, sleeves and collars (story 8.3)
   await p2.click('#btn-style'); await p2.click('#seg-family button[data-v="blazer"]');
@@ -1119,6 +1118,7 @@ try {
   await vp.click('#btn-notes'); await unlock('e2e-pass');
   await vp.click('#book-open');
   await vp.click('#book-mode button[data-v="comic"]');
+  await vp.waitForFunction(() => document.querySelectorAll('#comic-panels .bubble').length > 0, null, { timeout: 10000 }).catch(() => {}); // the comic's code loads on first use
   const comicState = () => vp.evaluate(() => ({ comic: !document.getElementById('book-comic').hidden, text: document.getElementById('book-text').hidden,
     bubbles: [...document.querySelectorAll('#comic-panels .bubble')].map((b) => b.textContent), pressed: document.querySelector('#book-mode [aria-pressed="true"]').dataset.v,
     art: !!document.querySelector('#book-comic #book-art'), svgs: document.querySelectorAll('#comic-panels svg[aria-hidden="true"]').length, status: document.getElementById('comic-status').textContent }));

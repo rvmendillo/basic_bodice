@@ -2,11 +2,9 @@ import './tt.js'; // first: the Trusted Types policy must exist before any inner
 import { cadReport } from './cad.js';
 import { OFFLINE_FILES, OFFLINE_MB, downloadAll, offlineStatus } from './offline.js';
 import { bookChapters, bookPages, voiceName, VOICE_TYPE, VOICE_UNSUPPORTED, voiceUnsupported, comicVoiceName, comicName, COMIC_TYPE } from './ebook.js';
-import { comicDialogue, readComic } from './comic.js';
-import { character, poseFor } from './comic-art.js';
 import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
 import { computeSkirt } from './skirt.js';
-import { STYLES, FAMILIES, styleById, styleFields, draftStyle, garmentOf } from './styles/index.js';
+import { STYLES, FAMILIES, styleById, styleFields, loadStyles, garmentOf } from './styles/index.js';
 import { pieceOutlines, buildOps, saleOps, saleSizeLine, toSVG, contentBounds, placeLabels, applyPlacement, withLabelsPlaced, helveticaEm, FONT_STACK } from './draw.js';
 import { assemble, fitPage, tiledPages, textPages, tilePlan, patternBounds } from './pdf.js';
 import { pngWithDpi } from './png.js';
@@ -592,10 +590,33 @@ async function open3D() {
   drapeWorker.postMessage({ garment: state.garment, style: state.style, m: { ...state.m }, opts: { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves }, sex: lk.sex, face: lk.face, exact });
 }
 // ---------- style picker ----------
+// The drafting code of the styles (js/styles/draft.js) loads on first use; until then a style shows "Loading", and
+// after a failed load (offline, never stored) it says how to get it. A failed load is retried only when asked again
+// (a style chosen, the style sheet opened, the connection back), never in a loop.
+const STYLE_LOADING = 'Loading the style…';
+const STYLE_OFFLINE = 'This style could not load: connect to the internet once, or use Download everything for offline (About).';
+let styleLib = null, styleLoad = null, styleFailed = false;
+/** Start loading the styles' drafting code (once at a time); when it settles, redraw with whatever is current then. */
+function needStyles(retry = false) {
+  if (styleLib || styleLoad || (styleFailed && !retry)) return styleLoad;
+  styleFailed = false;
+  styleLoad = loadStyles().then((lib) => { styleLib = lib; }, () => { styleFailed = true; }).then(() => {
+    styleLoad = null;
+    update();
+    if ($('#sheet-style').open) renderStyles();
+  });
+  return styleLoad;
+}
+/** Draft a style with the loaded code; throws "Loading" (and starts the load) or the offline message until then. */
+function draftStyle(id, m, o) {
+  if (!styleLib) { needStyles(); throw new Error(styleFailed ? STYLE_OFFLINE : STYLE_LOADING); }
+  return styleLib.draftStyle(id, m, o);
+}
 const thumbs = new Map(); // style id + measurements -> small SVG of its pieces
 /** A small drawing of a style's pieces, from its own draft at the current measurements ('' if it cannot be drafted). */
 function styleThumb(id) {
   const key = `${id}|${JSON.stringify(state.m)}|${JSON.stringify(state.curves)}`;
+  if (!styleLib && !styleById(id)?.block) { needStyles(); return ''; } // drawn once the drafting code is here
   if (!thumbs.has(key)) {
     let svg;
     try {
@@ -633,12 +654,13 @@ function renderStyles() {
 function chooseStyle(id) {
   const s = styleById(id);
   state.garment = garmentOf(s.family); state.style = s.block ? '' : s.id; state.upto = null;
-  syncGarment(); buildFields(); buildCurves(); update();
+  if (!s.block) needStyles(true);
+  buildFields(); buildCurves(); update();
   closeSheet('#sheet-style');
   toast(`${s.name}: drafted from your measurements`);
 }
 function bindStylePicker() {
-  $('#btn-style').onclick = () => { styleFamily = styleById(state.style)?.family ?? state.garment; $('#style-search').value = ''; renderStyles(); openSheet('#sheet-style'); };
+  $('#btn-style').onclick = () => { styleFamily = styleById(state.style)?.family ?? state.garment; $('#style-search').value = ''; needStyles(true); renderStyles(); openSheet('#sheet-style'); };
   $('#seg-family').replaceChildren(...FAMILIES.map(([v, name]) => { const b = elem('button', [txt(name)]); b.dataset.v = v; b.type = 'button'; return b; }));
   $('#seg-family').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { styleFamily = b.dataset.v; renderStyles(); } });
   $('#style-search').addEventListener('input', renderStyles);
@@ -1206,7 +1228,7 @@ function closeSheet(id) {
 }
 
 // ---------- profiles ----------
-let syncDen, syncPattern, syncGarment; // segmented-control sync functions, set in init()
+let syncDen, syncPattern; // segmented-control sync functions, set in init()
 const summaryOf = (m, garment) => (garment === 'skirt'
   ? `Skirt · Waist ${fmt(m.waist, 16)} · Hip ${fmt(m.hip, 16)} · Length ${fmt(m.skirtLength, 16)}`
   : `Bust ${fmt(m.bust, 16)} · Waist ${fmt(m.waist, 16)} · Hip ${fmt(m.hip, 16)}`);
@@ -1238,7 +1260,6 @@ function switchProfile(id) {
   buildFields();
   syncDen();
   syncPattern();
-  syncGarment();
   buildCurves();
   update();
   renderProfileHeader();
@@ -1550,7 +1571,22 @@ function syncBookMode() {
   if (comic) $('#book-comic').prepend($('#book-art')); // the drawing is the comic's first panel
   else $('#book-text').before($('#book-art'));
 }
+// The comic's code (js/comic.js, js/comic-art.js) loads on first use, like the styles.
+let comicLib = null, comicLoad = null;
+const loadComic = () => (comicLoad ??= Promise.all([import('./comic.js'), import('./comic-art.js')])
+  .then(([a, b]) => { comicLib = { ...a, ...b }; }, (e) => { comicLoad = null; throw e; }));
 function showComic(p, play) {
+  if (!comicLib) {
+    comicQ = null;
+    $('#comic-panels').replaceChildren();
+    $('#comic-status').textContent = 'Loading the comic…';
+    $('#book-play').disabled = true;
+    const still = () => book && book.pages[book.at] === p && comicMode(); // the same page, still in Comic
+    loadComic().then(() => { if (still()) showComic(p, play); },
+      () => { if (still()) $('#comic-status').textContent = 'The comic could not load: connect to the internet once, or use Download everything for offline (About).'; });
+    return;
+  }
+  const { comicDialogue, readComic, character, poseFor } = comicLib;
   const sealed = book.comic.get(comicName(p.id));
   const { sealed: isSealed, bubbles } = comicDialogue(p, sealed ? readComic(new TextDecoder().decode(b64ToBytes(sealed))) : null);
   $('#comic-panels').replaceChildren(...bubbles.map((b, i) => {
@@ -1630,6 +1666,7 @@ function bindBook() {
     const b = e.target.closest('button');
     if (!b) return;
     sessionStorage.setItem(BOOK_MODE, b.dataset.v);
+    if (b.dataset.v === 'comic') loadComic().catch(() => {}); // showComic says so if it failed
     showBookPage(book.at);
   });
   $('#book-play').onclick = () => {
@@ -2209,11 +2246,6 @@ function init() {
   $('#btn-curves-reset').addEventListener('click', () => { state.curves = { ...CURVE_DEFAULTS }; buildCurves(); update(); toast('Curves set back to the standard'); });
   segmented('#seg-seam', () => state.seam, (v) => { state.seam = Number(v); });
   bindStylePicker();
-  syncGarment = segmented('#seg-garment', () => state.garment, (v) => {
-    state.garment = v === 'skirt' ? 'skirt' : 'bodice';
-    state.style = ''; state.upto = null;
-    buildFields(); buildCurves();
-  });
   syncPattern = segmented('#seg-pattern', () => (state.removeSecondDart ? 2 : 1), (v) => { state.removeSecondDart = v === '2'; });
   $('#opt-labels').checked = state.labels; $('#opt-grid').checked = state.grid; $('#opt-guides').checked = state.guides;
   $('#opt-lengths').checked = state.lengths;
@@ -2319,6 +2351,7 @@ function init() {
   bindNotes();
   bindPinch();
   bindFullscreen();
+  addEventListener('online', () => { if (styleFailed) needStyles(true); });
   try {
     // Largest zoom (up to 100%) whose drawing fits the screen width. Labels keep a readable pixel size,
     // so they take more pattern-inches when zoomed out: search rather than divide.
@@ -2711,6 +2744,7 @@ async function boot() {
   users = loadUsers(readJSON, (list) => { writeJSON(USERS_KEY, { v: 1, users: list }); removeKey(LOCK_KEY); });
   if (needsLockScreen(users)) await appLock();
   else if (users.length) await enterAs(users[0], null, null);
+  if (state.style) styleLib = await loadStyles().catch(() => { styleFailed = true; return null; }); // a saved style: its code first, so the first draw fits
   init();
   bindAppLock();
   bindBook();

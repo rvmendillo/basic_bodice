@@ -4,7 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as O from '../js/styles/ops.js';
 import { SKIRT_STYLES, draftSkirtStyle, blockPieces, oneDartFront, edgeKinds, allowanceOf, extractDarts, ALLOWANCES } from '../js/styles/skirts.js';
-import { STYLES, FAMILIES, styleById, styleOr, styleFields, layOut, draftStyle } from '../js/styles/index.js';
+import { STYLES, FAMILIES, styleById, styleOr, styleFields, draftStyle as draftAsync, loadStyles } from '../js/styles/index.js';
+import { layOut, draftStyle, STYLES as FULL } from '../js/styles/draft.js';
+import { CATALOG } from '../js/styles/catalog.js';
 import { checkPattern, cadPieces } from '../js/geometry.js';
 import { toDXF, dxfPieces } from '../js/dxf.js';
 import { buildOps, pieceOutlines } from '../js/draw.js';
@@ -214,4 +216,27 @@ test('profiles: the style and its own measures are kept, and travel in share lin
   assert.equal(back.style, 'skirt-godet'); assert.equal(back.m.godetStart, 10);
   const plain = decodeShare(`?${encodeShare({ ...p, style: '', m: { ...M } })}`).profile;
   assert.equal(plain.style, ''); assert.equal(plain.m.godetStart, undefined);
+});
+
+test('the picker list (catalog.js) is every style of the drafting code, without the code', () => {
+  const plain = (s) => Object.fromEntries(Object.entries(s).filter(([, v]) => typeof v !== 'function'));
+  assert.deepEqual(CATALOG.map(plain), FULL.map(plain));
+  assert.ok(CATALOG.every((s) => Object.values(s).every((v) => typeof v !== 'function')));
+  assert.equal(STYLES, CATALOG);
+});
+
+test('the drafting code loads on first use: draftStyle waits for it; a failed load is tried again', async () => {
+  const c = await draftAsync('skirt-aline-semi', { ...DEFAULTS }, {});
+  assert.equal(c.style, 'skirt-aline-semi');
+  await assert.rejects(draftAsync('skirt-basic', { ...DEFAULTS }), /Not a style/);
+  assert.equal(await loadStyles(), await loadStyles()); // loaded once
+});
+
+test('a failed load of the drafting code (offline, never stored) is not kept: the next call loads again', async () => {
+  const fresh = await import('../js/styles/index.js?retry');
+  let n = 0;
+  await assert.rejects(fresh.loadStyles(() => { n++; return Promise.reject(new Error('offline')); }), /offline/);
+  await fresh.loadStyles(() => { n++; return Promise.resolve({ draftStyle: () => 'ok' }); });
+  assert.equal(n, 2);
+  assert.equal(await fresh.draftStyle('x', {}), 'ok');
 });

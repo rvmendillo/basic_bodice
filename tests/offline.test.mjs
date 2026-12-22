@@ -13,7 +13,8 @@ test('offline list: every file exists, the size shown is right, the service work
   const isEngine = new Function('url', `${sw.match(/const isEngine = ([^;]+);/)[1].replace(/^\(url\) => /, 'return ')};`);
   for (const f of OFFLINE_FILES.filter((x) => /^vendor\/(opencascade|pyodide|mediapipe)/.test(x))) assert.ok(isEngine(`https://x.example/app/${f}`), f);
   assert.ok(!isEngine('https://x.example/app/js/app.js'));
-  for (const f of OFFLINE_FILES.filter((x) => x.startsWith('js/'))) assert.ok(sw.includes(`'./${f}'`), `${f} precached`);
+  const assets = sw.match(/const ASSETS = \[([^\]]*)\]/)[1]; // code loaded on first use is downloaded, not precached
+  for (const f of ['js/comic.js', 'js/styles/draft.js', 'js/styles/skirts.js', 'js/drapestyle.js', 'js/facefit.js']) assert.ok(OFFLINE_FILES.includes(f) && !assets.includes(`'./${f}'`), f);
 });
 
 test('downloadAll: fetches every file in order, reports progress, lists failures without stopping', async () => {

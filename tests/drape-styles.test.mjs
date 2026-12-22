@@ -8,7 +8,8 @@ import { computeSkirt } from '../js/skirt.js';
 import { parseAvatar, solveWeights, morph, bodyInfo } from '../js/avatar.js';
 import { drape, bodyField } from '../js/drape.js';
 import { drapeStyle, prepare, tiersOf } from '../js/drapestyle.js';
-import { STYLES, draftStyle } from '../js/styles/index.js';
+import { STYLES } from '../js/styles/index.js';
+import { draftStyle } from '../js/styles/draft.js';
 
 const file = readFileSync(new URL('../assets/avatar.bin', import.meta.url));
 const avatar = parseAvatar(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));

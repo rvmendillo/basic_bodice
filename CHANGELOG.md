@@ -2,6 +2,11 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.33.1 (22 Dec)
+- **Faster start:** the style drafting code (every family beyond the picker's list), the comic and the 3D style drape now load the first time they are used, so the app's own download is back under its 320 KB budget. "Download everything for offline" still stores them, so they work offline. Story 9.5.
+- **No duplicate above the styles:** the Bodice | Skirt switch is gone from Measure; the Style row (and its picker's Bodice/Skirt/Blazer/Sleeve/Collar tabs) chooses the garment. Story 10.0.
+- The notes file budget in the download-size test is 34 MB (Opus voices).
+
 ## 1.33.0 (21 Dec)
 - "PIN optional" on an approval without a device ID now asks you to update it to this device's ID first, so it never adds a way in that works on other devices.
 - **This device's ID:** About › This device shows the device ID (public: it names the device an approval is bound to, it unlocks nothing) with Copy; Approved devices marks "(this device)".

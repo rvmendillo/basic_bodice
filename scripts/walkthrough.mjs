@@ -98,13 +98,13 @@ say('Add a seam allowance, and the grainline and cutting notes appear. It is rea
 
 ch('5 · Skirt', 'The skirt block and waist band');
 say('Switch to Skirt, and the same steps draft the skirt block and its waist band from your waist and hip.', 'Skirt block', async (p) => {
-  await tab(p, 'view-measure'); await click(p, '#seg-garment button[data-v="skirt"]'); await p.waitForTimeout(700);
+  await tab(p, 'view-measure'); await pickBlock(p, 'skirt'); await p.waitForTimeout(700);
   await tab(p, 'view-pattern'); await p.selectOption('#step-select', '');
 });
 
 ch('6 · Styles', 'Every style in the class notes');
 say('Tap Style to open the style library. Choose Bodice or Skirt, search by name, and see each style drafted from your own measurements.', 'The style library', async (p) => {
-  await tab(p, 'view-measure'); await click(p, '#seg-garment button[data-v="skirt"]'); await p.waitForTimeout(400);
+  await tab(p, 'view-measure'); await pickBlock(p, 'skirt'); await p.waitForTimeout(400);
   await click(p, '#btn-style'); await p.waitForTimeout(600); await p.evaluate(() => document.getElementById('style-grid').scrollBy({ top: 600, behavior: 'smooth' })); await p.waitForTimeout(1200);
 });
 say('Pick the panel skirt. The steps start from the basic skirt, then cut the panels on the dart lines, with notches and the sewing allowances from the notes.', 'Panel skirt', async (p) => {
@@ -137,7 +137,7 @@ say('Every style drapes in 3D, like this mermaid skirt.', 'Any style in 3D', asy
   await p.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 }).catch(() => {}); await p.waitForTimeout(800);
 });
 say('View in 3D drapes the pattern on a body shaped to your measurements. Turn it with a finger, or choose front, side or back.', 'Draped in 3D', async (p) => {
-  await tab(p, 'view-measure'); await click(p, '#seg-garment button[data-v="bodice"]'); await tab(p, 'view-pattern');
+  await tab(p, 'view-measure'); await pickBlock(p, 'bodice'); await tab(p, 'view-pattern');
   await click(p, '#view-3d'); await p.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 }).catch(() => {});
   for (const v of ['side', 'back', 'front']) { await click(p, `#seg-look [data-v="${v}"]`); await p.waitForTimeout(700); }
 });
@@ -169,7 +169,7 @@ say('Use it, and the 3D person wears your face. Delete face removes it whenever 
 
 ch('10 · Export and print', 'Full size at home');
 say('Export a PNG, an SVG, or a P D F that fits one page, or is tiled to print full size on letter or A4 paper.', 'PNG · SVG · PDF', async (p) => {
-  await tab(p, 'view-measure'); await click(p, '#seg-garment button[data-v="bodice"]'); await tab(p, 'view-export');
+  await tab(p, 'view-measure'); await pickBlock(p, 'bodice'); await tab(p, 'view-export');
 });
 say('The steps P D F prints every calculation. For patterns you sell, add a for-sale label with the size.', 'Steps PDF and for-sale label', async (p) => {
   await check(p, '#opt-sale', true); await type(p, '#sale-size', 'Size 8'); await scrollTo(p, '#sale-preview'); await p.waitForTimeout(1200); await check(p, '#opt-sale', false);
@@ -270,6 +270,10 @@ async function pickStyle(p, fam, id) {
   await hold(p, 1500);
 }
 const hold = (p, ms) => p.waitForTimeout(ms);
+/** The garment's basic block, chosen in the style picker (the picker sets the garment). */
+async function pickBlock(p, fam) {
+  await click(p, '#btn-style'); await click(p, `#seg-family button[data-v="${fam}"]`); await click(p, `.style-card[data-id="${fam}-basic"]`);
+}
 async function lockNotes(p) { await closeSheets(p); await p.waitForTimeout(200); }
 
 // ---------- voice ----------
