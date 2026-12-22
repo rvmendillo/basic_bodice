@@ -2,6 +2,12 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.40.0 (22 Dec)
+- **Dressmaker | Designer:** one switch, kept on the device. The designer's tabs are **Styles**, **3D**, **Spec** and **Export**; the dressmaker's stay Clients, Measure, Draft and Cut.
+- **Styles:** a lookbook of each family, and up to three styles compared side by side with their pieces and fabric.
+- **3D:** the style, its length and the fabric colour, seen on the person.
+- **Spec:** the spec sheet. It holds the points of measure, the pieces and fabric, the materials and notions, and the sizes 2–18 graded from a base size. The grade rules are your own and can be edited; any size can be drafted again as its own profile; the sheet exports as a PDF with the pattern.
+
 ## 1.39.2 (22 Dec)
 - **Publish from the app:** keep your own fine-grained GitHub token in **About › Publishing** (this repository only, Contents: Read and write, an expiry). Each change to the class notes' users file then publishes itself to the source and the live site, live in about a minute. **Publish now** retries when it cannot, and the download stays. The token is kept encrypted on the device, for you only; classic tokens are refused.
 - **No lost updates:** a change made from an older users file is refused before anything is written (someone published first: open the notes again).

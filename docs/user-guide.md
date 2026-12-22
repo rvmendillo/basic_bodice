@@ -4,6 +4,18 @@ Basic Bodice Block drafts the **bodice block** and the **skirt block with waist 
 It works on iPhone, iPad and computers, in portrait and landscape, and offline after the first visit.
 The tabs follow a dressmaker's work: **Clients**, **Measure**, **Draft** (the steps, with the pattern one tap away) and **Cut** (the cutting list, the fabric to buy, and the exports).
 
+**Dressmaker | Designer** (at the top of Clients, Measure and Styles) switches to the designer's layout, and the app remembers it:
+- **Styles:** the lookbook of one family. Tap a style to make it the current one. Tick **Compare** on up to three to see them side by side with their pieces and the fabric each needs. **See the pattern** opens it.
+- **3D:** change the style, its length (skirts and dresses) and the fabric colour, then **See it on the person** made from your measurements (and your face, if matched). Nothing is uploaded.
+- **Spec:** the spec sheet. It shows:
+  - the measurements (**Measurements** opens them; **‹ Spec** comes back) and a base size;
+  - the pattern, the points of measure, the pieces and the fabric;
+  - your materials and notions, kept with the profile;
+  - the sizes graded from the base (2–18).
+
+  The class notes draft one size and give no grade rules, so the rules are yours: the defaults are a common misses' grade per size step, and you can change any of them under **Grade rules**. **Draft it as a new profile** drafts a size again from its own measurements, by the notes' steps. **Spec sheet (PDF)** saves the sheet with the pattern.
+- **Export:** the same exports as the dressmaker's Cut tab.
+
 Contents: [Install](#install-and-offline) · [Clients](#clients) · [Measure](#measure) · [Draft](#draft) · [Pattern](#pattern) · [Cut](#cut) · [Export](#export) · [For sale](#for-sale-print) · [Class notes](#class-notes-locked) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting)
 
 ## Install and offline

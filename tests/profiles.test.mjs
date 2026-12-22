@@ -69,7 +69,16 @@ test('sanitize: corrupt values fall back one by one, never throws', () => {
   assert.notEqual(b.id, a.id, 'duplicate ids are made unique');
   assert.equal(b.name, 'Untitled');
   assert.equal(d.current, a.id);
-  assert.deepEqual(d.prefs, { paper: 'a4', labels: false, grid: true, guides: false, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false, authApp: 'microsoft', lockAfter: 5, fabric: 45 });
+  assert.deepEqual(d.prefs, { paper: 'a4', labels: false, grid: true, guides: false, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false, authApp: 'microsoft', lockAfter: 5, fabric: 45, layout: 'dressmaker' });
+});
+
+test('the designer\'s settings (1.40.0): the layout, grade rules and materials kept, junk cleaned', () => {
+  const d = sanitize({ profiles: [{ id: 'a', name: 'A', m: { ...DEFAULTS }, spec: { materials: `${'x'.repeat(2100)}` } }, { id: 'b', name: 'B', m: { ...DEFAULTS }, spec: { materials: 7 } }],
+    prefs: { layout: 'designer', gradeRules: { bust: '1.5', waist: -1, hip: 9 } } });
+  assert.equal(d.prefs.layout, 'designer');
+  assert.equal(d.prefs.gradeRules.bust, 1.5); assert.equal(d.prefs.gradeRules.waist, 2, 'out of range: the default'); assert.equal(d.prefs.gradeRules.hip, 2);
+  assert.equal(d.profiles[0].spec.materials.length, 2000); assert.equal(d.profiles[1].spec, undefined, 'not text: dropped');
+  assert.equal(sanitize({ prefs: { layout: 'tailor' } }).prefs.layout, 'dressmaker');
 });
 
 test('v1 data migrates into one profile with its checkmarks', () => {

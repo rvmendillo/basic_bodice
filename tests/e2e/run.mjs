@@ -150,7 +150,8 @@ try {
   await pg.screenshot({ path: `${OUT}/m-measure.png` });
   // story 5.1 AC1-AC2: garment control on top, Advanced section
   ok('10.0 the Style row comes first and there is no separate garment switch above it', await pg.evaluate(() => {
-    const c = document.querySelector('#view-measure .content'); return !document.getElementById('seg-garment') && c.firstElementChild.contains(document.getElementById('btn-style')); }));
+    const c = document.querySelector('#view-measure .content'), first = [...c.children].find((e) => !e.classList.contains('mode-row')); // the layout switch (1.40.0) is not a garment switch
+    return !document.getElementById('seg-garment') && first.contains(document.getElementById('btn-style')); }));
   const titles = await pg.$$eval('#view-measure .content > .group-title', (e) => e.map((t) => t.textContent).join());
   ok('5.1 Measure order: Profile, Body measurements, Options; no Garment group', titles === 'Profile,Body measurements,Options', titles);
   ok('5.1 brand subtitle names the garment', (await pg.textContent('#brand-tag')).includes('bodice'));
@@ -603,7 +604,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.39.2') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.40.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -647,7 +648,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.39.2).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.40.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -661,7 +662,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.39.2 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.40.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -926,7 +927,7 @@ try {
   const dmctx = await b.newContext({ ...devices['iPhone 13'] });
   const dm = await newPage(dmctx, 'dressmaker');
   await dm.goto(URL0); await dm.waitForSelector('#mtable tr', { state: 'attached' });
-  ok('dressmaker: the tab bar is Clients, Measure, Draft, Cut; the app opens on Measure', (await dm.$$eval('.tab', (t) => t.map((x) => x.textContent.trim()))).join() === 'Clients,Measure,Draft,Cut' && await dm.isVisible('#view-measure'));
+  ok('dressmaker: the tab bar is Clients, Measure, Draft, Cut; the app opens on Measure', (await dm.$$eval('.tab:not([hidden])', (t) => t.map((x) => x.textContent.trim()))).join() === 'Clients,Measure,Draft,Cut' && await dm.isVisible('#view-measure'));
   await dm.click('.tab[data-view="view-steps"]'); await dm.click('#btn-see-pattern');
   ok('draft: See the pattern shows the whole pattern, Draft stays selected; ‹ Draft goes back', await dm.isVisible('#pattern-canvas svg') && (await dm.getAttribute('.tab[data-view="view-steps"]', 'aria-selected')) === 'true' && (await dm.evaluate(() => location.hash)) === '#pattern');
   await dm.click('#pattern-back');
@@ -1028,6 +1029,106 @@ try {
   await dm.reload(); await dm.waitForSelector('.progress');
   ok('steps: a skirt\'s checkmarks are kept after a reload', await dm.evaluate(() => window.__bodice.state.done.has('skirt:3')));
   await closeContext(dmctx);
+
+  // The Designer layout (1.40.0, story 10.10): the switch; Styles (lookbook, compare), 3D (variations), Spec (grading), Export.
+  const dsctx = await b.newContext({ ...devices['iPhone 13'] });
+  const ds = await newPage(dsctx, 'designer');
+  await ds.goto(URL0); await ds.waitForSelector('#mtable tr', { state: 'attached' });
+  const shownTabs = () => ds.$$eval('.tab:not([hidden])', (t) => t.map((x) => x.textContent.trim()).join());
+  await ds.click('#view-measure .seg-mode button[data-v="designer"]');
+  ok('designer: the switch shows Styles, 3D, Spec, Export and opens Styles; kept', (await shownTabs()) === 'Styles,3D,Spec,Export' && await ds.isVisible('#lookbook')
+    && await ds.evaluate(() => window.__bodice.data().prefs.layout === 'designer') && (await ds.textContent('#toast')).includes('Designer'));
+  await ds.click('#lb-family button[data-v="skirt"]');
+  const drawn = await ds.waitForFunction(() => { const c = document.querySelectorAll('#lookbook .look-card'); return c.length > 20 && [...c].every((x) => x.querySelector('.style-thumb svg path')); }, null, { timeout: 30000 }).then(() => true, () => false);
+  ok('styles: the lookbook draws every skirt style from the measurements', drawn);
+  for (const id of ['skirt-basic', 'skirt-panel', 'skirt-mermaid']) await ds.check(`#lookbook input[data-id="${id}"]`);
+  await ds.waitForFunction(() => document.querySelectorAll('#compare .cmp-col').length === 3 && ![...document.querySelectorAll('#compare .cmp-col span')].some((s) => /Loading/.test(s.textContent)), null, { timeout: 30000 });
+  const cmp = await ds.$$eval('#compare .cmp-col', (cs) => cs.map((c) => c.textContent));
+  ok('styles: three compared side by side, each with its pieces and fabric', cmp.length === 3 && cmp.every((t) => /\d+ pieces, \d+ to cut/.test(t) && /yd of 45" fabric/.test(t)), JSON.stringify(cmp));
+  await ds.click('#lookbook input[data-id="skirt-godet"]');
+  ok('styles: a fourth is refused with a hint', !(await ds.isChecked('#lookbook input[data-id="skirt-godet"]')) && /Up to three styles/.test(await ds.textContent('#toast')));
+  await ds.uncheck('#lookbook input[data-id="skirt-basic"]');
+  ok('styles: unticked, a style leaves the comparison', (await ds.$$('#compare .cmp-col')).length === 2);
+  ok('styles: each Compare box is named after its style', (await ds.getAttribute('#lookbook input[data-id="skirt-panel"]', 'aria-label')) === 'Compare Panel skirt');
+  await ds.click('#lookbook .look-pick[data-id="skirt-panel"]');
+  await ds.waitForFunction(() => window.__bodice.state.result?.style === 'skirt-panel');
+  ok('styles: tapping one makes it the current style', (await ds.$eval('.look-card[aria-current="true"] .look-pick', (b) => b.dataset.id)) === 'skirt-panel');
+  ok('styles: tap targets >= 44px', (await ds.evaluate(smallTargets)).length === 0, (await ds.evaluate(smallTargets)).join(' '));
+  await ds.screenshot({ path: `${OUT}/m-designer-styles.png` });
+  await axe(ds, 'designer styles');
+  await ds.setViewportSize({ width: 844, height: 390 });
+  ok('styles: four columns in landscape', await ds.$eval('#lookbook', (e) => getComputedStyle(e).gridTemplateColumns.split(' ').length === 4));
+  await ds.setViewportSize(devices['iPhone 13'].viewport);
+  await ds.click('#btn-see-pattern-d');
+  ok('styles: See the pattern, Styles stays selected', await ds.isVisible('#pattern-canvas svg') && (await ds.getAttribute('.tab[data-view="view-styles"]', 'aria-selected')) === 'true' && (await ds.textContent('#pattern-back')) === '‹ Styles');
+  await ds.click('#pattern-back');
+  ok('styles: ‹ Styles goes back', await ds.isVisible('#lookbook'));
+  // 3D: the style, its length, the fabric colour
+  await ds.click('.tab[data-view="view-design3d"]');
+  ok('3D: the style, its length and ten fabric colours', (await ds.textContent('#d3-style-name')) === 'Panel skirt' && (await ds.textContent('#d3-length-label')) === 'Skirt length' && (await ds.$$('#d3-swatches .swatch')).length === 10);
+  await ds.click('#d3-swatches .swatch[aria-label="Navy"]');
+  ok('3D: a fabric colour is kept with the person', await ds.evaluate(() => { const d = window.__bodice.data(); return d.profiles.find((p) => p.id === d.current).look?.fabric === '#1f2a44ff'; })
+    && (await ds.getAttribute('#d3-swatches .swatch[aria-label="Navy"]', 'aria-pressed')) === 'true');
+  const len0 = await ds.evaluate(() => window.__bodice.state.m.skirtLength);
+  await ds.$eval('#d3-length', (r) => { r.value = String(Number(r.value) + 4); r.dispatchEvent(new Event('input', { bubbles: true })); });
+  await ds.waitForFunction((l) => window.__bodice.state.m.skirtLength === l + 4 && document.getElementById('f-skirtLength')?.value, len0);
+  ok('3D: the length slider redrafts the style', await ds.evaluate((l) => window.__bodice.state.result.style === 'skirt-panel' && window.__bodice.state.m.skirtLength === l + 4, len0) && (await ds.textContent('#d3-length-v')).endsWith('"'));
+  await ds.screenshot({ path: `${OUT}/m-designer-3d.png` });
+  await axe(ds, 'designer 3D');
+  ok('3D: tap targets >= 44px', (await ds.evaluate(smallTargets)).length === 0, (await ds.evaluate(smallTargets)).join(' '));
+  await ds.click('#d3-style'); await ds.click('#seg-family button[data-v="bodice"]'); await ds.click('.style-card[data-id="bodice-basic"]');
+  await ds.waitForFunction(() => window.__bodice.state.garment === 'bodice' && window.__bodice.state.result && !window.__bodice.state.result.pieces);
+  await ds.click('.tab[data-view="view-design3d"]');
+  ok('3D: a bodice block has no length to change', await ds.isHidden('#d3-length-group'));
+  // Spec: points of measure, pieces, fabric, the grade
+  await ds.click('.tab[data-view="view-spec"]');
+  const spec = await ds.evaluate(() => ({ pom: document.querySelectorAll('#spec-pom tbody tr').length, pieces: [...document.querySelectorAll('#spec-pieces tbody tr')].map((r) => r.cells[0].textContent),
+    head: [...document.querySelectorAll('#spec-grade thead tr > *')].map((c) => c.textContent), base: document.getElementById('spec-base').value, fabric: document.getElementById('spec-fabric').textContent, flat: document.querySelector('#spec-flat svg')?.getAttribute('aria-label') }));
+  ok('spec: points of measure, pieces, fabric, the pattern, sizes graded round size 8', spec.pom === 12 && spec.pieces.join() === 'Bodice back,Bodice front' && spec.head.join() === 'Size,2,4,6,8,10,12,14,16,18'
+    && spec.base === '8' && /yd of 45"/.test(spec.fabric) && spec.flat === 'The pattern pieces of the bodice block', JSON.stringify(spec));
+  const bustAt = (i) => ds.$eval('#spec-grade tbody tr:first-child', (r, k) => r.cells[k].textContent, i);
+  ok('spec: one size up adds the bust rule (2")', (await bustAt(5)) === '37 4/8' && (await bustAt(4)) === '35 4/8');
+  await ds.click('#spec-rules-box > summary');
+  await ds.fill('#spec-rules input[data-k="bust"]', '1 4/8'); await ds.press('#spec-rules input[data-k="bust"]', 'Tab');
+  ok('spec: a grade rule changed grades every size again, and is kept', (await bustAt(5)) === '37' && await ds.evaluate(() => window.__bodice.data().prefs.gradeRules.bust === 1.5));
+  await ds.fill('#spec-rules input[data-k="bust"]', 'lots'); await ds.press('#spec-rules input[data-k="bust"]', 'Tab');
+  ok('spec: a rule it cannot read goes back to the default', (await bustAt(5)) === '37 4/8');
+  await ds.click('#spec-rules-reset');
+  ok('spec: the common misses\' grade again', await ds.evaluate(() => !('gradeRules' in window.__bodice.data().prefs)));
+  await ds.selectOption('#spec-base', '12');
+  ok('spec: another base size moves the grade', (await bustAt(6)) === '35 4/8' && (await bustAt(4)) === '31 4/8' && await ds.$eval('#spec-grade thead tr > :nth-child(7)', (c) => c.classList.contains('base')));
+  await ds.selectOption('#spec-base', '8');
+  await ds.fill('#spec-materials', 'Made-up: cotton sateen, 9" invisible zip, interfacing');
+  ok('spec: materials kept with the profile', await ds.evaluate(() => { const d = window.__bodice.data(); return d.profiles.find((p) => p.id === d.current).spec?.materials.startsWith('Made-up: cotton'); }));
+  const [specDl] = await Promise.all([ds.waitForEvent('download'), ds.click('#spec-pdf')]);
+  const specPdfText = readFileSync(await specDl.path(), 'latin1');
+  ok('spec: the spec sheet as a PDF (its tables, then the pattern)', /^spec-bodice-/.test(specDl.suggestedFilename()) && specPdfText.startsWith('%PDF') && specPdfText.includes('Spec sheet') && specPdfText.includes('Grading') && specPdfText.includes('Made-up: cotton'), specDl.suggestedFilename());
+  await ds.screenshot({ path: `${OUT}/m-designer-spec.png` });
+  await axe(ds, 'designer spec');
+  ok('spec: tap targets >= 44px', (await ds.evaluate(smallTargets)).length === 0, (await ds.evaluate(smallTargets)).join(' '));
+  await ds.selectOption('#spec-size', '12');
+  await ds.click('#spec-draft');
+  ok('spec: Draft it adds a profile with the size 12 measurements, drafted', await ds.evaluate(() => { const s = window.__bodice.state, d = window.__bodice.data(); return s.m.bust === 39.5 && d.profiles.length === 2 && !!s.result && s.saleSize === '12'; })
+    && (await ds.evaluate(() => window.__bodice.data().profiles.find((p) => p.id === window.__bodice.data().current).name)).endsWith('· size 12'));
+  await ds.click('#spec-measure');
+  ok('spec: Measurements opens Measure, Spec stays selected, ‹ Spec goes back', await ds.isVisible('#view-measure') && (await ds.getAttribute('.tab[data-view="view-spec"]', 'aria-selected')) === 'true' && await ds.isVisible('#measure-back'));
+  await ds.click('#btn-style'); await ds.click('#seg-family button[data-v="sleeve"]'); await ds.click('.style-card[data-id="sleeve-basic"]');
+  await ds.waitForFunction(() => window.__bodice.state.result?.style === 'sleeve-basic');
+  await ds.fill('#f-cuff', '40'); await ds.waitForFunction(() => !document.getElementById('error').hidden); // a cuff wider than the sleeve: nothing drafts
+  await ds.click('#measure-back');
+  ok('spec: with nothing drafted, the spec sheet and Draft it are off', await ds.isDisabled('#spec-pdf') && await ds.isDisabled('#spec-draft'));
+  await ds.click('#spec-measure'); await ds.fill('#f-cuff', '10'); await ds.waitForFunction(() => document.getElementById('error').hidden);
+  await ds.click('#measure-back');
+  ok('spec: back on the spec sheet, drafted again', await ds.isVisible('#spec-grade') && !(await ds.isDisabled('#spec-pdf')));
+  await ds.click('.tab[data-view="view-export"]');
+  ok('designer: Export is a tab of its own (no ‹ Cut)', await ds.isVisible('#ex-pdf-fit') && await ds.isHidden('#export-back'));
+  await ds.goto(URL0); await ds.waitForSelector('#mtable tr', { state: 'attached' });
+  ok('designer: kept after a reload, the app opens on Styles', (await shownTabs()) === 'Styles,3D,Spec,Export' && await ds.isVisible('#lookbook'));
+  await ds.click('#view-styles .seg-mode button[data-v="dressmaker"]');
+  ok('designer: Dressmaker switches back (Clients, Measure, Draft, Cut) and opens Measure', (await shownTabs()) === 'Clients,Measure,Draft,Cut' && await ds.isVisible('#view-measure') && (await ds.textContent('#pattern-back')) === '‹ Draft');
+  await ds.click('#view-measure .seg-mode button[data-v="dressmaker"]');
+  ok('designer: the switch on the layout already shown changes nothing', (await shownTabs()) === 'Clients,Measure,Draft,Cut');
+  await closeContext(dsctx);
 
   // v1 migration
   const mctx = await b.newContext();

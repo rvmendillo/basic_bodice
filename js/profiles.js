@@ -1,5 +1,6 @@
 // Saved data (schema v2): measurement profiles and preferences. Pure functions, no DOM.
 import { cleanLook } from './look.js';
+import { cleanRules } from './grading.js';
 import { DEFAULTS, FIELDS, cleanCurves, CURVE_DEFAULTS, CURVE_FIELDS, SEAMS } from './calc.js';
 
 export const DATA_KEY = 'bodice.v2';
@@ -9,7 +10,7 @@ export const NAME_MAX = 40;
 export const MIN_IN = 1;
 export const MAX_IN = 120;
 export const SAMPLE_NAME = 'Size 8 (class sample)';
-export const DEFAULT_PREFS = Object.freeze({ paper: 'letter', labels: true, grid: true, guides: true, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false, authApp: 'microsoft', lockAfter: 5, fabric: 45 });
+export const DEFAULT_PREFS = Object.freeze({ paper: 'letter', labels: true, grid: true, guides: true, installHint: true, seam: 0, lengths: false, forSale: false, advancedOpen: false, authApp: 'microsoft', lockAfter: 5, fabric: 45, layout: 'dressmaker' });
 /** Fabric widths the Cut tab lays out on (inches), as js/cutting.js FABRIC_WIDTHS. */
 export const FABRICS = Object.freeze([45, 54, 60]);
 /** Minutes in the background before the notes (or a locked app) lock again; 0 = never. */
@@ -85,6 +86,7 @@ function cleanProfile(p, used) {
     done: Array.isArray(p.done) ? [...new Set(p.done.filter((d) => typeof d === 'string' && /^[a-z0-9:-]{1,48}$/i.test(d)))] : [], // a block's step ("7"), a skirt's ("skirt:3") or a style's ("a-line:4")
     ...(p.look ? { look: cleanLook(p.look) } : {}), // the 3D person (js/look.js), once customized
     ...(p.client ? { client: cleanClient(p.client) } : {}), // the dressmaker's: the next fitting and notes (1.39.0)
+    ...(typeof p.spec?.materials === 'string' ? { spec: { materials: p.spec.materials.slice(0, 2000) } } : {}), // the designer's materials and notions (1.40.0)
     created: ts(p.created), updated: ts(p.updated),
   };
 }
@@ -113,6 +115,8 @@ export function sanitize(raw) {
     authApp: AUTH_APPS.includes(r.authApp) ? r.authApp : 'microsoft',
     lockAfter: LOCK_AFTER.includes(r.lockAfter) ? r.lockAfter : 5,
     fabric: FABRICS.includes(r.fabric) ? r.fabric : 45,
+    layout: r.layout === 'designer' ? 'designer' : 'dressmaker', // the Dressmaker | Designer switch (1.40.0)
+    ...(r.gradeRules ? { gradeRules: cleanRules(r.gradeRules) } : {}), // the designer's grade rules, once changed
   };
   return { v: 2, current, profiles, prefs };
 }

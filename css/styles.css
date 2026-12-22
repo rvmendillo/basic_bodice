@@ -530,3 +530,35 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 
 /* A token typed in (About › Publishing): hidden like a password, but not a password field, so no password manager keeps it (1.39.2). */
 .secret-field { -webkit-text-security: disc; }
+
+/* The Designer layout (1.40.0): the switch, the lookbook and comparison, the 3D variations, the spec sheet. */
+.mode-row { display: flex; justify-content: center; margin: 0 16px 12px; }
+.mode-row .segmented { width: 100%; max-width: 420px; }
+.mode-row .segmented button { flex: 1; min-height: 44px; }
+.lookbook { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 16px; }
+@media (orientation: landscape) { .lookbook { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.look-card { background: var(--card); border-radius: 12px; overflow: hidden; display: grid; }
+.look-card[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--blue); }
+.look-pick { display: grid; gap: 4px; padding: 10px; text-align: left; color: var(--label); min-height: 44px; }
+.look-pick .style-thumb { aspect-ratio: 1; display: grid; place-items: center; background: var(--bg); border-radius: 8px; }
+.look-pick .style-thumb svg { width: 90%; height: 90%; }
+.look-pick .style-name { font-weight: 600; font-size: 15px; }
+.look-pick .style-from { font-size: 12px; color: var(--label2); }
+.look-cmp { display: flex; align-items: center; gap: 8px; padding: 0 10px; min-height: 44px; border-top: 0.5px solid var(--sep); font-size: 15px; color: var(--blue); }
+.look-cmp input { width: 22px; height: 22px; }
+.compare { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(150px, 1fr); gap: 10px; margin: 0 16px 12px; overflow-x: auto; }
+.compare:empty::before { content: 'Tick Compare on up to three styles.'; color: var(--label2); font-size: 15px; padding: 12px 0; }
+.cmp-col { background: var(--card); border-radius: 12px; padding: 10px; display: grid; gap: 4px; align-content: start; }
+.cmp-col .style-thumb { aspect-ratio: 1; display: grid; place-items: center; background: var(--bg); border-radius: 8px; }
+.cmp-col .style-thumb svg { width: 90%; height: 90%; }
+.cmp-col b { font-size: 15px; } .cmp-col span { font-size: 13px; color: var(--label2); }
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 16px 12px; }
+.swatch { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--sep); }
+.swatch[aria-pressed="true"] { border: 3px solid var(--blue); box-shadow: 0 0 0 2px var(--card) inset; }
+.d3-length input[type=range] { flex: 1; min-height: 44px; margin: 0 12px; }
+.spec-flat { margin: 0 16px 12px; background: var(--card); border-radius: 12px; padding: 8px; }
+.spec-flat svg { width: 100%; height: auto; max-height: 40vh; }
+.spec-materials textarea { width: 100%; font: inherit; color: var(--label); background: transparent; border: 0; min-height: 88px; resize: vertical; }
+.grade-table th.base, .grade-table td.base { background: rgba(0,98,204,.1); font-weight: 600; }
+.spec-rules-box > summary { list-style: none; } .spec-rules-box > summary::-webkit-details-marker { display: none; }
+#spec-rules .cell input { width: 6em; text-align: right; }

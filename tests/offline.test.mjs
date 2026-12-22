@@ -50,7 +50,7 @@ test('packages: each lists real files, says its size, none shares a file, and to
     assert.ok(Math.abs(size(p.files) - p.mb) < 0.15, `${p.id}: ${size(p.files).toFixed(2)} MB, says ${p.mb}`);
   }
   assert.equal(Math.round(PACKAGES.reduce((n, p) => n + p.mb, 0)), OFFLINE_MB);
-  assert.deepEqual(PACKAGES.find((p) => p.id === 'notes').files, ['notes/users.enc.json', 'notes/notes.enc.json', 'vendor/qrcode/qrcode.js']); // with the QR code of the notes' in-app code
+  assert.deepEqual(PACKAGES.find((p) => p.id === 'notes').files, ['notes/users.enc.json', 'notes/notes.enc.json', 'vendor/qrcode/qrcode.js', 'js/publish.js']); // with the QR code of the notes' in-app code, and publishing
 });
 
 test('removeFiles: deletes a package from every cache the app keeps; no Cache API removes none', async () => {

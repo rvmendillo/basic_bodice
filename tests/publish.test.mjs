@@ -45,6 +45,10 @@ test('the token: encrypted for one person on this device; another device, person
   useDeviceStore(null);
 });
 
+test('the token is kept under the key the app reads (js/app.js shows whether one is kept without loading this module)', () => {
+  assert.equal(TOKEN_KEY, 'bodice.ghToken.v1');
+});
+
 test('the git blob sha matches git\'s', async () => {
   for (const t of ['', '{"v":4}', 'naïve ✂︎\n']) {
     const b = Buffer.from(t);

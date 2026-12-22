@@ -1,6 +1,6 @@
 # Story 10.10: The designer's layout, and one switch between the two
 
-Status: in-progress
+Status: done
 
 ## Story
 As a fashion designer, I want a layout for designing rather than sewing for clients: a lookbook of styles drafted from the measurements, variations seen on the person, a spec sheet and sizes graded from one block. As anyone, I want one switch between the dressmaker's layout and the designer's.
@@ -21,8 +21,8 @@ The user asked: "you can also optimize the ui for dressmaker and fashion designe
 6. Portrait and landscape (the compact landscape tab bar), axe-clean, 44 px targets; 100% lines and functions; the shell within its budget.
 
 ## Tasks
-- [ ] `js/grading.js`: SIZES, DEFAULT_RULES, cleanRules, grade (draft in the scratchpad `designer/`)
-- [ ] `index.html`, `css/styles.css`: the switch, Styles, 3D, Spec, the designer's tab bar
-- [ ] `js/app.js`: layout switch (prefs), renderLookbook, compare, 3D variations, renderSpec, grading table, exports
-- [ ] `js/profiles.js`: prefs.layout and prefs.grade kept and cleaned
-- [ ] Tests (unit grading, browser for each tab, both orientations), docs, 1.40.0
+- [x] `js/grading.js`: SIZES, DEFAULT_RULES, cleanRules, grade (draft in the scratchpad `designer/`)
+- [x] `index.html`, `css/styles.css`: the switch, Styles, 3D, Spec, the designer's tab bar
+- [x] `js/app.js`: layout switch (prefs), renderLookbook, compare, 3D variations, renderSpec, grading table, exports
+- [x] `js/profiles.js`: prefs.layout and prefs.grade kept and cleaned
+- [x] Tests (unit grading, browser for each tab, both orientations), docs, 1.40.0

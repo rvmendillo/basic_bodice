@@ -90,6 +90,7 @@
   <section class="view" role="tabpanel" id="view-clients" data-title="Clients">
     <header class="nav"><div class="nav-bar"><span class="nav-small">Clients</span></div></header><h1 class="large-title">Clients</h1>
     <div class="content">
+      <div class="mode-row"><div class="segmented seg-mode" role="group" aria-label="Layout"><button data-v="dressmaker">Dressmaker</button><button data-v="designer">Designer</button></div></div>
       <div class="group"><button class="cell cell-button" id="client-new">New client with Size 8 values <span class="chev">›</span></button></div>
       <div class="client-list" id="client-list"></div>
       <p class="footnote">Each client is a profile: their measurements, style, step checkmarks, next fitting and notes, on this device only (encrypted with the app lock when it is on). The next fitting comes first.</p>
@@ -98,8 +99,9 @@
 
   <!-- Measurements -->
   <section class="view active" role="tabpanel" id="view-measure" data-title="Measurements">
-    <header class="nav"><div class="nav-bar"><span class="nav-small">Measurements</span></div></header><h1 class="large-title">Measurements</h1>
+    <header class="nav"><div class="nav-bar"><button class="nav-back" id="measure-back" hidden>‹ Spec</button><span class="nav-small">Measurements</span></div></header><h1 class="large-title">Measurements</h1>
     <div class="content">
+      <div class="mode-row"><div class="segmented seg-mode" role="group" aria-label="Layout"><button data-v="dressmaker">Dressmaker</button><button data-v="designer">Designer</button></div></div>
       <div class="group"><button class="cell cell-button" id="btn-style" aria-haspopup="dialog"><span class="cell-label">Style</span><span class="cell-value" id="style-name">Basic bodice block</span><span class="chev">›</span></button></div>
       <div class="brand-card">
         <span class="brand-logo" data-size="44"></span>
@@ -258,6 +260,68 @@
     </div>
   </section>
 
+  <!-- Styles (the designer's): the lookbook, compared side by side -->
+  <section class="view" role="tabpanel" id="view-styles" data-title="Styles">
+    <header class="nav"><div class="nav-bar"><span class="nav-small">Styles</span></div></header><h1 class="large-title">Styles</h1>
+    <div class="content">
+      <div class="mode-row"><div class="segmented seg-mode" role="group" aria-label="Layout"><button data-v="dressmaker">Dressmaker</button><button data-v="designer">Designer</button></div></div>
+      <div class="segmented segmented-full" id="lb-family" role="group" aria-label="Family"></div>
+      <div class="lookbook" id="lookbook"></div>
+      <p class="footnote" id="lb-note">Each style is drafted from the measurements. Tap one to make it the current style; Compare puts up to three side by side.</p>
+      <div class="group-title">Compare</div>
+      <div class="compare" id="compare" role="region" aria-label="Styles compared" tabindex="0"></div>
+      <div class="group"><button class="cell cell-button" id="btn-see-pattern-d">See the pattern <span class="chev">›</span></button></div>
+    </div>
+  </section>
+
+  <!-- 3D (the designer's): variations, then the person -->
+  <section class="view" role="tabpanel" id="view-design3d" data-title="3D">
+    <header class="nav"><div class="nav-bar"><span class="nav-small">3D</span></div></header><h1 class="large-title">3D</h1>
+    <div class="content">
+      <div class="group"><button class="cell cell-button" id="d3-open">See it on the person <span class="chev">›</span></button></div>
+      <div class="group"><button class="cell cell-button" id="d3-style"><span class="cell-label">Style</span><span class="cell-value" id="d3-style-name"></span><span class="chev">›</span></button></div>
+      <div class="group-title">Fabric colour</div>
+      <div class="swatches" id="d3-swatches" role="group" aria-label="Fabric colour"></div>
+      <div class="group-title" id="d3-length-title">Length</div>
+      <div class="group" id="d3-length-group">
+        <label class="cell d3-length"><span class="cell-label" id="d3-length-label">Length</span><input type="range" id="d3-length" step="0.25"><span class="cell-value" id="d3-length-v"></span></label>
+      </div>
+      <p class="footnote">Swap the style, its length and the fabric colour, then see it on the person made from the measurements (and the face, if matched).</p>
+    </div>
+  </section>
+
+  <!-- Spec (the designer's): the spec sheet and the sizes graded from this block -->
+  <section class="view" role="tabpanel" id="view-spec" data-title="Spec">
+    <header class="nav"><div class="nav-bar"><span class="nav-small">Spec sheet</span></div></header><h1 class="large-title">Spec sheet</h1>
+    <div class="content">
+      <div class="group">
+        <button class="cell cell-button" id="spec-measure"><span class="cell-label">Measurements</span><span class="cell-value" id="spec-who"></span><span class="chev">›</span></button>
+        <label class="cell"><span class="cell-label">Base size</span><select id="spec-base" aria-label="Base size"></select></label>
+      </div>
+      <div class="spec-flat" id="spec-flat"></div>
+      <div class="group-title">Points of measure</div>
+      <div class="group table-wrap" tabindex="0" role="region" aria-label="Points of measure"><table class="mtable" id="spec-pom"></table></div>
+      <div class="group-title">Pieces and fabric</div>
+      <div class="group table-wrap" tabindex="0" role="region" aria-label="Pieces"><table class="mtable" id="spec-pieces"></table></div>
+      <p class="footnote" id="spec-fabric"></p>
+      <div class="group-title">Materials and notions</div>
+      <div class="group"><label class="cell spec-materials"><span class="sr-only">Materials and notions</span><textarea id="spec-materials" rows="4" maxlength="2000" placeholder="Fabric, lining, interfacing, zip, buttons, thread…"></textarea></label></div>
+      <div class="group-title">Grading</div>
+      <div class="group table-wrap" tabindex="0" role="region" aria-label="Sizes graded"><table class="mtable grade-table" id="spec-grade"></table></div>
+      <details class="group spec-rules-box" id="spec-rules-box">
+        <summary class="cell cell-button">Grade rules, per size step <span class="chev">›</span></summary>
+        <div id="spec-rules"></div>
+        <div class="group"><button class="cell cell-button" id="spec-rules-reset">Use the common misses' grade</button></div>
+      </details>
+      <p class="footnote">The class notes draft one size and give no grade rules: these are yours (the defaults are a common misses' grade per size step). Each size is drafted again from its own measurements by the notes' steps.</p>
+      <div class="group">
+        <label class="cell"><span class="cell-label">Draft size</span><select id="spec-size" aria-label="Size to draft"></select></label>
+        <button class="cell cell-button" id="spec-draft">Draft it as a new profile <span class="chev">›</span></button>
+        <button class="cell cell-button" id="spec-pdf">Spec sheet (PDF) <span class="chev">›</span></button>
+      </div>
+    </div>
+  </section>
+
   <!-- Cut (the dressmaker's) -->
   <section class="view" role="tabpanel" id="view-cut" data-title="Cut">
     <header class="nav"><div class="nav-bar"><span class="nav-small">Cut</span></div></header><h1 class="large-title">Cut</h1>
@@ -284,10 +348,14 @@
 </main>
 
 <nav class="tabbar" aria-label="Sections"><div class="tabs" role="tablist">
-  <button class="tab" role="tab" aria-selected="false" aria-controls="view-clients" data-view="view-clients"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 19c.6-3.3 2.8-5 5.5-5s4.9 1.7 5.5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="17" cy="9" r="2.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.8 14.2c2.4-.2 4.2 1.2 4.7 4.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>Clients</span></button>
-  <button class="tab active" role="tab" aria-selected="true" aria-controls="view-measure" data-view="view-measure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v10H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 7v4M11 7v6M15 7v4M19 7v6" stroke="currentColor" stroke-width="1.6"/></svg><span>Measure</span></button>
-  <button class="tab" role="tab" aria-selected="false" aria-controls="view-steps" data-view="view-steps" data-also="view-pattern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V9l3-4h3l1 2 1-2h3l3 4v11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20l1-6 1 6M14 20l1-6 1 6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span>Draft</span></button>
-  <button class="tab" role="tab" aria-selected="false" aria-controls="view-cut" data-view="view-cut" data-also="view-export"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="6" cy="6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.2 7.6L20 17M8.2 16.4L20 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Cut</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-clients" data-view="view-clients" data-layout="dressmaker"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 19c.6-3.3 2.8-5 5.5-5s4.9 1.7 5.5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="17" cy="9" r="2.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.8 14.2c2.4-.2 4.2 1.2 4.7 4.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>Clients</span></button>
+  <button class="tab active" role="tab" aria-selected="true" aria-controls="view-measure" data-view="view-measure" data-layout="dressmaker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v10H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 7v4M11 7v6M15 7v4M19 7v6" stroke="currentColor" stroke-width="1.6"/></svg><span>Measure</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-steps" data-view="view-steps" data-also="view-pattern" data-layout="dressmaker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V9l3-4h3l1 2 1-2h3l3 4v11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20l1-6 1 6M14 20l1-6 1 6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span>Draft</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-cut" data-view="view-cut" data-also="view-export" data-layout="dressmaker"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="6" cy="6" r="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.2 7.6L20 17M8.2 16.4L20 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Cut</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-styles" data-view="view-styles" data-also="view-pattern" data-layout="designer" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span>Styles</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-design3d" data-view="view-design3d" data-layout="designer" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>3D</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-spec" data-view="view-spec" data-also="view-measure" data-layout="designer" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 11h7M9 14.5h7M9 18h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>Spec</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-export" data-view="view-export" data-layout="designer" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 11H5v10h14V11h-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>Export</span></button>
 </div></nav>
 
 <dialog class="sheet table-mode" id="sheet-table" aria-labelledby="ttl-table">

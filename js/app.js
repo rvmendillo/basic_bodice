@@ -21,17 +21,17 @@ import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTa
 import { faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY, forgetRetired, canForgetPasskeys, restoreHere, restorable } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import { deviceKey, useDeviceSlot } from './devicekey.js';
-import { saveToken, loadToken, hasToken, forgetToken, publishUsers } from './publish.js';
 import { cleanLook, HAIRSTYLES, PRESETS } from './look.js';
 import {
   DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
   sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement, cleanClient, daysTo, clientOrder,
 } from './profiles.js';
 import { cuttingList, layOut, yardage, eighths } from './cutting.js';
+import { SIZES, DEFAULT_RULES, cleanRules, grade, baseSize } from './grading.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-const VIEWS = { clients: 'view-clients', measure: 'view-measure', steps: 'view-steps', pattern: 'view-pattern', export: 'view-export', cut: 'view-cut' };
+const VIEWS = { clients: 'view-clients', measure: 'view-measure', steps: 'view-steps', pattern: 'view-pattern', export: 'view-export', cut: 'view-cut', styles: 'view-styles', '3d': 'view-design3d', spec: 'view-spec' };
 /** View id named by the URL hash (#pattern), or null. Own keys only: "#constructor" must not match Object.prototype. */
 const viewFromHash = () => {
   const k = location.hash.slice(1);
@@ -68,7 +68,7 @@ function load() {
   const raw = readJSON(DATA_KEY);
   data = raw ? sanitize(raw) : (migrateV1(readJSON(LEGACY_KEY), readJSON(LEGACY_DONE_KEY)) || defaultData());
   const pr = data.prefs;
-  Object.assign(state, { paper: pr.paper, labels: pr.labels, grid: pr.grid, guides: pr.guides, seam: pr.seam, lengths: pr.lengths, forSale: pr.forSale, fabric: pr.fabric });
+  Object.assign(state, { paper: pr.paper, labels: pr.labels, grid: pr.grid, guides: pr.guides, seam: pr.seam, lengths: pr.lengths, forSale: pr.forSale, fabric: pr.fabric, layout: pr.layout });
   applyProfile();
   if (!raw) save(); // first run of v1.1: keep the migrated data
 }
@@ -88,7 +88,7 @@ function applyProfile() {
 function save() {
   const p = current();
   Object.assign(p, { m: { ...state.m }, den: state.den, removeSecondDart: state.removeSecondDart, garment: state.garment, style: state.style, curves: { ...state.curves }, done: [...state.done], saleSize: state.saleSize, updated: Date.now() });
-  data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides, seam: state.seam, lengths: state.lengths, forSale: state.forSale, fabric: state.fabric };
+  data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides, seam: state.seam, lengths: state.lengths, forSale: state.forSale, fabric: state.fabric, layout: state.layout };
   writeJSON(DATA_KEY, data);
   scheduleBackup();
 }
@@ -1018,6 +1018,8 @@ function update() {
   renderPattern();
   renderTileInfo();
   if ($('#view-cut').classList.contains('active')) renderCut();
+  if ($('#view-spec').classList.contains('active')) renderSpec();
+  if ($('#view-styles').classList.contains('active')) renderCompare();
 }
 
 /** Page count of the 1:1 tiled PDF, laid out exactly as the export lays it out (labels follow the Labels switch). */
@@ -1257,6 +1259,9 @@ function showView(id, { scroll = true } = {}) {
   });
   if (id === 'view-clients') renderClients();
   if (id === 'view-cut') renderCut();
+  if (id === 'view-styles') renderLookbook();
+  if (id === 'view-design3d') renderDesign3D();
+  if (id === 'view-spec') renderSpec();
   const name = Object.keys(VIEWS).find((k) => VIEWS[k] === id);
   try { history.replaceState(null, '', `#${name}`); } catch { /* sandboxed frames may refuse */ }
   if (scroll) window.scrollTo(0, 0);
@@ -1417,7 +1422,7 @@ function bindTableMode() {
   $('#btn-table').onclick = openTable;
   $('#btn-table-draft').onclick = openTable;
   $('#btn-see-pattern').onclick = () => { state.upto = null; showView('view-pattern'); renderPattern(); };
-  $('#pattern-back').onclick = () => showView('view-steps');
+  $('#pattern-back').onclick = () => showView(state.layout === 'designer' ? 'view-styles' : 'view-steps');
   $('#export-back').onclick = () => showView('view-cut');
   $('#cut-more').onclick = () => showView('view-export');
   $('#cut-pdf').onclick = () => $('#ex-pdf-tiled').click();
@@ -1429,6 +1434,183 @@ function bindTableMode() {
     renderCut();
   });
   $$('#seg-fabric button').forEach((x) => { const on = Number(x.dataset.v) === state.fabric; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
+}
+
+// ---------- the Designer layout (1.40.0): the switch, the lookbook, the 3D variations, the spec sheet ----------
+const FIRST = { dressmaker: 'view-measure', designer: 'view-styles' }; // where each layout opens
+/** Show the tabs of the current layout (Dressmaker | Designer) and fit the back buttons to it. */
+function applyLayout() {
+  const d = state.layout === 'designer';
+  document.body.classList.toggle('designer', d);
+  $$('.tab').forEach((t) => { t.hidden = t.dataset.layout !== state.layout; });
+  $$('.seg-mode button').forEach((b) => { const on = b.dataset.v === state.layout; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  $('#pattern-back').textContent = d ? '‹ Styles' : '‹ Draft';
+  $('#export-back').hidden = d; // the designer's Export is a tab of its own
+  $('#measure-back').hidden = !d; // the designer's measurements sit inside Spec
+}
+function setLayout(v) {
+  if (v === state.layout) return;
+  state.layout = v === 'designer' ? 'designer' : 'dressmaker';
+  save(); applyLayout(); showView(FIRST[state.layout]);
+  toast(state.layout === 'designer' ? 'Designer: Styles, 3D, Spec and Export' : 'Dressmaker: Clients, Measure, Draft and Cut');
+}
+let lbFamily = null;
+const compared = []; // up to three style ids, side by side
+/** The draft of style `id` at the current measurements (seam allowance as set), or null when it cannot be drafted yet. */
+function draftOf(id) {
+  const s = styleById(id), o = { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves, seam: state.seam };
+  try { return s.block ? (s.family === 'skirt' ? computeSkirt(state.m, o) : compute(state.m, o)) : draftStyle(id, state.m, o); } catch { return null; }
+}
+function renderLookbook() {
+  lbFamily ??= styleById(state.style)?.family ?? state.garment;
+  pressOnly('#lb-family', lbFamily);
+  const now = state.style || (state.garment === 'skirt' ? 'skirt-basic' : 'bodice-basic');
+  $('#lookbook').replaceChildren(...STYLES.filter((s) => s.family === lbFamily).map((s) => {
+    const pick = elem('button', [elem('span', [], 'style-thumb'), elem('span', [txt(s.name)], 'style-name'), elem('span', [txt(s.fromNotes === true ? 'From the class notes' : 'Standard practice')], 'style-from')], 'look-pick');
+    pick.querySelector('.style-thumb').innerHTML = styleThumb(s.id); // our own drawing of the style
+    pick.dataset.id = s.id; pick.type = 'button';
+    const box = elem('input', []); box.type = 'checkbox'; box.dataset.id = s.id; box.checked = compared.includes(s.id); box.setAttribute('aria-label', `Compare ${s.name}`); // each its own name for screen readers
+    const card = elem('div', [pick, elem('label', [box, txt('Compare')], 'look-cmp')], 'look-card');
+    card.setAttribute('aria-current', String(s.id === now));
+    return card;
+  }));
+  renderCompare();
+}
+/** The compared styles side by side: their drawing, pieces and the fabric each needs (45", folded). */
+function renderCompare() {
+  $('#compare').replaceChildren(...compared.map((id) => {
+    const s = styleById(id), c = draftOf(id), th = elem('span', [], 'style-thumb');
+    th.innerHTML = styleThumb(id);
+    const facts = c ? (() => { const list = cuttingList(c), need = yardage(layOut(list, 45).length); return [`${list.length} pieces, ${list.reduce((n, p) => n + p.qty, 0)} to cut`, `${eighths(need.yards)} yd of 45" fabric`]; })() : [styleFailed ? 'Not available offline yet' : 'Loading…'];
+    return elem('div', [th, elem('b', [txt(s.name)]), ...facts.map((f) => elem('span', [txt(f)]))], 'cmp-col');
+  }));
+}
+function bindLookbook() {
+  $('#lb-family').replaceChildren(...FAMILIES.map(([v, name]) => { const b = elem('button', [txt(name)]); b.dataset.v = v; b.type = 'button'; return b; }));
+  $('#lb-family').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { lbFamily = b.dataset.v; renderLookbook(); } });
+  $('#lookbook').addEventListener('click', (e) => {
+    const b = e.target.closest('.look-pick');
+    if (b) { chooseStyle(b.dataset.id); renderLookbook(); }
+  });
+  $('#lookbook').addEventListener('change', (e) => {
+    const box = e.target, id = box.dataset.id, at = compared.indexOf(id);
+    if (box.checked && at < 0) { if (compared.length === 3) { box.checked = false; toast('Up to three styles side by side: untick one first.'); return; } compared.push(id); }
+    if (!box.checked && at >= 0) compared.splice(at, 1);
+    if (compared.some((x) => !styleById(x).block)) needStyles(true);
+    renderCompare();
+  });
+  $('#btn-see-pattern-d').onclick = () => { state.upto = null; showView('view-pattern'); renderPattern(); };
+  $$('.seg-mode').forEach((g) => g.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setLayout(b.dataset.v); }));
+  $('#measure-back').onclick = () => showView('view-spec');
+}
+// The 3D tab: the style, its length and the fabric colour, then the person.
+const SWATCHES = [...PRESETS.fabric, '#1d1d1fff', '#f4f1e8ff', '#1f2a44ff', '#b3261eff', '#d4a017ff', '#2e7d5bff'];
+const SWATCH_NAMES = ['Rose', 'Denim', 'Linen', 'Sage', 'Black', 'Ivory', 'Navy', 'Red', 'Mustard', 'Emerald'];
+/** The length a style is made to (its own length field, or the skirt's), as [key, label], or null (a bodice block). */
+function lengthOf() {
+  const own = styleFields(state.style).find(([k]) => /Length$/.test(k));
+  if (own) return [own[0], own[1]];
+  return state.garment === 'skirt' ? ['skirtLength', 'Skirt length'] : null;
+}
+function renderDesign3D() {
+  const s = styleById(state.style) ?? styleById(state.garment === 'skirt' ? 'skirt-basic' : 'bodice-basic');
+  $('#d3-style-name').textContent = s.name;
+  const fabric = currentLook().fabric;
+  $('#d3-swatches').replaceChildren(...SWATCHES.map((hex, i) => {
+    const b = elem('button', [], 'swatch'); b.type = 'button'; b.dataset.v = hex; b.style.background = hex.slice(0, 7);
+    b.setAttribute('aria-label', SWATCH_NAMES[i]); b.setAttribute('aria-pressed', String(hex === fabric)); return b;
+  }));
+  const len = lengthOf(), r = $('#d3-length');
+  $('#d3-length-group').hidden = $('#d3-length-title').hidden = !len;
+  if (!len) return;
+  const v = state.m[len[0]] ?? DEFAULTS[len[0]] ?? styleFields(state.style).find(([k]) => k === len[0])?.[2] ?? 24;
+  $('#d3-length-label').textContent = len[1];
+  r.min = String(Math.max(4, Math.floor(v - 10))); r.max = String(Math.ceil(v + 10)); r.value = String(v); r.dataset.key = len[0];
+  r.setAttribute('aria-valuetext', `${fmt(v, 8)} inches`);
+  $('#d3-length-v').textContent = `${fmt(v, 8)}"`;
+}
+function bindDesign3D() {
+  $('#d3-open').onclick = open3D;
+  $('#d3-style').onclick = () => $('#btn-style').click();
+  $('#d3-swatches').addEventListener('click', (e) => {
+    const b = e.target.closest('.swatch');
+    if (!b) return;
+    saveLook({ fabric: b.dataset.v });
+    $$('#d3-swatches .swatch').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  });
+  let t = 0;
+  $('#d3-length').addEventListener('input', (e) => {
+    const r = e.target, v = Number(r.value);
+    state.m[r.dataset.key] = v;
+    $('#d3-length-v').textContent = `${fmt(v, 8)}"`; r.setAttribute('aria-valuetext', `${fmt(v, 8)} inches`);
+    clearTimeout(t); t = setTimeout(() => { buildFields(); update(); }, 150); // redrafted when the slider rests
+  });
+}
+// The spec sheet: points of measure, pieces, fabric, materials, the sizes graded from this block.
+const rules = () => cleanRules(data.prefs.gradeRules ?? DEFAULT_RULES);
+let specBase = null; // the base size chosen here (else the profile's own)
+function renderSpec() {
+  const c = state.result, p = current();
+  $('#spec-who').textContent = p.name;
+  const base = specBase ?? baseSize(state.saleSize, p.name);
+  if ($('#spec-base').options.length !== SIZES.length) $('#spec-base').replaceChildren(...SIZES.map((n) => { const o = elem('option', [txt(`Size ${n}`)]); o.value = String(n); return o; }));
+  $('#spec-base').value = String(base);
+  if (document.activeElement !== $('#spec-materials')) $('#spec-materials').value = p.spec?.materials ?? '';
+  $('#spec-pdf').disabled = $('#spec-draft').disabled = !c; // nothing to put on a sheet until the measurements draft
+  if (!c) { for (const id of ['#spec-pom', '#spec-pieces', '#spec-grade']) $(id).replaceChildren(); $('#spec-flat').replaceChildren(); $('#spec-fabric').textContent = $('#error').textContent; return; }
+  const inch = (v) => `${fmt(v, 8)}"`, row = (cells, cls = []) => elem('tr', cells.map((x, i) => elem(i ? 'td' : 'th', [txt(x)], cls[i] ?? '')));
+  const fields = [...fieldsFor(state.garment), ...styleFields(state.style).map(([k, label]) => [k, label])];
+  $('#spec-pom').replaceChildren(elem('thead', [row(['Point of measure', 'Body'])]), elem('tbody', fields.map(([k, label]) => row([label, inch(state.m[k])]))));
+  const list = cuttingList(c);
+  $('#spec-pieces').replaceChildren(elem('thead', [row(['Piece', 'Cut', 'Fold', 'Size'])]), elem('tbody', list.map((q) => row([q.name, String(q.qty), q.fold ? 'On the fold' : '–', `${inch(q.w)} × ${inch(q.h)}`]))));
+  $('#spec-fabric').textContent = `Seam allowance ${state.seam ? inch(state.seam) : 'none (add your own)'}. Fabric, folded: ${[45, 54, 60].map((w) => `${eighths(yardage(layOut(list, w).length).yards)} yd of ${w}"`).join(', ')} (plus 10%).`;
+  const S = 6, all = buildOps(c, { labels: false, guides: false, all: true }), bounds = contentBounds(all, 0.2, 0.3, screenEm);
+  $('#spec-flat').innerHTML = toSVG(all, bounds, { pxPerIn: S, textIn: 0.2, strokeScale: 0.6, grid: false });
+  $('#spec-flat svg').setAttribute('role', 'img'); $('#spec-flat svg').setAttribute('aria-label', `The pattern pieces of ${styleById(state.style)?.name ?? `the ${state.garment} block`}`);
+  const sizes = grade(state.m, base, rules()), keys = fieldsFor(state.garment);
+  $('#spec-grade').replaceChildren(elem('thead', [row(['Size', ...sizes.map((x) => String(x.size))], ['', ...sizes.map((x) => (x.size === base ? 'base' : ''))])]),
+    elem('tbody', keys.map(([k, label]) => row([label, ...sizes.map((x) => fmt(x.m[k], 8))], ['', ...sizes.map((x) => (x.size === base ? 'base' : ''))]))));
+  $('#spec-size').replaceChildren(...sizes.filter((x) => x.size !== base).map((x) => { const o = elem('option', [txt(`Size ${x.size}`)]); o.value = String(x.size); return o; }));
+  const rl = rules();
+  $('#spec-rules').replaceChildren(...keys.map(([k, label]) => {
+    const inp = elem('input', []); inp.inputMode = 'decimal'; inp.dataset.k = k; inp.value = fmt(rl[k], 8); inp.setAttribute('aria-label', `${label}: inches per size step`);
+    return elem('label', [elem('span', [txt(label)], 'cell-label'), inp], 'cell');
+  }));
+}
+/** The spec sheet as a PDF: its tables as text pages, then the pattern on one page. */
+function specPdf() {
+  const c = state.result, p = current(), base = specBase ?? baseSize(state.saleSize, p.name), list = cuttingList(c);
+  const name = styleById(state.style)?.name ?? (state.garment === 'skirt' ? 'Skirt block' : 'Bodice block');
+  const it = (text, size = 10, extra = {}) => ({ text, size, ...extra });
+  const items = [it(`Spec sheet: ${name}`, 15, { bold: true }), it(`${p.name} · base size ${base} · ${stamp()} · inches`, 9, { color: '#666666' }),
+    it('Points of measure', 12, { bold: true, gap: 10 }), ...[...fieldsFor(state.garment), ...styleFields(state.style)].map(([k, label]) => it(`${label}: ${fmt(state.m[k], 8)}`, 10, { indent: 10 })),
+    it('Pieces', 12, { bold: true, gap: 10 }), ...list.map((q) => it(`${q.name}: cut ${q.qty}${q.fold ? ', on the fold' : ''}, ${fmt(q.w, 8)} x ${fmt(q.h, 8)}`, 10, { indent: 10 })),
+    it(`Seam allowance: ${state.seam ? `${fmt(state.seam, 8)}"` : 'none'}. Fabric (folded, plus 10%): ${[45, 54, 60].map((w) => `${eighths(yardage(layOut(list, w).length).yards)} yd of ${w}"`).join(', ')}.`, 10, { gap: 6 }),
+    it('Materials and notions', 12, { bold: true, gap: 10 }), it(p.spec?.materials?.trim() || '-', 10, { indent: 10 }),
+    it(`Grading (base size ${base}; rules per size step: ${fieldsFor(state.garment).map(([k, label]) => `${label} ${fmt(rules()[k], 8)}`).join(', ')})`, 12, { bold: true, gap: 10 })];
+  const sizes = grade(state.m, base, rules());
+  items.push(it(`Size: ${sizes.map((x) => x.size).join(' / ')}`, 10, { indent: 10, bold: true }));
+  for (const [k, label] of fieldsFor(state.garment)) items.push(it(`${label}: ${sizes.map((x) => fmt(x.m[k], 8)).join(' / ')}`, 10, { indent: 10 }));
+  return assemble([...textPages(items, state.paper), fitPage(patternOps(), title(), state.paper, summaryLines())]);
+}
+function bindSpec() {
+  $('#spec-measure').onclick = () => showView('view-measure');
+  $('#spec-base').onchange = (e) => { specBase = Number(e.target.value); renderSpec(); };
+  $('#spec-materials').addEventListener('input', (e) => { current().spec = { materials: e.target.value.slice(0, 2000) }; save(); });
+  $('#spec-rules').addEventListener('change', (e) => {
+    const k = e.target.dataset.k, v = parseInches(e.target.value);
+    data.prefs.gradeRules = cleanRules({ ...rules(), [k]: Number.isFinite(v) ? v : -1 }); // a value it cannot read: back to the default
+    save(); renderSpec();
+  });
+  $('#spec-rules-reset').onclick = () => { delete data.prefs.gradeRules; save(); renderSpec(); toast('The common misses\' grade'); };
+  $('#spec-draft').onclick = () => {
+    const size = Number($('#spec-size').value), g = grade(state.m, specBase ?? baseSize(state.saleSize, current().name), rules()).find((x) => x.size === size);
+    if (!g) return;
+    const from = current(), p = addProfile(`${from.name} · size ${size}`, g.m, { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves, garment: state.garment });
+    p.style = from.style; p.saleSize = String(size); applyProfile(); buildFields(); update();
+    toast(`Added “${p.name}”: drafted from the size ${size} measurements`);
+  };
+  $('#spec-pdf').onclick = () => deliver(pdfBlob(specPdf()), `spec-${state.style || state.garment}-${slug()}-${stamp()}.pdf`);
 }
 
 // ---------- profiles ----------
@@ -2143,10 +2325,15 @@ async function changeNotes(make, done) {
 }
 const pendingNote = 'Download the updated vault below and send it to Claude to publish.';
 const PUBLISHED = 'Published: live in about a minute, for every device.';
+const NO_NET = 'Connect to the internet once to publish from here.';
+const TOKENS = 'bodice.ghToken.v1'; // where js/publish.js keeps each person's GitHub token (encrypted)
+/** js/publish.js, loaded on first use: publishing needs the internet anyway (it is kept offline with the notes). */
+const publisher = () => import('./publish.js');
+const tokenKept = (id) => !!(id && readJSON(TOKENS)?.[id]?.data);
 /** The person in and their lock key: a GitHub token is kept for them only, and opens only while they are in. */
 const tokenOwner = () => (lockRec && !isOpenUser(lockRec) && curK ? { K: curK, user: lockRec.id } : null);
 /** Publishing from here: split notes (only the small users file changes) and a token kept for the person in. */
-const canPublish = () => !!notesParts && !!tokenOwner() && hasToken(lockRec.id);
+const canPublish = () => !!notesParts && !!tokenOwner() && tokenKept(lockRec.id);
 let publishing = Promise.resolve(null); // one publish at a time: each starts from the file the one before published
 /**
  * Publish the users file as changed here (story 10.9). Resolves to null once published (or nothing new to publish), or
@@ -2158,10 +2345,11 @@ function publishHere() {
     const text = notesText;
     if (run !== notesRun || text === notesBase) return null; // the notes closed meanwhile, or nothing new since the last publish
     try {
-      const token = await loadToken(tokenOwner());
+      const P = await publisher();
+      const token = await P.loadToken(tokenOwner());
       if (!token) return 'the token kept here does not open: keep it again in About › Publishing.';
-      await publishUsers(text, { base: notesBase, token });
-    } catch (e) { return e.message; }
+      await P.publishUsers(text, { base: notesBase, token });
+    } catch (e) { return e instanceof TypeError ? NO_NET : e.message; } // a TypeError: the module could not load
     publishedUsers = text;
     if (run === notesRun) { notesBase = text; notesPending = notesText !== text; }
     return null;
@@ -2682,6 +2870,10 @@ function init() {
   bindProfiles();
   bindClients();
   bindTableMode();
+  bindLookbook();
+  bindDesign3D();
+  bindSpec();
+  applyLayout();
   bindChrome();
   bindNotes();
   bindPinch();
@@ -2704,7 +2896,7 @@ function init() {
   renderProfileHeader();
   openSharedLink();
   openTagLink();
-  const start = viewFromHash();
+  const start = viewFromHash() ?? (state.layout === 'designer' ? FIRST.designer : null); // the designer's layout opens on Styles
   if (start) showView(start, { scroll: false });
   window.addEventListener('hashchange', () => {
     if (location.hash.startsWith('#tag=')) { openTagLink(); return; } // a tag read while the app is open
@@ -3111,7 +3303,10 @@ function bindAppLock() {
   segmented('#seg-lockafter', () => data.prefs.lockAfter, (v) => { data.prefs.lockAfter = Number(v); save(); });
   $('#btn-about').addEventListener('click', () => { $('#lock-setup').hidden = true; renderUsers(); renderAutoBackups(); renderOldPasskeys(); renderPublishing(); if (users.length || $('#lock-app').checked) fetchLockIds(); });
   $('#gh-token-save').onclick = keepGitHubToken;
-  $('#gh-token-forget').onclick = () => { forgetToken(lockRec?.id); toast('Token forgotten on this device. Revoke it on GitHub too if it is no longer needed.'); renderPublishing(); };
+  $('#gh-token-forget').onclick = async () => {
+    try { (await publisher()).forgetToken(lockRec?.id); toast('Token forgotten on this device. Revoke it on GitHub too if it is no longer needed.'); } catch { toast(NO_NET); }
+    renderPublishing();
+  };
   $('#vault-publish').onclick = async () => {
     $('#notes-msg').textContent = 'Publishing…';
     const why = await publishHere();
@@ -3193,7 +3388,8 @@ function bindAppLock() {
     if (!b) return;
     const u = users.find((x) => x.id === b.dataset.id);
     if (!window.confirm(`Remove ${u.name} and their saved measurements on this device? This cannot be undone.`)) return;
-    users = users.filter((x) => x.id !== u.id); saveUsers(); dropAutoBackups(u.id); forgetToken(u.id);
+    users = users.filter((x) => x.id !== u.id); saveUsers(); dropAutoBackups(u.id);
+    publisher().then((P) => P.forgetToken(u.id)).catch(Boolean); // offline before first use: the token stays, but it opened only with their lock key, now gone
     renderUsers();
     toast(`Removed ${u.name}.`);
   });
@@ -3224,7 +3420,7 @@ let publishedUsers = ''; // the users file as fetched at startup
 /** About › Older passkeys: how many the notes retired, and the button that asks Passwords to remove them (on confirm). */
 /** About › Publishing: whether a token is kept for the person in (the token itself never shows again). */
 function renderPublishing() {
-  const kept = !!lockRec && hasToken(lockRec.id);
+  const kept = !!lockRec && tokenKept(lockRec.id);
   $('#gh-token-forget').hidden = !kept;
   $('#gh-token-state').textContent = !tokenOwner() ? 'Turn the app lock on to keep a token: it is kept under your lock.'
     : kept ? 'Your token is kept here, encrypted: changes to the users file publish themselves.' : 'No token kept for you: changes are downloaded and sent to be published.';
@@ -3232,7 +3428,7 @@ function renderPublishing() {
 async function keepGitHubToken() {
   const typed = $('#gh-token').value;
   $('#gh-token').value = ''; // never left in the page
-  try { await saveToken(typed, tokenOwner()); toast('Token kept on this device, encrypted, for you only.'); } catch (e) { toast(e.message); }
+  try { await (await publisher()).saveToken(typed, tokenOwner()); toast('Token kept on this device, encrypted, for you only.'); } catch (e) { toast(e instanceof TypeError ? NO_NET : e.message); }
   renderPublishing();
 }
 function renderOldPasskeys() {
