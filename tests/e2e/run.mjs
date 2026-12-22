@@ -900,6 +900,7 @@ try {
 
   // Style library (story 8.1): the picker, a style drafted, its steps, pieces, export and persistence
   await p2.click('#btn-style'); await p2.waitForSelector('#sheet-style[open] .style-card');
+  await p2.waitForFunction(() => [...document.querySelectorAll('#style-grid .style-card')].every((b) => b.querySelector('svg path')), null, { timeout: 15000 }).catch(() => {}); // the drawings wait for the styles' code (loaded on first use)
   const cards = await p2.$$eval('#style-grid .style-card', (l) => l.map((b) => [b.dataset.id, !!b.querySelector('svg path'), b.getAttribute('aria-pressed')]));
   ok('styles: the skirt family lists the block and every skirt style, each drawn from the measurements', cards.length === 30 && cards.every(([, svg]) => svg) && cards.find(([id]) => id === 'skirt-basic')[2] === 'true', JSON.stringify(cards.map(([id]) => id)));
   await axe(p2, 'style picker');

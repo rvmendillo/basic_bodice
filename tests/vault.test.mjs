@@ -250,13 +250,14 @@ test('notes-vault script --open: refuses an item without a usable file name', as
   }
 });
 
-test('the committed notes/notes.enc.json is only base64 of AES-GCM ciphertext (structure only, never decrypted)', () => {
-  const text = readFileSync(new URL('../notes/notes.enc.json', import.meta.url), 'utf8');
-  const o = JSON.parse(text);
-  assert.deepEqual(Object.keys(o).filter((k) => k !== 'totp').sort(), ['data', 'iv', 'recipients', 'v']);
-  assert.equal(o.v, 3, 'format v3: a random data key, wrapped for each way in');
-  assert.ok(o.recipients.length >= 1 && o.recipients.some((r) => r.type === 'passphrase' || r.type === 'recovery'), 'a typed way in always remains');
-  for (const r of o.recipients) {
+test('the committed notes files are only base64 of AES-GCM ciphertext (structure only, never decrypted)', () => {
+  const read = (f) => readFileSync(new URL(`../notes/${f}`, import.meta.url), 'utf8');
+  // The users file (vault v4): the ways in, each a wrapped key; a key check; the parts' files and sizes; nothing readable.
+  const users = JSON.parse(read('users.enc.json'));
+  assert.deepEqual(Object.keys(users).filter((k) => k !== 'totp').sort(), ['check', 'parts', 'recipients', 'v']);
+  assert.equal(users.v, 4, 'format v4: the ways in apart from the parts');
+  assert.ok(users.recipients.length >= 1 && users.recipients.some((r) => r.type === 'passphrase' || r.type === 'recovery'), 'a typed way in always remains');
+  for (const r of users.recipients) {
     if (r.type === 'passkey' || r.type === 'tag') {
       assert.ok(typeof r.id === 'string' && typeof r.name === 'string');
       if (r.pin) assert.deepEqual([r.pin.name, r.pin.m, r.pin.t, r.pin.p, b64ToBytes(r.pin.salt).length], ['Argon2id', 65536, 3, 1, 16]);
@@ -266,27 +267,34 @@ test('the committed notes/notes.enc.json is only base64 of AES-GCM ciphertext (s
     assert.equal(b64ToBytes(r.iv).length, 12);
     assert.equal(b64ToBytes(r.wrapped).length, 32 + 16, 'a wrapped 32-byte key and its tag');
   }
-  for (const v of [o.iv, o.data]) assert.ok(typeof v === 'string' && v.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(v), 'base64 only');
-  assert.equal(b64ToBytes(o.iv).length, 12);
-  assert.ok(b64ToBytes(o.data).length > 16, 'ciphertext and the 16-byte tag');
-  assert.doesNotMatch(text, /"items"/);
-  // decoded, data must look like ciphertext: none of the plaintext's markers (5+ bytes, so never there by chance) ...
-  const data = Buffer.from(b64ToBytes(o.data));
-  for (const m of ['{"items"', '"caption"', '"type":"image/', 'text/markdown', 'iVBORw0KGgo', '/9j/4', '\x89PNG\r\n', 'JFIF\0', 'Exif\0\0']) {
-    assert.ok(!data.includes(Buffer.from(m, 'latin1')), `no plaintext marker ${JSON.stringify(m)}`);
+  assert.equal(b64ToBytes(users.check.iv).length, 12);
+  assert.deepEqual(Object.keys(users.parts).sort(), ['comic', 'notes', 'voice']);
+  // Each part: its name, an IV and ciphertext that looks like ciphertext.
+  for (const [name, { file, size }] of Object.entries(users.parts)) {
+    const text = read(file), o = JSON.parse(text);
+    assert.deepEqual(Object.keys(o).sort(), ['data', 'iv', 'part', 'v'], file);
+    assert.deepEqual([o.v, o.part, text.length], [4, name, size], file);
+    for (const v of [o.iv, o.data]) assert.ok(typeof v === 'string' && v.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(v), 'base64 only');
+    assert.equal(b64ToBytes(o.iv).length, 12);
+    assert.doesNotMatch(text, /"items"/);
+    // decoded, data must look like ciphertext: none of the plaintext's markers (5+ bytes, so never there by chance) ...
+    const data = Buffer.from(b64ToBytes(o.data));
+    for (const m of ['{"items"', '"caption"', '"type":"image/', 'text/markdown', 'iVBORw0KGgo', '/9j/4', '\x89PNG\r\n', 'JFIF\0', 'Exif\0\0', 'RIFF', 'ftypmp4', 'OpusHead']) {
+      assert.ok(!data.includes(Buffer.from(m, 'latin1')), `${file}: no plaintext marker ${JSON.stringify(m)}`);
+    }
+    // ... and near-random bytes: JSON holding base64 photos stays near 6 bits per byte, ciphertext near 8
+    const count = new Array(256).fill(0);
+    for (const byte of data) count[byte]++;
+    const entropy = -count.reduce((h, c) => (c ? h + (c / data.length) * Math.log2(c / data.length) : h), 0);
+    assert.ok(entropy > 7.99, `${file}: entropy ${entropy.toFixed(4)} bits per byte`);
   }
-  // ... and near-random bytes: JSON holding base64 photos stays near 6 bits per byte, ciphertext near 8
-  const count = new Array(256).fill(0);
-  for (const byte of data) count[byte]++;
-  const entropy = -count.reduce((h, c) => (c ? h + (c / data.length) * Math.log2(c / data.length) : h), 0);
-  assert.ok(entropy > 7.99, `entropy ${entropy.toFixed(4)} bits per byte`);
 });
 
 test('the repository never tracks plain class notes or photos', () => {
   const git = (...a) => spawnSync('git', a, { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8' });
   assert.equal(git('check-ignore', '-q', 'notes-private/probe.jpg').status, 0, 'git ignores notes-private/');
   const notes = git('ls-files', 'notes').stdout.split('\n').filter(Boolean);
-  assert.ok(notes.every((f) => f === 'notes/notes.enc.json'), `notes/ holds only the vault: ${notes}`);
+  assert.ok(notes.every((f) => /^notes\/(users|notes|voice|comic)\.enc\.json$/.test(f)), `notes/ holds only the sealed files: ${notes}`);
   // assets/ holds only the 3D person's CC0 textures (skin, eyes, brows, lashes, hair), named as scripts/avatar.py writes them
   const images = git('ls-files').stdout.split('\n').filter((f) => /\.(jpe?g|png|webp|heic|gif)$/i.test(f) && !/^(icons|store)\//.test(f)
     && !/^assets\/(skin-(female|male)|eyes|eyebrows|eyelashes|hair-[a-z]+\d\d)\.webp$/.test(f));
