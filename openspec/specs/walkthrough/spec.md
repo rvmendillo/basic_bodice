@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-walkthrough. Update Purpose after archive.
+The guided tour of each layout and the in-app instructions: what the tour shows, how it waits for the user's own taps, and where the same steps are written down.
 
 ## Requirements
 
