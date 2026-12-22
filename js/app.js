@@ -1451,6 +1451,7 @@ function applyLayout() {
 function setLayout(v) {
   if (v === state.layout) return;
   state.layout = v === 'designer' ? 'designer' : 'dressmaker';
+  touring?.stop(false); // its steps are the other layout's
   save(); applyLayout(); showView(FIRST[state.layout]);
   toast(state.layout === 'designer' ? 'Designer: Styles, 3D, Spec and Export' : 'Dressmaker: Clients, Measure, Draft and Cut');
 }
@@ -1502,6 +1503,10 @@ function bindLookbook() {
   $('#btn-see-pattern-d').onclick = () => { state.upto = null; showView('view-pattern'); renderPattern(); };
   $$('.seg-mode').forEach((g) => g.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setLayout(b.dataset.v); }));
   $('#measure-back').onclick = () => showView('view-spec');
+  $('#btn-about-d').onclick = () => $('#btn-about').click(); // the designer's home (Styles) has the same About and Class notes
+  $('#btn-notes-d').onclick = () => $('#btn-notes').click();
+  $('#tour-start').onclick = takeTour; $('#help-tour').onclick = takeTour;
+  $('#help-open').onclick = openHelp;
 }
 // The 3D tab: the style, its length and the fabric colour, then the person.
 const SWATCHES = [...PRESETS.fabric, '#1d1d1fff', '#f4f1e8ff', '#1f2a44ff', '#b3261eff', '#d4a017ff', '#2e7d5bff'];
@@ -1611,6 +1616,35 @@ function bindSpec() {
     toast(`Added “${p.name}”: drafted from the size ${size} measurements`);
   };
   $('#spec-pdf').onclick = () => deliver(pdfBlob(specPdf()), `spec-${state.style || state.garment}-${slug()}-${stamp()}.pdf`);
+}
+
+// ---------- the walkthrough (1.41.0): a guided tour of each layout, and the same steps as instructions ----------
+const TOURED = 'bodice.toured.v1'; // which layouts' tours this device has offered (finished or not)
+let touring = null;
+/** js/tour.js, loaded on first use (kept for offline with the app's other on-demand files). */
+const tourModule = () => import('./tour.js');
+async function takeTour() {
+  if (touring) return;
+  closeSheet('#sheet-about'); closeSheet('#sheet-help');
+  clearTimeout(toastTimer); $('#toast').hidden = true; // the offer, or any other toast, would sit over the card
+  let T;
+  try { T = await tourModule(); await T.ready; } catch { toast('Connect to the internet once to take the tour.'); return; }
+  const layout = state.layout;
+  touring = T.startTour(layout, { showView, onEnd: (finished) => {
+    touring = null;
+    writeJSON(TOURED, { ...(readJSON(TOURED) ?? {}), [layout]: true });
+    if (finished) toast('That is the tour. About › Take the tour shows it again.');
+  } });
+}
+async function openHelp() {
+  try { const T = await tourModule(); await T.ready; T.renderHelp($('#help-body')); } catch { toast('Connect to the internet once to see how to use it.'); return; }
+  closeSheet('#sheet-about'); openSheet('#sheet-help');
+}
+/** At start: a short tour offered once for each layout on this device. */
+function offerTour() {
+  if (readJSON(TOURED)?.[state.layout]) return;
+  writeJSON(TOURED, { ...(readJSON(TOURED) ?? {}), [state.layout]: true }); // offered once: About › Take the tour any time
+  toast('New here? A short tour shows how it works.', 'Take the tour', takeTour, 8000);
 }
 
 // ---------- profiles ----------
@@ -2672,7 +2706,7 @@ async function promptInstall() {
 }
 
 function bindChrome() {
-  $$('.brand-logo').forEach((el) => { el.innerHTML = logoSVG({ size: el.dataset.size || 44, id: `lg${el.dataset.size || 44}` }); });
+  $$('.brand-logo').forEach((el) => { el.innerHTML = logoSVG({ size: el.dataset.size || 44, id: el.dataset.id ?? `lg${el.dataset.size || 44}` }); }); // each its own gradient id
   $('#about-version').textContent = `Version ${VERSION}`;
   $('#about-storage').hidden = storageAvailable();
   $('#btn-about').onclick = () => { openSheet('#sheet-about'); showOffline(); };
@@ -2898,6 +2932,7 @@ function init() {
   openTagLink();
   const start = viewFromHash() ?? (state.layout === 'designer' ? FIRST.designer : null); // the designer's layout opens on Styles
   if (start) showView(start, { scroll: false });
+  offerTour();
   window.addEventListener('hashchange', () => {
     if (location.hash.startsWith('#tag=')) { openTagLink(); return; } // a tag read while the app is open
     const v = viewFromHash();

@@ -14,6 +14,7 @@ export const PACKAGES = Object.freeze([
   { id: 'comic', name: 'Comic', about: 'Mika and Tala\'s story, with their voices, still encrypted', mb: 17.2, files: ['notes/comic.enc.json', 'js/comic.js', 'js/comic-art.js'] },
   { id: 'styles', name: 'Styles', about: 'Every style beyond the basic blocks, and styles in 3D', mb: 0.2,
     files: ['js/styles/draft.js', 'js/styles/skirts.js', 'js/styles/skirts2.js', 'js/styles/bodice.js', 'js/styles/blazer.js', 'js/styles/sleeves.js', 'js/styles/collars.js', 'js/drapestyle.js'] },
+  { id: 'tour', name: 'Tour', about: 'The guided tour and How to use', mb: 0.01, files: ['js/tour.js', 'css/tour.css'] },
   { id: 'person', name: '3D person', about: 'The body, hairstyles and textures for View in 3D', mb: 3.5,
     files: ['vendor/three/three.js', 'js/drape.js', 'js/drapeworker.js', 'assets/avatar.bin', 'assets/parts.bin', 'assets/face-landmarks.json', 'assets/skin-female.webp', 'assets/skin-male.webp',
       'assets/eyes.webp', 'assets/eyebrows.webp', 'assets/eyelashes.webp', ...Object.keys(HAIRSTYLES).flatMap((h) => [`assets/hair-${h}.bin`, `assets/hair-${h}.webp`])] },

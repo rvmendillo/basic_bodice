@@ -2,6 +2,11 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.41.0 (22 Dec)
+- **The tour:** a guided tour of each layout, offered once at the first start and in **About › Take the tour**. It shows one control at a time and waits for you to use it; **Show me** does it for you. It never changes your measurements or settings.
+- **How to use:** About lists the tour's steps for both layouts as instructions.
+- **The designer's home** (Styles) has the Class notes and About buttons too.
+
 ## 1.40.0 (22 Dec)
 - **Dressmaker | Designer:** one switch, kept on the device. The designer's tabs are **Styles**, **3D**, **Spec** and **Export**; the dressmaker's stay Clients, Measure, Draft and Cut.
 - **Styles:** a lookbook of each family, and up to three styles compared side by side with their pieces and fabric.

@@ -264,6 +264,14 @@
   <section class="view" role="tabpanel" id="view-styles" data-title="Styles">
     <header class="nav"><div class="nav-bar"><span class="nav-small">Styles</span></div></header><h1 class="large-title">Styles</h1>
     <div class="content">
+      <div class="brand-card">
+        <span class="brand-logo" data-size="44" data-id="lg44d"></span>
+        <div class="brand-text"><div class="brand-name">Basic Bodice Block</div><div class="brand-tag">Design from your own block.</div></div>
+        <div class="brand-actions">
+          <button class="info-btn notes-btn" id="btn-notes-d" aria-label="Class notes" title="Class notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.6 3.5 5v13.2c3.5-.4 6.5.1 8.5 1.6 2-1.5 5-2 8.5-1.6V5C17 4.6 14 5 12 6.5zM12 6.5v13.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button>
+          <button class="info-btn" id="btn-about-d" aria-label="About this app">i</button>
+        </div>
+      </div>
       <div class="mode-row"><div class="segmented seg-mode" role="group" aria-label="Layout"><button data-v="dressmaker">Dressmaker</button><button data-v="designer">Designer</button></div></div>
       <div class="segmented segmented-full" id="lb-family" role="group" aria-label="Family"></div>
       <div class="lookbook" id="lookbook"></div>
@@ -408,6 +416,10 @@
 <dialog class="sheet" id="sheet-about" aria-labelledby="ttl-about">
   <div class="sheet-head"><h2 id="ttl-about">About</h2><button class="nav-text" data-close>Done</button></div>
   <div class="about-hero"><span class="brand-logo" data-size="72"></span><div class="brand-name">Basic Bodice Block</div><div class="brand-tag">Draft your block, step by step.</div><div class="muted small" id="about-version"></div></div>
+  <div class="group">
+    <button class="cell cell-button" id="tour-start">Take the tour <span class="chev">›</span></button>
+    <button class="cell cell-button" id="help-open">How to use <span class="chev">›</span></button>
+  </div>
   <div class="group about-text">
     <p>Works through the Basic Bodice Block class notes (steps 1 to 20, removing the second front dart, darts below the waist, and a 3" gap between front and back) with your measurements, then draws the pattern to scale for printing.</p>
     <p><b>Private:</b> measurements stay on this device. Nothing is uploaded and there is no tracking.</p>
@@ -695,6 +707,11 @@
 
 <div class="face-check" id="face-check" aria-hidden="true"></div>
 
+<dialog class="sheet" id="sheet-help" aria-labelledby="ttl-help">
+  <div class="sheet-head"><h2 id="ttl-help">How to use</h2><button class="nav-text" data-close>Done</button></div>
+  <div class="content help-body" id="help-body"></div>
+  <div class="group"><button class="cell cell-button" id="help-tour">Take the tour <span class="chev">›</span></button></div>
+</dialog>
 <dialog class="sheet" id="sheet-style" aria-labelledby="ttl-style">
   <div class="sheet-head"><span></span><h2 id="ttl-style">Choose a style</h2><button class="nav-text" data-close>Done</button></div>
   <div class="segmented segmented-full" id="seg-family" role="group" aria-label="Family"></div>

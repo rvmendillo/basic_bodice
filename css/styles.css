@@ -562,3 +562,4 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 .grade-table th.base, .grade-table td.base { background: rgba(0,98,204,.1); font-weight: 600; }
 .spec-rules-box > summary { list-style: none; } .spec-rules-box > summary::-webkit-details-marker { display: none; }
 #spec-rules .cell input { width: 6em; text-align: right; }
+

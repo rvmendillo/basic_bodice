@@ -89,6 +89,12 @@ async function newPage(context, tag) {
   watch(pg, tag);
   // No devices approved unless a test publishes some (1.39.1: the real file would keep an unregistered page locked).
   // On the context, so the service worker's own fetches are covered too; a test's page route for the file still comes first.
+  if (!unpublished.has(context)) {
+    // The first-start tour offer (1.41.0) only where a test removes this flag: once per tab, so a reload keeps the removal.
+    await context.addInitScript(() => {
+      try { if (!sessionStorage.getItem('__toured')) { sessionStorage.setItem('__toured', '1'); if (localStorage.getItem('bodice.toured.v1') === null) localStorage.setItem('bodice.toured.v1', '{"dressmaker":true,"designer":true}'); } } catch { /* a test with storage denied */ }
+    });
+  }
   if (!unpublished.has(context)) { unpublished.add(context); await context.route(/\/notes\/users\.enc\.json(\?.*)?$/, (r) => r.fulfill({ contentType: 'application/json', body: V4.users })); } // made up: a passphrase, no device
   if (COV_DIR) { await pg.coverage.startJSCoverage({ resetOnNavigation: false }); covPages.add(pg); }
   return pg;
@@ -143,7 +149,7 @@ try {
   await ctx.addInitScript(cspWatch);
   const pg = await newPage(ctx, 'iphone');
   await pg.goto(URL0); await pg.waitForSelector('#mtable tr', { state: 'attached' });
-  ok('brand header and logo', (await pg.textContent('.brand-card')).includes('Basic Bodice Block') && (await pg.$$('.brand-card .brand-logo svg')).length === 1);
+  ok('brand header and logo', (await pg.textContent('#view-measure .brand-card')).includes('Basic Bodice Block') && (await pg.$$('#view-measure .brand-card .brand-logo svg')).length === 1);
   ok('Class notes button on the brand card', await pg.isVisible('#btn-notes') && (await pg.getAttribute('#btn-notes', 'aria-label')) === 'Class notes');
   ok('install hint shown on iPhone Safari', await pg.isVisible('#install-hint'), await pg.textContent('#install-text'));
   ok('one Size 8 profile to start', (await pg.inputValue('#profile-name')) === 'Size 8 (class sample)' && (await pg.textContent('#profile-count')) === '1');
@@ -604,7 +610,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.40.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.41.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -648,7 +654,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.40.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.41.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -662,7 +668,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.40.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.41.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -694,8 +700,8 @@ try {
   await pg.waitForFunction(() => /files|Everything/.test(document.getElementById('offline-state').textContent));
   ok('offline: About says how much is stored, and the space used', /^(\d+ of \d+ files|Everything), \d+ MB used$/.test(await pg.textContent('#offline-state')), await pg.textContent('#offline-state'));
   // About › Downloads: one row per package, each downloaded or removed on its own; Remove all downloads takes everything out.
-  await pg.waitForFunction(() => document.querySelectorAll('#pkg-list .pkg').length === 7);
-  ok('downloads: a row per package with what it is, its size and whether it is stored', (await pg.$$eval('#pkg-list .pkg-name', (n) => n.map((x) => x.textContent).join('|'))) === 'Class notes|Book voice|Comic|Styles|3D person|Match my face|Full CAD check'
+  await pg.waitForFunction(() => document.querySelectorAll('#pkg-list .pkg').length === 8);
+  ok('downloads: a row per package with what it is, its size and whether it is stored', (await pg.$$eval('#pkg-list .pkg-name', (n) => n.map((x) => x.textContent).join('|'))) === 'Class notes|Book voice|Comic|Styles|Tour|3D person|Match my face|Full CAD check'
     && /under 1 MB · (stored|not stored|\d+ of \d+ files stored)$/.test(await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub')), await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub'));
   await pg.click('#pkg-list .pkg[data-id="styles"] .pkg-get');
   await pg.waitForFunction(() => / · stored$/.test(document.querySelector('#pkg-list .pkg[data-id="styles"] .pkg-sub').textContent), null, { timeout: 30000 }).catch(() => {});
@@ -1053,6 +1059,9 @@ try {
   await ds.click('#lookbook .look-pick[data-id="skirt-panel"]');
   await ds.waitForFunction(() => window.__bodice.state.result?.style === 'skirt-panel');
   ok('styles: tapping one makes it the current style', (await ds.$eval('.look-card[aria-current="true"] .look-pick', (b) => b.dataset.id)) === 'skirt-panel');
+  await ds.click('#btn-notes-d'); await ds.waitForSelector('#sheet-notes[open]'); await ds.click('#sheet-notes [data-close]');
+  await ds.click('#btn-about-d'); await ds.waitForSelector('#sheet-about[open]');
+  ok('styles: the designer\'s home has Class notes and About too', await ds.isVisible('#tour-start')); await ds.click('#sheet-about [data-close]');
   ok('styles: tap targets >= 44px', (await ds.evaluate(smallTargets)).length === 0, (await ds.evaluate(smallTargets)).join(' '));
   await ds.screenshot({ path: `${OUT}/m-designer-styles.png` });
   await axe(ds, 'designer styles');
@@ -1129,6 +1138,86 @@ try {
   await ds.click('#view-measure .seg-mode button[data-v="dressmaker"]');
   ok('designer: the switch on the layout already shown changes nothing', (await shownTabs()) === 'Clients,Measure,Draft,Cut');
   await closeContext(dsctx);
+
+  // The walkthrough (1.41.0, story 10.11): offered once at the first start; a tour of each layout that waits for your taps
+  // ("Show me" does them), Back, Escape; the same steps as instructions in About › How to use.
+  const tcctx = await b.newContext({ ...devices['iPhone 13'] });
+  const tp = await newPage(tcctx, 'tour');
+  await tp.goto(URL0); await tp.waitForSelector('#mtable tr', { state: 'attached' });
+  await tp.evaluate(() => localStorage.removeItem('bodice.toured.v1')); // a first start (the other tests skip the offer)
+  await tp.reload(); await tp.waitForSelector('#mtable tr', { state: 'attached' });
+  await tp.waitForFunction(() => (document.querySelector('.toast-msg')?.textContent ?? '').startsWith('New here? A short tour'));
+  ok('tour: offered once at the first start', await tp.evaluate(() => JSON.parse(localStorage.getItem('bodice.toured.v1')).dressmaker === true));
+  await tp.click('.toast-action');
+  await tp.waitForSelector('.tour-card');
+  const tourState = () => tp.evaluate(() => {
+    const ring = document.querySelector('.tour-ring').getBoundingClientRect(), card = document.querySelector('.tour-card').getBoundingClientRect();
+    return { count: document.querySelector('.tour-count').textContent, title: document.querySelector('.tour-title').textContent, show: !document.querySelector('.tour-show').hidden,
+      back: document.querySelector('.tour-back').disabled, ringOn: !document.querySelector('.tour-ring').hidden, ring: [ring.top, ring.left, ring.width, ring.height].map(Math.round),
+      cardIn: card.top >= 0 && card.bottom <= innerHeight, view: document.querySelector('.view.active')?.id, focus: document.activeElement?.className };
+  });
+  let ts = await tourState();
+  ok('tour: step 1 of 10 rings the layout switch; Back is off; Next has the focus', ts.count === '1 of 10' && ts.title === 'Two layouts' && ts.back && ts.ringOn && ts.cardIn && ts.focus === 'tour-next', JSON.stringify(ts));
+  await axe(tp, 'tour card');
+  ok('tour: tap targets >= 44px', (await tp.evaluate(smallTargets)).length === 0, (await tp.evaluate(smallTargets)).join(' '));
+  await tp.click('.tour-next');
+  ts = await tourState();
+  ok('tour: step 2 rings the measurements', ts.count === '2 of 10' && ts.title === 'Your measurements' && !ts.back, JSON.stringify(ts));
+  await tp.click('.tour-next'); await tp.click('.tour-next');
+  ts = await tourState();
+  ok('tour: a step that waits for a tap offers Show me', ts.count === '4 of 10' && ts.title === 'Draft' && ts.show, JSON.stringify(ts));
+  await tp.click('.tour-show');
+  await tp.waitForFunction(() => document.querySelector('.tour-count')?.textContent === '5 of 10');
+  ok('tour: Show me taps Draft for you, and the tour moves on', (await tourState()).view === 'view-steps');
+  await tp.click('#btn-see-pattern'); // your own tap moves it on too
+  await tp.waitForFunction(() => document.querySelector('.tour-count')?.textContent === '6 of 10');
+  ok('tour: your own tap on See the pattern moves it on', (await tourState()).view === 'view-pattern');
+  await tp.click('.tour-back');
+  ok('tour: Back goes to the step before, on its screen', (await tourState()).count === '5 of 10' && (await tourState()).view === 'view-steps');
+  await tp.setViewportSize({ width: 844, height: 390 });
+  await tp.waitForTimeout(150);
+  ts = await tourState();
+  ok('tour: in landscape the card stays on screen and the ring follows the control', ts.cardIn && ts.ringOn, JSON.stringify(ts));
+  await tp.setViewportSize(devices['iPhone 13'].viewport);
+  await tp.keyboard.press('Escape');
+  ok('tour: Escape ends it', (await tp.$$('.tour')).length === 0);
+  await tp.click('.tab[data-view="view-measure"]'); await tp.click('#btn-about'); await tp.click('#tour-start');
+  await tp.waitForSelector('.tour-card');
+  for (let k = 1; k < 10; k += 1) {
+    const st = await tourState();
+    if (st.show) await tp.click('.tour-show'); else await tp.click('.tour-next');
+    await tp.waitForFunction((n) => document.querySelector('.tour-count')?.textContent === `${n} of 10`, k + 1);
+  }
+  ts = await tourState();
+  ok('tour: About › Take the tour runs it again, through Cut to Clients', ts.title === 'Your clients' && ts.view === 'view-cut' && (await tp.textContent('.tour-next')) === 'Done');
+  await tp.click('.tour-next');
+  await tp.waitForFunction(() => (document.querySelector('.toast-msg')?.textContent ?? '').startsWith('That is the tour.'));
+  ok('tour: Done ends it and says how to see it again', (await tp.$$('.tour')).length === 0);
+  // Designer: its own tour
+  await tp.click('.tab[data-view="view-clients"]'); await tp.click('#view-clients .seg-mode button[data-v="designer"]');
+  await tp.click('#btn-about-d'); await tp.click('#tour-start'); // the designer's home has About too
+  await tp.waitForSelector('.tour-card');
+  ok('tour: the designer\'s tour starts on Styles', (await tourState()).count === '1 of 8' && (await tourState()).view === 'view-styles');
+  await tp.click('.tour-next'); await tp.click('.tour-next'); await tp.click('.tab[data-view="view-design3d"]');
+  await tp.waitForFunction(() => document.querySelector('.tour-count')?.textContent === '4 of 8');
+  ok('tour: tapping 3D yourself moves the designer\'s tour on', (await tourState()).title === 'Fabric colours');
+  await tp.click('.tour-close');
+  ok('tour: × ends it', (await tp.$$('.tour')).length === 0);
+  await tp.click('.tab[data-view="view-styles"]'); await tp.click('#btn-about-d'); await tp.click('#tour-start'); await tp.waitForSelector('.tour-card');
+  await tp.click('#view-styles .seg-mode button[data-v="dressmaker"]');
+  ok('tour: switching layout ends the other layout\'s tour', (await tp.$$('.tour')).length === 0 && await tp.isVisible('#view-measure'));
+  await tp.click('#view-measure .seg-mode button[data-v="designer"]');
+  // How to use: the same steps, as instructions
+  await tp.click('.tab[data-view="view-styles"]'); await tp.click('#btn-about-d'); await tp.click('#help-open');
+  await tp.waitForSelector('#sheet-help[open]');
+  ok('help: How to use lists both layouts\' steps', (await tp.$$eval('#help-body .help-steps', (l) => l.map((x) => x.children.length).join())) === '10,8'
+    && (await tp.$$eval('#help-body .help-title', (h) => h.map((x) => x.textContent).join())) === 'Dressmaker,Designer');
+  await axe(tp, 'how to use');
+  await tp.click('#help-tour');
+  await tp.waitForSelector('.tour-card');
+  ok('help: Take the tour from How to use', await tp.isHidden('#sheet-help') && (await tourState()).count === '1 of 8');
+  await tp.keyboard.press('Escape');
+  await closeContext(tcctx);
 
   // v1 migration
   const mctx = await b.newContext();

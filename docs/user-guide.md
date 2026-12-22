@@ -16,6 +16,11 @@ The tabs follow a dressmaker's work: **Clients**, **Measure**, **Draft** (the st
   The class notes draft one size and give no grade rules, so the rules are yours: the defaults are a common misses' grade per size step, and you can change any of them under **Grade rules**. **Draft it as a new profile** drafts a size again from its own measurements, by the notes' steps. **Spec sheet (PDF)** saves the sheet with the pattern.
 - **Export:** the same exports as the dressmaker's Cut tab.
 
+Styles has the same **Class notes** and **About** buttons as Measure.
+
+### The tour, and How to use
+At the first start on a device, the app offers a short tour of your layout, once for each layout. It shows one control at a time and says what it does. On the steps that move between screens (Draft, See the pattern, Cut, 3D, Spec), it waits for you to tap the control; **Show me** taps it for you. **Back**, **Next**, **×** and Escape work as usual, and the tour never changes your measurements or settings. **About › Take the tour** runs it again, and **About › How to use** lists the same steps for both layouts. The tour is a small download of its own (About › Downloads › Tour) for offline use.
+
 Contents: [Install](#install-and-offline) · [Clients](#clients) · [Measure](#measure) · [Draft](#draft) · [Pattern](#pattern) · [Cut](#cut) · [Export](#export) · [For sale](#for-sale-print) · [Class notes](#class-notes-locked) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting)
 
 ## Install and offline

@@ -1,6 +1,6 @@
 # Story 10.11: An interactive walkthrough, with instructions
 
-Status: in-progress
+Status: done
 
 ## Story
 As someone new to the app, I want a short guided tour of the layout I use. It should show each control and wait for me to try it, or do it for me. I also want the same steps as written instructions, so I learn the app by using it.
@@ -16,8 +16,8 @@ The user asked: "add register on lock screen and maybe a walkthrough tips, instr
 6. Works in portrait and landscape: the card stays on screen and the ring follows the control. Focus goes to Next, the card's text is announced, targets are 44 px, axe-clean, and motion is reduced if the system asks. `js/tour.js` loads on first use, outside the shell budget. 100% lines and functions.
 
 ## Tasks
-- [ ] `js/tour.js`: TOURS, tourOf, startTour, renderHelp (draft in the scratchpad `tour/`)
-- [ ] `index.html`, `css/styles.css`: About › Take the tour and How to use; the help sheet; the tour's ring and card
-- [ ] `js/app.js`: takeTour, openHelp, offerTour (`bodice.toured.v1`)
-- [ ] `js/offline.js` or `sw.js`: tour.js cached with the on-demand files
-- [ ] Tests (unit steps, browser tour), docs, 1.41.0
+- [x] `js/tour.js`: TOURS, tourOf, startTour, renderHelp (draft in the scratchpad `tour/`)
+- [x] `index.html`, `css/styles.css`: About › Take the tour and How to use; the help sheet; the tour's ring and card
+- [x] `js/app.js`: takeTour, openHelp, offerTour (`bodice.toured.v1`)
+- [x] `js/offline.js` or `sw.js`: tour.js cached with the on-demand files
+- [x] Tests (unit steps, browser tour), docs, 1.41.0
