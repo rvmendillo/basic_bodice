@@ -2,6 +2,12 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.34.0 (22 Dec)
+- **Notes in separate files:** the sealed notes are now a small `users.enc.json` (the ways in: passphrase, devices, NFC tag) and one file per part: the notes (typed notes and photos), the book's voice and the comic, each under its own key derived from the same master key. Approving a device changes only the small users file (about 1 KB instead of 32 MB). The book's voice and the comic download only when first used. Older single-file notes still open. Story 10.2.
+- **About › Downloads:** each part can be downloaded for offline or removed on its own (Class notes, Book voice, Comic, Styles, 3D person, Match my face, Full CAD check), with its size and whether it is stored; plus Download everything and Remove all downloads. Downloaded notes, voices and the 3D person are kept across app updates, and downloaded code is refreshed with each update. Story 10.3.
+- **The missing class-note photos:** the 28 photos of the style, blazer, sleeve and collar notes (sent on 20 Dec) are now in the sealed notes, compressed like the others.
+- **Notes organised by topic:** a contents list at the top, the typed notes, then the photos grouped under nine topics in course order (basic bodice block, darts, basic skirt block, skirt styles, circle skirts, bodice styles, blazer, sleeves, collars), each photo titled.
+
 ## 1.33.1 (22 Dec)
 - **Faster start:** the style drafting code (every family beyond the picker's list), the comic and the 3D style drape now load the first time they are used, so the app's own download is back under its 320 KB budget. "Download everything for offline" still stores them, so they work offline. Story 9.5.
 - **No duplicate above the styles:** the Bodice | Skirt switch is gone from Measure; the Style row (and its picker's Bodice/Skirt/Blazer/Sleeve/Collar tabs) chooses the garment. Story 10.0.
