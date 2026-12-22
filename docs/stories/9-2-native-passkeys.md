@@ -1,6 +1,6 @@
 # Story 9.2: The native app opens the class notes with its own Face ID key
 
-Status: in-progress
+Status: done
 
 ## Story
 As someone with an approved device, I want the native app to open the same class notes with Face ID, without an Apple Team ID, so I can read them in the native app as well as on the web.

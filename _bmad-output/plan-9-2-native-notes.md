@@ -3,14 +3,14 @@ title: 'The native app opens the class notes with its own Face ID key'
 type: feature
 ticket: '9-2-native-passkeys'
 created: '2026-12-22'
-status: in-progress
+status: built
 baseline_revision: 'e248a48b4c8426922887d5ad8bde799e4564c7c4'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 context: ['docs/stories/9-2-native-passkeys.md', 'openspec/changes/add-native-notes/proposal.md', '.specify/memory/constitution.md', 'docs/security.md']
 ---
@@ -81,6 +81,16 @@ Success signal: the same vectors open in `npm test` and `swift test`; the IPA bu
 ## Implementation Notes
 
 The subagents are unavailable until Dec 25, so the work is implemented directly. There is no Swift toolchain in the container, so the CI `ios` workflow (macos-26) compiles and tests the Swift code.
+
+## Review Triage Log
+
+### Pass 1 (quick, in-session): high 1, medium 0, low 1
+| Verdict | Route | Finding | Evidence / action |
+|---|---|---|---|
+| high | patch | `cond ? try a : try b` would not compile in DeviceKey.swift. | Swift refuses `try` to the right of `?:`. Rewritten as if/else before the first CI run; the IPA builds. |
+| low | defer | After Face ID is re-enrolled, the key no longer opens, and the message ("Face ID did not unlock…") does not say to register again. | `.biometryCurrentSet` invalidates the key on re-enrolment. The message changes with native 1.2.0 (deferred-work). |
+
+CI: the `ios` workflow passed on macos-26-intel (the arm64 runners were out of capacity). Swift tests: BodiceKit goldens and NotesKit VaultTests (4) pass; the archive and the unsigned IPA (218 KB) are built.
 
 ## Verification
 
