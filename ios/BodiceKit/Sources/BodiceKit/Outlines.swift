@@ -13,6 +13,8 @@ public struct Outline: Equatable, Sendable {
     public var pts: [Pt]
     public var sa: [Double]
     public var paths: [[Seg]]
+    /// Each edge's first point in `pts` (js `starts`; the bodice styles split the block's outline into its edges).
+    public var starts: [Int] = []
 }
 
 private func unitAB(_ a: Pt, _ b: Pt) -> Pt {
@@ -96,8 +98,9 @@ func reversePath(_ d: [Seg]) -> [Seg] {
 }
 
 private func edges(_ list: [([Seg], Double)]) -> Outline {
-    var pts: [Pt] = [], sa: [Double] = []
+    var pts: [Pt] = [], sa: [Double] = [], starts: [Int] = []
     for (d, a) in list {
+        starts.append(max(0, pts.count - 1))
         let f = flatten(d)
         let start = pts.isEmpty ? 0 : 1
         if start == 1 { sa[sa.count - 1] = a }
@@ -109,7 +112,7 @@ private func edges(_ list: [([Seg], Double)]) -> Outline {
         }
     }
     pts.removeLast(); sa.removeLast()
-    return Outline(pts: pts, sa: sa, paths: list.map { $0.0 })
+    return Outline(pts: pts, sa: sa, paths: list.map { $0.0 }, starts: starts)
 }
 
 /// Skirt waists: back from raised BSS to lowered NCB, front from raised FSS to CF.

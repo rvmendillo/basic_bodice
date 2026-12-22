@@ -62,9 +62,9 @@ enum SkirtStyles2 {
     static func shaped(_ name: String, _ pts: [Pt], _ kinds: [String], _ cut: String, _ color: String) -> StylePiece {
         StylePiece(name: name, pts: pts, kinds: kinds, cut: cut, color: color)
     }
-    static func minX(_ pts: [Pt]) -> Double { pts.map(\.x).min()! }
-    static func maxX(_ pts: [Pt]) -> Double { pts.map(\.x).max()! }
-    static func minY(_ pts: [Pt]) -> Double { pts.map(\.y).min()! }
+    static func minX(_ pts: [Pt]) -> Double { pts.map(\.x).min() ?? .infinity }
+    static func maxX(_ pts: [Pt]) -> Double { pts.map(\.x).max() ?? -.infinity }
+    static func minY(_ pts: [Pt]) -> Double { pts.map(\.y).min() ?? .infinity }
 
     /// The gores of the ball and serpentina skirts on every seam of every panel.
     static func gored(_ b: SkirtBlock, _ pn: StyleMake, _ level: Double, _ w: Double) throws -> [StylePiece] {
@@ -114,7 +114,7 @@ enum SkirtStyles2 {
     static func openAt(_ pts: [Pt], _ y: Double, _ hinges: [Pt], _ open: Double) throws -> [Pt] {
         let up = clip(pts, { $0.y >= y - 1e-9 }, atY(y))
         let low = clip(pts, { $0.y <= y + 1e-9 }, atY(y))
-        let xs = up.filter { abs($0.y - y) < 1e-6 }.map(\.x), xl = xs.min()!, xr = xs.max()!
+        let xs = up.filter { abs($0.y - y) < 1e-6 }.map(\.x), xl = xs.min() ?? .infinity, xr = xs.max() ?? -.infinity
         let L = P(xl, y), R = P(xr, y), top = try pathBetween(up, L, R) // L over the top to R
         let turn = { (poly: [Pt], h: Pt, ang: Double) -> [Pt] in poly.map { rotate($0, h, ang) } }
         if hinges.count == 1 {
@@ -143,14 +143,14 @@ enum SkirtStyles2 {
         let out = try pn.pieces.map { pc -> StylePiece in
             var pts = pc.pts
             if pc.name == "CF" {
-                let sx = pts.filter { $0.y < -10 }.map(\.x).min()! // the panel seam
+                let sx = pts.filter { $0.y < -10 }.map(\.x).min() ?? .infinity // the panel seam
                 pts = try openAt(pts, y, [P(sx, y)], 1)
                 var p = S.piece("CF", pts, KindOpts(hemY: minY(pts), panels: [sx]), "Cut 2", S.FRONT)
                 p.kinds = p.kinds.indices.map { i in p.kinds[i] == "side" && p.pts[i].x > sx + 0.5 ? "front" : p.kinds[i] } // CF is now a front seam
                 return p
             }
             let lo = pts.filter { abs($0.y - y) < 4 }
-            let xl = lo.map(\.x).min()!, xr = lo.map(\.x).max()!
+            let xl = lo.map(\.x).min() ?? .infinity, xr = lo.map(\.x).max() ?? -.infinity
             pts = try openAt(pts, y, [P(xl, y), P(xr, y)], 1)
             return S.piece(pc.name, pts, KindOpts(cbX: pc.kinds.contains("cb") ? xl : nil, hemY: minY(pts)), pc.cut, pc.color)
         }
@@ -188,8 +188,8 @@ enum SkirtStyles2 {
             return pc
         }
         let below = b.back.filter { $0.y < -10 }
-        let sideB = below.map(\.x).max()!, cbx = below.map(\.x).min()!
-        let sideF = one.front.filter { $0.y < -10 }.map(\.x).min()!
+        let sideB = below.map(\.x).max() ?? -.infinity, cbx = below.map(\.x).min() ?? .infinity
+        let sideF = one.front.filter { $0.y < -10 }.map(\.x).min() ?? .infinity
         let back = try make(b.back, sideB, cbx, "Skirt back", S.BACK, "cb")
         let front = try make(one.front, sideF, b.cfX, "Skirt front", S.FRONT, "front")
         let steps = [
@@ -231,7 +231,7 @@ enum SkirtStyles2 {
             }
             return shaped(pc.name.replacingOccurrences(of: "Skirt", with: "Culottes", options: .anchored), outline, kinds, "Cut 2", pc.color)
         }
-        let fCentre = maxX(fr.pts), bCentre = bk.pts.filter { $0.y < -2 }.map(\.x).min()!
+        let fCentre = maxX(fr.pts), bCentre = bk.pts.filter { $0.y < -2 }.map(\.x).min() ?? .infinity
         let front = try crotch(fr, P(fCentre, -(riser + 1)), qHip / 3, 1, "front")
         let back = try crotch(bk, P(bCentre, -(riser + 6.0 / 8)), qHip / 2, -1, "cb")
         let steps = full.steps + [

@@ -189,7 +189,7 @@ enum SkirtStyles {
     }
     /// Full A-line side flare: square out 3" from the side hem and connect the mark straight to Hip1.
     static func flare(_ poly: [Pt], _ which: String, _ hip1: Double) -> [Pt] {
-        let n = poly.count, lowY = poly.map(\.y).min()!
+        let n = poly.count, lowY = poly.map(\.y).min() ?? .infinity
         let low = poly.enumerated().filter { $0.element.y < lowY + 3 }.map { ($0.element, $0.offset) }
         let (corner, k) = low.dropFirst().reduce(low[0]) { a, b in (which == "back" ? b.0.x > a.0.x : b.0.x < a.0.x) ? b : a }
         var j = k, prev = corner
@@ -228,9 +228,9 @@ enum SkirtStyles {
             }
             return out.map { q in abs(q.x - sideX) > 1e-6 || q.y >= from ? q : P(q.x + towardSide * inBy * (from - q.y) / (from - b.hemY), q.y) }
         }
-        let sideB = b.back.map(\.x).max()!, sideF = b.front.map(\.x).min()!
+        let sideB = b.back.map(\.x).max() ?? -.infinity, sideF = b.front.map(\.x).min() ?? .infinity
         var back = taper(b.back, sideB, b.hipY - 2, 6.0 / 8, -1)
-        back = taper(back, b.back.map(\.x).min()!, b.hipY - 4, 4.0 / 8, 1)
+        back = taper(back, b.back.map(\.x).min() ?? .infinity, b.hipY - 4, 4.0 / 8, 1)
         let front = taper(b.front, sideF, b.hipY - 2, 6.0 / 8, 1)
         let steps = [
             step("P1", "Side seams", "Front and back: from the side seam at hip mark down 2\". From the side seam at the hem mark in 6/8 and connect to the 2\" mark by a line."),
