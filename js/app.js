@@ -2583,6 +2583,7 @@ function appLock(approvals = { text: '', mine: [] }) {
       const here = g.places.some((r) => mineIds.has(r.id));
       $('#lock-face-group').hidden = !here; $('#lock-pin-cell').hidden = true; $('#lock-pass-group').hidden = true; $('#lock-open-group').hidden = true;
       msg(here ? '' : `${g.owner || g.name}'s Face ID works only on ${g.owner || g.name}'s device.`);
+      if (!here) { $('#lock-reg').open = true; $('#lock-reg-group').value = g.id; } // this app on that device: register it as its other place
     };
     // "Who's sewing?": a profile tile per user (like a streaming app's profile screen) and per approved device; a lock badge.
     const linked = (g) => users.some((u) => u.device === g.id || (u.passkey && g.places.some((r) => credOf(r) === u.passkey.id)));
@@ -2610,6 +2611,19 @@ function appLock(approvals = { text: '', mine: [] }) {
     if (last || !devices.length) pick(last ?? users[0]);
     else pickDevice(devices.find((g) => g.places.some((r) => mineIds.has(r.id))) ?? devices[0]);
     $('#lock-open').onclick = () => finish(null, null);
+    // Register from the lock screen: a request for this device (or for this app as another place of an approved device).
+    fillJoin('#lock-reg-group', approvals.text);
+    $('#lock-reg-existing').checked = readJSON(PASSKEY_CHOICE) !== 'new';
+    $('#lock-reg-go').onclick = async () => {
+      const existing = $('#lock-reg-existing').checked;
+      try {
+        $('#lock-reg-code').value = await registerDevice($('#lock-reg-name').value.trim().slice(0, 40) || 'Device', $('#lock-reg-owner').value.trim().slice(0, 40), approvals.text,
+          { scope: 'app', existing, group: $('#lock-reg-group').value }).catch((e) => { throw noExisting(e, existing, '#lock-reg-existing', 'Create a request'); });
+        $('#lock-reg-out').hidden = false; $('#lock-reg-form').hidden = true;
+        msg('Send this request to someone with an approved device. Once they approve it and the notes are published, this app opens with Face ID.');
+      } catch (e) { msg(faceError(e)); }
+    };
+    $('#lock-reg-copy').onclick = async () => msg((await copyText($('#lock-reg-code').value)) ? 'Request copied.' : 'Could not copy: select the request and copy it.');
     $('#lock-faceid').onclick = async () => {
       if (device || (approved && isOpenUser(lockRec))) { // this device's Face ID locks the app now: a new user for the device, or the notes-only user
         try {

@@ -2,6 +2,9 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.36.1 (22 Dec)
+- **Register from the lock screen:** the lock screen has **New device? Register it** (name, owner, Use my existing passkey, This is). Tapping another device's tile opens it with **Another app on <device>** chosen, so the Home Screen app (or Safari) can ask to join that device as its other place. Copy the request and send it to an approved device.
+
 ## 1.36.0 (22 Dec)
 - **Automatic backups, no passphrase:** while the app is unlocked with Face ID, a backup is made a little after each change and the last 10 are kept on this device (encrypted). About › **Automatic backups** lists them with **Restore**, and **Save the latest to Files** puts one in Files or iCloud Drive. Story 10.4.
 - **Notes order:** the typed notes' "Added by the app" chapter is now the last chapter of the book, after the styles (the voice and comic follow it).

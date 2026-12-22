@@ -49,7 +49,7 @@ const notesJSON = (body) => (route) => route.fulfill({ contentType: 'application
 // With a virtual authenticator each approval makes its own passkey, as the tests expect, unless a test turns
 // "Use my existing passkey" on (the app's default) itself.
 const newPasskeys = () => { if (localStorage.getItem('bodice.passkeyChoice') === null) localStorage.setItem('bodice.passkeyChoice', '"new"'); };
-// Split notes (vault v4, 1.36.0): the users file, the notes part (typed notes and photos by topic), the voice and the comic.
+// Split notes (vault v4, 1.36.1): the users file, the notes part (typed notes and photos by topic), the voice and the comic.
 const V4 = await sealFiles({
   notes: [{ ...TYPED, data: Buffer.from(BOOK_MD).toString('base64') }, { ...PHOTOS[0], name: 'photos/01-01.png', caption: 'Topic A · Page 1' }, { ...PHOTOS[1], name: 'photos/02-01.png', caption: 'Topic B · Page 1' }],
   voice: [{ name: 'voice/2-step-1-square.m4a', caption: 'Step 1', type: 'audio/mp4', data: SILENT_M4A }],
@@ -546,7 +546,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.36.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.36.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -590,7 +590,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.36.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.36.1).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -604,7 +604,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.36.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.36.1 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -1887,6 +1887,22 @@ try {
     await lp.click('#lock-users .user-tile:has-text("Dee")');
     ok('lock 1.35: another device\'s tile says its Face ID works only there, and offers nothing to unlock', (await lp.textContent('#lock-msg')) === 'Dee\'s Face ID works only on Dee\'s device.'
       && await lp.isHidden('#lock-face-group') && await lp.isHidden('#lock-pass-group') && await lp.isHidden('#lock-open-group'));
+    // Register from the lock screen: another device's tile opens the request form for this app as that device's other place.
+    ok('lock register: the form opens with "Another app on Dee iPad" chosen', await lp.evaluate(() => document.getElementById('lock-reg').open) && (await lp.inputValue('#lock-reg-group')) === 'other-device'
+      && (await lp.$$eval('#lock-reg-group option', (o) => o.map((x) => x.textContent))).includes('Another app on Dee iPad'));
+    await lp.fill('#lock-reg-name', 'Dee iPad'); await lp.fill('#lock-reg-owner', 'Dee'); await lp.click('#lock-reg-go');
+    await lp.waitForFunction(() => document.getElementById('lock-msg').textContent.startsWith('This device is already approved as Cy phone.'));
+    ok('lock register: a device already approved is told so (edit or remove it instead)', await lp.isHidden('#lock-reg-out'));
+    await lp.evaluate(() => window.__bodice.asDevice('dee-ipad-app')); // this app's own storage: another device key
+    await lp.evaluate(() => { document.getElementById('lock-msg').textContent = ''; document.getElementById('lock-reg-existing').checked = true; }); // the passkey this site already has
+    await lp.click('#lock-reg-go');
+    await lp.waitForFunction(() => !document.getElementById('lock-reg-out').hidden || document.getElementById('lock-msg').textContent, null, { timeout: 15000 }).catch(() => {});
+    ok('lock register: another app\'s storage (its own device key) gets a request', await lp.isVisible('#lock-reg-out'), await lp.textContent('#lock-msg'));
+    await lp.evaluate(() => window.__bodice.asDevice('device'));
+    const lockReq = JSON.parse(Buffer.from((await lp.inputValue('#lock-reg-code')).slice(7), 'base64url').toString());
+    ok('lock register: a request for this app as Dee iPad\'s other place, with this device\'s ID', lockReq.group === 'other-device' && lockReq.name === 'Dee iPad' && /^[A-Za-z0-9+/]{22}==$/.test(lockReq.dev)
+      && (await lp.textContent('#lock-msg')).startsWith('Send this request to someone with an approved device.'), JSON.stringify({ group: lockReq.group, place: lockReq.place }));
+    await lp.click('#lock-reg-copy'); await lp.waitForFunction(() => /^(Request copied\.|Could not copy)/.test(document.getElementById('lock-msg').textContent));
     await lp.click('#lock-users .user-tile:has-text("Cy")');
     ok('lock 1.35: on an approved device a notes-only user must lock: Face ID, no Open button', (await lp.textContent('#lock-msg')).startsWith('This device is approved, so the whole app locks')
       && await lp.isHidden('#lock-open-group') && !(await lp.isHidden('#lock-face-group')));
@@ -1942,7 +1958,7 @@ try {
     ok('face only: Face ID without the PIN, or with a wrong one, stays locked', await lp.isVisible('#app-lock'));
     await lp.fill('#lock-pin', '135790'); await lp.click('#lock-faceid'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     ok('face only: Face ID and the right PIN open the app; the PIN field is cleared', (await lp.inputValue('#lock-pin')) === '');
-    // Automatic backups (1.36.0): unlocked with Face ID, a backup is made a little after each change (no passphrase), the
+    // Automatic backups (1.36.1): unlocked with Face ID, a backup is made a little after each change (no passphrase), the
     // last ones kept on this device; one can be restored, saved to Files, and opened again with the same Face ID.
     await lp.evaluate(() => { window.__backupMs = 30; });
     await lp.fill('#f-bust', '36'); await lp.press('#f-bust', 'Tab');
@@ -2075,7 +2091,7 @@ try {
     await newDev.pg.click('#reg-go'); await msgOf(newDev.pg, 'Face ID did not unlock');
     ok('register: a cancelled Face ID leaves no request', true);
     await closeContext(newDev.ctx); await closeContext(approver.ctx);
-    // 1.36.0, first start on an approved device: no passkey to reuse yet (the switch goes off, one more tap makes one), then
+    // 1.36.1, first start on an approved device: no passkey to reuse yet (the switch goes off, one more tap makes one), then
     // once published the app opens on "Who's sewing?" with this device's tile, and its Face ID alone locks the app.
     const fresh = await phone('first-start');
     await fresh.pg.click('#btn-notes'); await fresh.pg.fill('#notes-pass', 'e2e-pass'); await fresh.pg.click('#notes-unlock'); await msgOf(fresh.pg, 'Unlocked');

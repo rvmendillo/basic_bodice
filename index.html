@@ -64,6 +64,20 @@
     <label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="lock-pass" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
     <button class="cell cell-button" id="lock-unlock">Unlock <span class="chev">›</span></button>
   </div>
+  <details class="group reg-box" id="lock-reg">
+    <summary class="cell cell-button">New device? Register it <span class="chev">›</span></summary>
+    <div id="lock-reg-form">
+      <label class="cell"><span class="cell-label">Device name</span><input type="text" id="lock-reg-name" maxlength="40" autocomplete="off" placeholder="e.g. Bea's iPhone"></label>
+      <label class="cell"><span class="cell-label">Owner</span><input type="text" id="lock-reg-owner" maxlength="40" autocomplete="off" placeholder="Your name"></label>
+      <label class="cell"><span class="cell-label">Use my existing passkey</span><input type="checkbox" class="switch" id="lock-reg-existing" checked></label>
+      <label class="cell"><span class="cell-label">This is</span><select id="lock-reg-group" aria-label="This is"><option value="">A new device</option></select></label>
+      <button class="cell cell-button" id="lock-reg-go">Create a request (Face ID) <span class="chev">›</span></button>
+    </div>
+    <div id="lock-reg-out" hidden>
+      <label class="cell reg-code-cell"><span class="sr-only">Request code</span><textarea id="lock-reg-code" readonly rows="3" spellcheck="false"></textarea></label>
+      <button class="cell cell-button" id="lock-reg-copy">Copy the request <span class="chev">›</span></button>
+    </div>
+  </details>
   <p class="footnote notes-msg" id="lock-msg" role="status"></p>
 </div>
 <main id="views">
