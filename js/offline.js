@@ -4,46 +4,63 @@
 import { WHEELS } from './cad.js';
 import { HAIRSTYLES } from './look.js';
 
-export const OFFLINE_FILES = Object.freeze([
-  'notes/notes.enc.json',
-  'js/cad.js', 'js/cadworker.js',
-  'js/styles/draft.js', 'js/styles/skirts.js', 'js/styles/skirts2.js', 'js/styles/bodice.js', 'js/styles/blazer.js', // styles, comic, 3D styles:
-  'js/styles/sleeves.js', 'js/styles/collars.js', 'js/comic.js', 'js/comic-art.js', 'js/drapestyle.js', // loaded on first use
-  'vendor/three/three.js', 'assets/avatar.bin', 'assets/parts.bin', 'assets/face-landmarks.json', // the 3D person
-  'assets/skin-female.webp', 'assets/skin-male.webp', 'assets/eyes.webp', 'assets/eyebrows.webp', 'assets/eyelashes.webp',
-  ...Object.keys(HAIRSTYLES).flatMap((h) => [`assets/hair-${h}.bin`, `assets/hair-${h}.webp`]),
-  'js/facefit.js', 'js/facetex.js', 'js/facestore.js', 'js/faceworker.js', 'vendor/mediapipe/vision.js', 'vendor/mediapipe/vision_wasm_internal.js', // Match my face
-  'vendor/mediapipe/vision_wasm_internal.wasm', 'vendor/mediapipe/face_landmarker.task', 'vendor/mediapipe/hair_segmenter.task',
-  'vendor/opencascade/replicad_single.js', 'vendor/opencascade/replicad_single.wasm',
-  'vendor/pyodide/pyodide.mjs', 'vendor/pyodide/pyodide.asm.mjs', 'vendor/pyodide/pyodide.asm.wasm',
-  'vendor/pyodide/python_stdlib.zip', 'vendor/pyodide/pyodide-lock.json',
-  ...WHEELS.map((w) => `vendor/pyodide/wheels/${w}`),
+/**
+ * What can be downloaded for offline use, in packages that can each be downloaded or removed on their own (About ›
+ * Downloads): { id, name, about, mb (about how much, checked by tests/offline.test.mjs), files }.
+ */
+export const PACKAGES = Object.freeze([
+  { id: 'notes', name: 'Class notes', about: 'Typed notes and photos, still encrypted', mb: 2.7, files: ['notes/users.enc.json', 'notes/notes.enc.json'] },
+  { id: 'voice', name: 'Book voice', about: 'The notes read aloud, still encrypted', mb: 13, files: ['notes/voice.enc.json'] },
+  { id: 'comic', name: 'Comic', about: 'Tala and the student, with their voices, still encrypted', mb: 16.6, files: ['notes/comic.enc.json', 'js/comic.js', 'js/comic-art.js'] },
+  { id: 'styles', name: 'Styles', about: 'Every style beyond the basic blocks, and styles in 3D', mb: 0.2,
+    files: ['js/styles/draft.js', 'js/styles/skirts.js', 'js/styles/skirts2.js', 'js/styles/bodice.js', 'js/styles/blazer.js', 'js/styles/sleeves.js', 'js/styles/collars.js', 'js/drapestyle.js'] },
+  { id: 'person', name: '3D person', about: 'The body, hairstyles and textures for View in 3D', mb: 3.5,
+    files: ['vendor/three/three.js', 'assets/avatar.bin', 'assets/parts.bin', 'assets/face-landmarks.json', 'assets/skin-female.webp', 'assets/skin-male.webp',
+      'assets/eyes.webp', 'assets/eyebrows.webp', 'assets/eyelashes.webp', ...Object.keys(HAIRSTYLES).flatMap((h) => [`assets/hair-${h}.bin`, `assets/hair-${h}.webp`])] },
+  { id: 'face', name: 'Match my face', about: 'The face model, on this device only', mb: 18,
+    files: ['js/facefit.js', 'js/facetex.js', 'js/facestore.js', 'js/faceworker.js', 'vendor/mediapipe/vision.js', 'vendor/mediapipe/vision_wasm_internal.js',
+      'vendor/mediapipe/vision_wasm_internal.wasm', 'vendor/mediapipe/face_landmarker.task', 'vendor/mediapipe/hair_segmenter.task'] },
+  { id: 'cad', name: 'Full CAD check', about: 'OpenCascade and ezdxf, kept across app updates', mb: 40.2,
+    files: ['js/cad.js', 'js/cadworker.js', 'vendor/opencascade/replicad_single.js', 'vendor/opencascade/replicad_single.wasm',
+      'vendor/pyodide/pyodide.mjs', 'vendor/pyodide/pyodide.asm.mjs', 'vendor/pyodide/pyodide.asm.wasm', 'vendor/pyodide/python_stdlib.zip', 'vendor/pyodide/pyodide-lock.json',
+      ...WHEELS.map((w) => `vendor/pyodide/wheels/${w}`)] },
 ]);
-/** About how much space it takes, in MB (checked against the files by tests/offline.test.mjs). */
-export const OFFLINE_MB = 92; // measured total (tests/offline.test.mjs); keep `about N MB` in index.html and the user guide in step
+export const OFFLINE_FILES = Object.freeze(PACKAGES.flatMap((p) => p.files));
+/** About how much space everything takes, in MB (the packages added up; checked against the files by the tests). */
+export const OFFLINE_MB = 94; // keep `about N MB` in index.html and the user guide in step
 
 /**
  * Fetch every file (through the service worker, which stores it). `onProgress(done, total)` after each file.
  * Returns { ok, failed: [paths] }; a failure does not stop the others.
  */
-export async function downloadAll(base, { fetchFn = fetch, onProgress = () => {} } = {}) {
+export async function downloadAll(base, { fetchFn = fetch, onProgress = () => {}, files = OFFLINE_FILES } = {}) {
   const failed = [];
   let done = 0;
-  for (const f of OFFLINE_FILES) {
+  for (const f of files) {
     try {
       const res = await fetchFn(new URL(f, base), { cache: 'no-cache' });
       if (!res.ok) throw new Error(String(res.status));
       await res.arrayBuffer(); // the whole body, so the service worker has stored all of it
     } catch { failed.push(f); }
-    onProgress(++done, OFFLINE_FILES.length);
+    onProgress(++done, files.length);
   }
   return { ok: failed.length === 0, failed };
 }
 
-/** How many of the files are stored: { stored, total }. */
-export async function offlineStatus(base, cachesApi = globalThis.caches) {
-  if (!cachesApi) return { stored: 0, total: OFFLINE_FILES.length };
+/** How many of the files (all, or a package's) are stored: { stored, total }. */
+export async function offlineStatus(base, cachesApi = globalThis.caches, files = OFFLINE_FILES) {
+  if (!cachesApi) return { stored: 0, total: files.length };
   let stored = 0;
-  for (const f of OFFLINE_FILES) if (await cachesApi.match(new URL(f, base).href, { ignoreSearch: true })) stored++;
-  return { stored, total: OFFLINE_FILES.length };
+  for (const f of files) if (await cachesApi.match(new URL(f, base).href, { ignoreSearch: true })) stored++;
+  return { stored, total: files.length };
+}
+/** Remove files (a package's) from every cache the app keeps; they download again when next used. Returns how many went. */
+export async function removeFiles(base, files, cachesApi = globalThis.caches) {
+  if (!cachesApi) return 0;
+  let gone = 0;
+  for (const name of await cachesApi.keys()) {
+    const c = await cachesApi.open(name);
+    for (const f of files) if (await c.delete(new URL(f, base).href, { ignoreSearch: true })) gone++;
+  }
+  return gone;
 }

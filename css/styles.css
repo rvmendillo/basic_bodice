@@ -263,6 +263,11 @@ html.fs-open { overflow: hidden; }
 .note figcaption { padding: 8px 16px 10px; font-size: 15px; overflow-wrap: anywhere; }
 /* typed notes: an open section of markdown, before the photos */
 .typed { margin: 0 0 14px; }
+.notes-toc { margin: 0 0 14px; padding: 8px 16px 10px; background: var(--card); border-radius: 10px; }
+.notes-toc h3 { margin: 4px 0 4px; font-size: 17px; }
+.notes-toc ol { margin: 0; padding-left: 22px; }
+.note-photos { display: grid; gap: 0 12px; padding-top: 8px; }
+@media (orientation: landscape) and (min-width: 700px) { .note-photos { grid-template-columns: 1fr 1fr; } }
 .typed[open] > .adv-summary .chev { transform: rotate(90deg); }
 .md { background: var(--card); border-radius: 10px; padding: 2px 16px 10px; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
 .md h3 { font-size: 20px; margin: 16px 0 6px; }
@@ -453,3 +458,10 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 .style-thumb svg { width: 100%; height: 100%; }
 .style-name { font-size: 15px; font-weight: 600; }
 .style-from { font-size: 12px; color: var(--secondary, #6c6c70); }
+
+/* About › Downloads: one row per package */
+.pkg { gap: 6px; }
+.pkg-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pkg-name { font-weight: 600; }
+.pkg-sub { font-size: 13px; color: var(--label2); overflow-wrap: anywhere; }
+.pkg .nav-text { min-height: 44px; flex: none; }

@@ -12,14 +12,25 @@ const ASSETS = [
   './icons/favicon.svg',
   './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png',
 ];
+// Downloads (About › Downloads) that are data, not code: the sealed notes files, the 3D person and three.js. Kept in their
+// own cache, which app updates leave alone; network first, so a newer file still replaces the stored one.
+const DOWNLOADS = 'bodice-downloads-v1';
+const isDownload = (url) => /\/(notes\/[a-z-]+\.enc\.json|assets\/|vendor\/three\/)/.test(new URL(url).pathname);
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(async (c) => {
+    await c.addAll(ASSETS);
+    // Code downloaded under an earlier version (styles, comic, Match my face, CAD) comes again in this version's form,
+    // so an update keeps it working offline instead of dropping it or mixing old and new code.
+    for (const k of (await caches.keys()).filter((n) => n.startsWith('bodice-1') && n !== CACHE)) {
+      for (const req of await (await caches.open(k)).keys()) if (new URL(req.url).pathname.includes('/js/')) await c.add(req.url).catch(() => {});
+    }
+  }).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== ENGINES).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== ENGINES && k !== DOWNLOADS).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
-// Network first (so updates arrive), cache fallback (so it works offline). The class notes (notes/notes.enc.json) are not
-// precached: they are cached here once fetched. Offline, only a page load falls back to the app; a missing file fails.
+// Network first (so updates arrive), cache fallback (so it works offline). The class notes (notes/*.enc.json) are not
+// precached: they are cached here once fetched (in DOWNLOADS, kept across updates). Offline, only a page load falls back to the app; a missing file fails.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   if (isEngine(e.request.url)) { // cache first: these files never change under the same name
@@ -34,8 +45,8 @@ self.addEventListener('fetch', (e) => {
       // Cache only complete, successful same-origin responses: a 404/5xx must never replace the offline copy.
       if (res.status === 200 && res.type === 'basic') {
         const copy = res.clone();
-        // waitUntil: keep the worker alive until a large body (the 4.7 MB class notes) is fully stored
-        e.waitUntil(caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {}));
+        // waitUntil: keep the worker alive until a large body (the 17 MB comic) is fully stored
+        e.waitUntil(caches.open(isDownload(e.request.url) ? DOWNLOADS : CACHE).then((c) => c.put(e.request, copy)).catch(() => {}));
       }
       return res;
     }).catch(() => caches.match(e.request, { ignoreSearch: true })

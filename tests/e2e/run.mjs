@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { serve } from './server.mjs';
-import { sealNotes } from '../../js/vault.js';
+import { sealNotes, sealFiles } from '../../js/vault.js';
 import { totpCode, STEP } from '../../js/totp.js';
 import codeWorker from '../../worker/notes-2fa.js';
 
@@ -46,6 +46,13 @@ const COMIC_JSON = JSON.stringify([{ who: 'student', text: 'What comes first?' }
 const NOTES_COMIC = await seal([{ ...TYPED, data: Buffer.from(BOOK_MD).toString('base64') }, { name: 'comic/2-step-1-square.json', caption: 'Step 1', type: 'application/json', data: Buffer.from(COMIC_JSON).toString('base64') },
   { name: 'voice/comic/2-step-1-square-0.m4a', caption: 'Step 1 1', type: 'audio/mp4', data: SILENT_M4A }, { name: 'voice/comic/2-step-1-square-2.m4a', caption: 'Step 1 3', type: 'audio/mp4', data: SILENT_M4A }]);
 const notesJSON = (body) => (route) => route.fulfill({ contentType: 'application/json', body });
+// Split notes (vault v4, 1.34.0): the users file, the notes part (typed notes and photos by topic), the voice and the comic.
+const V4 = await sealFiles({
+  notes: [{ ...TYPED, data: Buffer.from(BOOK_MD).toString('base64') }, { ...PHOTOS[0], name: 'photos/01-01.png', caption: 'Topic A · Page 1' }, { ...PHOTOS[1], name: 'photos/02-01.png', caption: 'Topic B · Page 1' }],
+  voice: [{ name: 'voice/2-step-1-square.m4a', caption: 'Step 1', type: 'audio/mp4', data: SILENT_M4A }],
+  comic: [{ name: 'comic/2-step-1-square.json', caption: 'Step 1', type: 'application/json', data: Buffer.from(COMIC_JSON).toString('base64') },
+    { name: 'voice/comic/2-step-1-square-0.m4a', caption: 'Step 1 1', type: 'audio/mp4', data: SILENT_M4A }],
+}, crypto.getRandomValues(new Uint8Array(32)), { passphrase: 'e2e-pass', argon2: { m: 64, t: 1, p: 1 } });
 /** The vault with one base64 character of the ciphertext changed. */
 const changedByte = (text) => { const o = JSON.parse(text); o.data = o.data.slice(0, 20) + (o.data[20] === 'A' ? 'B' : 'A') + o.data.slice(21); return JSON.stringify(o); };
 
@@ -611,13 +618,13 @@ try {
   provoked.add('iphone: Failed to load resource: net::ERR_FAILED @ /notes/notes.enc.json');
   await ctx.setOffline(false);
   await ctx.route('**/notes/notes.enc.json', notesJSON(NOTES_PHOTOS));
-  await pg.click('#notes-unlock'); await pg.waitForSelector('#notes-list img');
+  await pg.click('#notes-unlock'); await pg.waitForSelector('#notes-list img', { state: 'attached' }); // photos sit in their (closed) topic
   ok('class notes load online through the service worker', (await pg.$$('#notes-list img')).length === 2 && (await pg.textContent('#notes-msg')) === 'Unlocked: 2 photos.');
   await pg.click('#sheet-notes [data-close]');
   await ctx.unroute('**/notes/notes.enc.json');
   await ctx.setOffline(true);
   await pg.click('#btn-notes'); await pg.fill('#notes-pass', 'e2e-pass'); await pg.click('#notes-unlock');
-  await pg.waitForSelector('#notes-list img');
+  await pg.waitForSelector('#notes-list img', { state: 'attached' });
   ok('class notes open offline once loaded', (await pg.$$('#notes-list img')).length === 2);
   await pg.click('#sheet-notes [data-close]');
   await ctx.setOffline(false);
@@ -625,6 +632,23 @@ try {
   await pg.click('#btn-about');
   await pg.waitForFunction(() => /files|Everything/.test(document.getElementById('offline-state').textContent));
   ok('offline: About says how much is stored, and the space used', /^(\d+ of \d+ files|Everything), \d+ MB used$/.test(await pg.textContent('#offline-state')), await pg.textContent('#offline-state'));
+  // About › Downloads: one row per package, each downloaded or removed on its own; Remove all downloads takes everything out.
+  await pg.waitForFunction(() => document.querySelectorAll('#pkg-list .pkg').length === 7);
+  ok('downloads: a row per package with what it is, its size and whether it is stored', (await pg.$$eval('#pkg-list .pkg-name', (n) => n.map((x) => x.textContent).join('|'))) === 'Class notes|Book voice|Comic|Styles|3D person|Match my face|Full CAD check'
+    && /under 1 MB · (stored|not stored|\d+ of \d+ files stored)$/.test(await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub')), await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub'));
+  await pg.click('#pkg-list .pkg[data-id="styles"] .pkg-get');
+  await pg.waitForFunction(() => / · stored$/.test(document.querySelector('#pkg-list .pkg[data-id="styles"] .pkg-sub').textContent), null, { timeout: 30000 }).catch(() => {});
+  ok('downloads: a package downloads on its own and shows as stored', / · stored$/.test(await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub')) && (await pg.textContent('.toast-msg')).startsWith('Stored for offline: Styles'), await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub'));
+  await pg.click('#pkg-list .pkg[data-id="styles"] .pkg-remove');
+  await pg.waitForFunction(() => / · not stored$/.test(document.querySelector('#pkg-list .pkg[data-id="styles"] .pkg-sub').textContent), null, { timeout: 30000 }).catch(() => {});
+  ok('downloads: Remove takes that package out again (and only it)', / · not stored$/.test(await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub')) && (await pg.textContent('.toast-msg')).startsWith('Removed Styles'), await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub'));
+  pg.once('dialog', (d) => d.accept());
+  await pg.click('#offline-remove');
+  await pg.waitForFunction(() => document.querySelector('.toast-msg')?.textContent.startsWith('Removed all downloads')
+    && / · not stored$/.test(document.querySelector('#pkg-list .pkg[data-id="cad"] .pkg-sub')?.textContent ?? ''), null, { timeout: 30000 }).catch(() => {}); // the list redrawn
+  // (the 3D person and the notes may be fetched again at once by views still open in this test page, so the packages nobody is using are checked)
+  ok('downloads: Remove all downloads takes them out; the app itself still works', (await pg.$$eval('#pkg-list .pkg', (rows) => rows.filter((r) => ['voice', 'comic', 'styles', 'cad'].includes(r.dataset.id))
+    .every((r) => / · not stored$/.test(r.querySelector('.pkg-sub').textContent)))) && !(await pg.textContent('#offline-state')).startsWith('Everything'), await pg.$$eval('#pkg-list .pkg-sub', (n) => n.map((x) => x.textContent).join(' | ')));
   await pg.click('#offline-get');
   const stored = await pg.waitForFunction(() => document.querySelector('.toast-msg')?.textContent.startsWith('Stored for offline: everything'), null, { timeout: 180000 }).then(() => true, () => false);
   await pg.waitForFunction(() => document.getElementById('offline-state').textContent.startsWith('Everything'));
@@ -1017,12 +1041,13 @@ try {
   ok('V4b server error: names the status, stays locked', st.msg === 'Could not load the class notes (error 404).' && st.imgs === 0 && st.locked && st.focus === 'notes-pass', JSON.stringify(st));
   notesReply = notesJSON(NOTES);
   st = await unlock('e2e-pass');
+  await vp.evaluate(() => document.querySelectorAll('#notes-list details').forEach((d) => { d.open = true; })); // a topic opened: its photos load
   await vp.waitForFunction(() => [...document.querySelectorAll('#notes-list img')].every((i) => i.complete && i.naturalWidth === 2));
   const shown = await vp.$$eval('#notes-list figure', (fs) => fs.map((f) => [f.querySelector('img').src.slice(0, 5), f.querySelector('img').alt, f.querySelector('figcaption').textContent]));
   ok('V1 unlock: captions and photos as blob: images', JSON.stringify(shown) === JSON.stringify(PHOTOS.map((i) => ['blob:', i.caption, i.caption])) && st.msg === 'Unlocked: typed notes and 2 photos.' && !st.locked
     && st.focus === 'notes-list' && (await vp.inputValue('#notes-pass')) === '', JSON.stringify([shown, st]));
   const typed = await vp.evaluate(() => {
-    const d = document.querySelector('#notes-list > :first-child'), q = (s) => [...d.querySelectorAll(s)].map((e) => e.textContent);
+    const d = document.querySelector('#notes-list > details.typed'), q = (s) => [...d.querySelectorAll(s)].map((e) => e.textContent);
     return { first: d.tagName, cls: d.className, open: d.open, summary: d.querySelector('summary').textContent, h3: q('h3'), h4: q('h4'), deep: q('ul > li > ul > li > ul > li'),
       ol: [d.querySelector('ol')?.start, d.querySelectorAll('ol > li').length], head: q('thead th'), corner: d.querySelector('thead tr').firstElementChild.tagName,
       cells: [...d.querySelector('.md-table tbody tr').children].map((e) => e.textContent), tables: [...d.querySelectorAll('.md-table')].map((t) => `${t.getAttribute('role')} ${t.getAttribute('aria-label')} ${t.tabIndex} ${!!t.querySelector('thead')}`),
@@ -1152,6 +1177,32 @@ try {
   await vp.click('#sheet-book [data-close]');
   await vp.click('#sheet-notes [data-close]');
   ok('comic: locking clears the panels', await vp.evaluate(() => !document.getElementById('comic-panels').childElementCount));
+  // Split notes (v4): the users file opens with the way in, the notes part shows at once, the voice and comic load when used.
+  const partHits = [];
+  await vp.route('**/notes/users.enc.json', (r) => r.fulfill({ contentType: 'application/json', body: V4.users }));
+  for (const f of ['voice.enc.json', 'comic.enc.json']) await vp.route(`**/notes/${f}`, (r) => { partHits.push(f); return r.fulfill({ contentType: 'application/json', body: V4.files[f] }); });
+  notesReply = notesJSON(V4.files['notes.enc.json']);
+  await vp.click('#btn-notes'); await unlock('e2e-pass');
+  const v4 = await vp.evaluate(() => ({ toc: [...document.querySelectorAll('.notes-toc .toc-item')].map((b) => b.textContent),
+    groups: [...document.querySelectorAll('#notes-list details.photos > summary')].map((x) => x.firstChild.textContent), imgs: document.querySelectorAll('#notes-list img').length }));
+  ok('v4: split notes open with the users file; the photos are grouped by topic under a contents list; nothing else is fetched yet',
+    v4.imgs === 2 && v4.groups.join('|') === 'Topic A (1 photo)|Topic B (1 photo)' && v4.toc.join('|') === 'Class notes (typed)|Topic A (1 photo)|Topic B (1 photo)' && !partHits.length, JSON.stringify({ ...v4, partHits }));
+  await vp.click('.notes-toc .toc-item >> nth=2');
+  await vp.waitForFunction(() => { const d = document.getElementById('notes-sec-2'); return d.open && d.getBoundingClientRect().top < innerHeight; }, null, { timeout: 5000 }).catch(() => {}); // a smooth scroll
+  ok('v4: a contents entry opens its section and scrolls to it', await vp.$eval('#notes-sec-2', (d) => d.open && d.getBoundingClientRect().top < innerHeight));
+  await vp.click('#book-open');
+  await vp.evaluate(() => sessionStorage.setItem('book-mode', 'book'));
+  await vp.evaluate(() => document.querySelector('#book-toc .toc-item[data-i="1"]').click());
+  await vp.waitForFunction(() => !document.getElementById('book-play').disabled, null, { timeout: 10000 }).catch(() => {});
+  ok('v4: the book\'s voice is fetched when a voiced page opens, then plays', partHits.join() === 'voice.enc.json' && !(await vp.isDisabled('#book-play')), partHits.join());
+  await vp.click('#book-mode button[data-v="comic"]');
+  await vp.waitForFunction(() => document.querySelectorAll('#comic-panels .bubble').length > 0, null, { timeout: 10000 }).catch(() => {});
+  ok('v4: the comic is fetched when Comic is chosen; its sealed dialogue shows', partHits.join() === 'voice.enc.json,comic.enc.json'
+    && (await vp.$$eval('#comic-panels .bubble', (b) => b.map((x) => x.textContent).join('|'))).startsWith('Student What comes first?'), partHits.join());
+  await vp.click('#book-mode button[data-v="book"]');
+  await vp.click('#sheet-book [data-close]');
+  await vp.click('#sheet-notes [data-close]');
+  await vp.unroute('**/notes/users.enc.json'); await vp.unroute('**/notes/voice.enc.json'); await vp.unroute('**/notes/comic.enc.json');
   notesReply = notesJSON(NOTES);
   // a tap on the dimmed backdrop closes the sheet (and locks it); inside the sheet it does not
   await vp.click('#btn-notes'); await vp.click('#ttl-notes');
@@ -2011,7 +2062,7 @@ try {
   await a.route('**/notes/notes.enc.json', notesJSON(NOTES)); // the context sees requests from the service worker too
   await p3.click('.tab[data-view=view-measure]');
   await p3.click('#btn-notes'); await p3.fill('#notes-pass', 'e2e-pass'); await p3.click('#notes-unlock');
-  await p3.waitForSelector('#notes-list img');
+  await p3.waitForSelector('#notes-list img', { state: 'attached' });
   ok('artifact: the class notes unlock', (await p3.textContent('#notes-msg')) === 'Unlocked: typed notes and 2 photos.' && (await p3.$$('#notes-list img')).length === 2 && (await p3.$$('#notes-list details[open]')).length === 1);
   await p3.click('#sheet-notes [data-close]');
 

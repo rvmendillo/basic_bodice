@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { statSync, readFileSync } from 'node:fs';
-import { OFFLINE_FILES, OFFLINE_MB, downloadAll, offlineStatus } from '../js/offline.js';
+import { OFFLINE_FILES, OFFLINE_MB, PACKAGES, downloadAll, offlineStatus, removeFiles } from '../js/offline.js';
 
 const root = new URL('../', import.meta.url);
 
@@ -26,7 +26,7 @@ test('downloadAll: fetches every file in order, reports progress, lists failures
   };
   const r = await downloadAll('https://x.example/app/', { fetchFn, onProgress: (d, t) => progress.push(`${d}/${t}`) });
   assert.equal(asked.length, OFFLINE_FILES.length);
-  assert.equal(asked[0], '/app/notes/notes.enc.json');
+  assert.equal(asked[0], '/app/notes/users.enc.json');
   assert.deepEqual(r.failed, OFFLINE_FILES.slice(1, 3));
   assert.equal(r.ok, false);
   assert.equal(progress.at(-1), `${OFFLINE_FILES.length}/${OFFLINE_FILES.length}`);
@@ -38,4 +38,34 @@ test('offlineStatus: counts stored files; no Cache API counts none', async () =>
   const caches = { match: async (u) => (have.has(u) ? new Response('x') : undefined) };
   assert.deepEqual(await offlineStatus('https://x.example/app/', caches), { stored: 4, total: OFFLINE_FILES.length });
   assert.deepEqual(await offlineStatus('https://x.example/app/', null), { stored: 0, total: OFFLINE_FILES.length });
+});
+
+test('packages: each lists real files, says its size, none shares a file, and together they are the whole download', () => {
+  const size = (files) => files.reduce((n, f) => n + statSync(new URL(f, root)).size, 0) / 1048576;
+  const all = PACKAGES.flatMap((p) => p.files);
+  assert.equal(new Set(all).size, all.length, 'a file in two packages');
+  assert.deepEqual(all, [...OFFLINE_FILES]);
+  for (const p of PACKAGES) {
+    assert.ok(p.id && p.name && p.about && p.files.length, p.id);
+    assert.ok(Math.abs(size(p.files) - p.mb) < 0.15, `${p.id}: ${size(p.files).toFixed(2)} MB, says ${p.mb}`);
+  }
+  assert.equal(Math.round(PACKAGES.reduce((n, p) => n + p.mb, 0)), OFFLINE_MB);
+  assert.deepEqual(PACKAGES.find((p) => p.id === 'notes').files, ['notes/users.enc.json', 'notes/notes.enc.json']);
+});
+
+test('removeFiles: deletes a package from every cache the app keeps; no Cache API removes none', async () => {
+  const stores = { a: new Set(['https://x.example/app/notes/voice.enc.json', 'https://x.example/app/js/app.js']), b: new Set(['https://x.example/app/notes/voice.enc.json']) };
+  const cachesApi = { keys: async () => Object.keys(stores), open: async (k) => ({ delete: async (u) => stores[k].delete(u) }) };
+  assert.equal(await removeFiles('https://x.example/app/', ['notes/voice.enc.json'], cachesApi), 2);
+  assert.deepEqual([...stores.a], ['https://x.example/app/js/app.js']);
+  assert.equal(await removeFiles('https://x.example/app/', ['notes/voice.enc.json'], null), 0);
+});
+
+test('downloadAll and offlineStatus take a package\'s own files', async () => {
+  const p = PACKAGES.find((x) => x.id === 'voice'), asked = [];
+  const r = await downloadAll('https://x.example/app/', { files: p.files, fetchFn: async (u) => { asked.push(new URL(u).pathname); return new Response('x'); } });
+  assert.deepEqual(asked, ['/app/notes/voice.enc.json']);
+  assert.equal(r.ok, true);
+  const caches = { match: async () => new Response('x') };
+  assert.deepEqual(await offlineStatus('https://x.example/app/', caches, p.files), { stored: 1, total: 1 });
 });

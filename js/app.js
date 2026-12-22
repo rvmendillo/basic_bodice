@@ -1,6 +1,6 @@
 import './tt.js'; // first: the Trusted Types policy must exist before any innerHTML
 import { cadReport } from './cad.js';
-import { OFFLINE_FILES, OFFLINE_MB, downloadAll, offlineStatus } from './offline.js';
+import { OFFLINE_FILES, OFFLINE_MB, PACKAGES, downloadAll, offlineStatus, removeFiles } from './offline.js';
 import { bookChapters, bookPages, voiceName, VOICE_TYPE, VOICE_UNSUPPORTED, voiceUnsupported, comicVoiceName, comicName, COMIC_TYPE } from './ebook.js';
 import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
 import { computeSkirt } from './skirt.js';
@@ -14,7 +14,7 @@ import { BRAND, logoSVG } from './brand.js';
 import { makeBackup, readBackup, restoreInto } from './backup.js';
 import { readJSON, writeJSON, storageAvailable, protect, unprotect, prime, removeKey } from './store.js';
 import { LOCK_KEY, LOCK_ERROR, USERS_KEY, loadUsers, newUserId, cleanUserName, makeLock, openLock, openLocal, sealLocal, isOpenUser, needsLockScreen, rewrapPass, LOCK_PIN_ERROR } from './applock.js';
-import { openVault, changeVault, vaultRecipients, passkeyRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
+import { openVault, openPart, changeVault, vaultRecipients, passkeyRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR } from './vault.js';
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
 import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag, rewrapTag, tagLink } from './tag.js';
@@ -323,10 +323,48 @@ async function runCadCheck() {
 }
 
 // Offline: everything the app can download (js/offline.js), stored by the service worker.
+const sizeText = (mb) => (mb < 1 ? 'under 1 MB' : `${Math.round(mb)} MB`);
 async function showOffline() {
   const { stored, total } = await offlineStatus(location.href);
   const used = (await navigator.storage?.estimate?.())?.usage;
   $('#offline-state').textContent = `${stored === total ? 'Everything' : `${stored} of ${total} files`}${used ? `, ${Math.round(used / 1048576)} MB used` : ''}`;
+  $('#offline-remove').disabled = stored === 0;
+  // Each package: what it is, its size, whether it is stored, and Download or Remove.
+  $('#pkg-list').replaceChildren(...await Promise.all(PACKAGES.map(async (p) => {
+    const s = await offlineStatus(location.href, globalThis.caches, p.files);
+    const state = s.stored === s.total ? 'stored' : s.stored ? `${s.stored} of ${s.total} files stored` : 'not stored';
+    const get = elem('button', [txt(s.stored === s.total ? 'Update' : 'Download')], 'nav-text pkg-get');
+    const rm = elem('button', [txt('Remove')], 'nav-text pkg-remove');
+    get.dataset.id = rm.dataset.id = p.id; rm.disabled = !s.stored;
+    get.setAttribute('aria-label', `${get.textContent} ${p.name}`); rm.setAttribute('aria-label', `Remove ${p.name}`);
+    const label = elem('span', [elem('span', [txt(p.name)], 'pkg-name'), elem('span', [txt(`${p.about} · ${sizeText(p.mb)} · ${state}`)], 'pkg-sub')], 'cell-label pkg-label');
+    const row = elem('div', [label, get, rm], 'cell pkg');
+    row.setAttribute('role', 'listitem'); row.dataset.id = p.id;
+    return row;
+  })));
+}
+/** Download or remove one package (About › Downloads). */
+async function packageAction(e) {
+  const b = e.target.closest('button');
+  const p = b && PACKAGES.find((x) => x.id === b.dataset.id);
+  if (!p) return;
+  b.disabled = true;
+  try {
+    if (b.classList.contains('pkg-remove')) {
+      await removeFiles(location.href, p.files);
+      toast(`Removed ${p.name}. It downloads again when you use it.`);
+    } else {
+      await navigator.storage?.persist?.().catch(() => false);
+      const { ok, failed } = await downloadAll(location.href, { files: p.files });
+      toast(ok ? `Stored for offline: ${p.name} (${sizeText(p.mb)}).` : `${p.files.length - failed.length} of ${p.files.length} files of ${p.name} stored. Connect to the internet and try again.`);
+    }
+  } finally { await showOffline(); }
+}
+async function removeOffline() {
+  if (!window.confirm('Remove every download? The app itself stays; each part downloads again when you use it.')) return;
+  await removeFiles(location.href, OFFLINE_FILES);
+  toast('Removed all downloads. The app itself still works offline.');
+  await showOffline();
 }
 async function getOffline() {
   const bar = $('#offline-progress'), btn = $('#offline-get');
@@ -1352,12 +1390,15 @@ function openSharedLink() {
 }
 
 // ---------- class notes: photos and typed notes sealed in notes/notes.enc.json, opened with the passphrase (vault.js) ----------
-const NOTES_URL = 'notes/notes.enc.json';
+const NOTES_URL = 'notes/notes.enc.json'; // the whole vault (v3), or since 1.34.0 its notes part (v4, js/vault.js)
+const USERS_URL = 'notes/users.enc.json'; // v4: the ways in and the list of parts
 const MARKDOWN = 'text/markdown'; // typed notes; every other item is a photo
 let noteURLs = []; // blob: URLs of the photos on show
 let notesRun = 0; // bumped by every unlock and every close: an unlock that ends after the sheet closed is dropped
 let notesFetch = null; // the download in progress: closing the sheet aborts it
 let notesKey = null, notesText = '', notesPending = false; // while unlocked: the data key and the vault as changed here; dropped on close
+let notesParts = null; // v4 while unlocked: the parts' files from the users file ({ name: { file, size } }); null for a v3 file
+const partLoads = new Map(); // a part being fetched and opened: one promise per name
 let recoveryCode = ''; // shown while turning the passphrase off
 let enrolling = null; // { url, id } of a code-server entry waiting for its first code
 // The code server (worker/) is off until one is deployed; entries that already need it still unlock. Tests turn it on.
@@ -1417,7 +1458,7 @@ function notesBusy(on) {
 /** Back to locked: typed notes and photos removed, the photos' URLs revoked, passphrase cleared. */
 function lockNotes() {
   notesRun++;
-  notesKey = null; notesText = ''; notesPending = false; recoveryCode = '';
+  notesKey = null; notesText = ''; notesPending = false; recoveryCode = ''; notesParts = null; partLoads.clear();
   $('#faceid-manage').hidden = true;
   $('#strict-confirm').hidden = true;
   $('#recovery-code').textContent = '';
@@ -1442,10 +1483,40 @@ async function fetchNotes() {
   notesFetch = new AbortController();
   try {
     const res = await fetch(NOTES_URL, { cache: 'no-cache', signal: notesFetch.signal });
-    return res.ok ? { text: await res.text() } : { error: `Could not load the class notes (error ${res.status}).` };
+    if (!res.ok) return { error: `Could not load the class notes (error ${res.status}).` };
+    const text = await res.text();
+    if (!isNotesPart(text)) return { text }; // one file (v3)
+    const users = await fetch(USERS_URL, { cache: 'no-cache', signal: notesFetch.signal }); // v4: the ways in are their own file
+    return users.ok ? { text: await users.text(), part: text } : { error: `Could not load the class notes (error ${users.status}).` };
   } catch {
     return { error: 'Connect to the internet once to load the notes.' };
   }
+}
+/** Whether a notes file is the notes part of split files (v4) rather than a whole vault. */
+function isNotesPart(text) {
+  try { return JSON.parse(text).part === 'notes'; } catch { return false; }
+}
+/** A part's file (the book's voice, the comic), fetched while the notes are open; the service worker keeps it offline. */
+async function fetchPart(name) {
+  const f = notesParts?.[name]?.file;
+  if (!f) throw new Error(`These notes have no ${name}.`);
+  let res;
+  try { res = await fetch(`notes/${f}`, { cache: 'no-cache' }); } catch { throw new Error('Connect to the internet once, or download it for offline in About › Downloads.'); }
+  if (!res.ok) throw new Error(`Could not load the ${name} (error ${res.status}).`);
+  return res.text();
+}
+/** The book's voice or the comic, loaded once into the open book (v4); nothing to do for a v3 file or a part already in. */
+function ensurePart(name) {
+  if (!book?.need.has(name)) return Promise.resolve();
+  const run = notesRun, key = notesKey;
+  if (!partLoads.has(name)) {
+    partLoads.set(name, fetchPart(name).then((text) => openPart(text, key, name)).then((items) => {
+      if (run !== notesRun || !book) return; // closed meanwhile
+      for (const it of items) (it.type === COMIC_TYPE ? book.comic : book.voice).set(it.name, it.data);
+      book.need.delete(name);
+    }).finally(() => partLoads.delete(name)));
+  }
+  return partLoads.get(name);
 }
 
 // Typed notes: built from the md.js tree with createElement and text nodes only, so HTML in the text stays text.
@@ -1476,6 +1547,29 @@ function blockNodes(blocks, shift, n) {
   });
 }
 /** Typed notes as an open section; its summary is the caption. The document's top heading becomes h3. */
+/** The photos by topic, in order: a caption "Topic · Title" names both (older photos without a topic go under Photos). */
+function photoTopics(photos) {
+  const topics = new Map();
+  for (const it of photos) {
+    const at = it.caption.indexOf(' · '), topic = at > 0 ? it.caption.slice(0, at) : 'Photos', title = at > 0 ? it.caption.slice(at + 3) : it.caption;
+    if (!topics.has(topic)) topics.set(topic, []);
+    topics.get(topic).push({ it, title });
+  }
+  return topics;
+}
+/** The notes' contents: a button per section (typed notes, each photo topic) that opens it and scrolls to it. */
+function notesContents(sections) {
+  const items = sections.map((d, i) => {
+    d.id = `notes-sec-${i}`;
+    const b = elem('button', [txt(d.querySelector('summary').firstChild.textContent)], 'toc-item');
+    b.type = 'button';
+    b.onclick = () => { d.open = true; d.scrollIntoView({ behavior: scrollBehavior(), block: 'start' }); };
+    return elem('li', [b]);
+  });
+  const nav = elem('nav', [elem('h3', [txt('Contents')]), elem('ol', items)], 'notes-toc');
+  nav.setAttribute('aria-label', 'Contents of the notes');
+  return nav;
+}
 function typedNotes(it, n) {
   const blocks = parseMarkdown(new TextDecoder().decode(b64ToBytes(it.data)));
   const top = Math.min(6, ...blocks.filter((b) => b.type === 'heading').map((b) => b.level));
@@ -1494,7 +1588,8 @@ function prepareBook(texts, items) {
   const titles = (c) => Object.fromEntries(c.steps.map((s) => [s.n, s.title]));
   const chapters = bookChapters(md, { bodice: titles(draftFor('bodice')), skirt: titles(draftFor('skirt')) });
   book = { chapters, pages: bookPages(chapters), voice: new Map(items.filter((it) => it.type === VOICE_TYPE).map((it) => [it.name, it.data])), at: 0, url: null,
-    comic: new Map(items.filter((it) => it.type === COMIC_TYPE).map((it) => [it.name, it.data])) };
+    comic: new Map(items.filter((it) => it.type === COMIC_TYPE).map((it) => [it.name, it.data])),
+    need: new Set(Object.keys(notesParts ?? {}).filter((n) => n !== 'notes')) }; // v4: the voice and the comic load when first used
   $('#book-open-g').hidden = !book.pages.length;
   $('#book-toc').replaceChildren(...chapters.map((ch, ci) => elem('section', [elem('h3', [txt(ch.title)]),
     elem('ol', book.pages.map((p, i) => [p, i]).filter(([p]) => p.chapter === ci).map(([p, i]) => {
@@ -1550,6 +1645,10 @@ function showBookPage(i, play = false) {
   comicQ = null;
   const voice = book.voice.get(voiceName(p.id));
   $('#book-play').disabled = !voice;
+  if (!voice && book.need.has('voice')) { // v4: the book's voice is its own file, loaded now
+    const at = book.at, again = () => { if (book && book.at === at && !comicMode()) showBookPage(at, play); };
+    ensurePart('voice').then(again, (e) => { if (book && book.at === at) toast(`The voice could not load. ${e.message}`); });
+  }
   if (voice) {
     book.url = URL.createObjectURL(new Blob([b64ToBytes(voice)], { type: VOICE_TYPE }));
     $('#book-audio').src = book.url;
@@ -1576,14 +1675,14 @@ let comicLib = null, comicLoad = null;
 const loadComic = () => (comicLoad ??= Promise.all([import('./comic.js'), import('./comic-art.js')])
   .then(([a, b]) => { comicLib = { ...a, ...b }; }, (e) => { comicLoad = null; throw e; }));
 function showComic(p, play) {
-  if (!comicLib) {
+  if (!comicLib || book.need.has('comic')) {
     comicQ = null;
     $('#comic-panels').replaceChildren();
     $('#comic-status').textContent = 'Loading the comic…';
     $('#book-play').disabled = true;
     const still = () => book && book.pages[book.at] === p && comicMode(); // the same page, still in Comic
-    loadComic().then(() => { if (still()) showComic(p, play); },
-      () => { if (still()) $('#comic-status').textContent = 'The comic could not load: connect to the internet once, or use Download everything for offline (About).'; });
+    Promise.all([loadComic(), ensurePart('comic')]).then(() => { if (still()) showComic(p, play); },
+      () => { if (still()) $('#comic-status').textContent = 'The comic could not load: connect to the internet once, or download Comic for offline (About › Downloads).'; });
     return;
   }
   const { comicDialogue, readComic, character, poseFor } = comicLib;
@@ -1730,6 +1829,9 @@ async function unlockNotes(how = false) {
       opened = null; askCode = true;
     }
   }
+  if (opened?.parts) { // v4: the users file opened with the way in; the typed notes and photos are the notes part
+    try { opened.items = await openPart(got.part, opened.key, 'notes'); } catch { error = 'The class notes files do not match: reload the page and try again.'; opened = null; }
+  }
   if (run !== notesRun) return; // closed meanwhile
   notesBusy(false);
   if (!opened) {
@@ -1738,26 +1840,27 @@ async function unlockNotes(how = false) {
     f.focus(); f.select();
     return;
   }
-  notesKey = opened.key; notesText = got.text;
+  notesKey = opened.key; notesText = got.text; notesParts = opened.parts ?? null;
   sessionNotes = lockRec && !isOpenUser(lockRec) ? { user: lockRec.id, key: new Uint8Array(opened.key), via: opened.via } : null; // only behind the app lock
   const items = opened.items;
   pass.value = ''; $('#notes-pin').value = ''; $('#notes-code').value = '';
   const list = $('#notes-list');
   const texts = items.filter((it) => it.type === MARKDOWN), photos = items.filter((it) => it.type.startsWith('image/')); // audio: the book's voice
   const counter = { tables: 0 };
-  list.append(...texts.map((it) => typedNotes(it, counter))); // typed notes first
-  for (const it of photos) {
-    const url = URL.createObjectURL(new Blob([b64ToBytes(it.data)], { type: it.type }));
-    noteURLs.push(url);
-    const fig = document.createElement('figure');
-    fig.className = 'note';
-    const img = document.createElement('img');
-    img.alt = it.caption; img.decoding = 'async'; img.src = url;
-    const cap = document.createElement('figcaption');
-    cap.textContent = it.caption;
-    fig.append(img, cap);
-    list.append(fig);
+  const sections = texts.map((it) => typedNotes(it, counter)); // typed notes first, then the photos by topic
+  for (const [topic, its] of photoTopics(photos)) {
+    const figs = its.map(({ it, title }) => {
+      const url = URL.createObjectURL(new Blob([b64ToBytes(it.data)], { type: it.type }));
+      noteURLs.push(url);
+      const img = document.createElement('img');
+      img.alt = it.caption; img.decoding = 'async'; img.loading = 'lazy'; img.src = url;
+      return elem('figure', [img, elem('figcaption', [txt(title)])], 'note');
+    });
+    const chev = elem('span', [txt('›')], 'chev');
+    chev.setAttribute('aria-hidden', 'true');
+    sections.push(elem('details', [elem('summary', [txt(`${topic} (${figs.length} ${figs.length === 1 ? 'photo' : 'photos'})`), chev], 'adv-summary'), elem('div', figs, 'note-photos')], 'typed photos'));
   }
+  list.append(notesContents(sections), ...sections);
   $('#notes-lock').hidden = true;
   const shown = [...(texts.length ? ['typed notes'] : []), ...(photos.length ? [`${photos.length} ${photos.length === 1 ? 'photo' : 'photos'}`] : [])];
   $('#notes-msg').textContent = `Unlocked: ${shown.join(' and ')}.`;
@@ -2113,7 +2216,7 @@ function bindNotes() {
   $('#recovery-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret(recoveryCode)) ? 'Recovery code copied (it is wiped from the clipboard in a minute).' : 'Could not copy: write the code down.'; };
   $('#strict-apply').onclick = applyStrict;
   $('#pass-apply').onclick = () => changeNotes(() => ({ passphrase: $('#new-pass').value }), `The passphrase is back on. ${pendingNote}`).then(() => { $('#new-pass').value = ''; });
-  $('#vault-download').onclick = () => deliver(new Blob([notesText], { type: 'application/json' }), 'notes.enc.json');
+  $('#vault-download').onclick = () => deliver(new Blob([notesText], { type: 'application/json' }), notesParts ? 'users.enc.json' : 'notes.enc.json'); // split notes: only the small users file changes
   $('#notes-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); unlockNotes(); } });
   // Enter in the code field: Face ID when no passphrase is typed and Face ID is offered, else the passphrase.
   $('#notes-code').addEventListener('keydown', (e) => {
@@ -2158,6 +2261,8 @@ function bindChrome() {
   $('#about-storage').hidden = storageAvailable();
   $('#btn-about').onclick = () => { openSheet('#sheet-about'); showOffline(); };
   $('#offline-get').onclick = getOffline;
+  $('#offline-remove').onclick = removeOffline;
+  $('#pkg-list').addEventListener('click', packageAction);
   $$('dialog').forEach((d) => {
     d.addEventListener('click', (e) => { // a tap on the dimmed backdrop: the dialog is the target, the point is outside its box
       const r = d.getBoundingClientRect();

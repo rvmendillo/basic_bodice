@@ -292,13 +292,15 @@
     <div class="cell"><span class="cell-label">Lock after this long in the background</span></div>
     <div class="cell"><div class="segmented segmented-full" id="seg-lockafter" role="group" aria-label="Lock after"><button data-v="1">1 min</button><button data-v="5">5 min</button><button data-v="15">15 min</button><button data-v="0">Never</button></div></div>
   </div>
-  <div class="group-title">Offline</div>
+  <div class="group-title">Downloads</div>
+  <div class="group" id="pkg-list" role="list" aria-label="Downloads"></div>
   <div class="group">
     <div class="cell"><span class="cell-label">Stored for offline</span><span class="cell-value" id="offline-state" role="status"></span></div>
     <button class="cell cell-button" id="offline-get">Download everything for offline <span class="chev">›</span></button>
+    <button class="cell cell-button destructive" id="offline-remove">Remove all downloads</button>
   </div>
   <progress class="offline-progress" id="offline-progress" max="1" value="0" aria-label="Download progress" hidden></progress>
-  <p class="footnote" id="offline-note">The app always works offline. This also stores the 3D person, the face model for Match my face, the Full CAD check's engines and the class notes (still encrypted), about 92 MB, so they work without internet. Use Wi-Fi.</p>
+  <p class="footnote" id="offline-note">The app always works offline. Each download above can be stored or removed on its own; removed ones download again when used. Download everything also stores the 3D person, the face model for Match my face, the Full CAD check's engines and the class notes (still encrypted), about 94 MB, so they work without internet. Use Wi-Fi.</p>
   <div class="group-title">Backup</div>
   <div class="group">
     <label class="cell"><span class="cell-label">Backup passphrase</span><input type="password" id="backup-pass" autocomplete="new-password" placeholder="8 or more characters"></label>

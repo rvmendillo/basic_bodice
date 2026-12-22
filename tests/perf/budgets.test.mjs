@@ -60,8 +60,11 @@ test('download sizes: the app shell, the on-demand engines, the notes file', () 
   assert.ok(cad <= 20, `CAD engines (on demand): ${cad.toFixed(1)} MB gzipped, budget 20 MB`);
   assert.ok(face <= 9, `face model for Match my face (on demand): ${face.toFixed(1)} MB gzipped, budget 9 MB`);
   assert.ok(person <= 3, `3D person: body, parts, hairstyles, textures, three.js (on demand): ${person.toFixed(1)} MB gzipped, budget 3 MB`);
-  const notesMB = statSync(new URL('notes/notes.enc.json', root)).size / 1048576;
-  assert.ok(notesMB <= 34, `notes file: ${notesMB.toFixed(1)} MB, budget 34 MB`);
+  const notes = ['users', 'notes', 'voice', 'comic'].map((n) => statSync(new URL(`notes/${n}.enc.json`, root)).size / 1048576);
+  assert.ok(notes[0] <= 0.05, `notes users file (changes with every approval): ${(notes[0] * 1024).toFixed(1)} KB, budget 50 KB`);
+  assert.ok(notes[1] <= 4, `notes part (typed notes and photos): ${notes[1].toFixed(1)} MB, budget 4 MB`);
+  const notesMB = notes.reduce((a, b) => a + b, 0);
+  assert.ok(notesMB <= 34, `notes files: ${notesMB.toFixed(1)} MB, budget 34 MB`);
 });
 
 test('the published site turns off Jekyll, which would drop files named with a leading underscore', async () => {
