@@ -4,6 +4,7 @@ All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) 
 
 ## 1.36.0 (22 Dec)
 - **Automatic backups, no passphrase:** while the app is unlocked with Face ID, a backup is made a little after each change and the last 10 are kept on this device (encrypted). About › **Automatic backups** lists them with **Restore**, and **Save the latest to Files** puts one in Files or iCloud Drive. Story 10.4.
+- **Notes order:** the typed notes' "Added by the app" chapter is now the last chapter of the book, after the styles (the voice and comic follow it).
 - **Backups that open with Face ID:** **Back up my profiles** with no passphrase makes a backup sealed with your Face ID passkey's secret: it opens on any device that has your passkey (iCloud Keychain), so it restores on a new phone. Passphrase backups still work.
 
 ## 1.35.0 (22 Dec)

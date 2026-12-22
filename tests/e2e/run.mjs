@@ -1962,6 +1962,15 @@ try {
     ok('auto backup: the saved file opens again with the same Face ID (no passphrase)', true);
     const [fdl] = await Promise.all([lp.waitForEvent('download'), lp.click('#backup-go')]); await toastHas('Backup saved. It opens with your Face ID');
     ok('backup: with no passphrase, Back up my profiles makes a Face ID backup', JSON.parse(readFileSync(await fdl.path(), 'utf8')).v === 2);
+    // A Face ID backup of another passkey: one more Face ID with that passkey; its key does not open this file, and it says so.
+    const otherCred = await lp.evaluate(() => JSON.parse(localStorage.getItem('bodice.users.v1')).users.map((u) => u.passkey?.id).filter(Boolean));
+    const forged = JSON.parse(readFileSync(autoPath, 'utf8'));
+    const pickOther = otherCred.find((c) => c !== forged.face.id) ?? otherCred[0];
+    const forgedPath = autoPath + '-other.json';
+    writeFileSync(forgedPath, JSON.stringify({ ...forged, face: { ...forged.face, id: pickOther === forged.face.id ? 'AAAA' : pickOther } }));
+    await lp.setInputFiles('#restore-file', forgedPath); await lp.click('#restore-go');
+    await lp.waitForFunction(() => /Wrong passphrase, or not a backup|Face ID did not unlock|That did not unlock/.test(document.querySelector('.toast-msg')?.textContent ?? ''));
+    ok('backup: a Face ID backup of another passkey asks for that passkey\'s Face ID and is refused when the key does not match', true);
     await lp.click('#sheet-about [data-close]');
     await closeContext(lctx);
   }
