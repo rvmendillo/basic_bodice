@@ -13,6 +13,9 @@ const results = [];
 const check = (what, value, budget, unit = 'ms') => results.push({ what, value: Math.round(value), budget, unit, ok: value <= budget });
 try {
   const ctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' }); // a first visit: nothing cached
+  // The app's own screens are measured: the published users file lists approved devices, so this unregistered browser
+  // would open on Register this device (1.39.1). With no users file, nobody is approved yet and the app opens.
+  await ctx.route(/\/notes\/users\.enc\.json(\?.*)?$/, (r) => r.fulfill({ status: 404, body: '' }));
   const pg = await ctx.newPage();
   const cdp = await ctx.newCDPSession(pg);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
@@ -39,16 +42,17 @@ try {
   check('total blocking time while loading', m.long, 600);
   check('first load transfer (gzipped)', m.bytes / 1024, 300, 'KB');
 
-  // A measurement typed: the pattern is drafted and drawn again (Pattern tab open).
-  await pg.click('.tab[data-view=view-pattern]');
+  // A measurement typed: the pattern is drafted and drawn again (the pattern open). Since 1.39.0 the pattern is inside Draft.
+  const toPattern = async () => { await pg.click('.tab[data-view="view-steps"]'); await pg.click('#btn-see-pattern'); };
+  await toPattern();
   await pg.waitForSelector('#pattern-canvas svg');
   const tab = await pg.evaluate(async () => {
     const tabs = [...document.querySelectorAll('.tab')], a = performance.now();
-    tabs.find((t) => t.dataset.view === 'view-measure').click(); tabs.find((t) => t.dataset.view === 'view-pattern').click();
+    tabs.find((t) => t.dataset.view === 'view-measure').click(); tabs.find((t) => t.dataset.view === 'view-steps').click(); document.getElementById('btn-see-pattern').click();
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     return performance.now() - a;
   });
-  check('switch to the Pattern tab (drawn)', tab, 400);
+  check('open the pattern from Measure (Draft, See the pattern; drawn)', tab, 400);
   const redraw = await pg.evaluate(async () => {
     const f = document.getElementById('f-bust'), a = performance.now();
     f.value = '36'; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true }));
@@ -68,7 +72,7 @@ try {
   await pg.click('.tab[data-view=view-measure]'); await pg.click('#btn-style');
   await pg.click('#seg-family button[data-v="skirt"]'); await pg.click('.style-card[data-id="skirt-mermaid"]');
   await pg.waitForFunction(() => window.__bodice.state.result?.style === 'skirt-mermaid');
-  await pg.click('.tab[data-view=view-pattern]');
+  await toPattern();
   const s0 = Date.now();
   await pg.click('#view-3d');
   await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 120000 });
@@ -77,7 +81,7 @@ try {
   await pg.click('.tab[data-view=view-measure]'); await pg.click('#btn-style');
   await pg.click('#seg-family button[data-v="bodice"]'); await pg.click('.style-card[data-id="bodice-basic"]');
   await pg.waitForFunction(() => window.__bodice.state.style === '');
-  await pg.click('.tab[data-view=view-pattern]');
+  await toPattern();
 
   // The Full CAD check, engines downloaded once on a fast network.
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
