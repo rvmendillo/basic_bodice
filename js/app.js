@@ -19,7 +19,7 @@ import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
 import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag, rewrapTag, tagLink } from './tag.js';
 import qrcode from '../vendor/qrcode/qrcode.js';
-import { faceIdAvailable, usableHere, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY } from './faceid.js';
+import { faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import { deviceKey, useDeviceSlot } from './devicekey.js';
 import { cleanLook, HAIRSTYLES, PRESETS } from './look.js';
@@ -1872,7 +1872,7 @@ async function unlockNotes(how = false) {
     const pin = applied.convert.pin ? ` with its PIN${applied.convert.alt ? ' (optional)' : ''}` : '';
     const app = applied.scope === 'app' ? ' To open the whole app with Face ID, choose Face ID opens › Whole app once it is published.' : '';
     await changeNotes(() => ({ convert: applied.convert }), `Applied the options chosen at registration: ${applied.name} opens on this device only${pin}. ${pendingNote}${app}`);
-    if (!passkeyRecipients(notesText).find((r) => r.id === applied.id)?.epk) markQueued(applied.id); // queued once: later unlocks do not queue it again
+    if (!passkeyRecipients(notesText).find((r) => r.id === applied.id)?.epk) markQueued(applied.cred ?? applied.id); // queued once: later unlocks do not queue it again
   }
 }
 /** Whether this device holds the sealed request key for a registered entry (it was registered here). */
@@ -1894,10 +1894,15 @@ async function syncFaceId() {
   $('#notes-faceid-group').hidden = !keys;
   $('#notes-scan').hidden = !webNfc();
   $('#notes-tag-group').hidden = $('#notes-scan').hidden && $('#notes-tag').hidden;
-  const rs = vaultRecipients(notesText), v3 = rs.length > 0, devices = rs.filter((x) => x.type === 'passkey' || x.type === 'tag');
+  const rs = vaultRecipients(notesText), v3 = rs.length > 0;
+  // The places of one device (Safari and the Home Screen app, joined) are listed together, under the device's name.
+  const order = (x) => x.group ?? x.id, devices = rs.filter((x) => x.type === 'passkey' || x.type === 'tag')
+    .map((x, i) => [x, i]).sort(([a, i], [b, j]) => (order(a) === order(b) ? i - j : rs.findIndex((y) => y.id === order(a)) - rs.findIndex((y) => y.id === order(b)))).map(([x]) => x);
+  const joined = (d) => !!d.group || rs.some((y) => y.group === d.id); // a device with more than one place shows which this is
+  const label = (d) => { const head = d.group ? (rs.find((y) => y.id === d.group)?.name ?? d.name) : d.name; return joined(d) && d.place ? `${head} · ${d.place}` : head; };
   const here = (await deviceKey().catch(() => null))?.id; // this device's id: its own approval is marked
   const face = (d) => (d.epk ? 'Face ID (registered by request)' : !d.dev ? 'Face ID (synced: any device on the Apple ID)' : d.dev === here ? 'Face ID (this device)' : 'Face ID (one device)');
-  const mine = (d) => (d.epk ? regHere(d.id) && (!d.dev || d.dev === here) : !!d.dev && d.dev === here); // a request entry: its sealed key is here
+  const mine = (d) => (d.epk ? regHere(credOf(d)) && (!d.dev || d.dev === here) : !!d.dev && d.dev === here); // a request entry: its sealed key is here
   const rows = devices.map((d) => {
     const remove = elem('button', [txt('Remove')], 'nav-text faceid-remove');
     remove.dataset.id = d.id;
@@ -1912,7 +1917,7 @@ async function syncFaceId() {
     const edit = elem('button', [txt('Edit')], 'nav-text faceid-edit'); edit.dataset.id = d.id; edit.setAttribute('aria-label', `Edit ${d.name}`);
     const bind = bindable(d) ? elem('button', [txt('Update to this device\'s ID')], 'nav-text faceid-bind') : null;
     if (bind) { bind.dataset.id = d.id; bind.setAttribute('aria-label', `${d.name}: update to this device's ID`); }
-    return elem('div', [elem('span', [txt(d.name)], 'cell-label'), ...(mine(d) ? [elem('span', [txt('(this device)')], 'muted small this-dev')] : []), ...(who ? [elem('span', [txt(who)], 'muted small reg-who')] : []), elem('span', [txt(tags)], 'cell-value muted'), ...(totp ? [codeSwitch(d.id, d.name, d.code !== false)] : []), ...(pinBtn ? [pinBtn] : []), ...(bind ? [bind] : []), edit, remove], 'cell');
+    return elem('div', [elem('span', [txt(label(d))], 'cell-label'), ...(mine(d) ? [elem('span', [txt('(this device)')], 'muted small this-dev')] : []), ...(who ? [elem('span', [txt(who)], 'muted small reg-who')] : []), elem('span', [txt(tags)], 'cell-value muted'), ...(totp ? [codeSwitch(d.id, d.name, d.code !== false)] : []), ...(pinBtn ? [pinBtn] : []), ...(bind ? [bind] : []), edit, remove], 'cell');
   });
   const typed = rs.find((x) => x.type === 'passphrase') ?? rs.find((x) => x.type === 'recovery');
   if (totp && typed) { // the passphrase (or recovery code) can ask for the code too
@@ -1923,7 +1928,7 @@ async function syncFaceId() {
   $('#faceid-add').disabled = !ok || !v3;
   $('#faceid-key').disabled = !keys || !v3;
   $('#tag-add').disabled = !v3;
-  syncScope();
+  fillJoin('#faceid-group', notesText);
   $('#code-server-cell').hidden = !codeServer(); $('#code-server-note').hidden = !codeServer();
   const hasPass = rs.some((x) => x.type === 'passphrase');
   $('#strict-off').hidden = !v3 || !hasPass || !$('#strict-confirm').hidden;
@@ -1978,12 +1983,14 @@ async function approveThisDevice(securityKey = false) {
   await changeNotes(async () => {
     const code = $('#code-first').value;
     const server = useCode ? { ...enrolling, share: () => codeShare(enrolling.url, enrolling.id, code) } : undefined;
-    // "Whole app" chosen with a passphrase typed, or a whole-app user whose lock has no Face ID yet: the same face check adds it.
-    const pass = $('#scope-pass').value;
-    const whole = !securityKey && (($('#scope-pass-cell').dataset.want === '1' && (!pass || pass.length >= 8)) || (!!lockRec && !isOpenUser(lockRec) && !lockRec.passkey));
-    const { lockFace, ...r } = await approveDevice(name, notesKey, { pin, securityKey, server, pinOptional: $('#faceid-pinopt').checked, owner: $('#faceid-owner').value.trim().slice(0, 40), both: whole, text: notesText });
+    // The whole app locks once the approval is published: the next start shows Who's sewing, and this device's Face ID locks it.
+    const existing = !securityKey && $('#faceid-existing').checked;
+    const addFace = !securityKey && !!lockRec && !isOpenUser(lockRec) && !lockRec.passkey; // a lock with only a passphrase: the same face check adds Face ID
+    const { lockFace, ...r } = await approveDevice(name, notesKey, { pin, securityKey, server, pinOptional: $('#faceid-pinopt').checked, owner: $('#faceid-owner').value.trim().slice(0, 40), text: notesText,
+      both: addFace, existing, group: $('#faceid-group').value }).catch((e) => { throw noExisting(e, existing, '#faceid-existing', 'Approve this device'); });
     ok = true;
-    if (lockFace) lockNote = await lockWithApproved(lockFace); // the app lock's secret never goes into the notes file
+    if (lockFace) lockNote = ` ${await enableLock('', lockFace)}`; // the app lock's secret never goes into the notes file
+    else if (!securityKey) lockNote = ' Once it is published, the app opens with this device\'s Face ID (Who\'s sewing).';
     return { addPasskey: withCode(r) };
   }, `Approved: ${name}${pin ? ' (with PIN)' : ''}${useCode ? ' (with authenticator code)' : ''}. ${pendingNote}`);
   if (lockNote) $('#notes-msg').textContent += lockNote;
@@ -2147,11 +2154,20 @@ function bindNotes() {
   deviceKey().then((d) => { $('#device-id').textContent = d.id; }, () => { $('#device-id').textContent = 'Not available in this browser'; $('#device-id-copy').hidden = true; });
   $('#device-id-copy').onclick = async () => toast((await copyText($('#device-id').textContent)) ? 'Device ID copied' : 'Could not copy: select the ID and copy it');
   // Registration: the new device makes a request; an approved device approves it (then the file is published as usual).
+  for (const sel of ['#faceid-existing', '#reg-existing']) {
+    $(sel).checked = readJSON(PASSKEY_CHOICE) !== 'new';
+    $(sel).addEventListener('change', (e) => writeJSON(PASSKEY_CHOICE, e.target.checked ? 'existing' : 'new'));
+  }
+  $('#reg-box').addEventListener('toggle', async () => { // "This is: Another app on …": the approved devices from the users file
+    if (!$('#reg-box').open) return;
+    const got = await fetchNotes();
+    if (got.text) fillJoin('#reg-group', got.text);
+  });
   $('#reg-go').onclick = async () => {
     const name = $('#reg-name').value.trim().slice(0, 40) || 'Device', owner = $('#reg-owner').value.trim().slice(0, 40);
     try {
-      const opts = { pin: $('#reg-pin').value, pinOptional: $('#reg-pinopt').checked, scope: $('#reg-app').checked ? 'app' : 'notes' };
-      $('#reg-code').value = await registerDevice(name, owner, notesText, opts);
+      const opts = { pin: $('#reg-pin').value, pinOptional: $('#reg-pinopt').checked, scope: 'app', existing: $('#reg-existing').checked, group: $('#reg-group').value };
+      $('#reg-code').value = await registerDevice(name, owner, notesText, opts).catch((e) => { throw noExisting(e, opts.existing, '#reg-existing', 'Create a request'); });
       $('#reg-pin').value = '';
       $('#reg-out').hidden = false; $('#reg-form').hidden = true;
       $('#reg-share').hidden = typeof navigator.share !== 'function';
@@ -2498,6 +2514,7 @@ let sessionNotes = null; // { user, key, via }: a locked user's notes key, in me
 /** The session notes key, only while the same locked user is in. */
 const sessionKey = () => (sessionNotes && lockRec && !isOpenUser(lockRec) && sessionNotes.user === lockRec.id ? sessionNotes : null);
 let lockIds = []; // approved Face ID devices in the notes file, fetched when a lock is being set up
+let approvedHere = false; // this device is approved for the class notes: the whole app always locks (1.35.0)
 const saveUsers = () => writeJSON(USERS_KEY, { v: 1, users });
 const replaceMe = (patch) => { users = users.map((u) => (u.id === lockRec.id ? (lockRec = { ...u, ...patch }) : u)); saveUsers(); };
 /** From now on the user's saved data is written encrypted under K (whole-app users) or plain in their entry (notes-only users). */
@@ -2526,7 +2543,12 @@ async function enterAs(u, K, pre) {
   writeJSON(LAST_USER, u.id);
 }
 /** The lock screen: resolves once a user is in (a notes-only user at once; others with Face ID or their passphrase). */
-function appLock() {
+/**
+ * The lock screen: "Who's sewing?" with a tile per user on this device and per approved device in the notes (all of them,
+ * also the ones that cannot open here), then that person's Face ID, PIN or passphrase. `approvals`: { text, mine } from
+ * bootApprovals(): the users file and this device's own usable entries.
+ */
+function appLock(approvals = { text: '', mine: [] }) {
   return new Promise((done) => {
     document.body.classList.add('app-locked');
     $('#app-lock').hidden = false;
@@ -2539,32 +2561,68 @@ function appLock() {
       $('#app-lock').hidden = true;
       done();
     };
+    // On an approved device the whole app locks: a user without a lock (notes only) gets one with this device's Face ID.
+    const approved = approvals.mine.length > 0, mineCreds = [...new Set(approvals.mine.map(credOf))], mineIds = new Set(approvals.mine.map((r) => r.id));
+    let device = null; // an approved device's tile chosen (no user on this device for it yet)
     const pick = (u, tapped = false) => {
-      lockRec = u;
+      lockRec = u; device = null;
       $$('#lock-users button').forEach((b) => { const on = b.dataset.id === u.id; b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); });
-      const open = isOpenUser(u);
-      $('#lock-face-group').hidden = open || !u.passkey;
+      const open = isOpenUser(u) && !approved;
+      $('#lock-face-group').hidden = open || (!u.passkey && !(approved && isOpenUser(u)));
       $('#lock-pin-cell').hidden = !u.passkey?.pin;
       $('#lock-pass-group').hidden = open || !u.pass;
       $('#lock-open-group').hidden = !open;
-      msg(open ? `${u.name} opens without a lock; Face ID is asked only for the class notes.` : '');
+      msg(open ? `${u.name} opens without a lock; Face ID is asked only for the class notes.` : approved && isOpenUser(u) ? `This device is approved, so the whole app locks: Face ID locks it for ${u.name}.` : '');
       if (open && tapped) finish(null, null);
     };
-    // "Who's sewing?": a profile tile per user (like a streaming app's profile screen); a lock badge on whole-app users.
-    $('#lock-users').hidden = users.length < 2;
-    $('#lock-title').textContent = users.length < 2 ? BRAND.name : 'Who is sewing?';
-    $('#lock-users').replaceChildren(...users.map((u, i) => {
-      const av = elem('span', [txt(u.name.slice(0, 1).toUpperCase())], `tile-avatar tile-c${i % 6}`);
+    // An approved device's tile: its own device's Face ID opens it; on any other device the tile says so and opens nothing.
+    const pickDevice = (g) => {
+      lockRec = null; device = g;
+      $$('#lock-users button').forEach((b) => { const on = b.dataset.device === g.id; b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); });
+      const here = g.places.some((r) => mineIds.has(r.id));
+      $('#lock-face-group').hidden = !here; $('#lock-pin-cell').hidden = true; $('#lock-pass-group').hidden = true; $('#lock-open-group').hidden = true;
+      msg(here ? '' : `${g.owner || g.name}'s Face ID works only on ${g.owner || g.name}'s device.`);
+    };
+    // "Who's sewing?": a profile tile per user (like a streaming app's profile screen) and per approved device; a lock badge.
+    const linked = (g) => users.some((u) => u.device === g.id || (u.passkey && g.places.some((r) => credOf(r) === u.passkey.id)));
+    const devices = approved ? groupsOf(passkeyRecipients(approvals.text).filter((r) => r.kind !== 'key')).filter((g) => !linked(g)) : []; // only an approved device shows them
+    const tile = (name, i, locked, data) => {
+      const av = elem('span', [txt(name.slice(0, 1).toUpperCase())], `tile-avatar tile-c${i % 6}`);
       av.setAttribute('aria-hidden', 'true');
-      const kids = [av, elem('span', [txt(u.name)], 'tile-name')];
-      if (!isOpenUser(u)) { const l = elem('span', [txt('Locked')], 'tile-lock'); kids.push(l); }
-      const b = elem('button', kids, 'user-tile'); b.dataset.id = u.id;
+      const kids = [av, elem('span', [txt(name)], 'tile-name')];
+      if (locked) kids.push(elem('span', [txt('Locked')], 'tile-lock'));
+      const b = elem('button', kids, 'user-tile');
+      Object.assign(b.dataset, data);
       return b;
-    }));
-    $('#lock-users').onclick = (e) => { const b = e.target.closest('button'); if (b) pick(users.find((u) => u.id === b.dataset.id), true); };
-    pick(users.find((u) => u.id === readJSON(LAST_USER)) ?? users[0]);
+    };
+    const tiles = [...users.map((u, i) => tile(u.name, i, !isOpenUser(u) || approved, { id: u.id })),
+      ...devices.map((g, i) => tile(g.owner || g.name, users.length + i, true, { device: g.id }))];
+    $('#lock-users').hidden = tiles.length < 2;
+    $('#lock-title').textContent = tiles.length < 2 ? BRAND.name : 'Who is sewing?';
+    $('#lock-users').replaceChildren(...tiles);
+    $('#lock-users').onclick = (e) => {
+      const b = e.target.closest('button');
+      if (b?.dataset.device) pickDevice(devices.find((g) => g.id === b.dataset.device));
+      else if (b) pick(users.find((u) => u.id === b.dataset.id), true);
+    };
+    const last = users.find((u) => u.id === readJSON(LAST_USER));
+    if (last || !devices.length) pick(last ?? users[0]);
+    else pickDevice(devices.find((g) => g.places.some((r) => mineIds.has(r.id))) ?? devices[0]);
     $('#lock-open').onclick = () => finish(null, null);
     $('#lock-faceid').onclick = async () => {
+      if (device || (approved && isOpenUser(lockRec))) { // this device's Face ID locks the app now: a new user for the device, or the notes-only user
+        try {
+          const r = await faceBoth(mineCreds);
+          const plain = lockRec ? lockRec.data : users.length ? JSON.stringify(defaultData()) : JSON.stringify(readJSON(DATA_KEY) ?? defaultData());
+          const { record, K } = await makeLock(plain, { face: { id: r.id, prf2: r.prf2 } });
+          if (lockRec) { const { data: _d, scope: _s, ...rest } = lockRec; lockRec = { ...rest, ...record, device: device?.id ?? rest.device }; users = users.map((u) => (u.id === lockRec.id ? lockRec : u)); } // eslint-disable-line no-unused-vars
+          else { lockRec = { id: newUserId(), name: cleanUserName(device.owner || device.name, 'Owner'), device: device.id, ...record }; users = [...users, lockRec]; }
+          saveUsers();
+          if (!users.some((u) => u.id !== lockRec.id)) removeKey(DATA_KEY); // the plain copy goes: the data is now sealed in the lock
+          await finish(K, { id: r.id, prf: r.prf });
+        } catch (e) { msg(faceError(e, 'the app')); }
+        return;
+      }
       if (!lockRec.passkey) { msg('Face ID is not set up for this user: use the passphrase.'); $('#lock-pass').focus(); return; }
       try {
         const r = await faceBoth([lockRec.passkey.id]);
@@ -2585,7 +2643,7 @@ function appLock() {
 /** The approved Face ID devices in the notes file (for locks), fetched before the tap that uses them. */
 async function fetchLockIds() {
   const got = await fetchNotes();
-  lockIds = got.text ? (await usableHere(got.text).catch(() => [])).filter((r) => r.kind !== 'key' && !r.epk).map((r) => r.id) : [];
+  lockIds = got.text ? [...new Set((await usableHere(got.text).catch(() => [])).filter((r) => r.kind !== 'key' && !r.server && (!r.epk || regHere(credOf(r)))).map(credOf))] : [];
 }
 let faceFailed = false; // Face ID was offered for the lock but cancelled or failed
 async function faceForLock() {
@@ -2647,12 +2705,32 @@ function renderUsers() {
     return elem('div', kids, 'cell');
   }));
 }
-/** The Face ID scope control in Class notes: what Face ID opens for you on this device. */
-function syncScope() {
-  const whole = !!lockRec && !isOpenUser(lockRec);
-  $$('#seg-scope button').forEach((b) => { const on = (b.dataset.v === 'app') === whole; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-  $('#scope-pass-cell').hidden = whole;
-  delete $('#scope-pass-cell').dataset.want;
+/**
+ * "Use my existing passkey" found none (or was cancelled: Safari does not say which): the switch goes off for one more
+ * tap, which makes a new passkey. Any other error is passed on as it is.
+ */
+function noExisting(e, existing, sel, button) {
+  if (!existing || e?.name !== 'NotAllowedError') return e;
+  $(sel).checked = false;
+  return new Error(`No existing passkey was chosen, or this device has none for the app yet. Tap ${button} again to make a new one.`);
+}
+const PASSKEY_CHOICE = 'bodice.passkeyChoice'; // "existing" (the default) or "new": the last choice of Use my existing passkey
+/** "This is: A new device / Another app on <device>": Safari and the Home Screen app on one device, joined as one. */
+function fillJoin(sel, text) {
+  const devices = groupsOf(vaultRecipients(text).filter((r) => r.type === 'passkey' && r.kind !== 'key'));
+  const first = elem('option', [txt('A new device')]);
+  first.value = '';
+  $(sel).replaceChildren(first, ...devices.map((g) => { const o = elem('option', [txt(`Another app on ${g.name}`)]); o.value = g.id; return o; }));
+}
+/** Approved devices as people see them: the places of one device (Safari, the Home Screen app) together. */
+function groupsOf(list) {
+  const groups = new Map();
+  for (const r of list) {
+    const k = r.group ?? r.id;
+    if (!groups.has(k)) groups.set(k, { id: k, name: list.find((x) => x.id === k)?.name ?? r.name, owner: r.owner, places: [] });
+    groups.get(k).places.push(r);
+  }
+  return [...groups.values()];
 }
 // ---------- Search in the typed notes: <mark> wrappers made with the DOM; n of m; next and previous ----------
 let hits = [], hitAt = -1;
@@ -2723,6 +2801,7 @@ function bindAppLock() {
   segmented('#seg-lockafter', () => data.prefs.lockAfter, (v) => { data.prefs.lockAfter = Number(v); save(); });
   $('#btn-about').addEventListener('click', () => { $('#lock-setup').hidden = true; renderUsers(); if (users.length || $('#lock-app').checked) fetchLockIds(); });
   $('#lock-app').onchange = async (e) => {
+    if (!e.target.checked && approvedHere) { e.target.checked = true; toast('This device is approved for the class notes, so the whole app stays locked.'); return; }
     if (!e.target.checked) {
       if (!lockRec) { $('#lock-setup').hidden = true; return; }
       if (users.length > 1 && !window.confirm('Open without a lock for you? Your profiles are then kept unencrypted on this device; the other users keep their locks.')) { e.target.checked = true; return; }
@@ -2802,52 +2881,31 @@ function bindAppLock() {
     toast(`Removed ${u.name}.`);
   });
   $('#user-switch').onclick = async () => { await lockWrites; location.reload(); }; // back to the lock screen; nothing stays open
-  // Class notes: "Face ID opens: Notes only · Whole app" for you on this device.
-  $('#seg-scope').addEventListener('click', async (e) => {
-    const b = e.target.closest('button');
-    if (!b) return;
-    const whole = b.dataset.v === 'app';
-    if (!whole) {
-      if (lockRec && !isOpenUser(lockRec)) $('#notes-msg').textContent = await disableLock();
-      syncScope();
-      return;
-    }
-    if (lockRec && !isOpenUser(lockRec)) { syncScope(); return; }
-    $('#scope-pass-cell').hidden = false; $('#scope-pass-cell').dataset.want = '1';
-    $('#notes-msg').textContent = 'Type a fallback passphrase (8 or more characters), or leave it empty for Face ID only, and a PIN if you like. Then tap Approve this device, or Lock the whole app for an approved one.';
-  });
-  $('#scope-apply').onclick = async () => {
-    const passphrase = $('#scope-pass').value, pin = $('#scope-pin').value;
-    if (passphrase && passphrase.length < 8) { $('#notes-msg').textContent = 'Use a fallback passphrase of at least 8 characters, or leave it empty to use Face ID only.'; return; }
-    await fetchLockIds();
-    try {
-      const face = await faceForLock();
-      checkLockPass(passphrase, face);
-      $('#notes-msg').textContent = await enableLock(passphrase, face, 'Owner', face ? pin : '');
-      $('#scope-pass').value = ''; $('#scope-pin').value = '';
-    } catch (err) { $('#notes-msg').textContent = err.message; }
-    syncScope();
-  };
-}
-/** After Approve this device with "Whole app": lock the app with that device's Face ID (same face check) and the fallback passphrase. */
-async function lockWithApproved(face) {
-  const passphrase = $('#scope-pass').value, pin = $('#scope-pin').value;
-  const locked = !!lockRec && !isOpenUser(lockRec);
-  if (!face || (locked && lockRec.passkey) || (!locked && passphrase && passphrase.length < 8)) return '';
-  const said = await enableLock(passphrase, face, 'Owner', pin);
-  $('#scope-pass').value = ''; $('#scope-pin').value = '';
-  syncScope();
-  return ` ${said}`;
 }
 /** Start: the who-are-you screen when needed; a lone notes-only user goes straight in. */
 /** The page never zooms: Safari on iOS ignores user-scalable=no, so its pinch gestures are cancelled here. */
 function lockZoom() {
   for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
 }
+/** At startup: the approved devices (users file; offline its stored copy) and this device's own usable ones. */
+async function bootApprovals() {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000); // a slow network does not hold the app back
+  try {
+    const res = await fetch(USERS_URL, { cache: 'no-cache', signal: ctl.signal });
+    const text = res.ok ? await res.text() : '';
+    // Only an approval bound to this device (its device ID), or a request registered here, makes this device "approved":
+    // an older synced entry with no device ID could be any device's, and must not lock out a visitor.
+    const here = (await deviceKey()).id;
+    const mine = passkeyRecipients(text).filter((r) => r.kind !== 'key' && !r.server && (r.dev ? r.dev === here : !!r.epk && regHere(credOf(r))));
+    return { text, mine };
+  } catch { return { text: '', mine: [] }; } finally { clearTimeout(t); }
+}
 async function boot() {
   lockZoom();
   users = loadUsers(readJSON, (list) => { writeJSON(USERS_KEY, { v: 1, users: list }); removeKey(LOCK_KEY); });
-  if (needsLockScreen(users)) await appLock();
+  const approvals = await bootApprovals();
+  approvedHere = approvals.mine.length > 0;
+  if (needsLockScreen(users) || approvedHere) await appLock(approvals);
   else if (users.length) await enterAs(users[0], null, null);
   if (state.style) styleLib = await loadStyles().catch(() => { styleFailed = true; return null; }); // a saved style: its code first, so the first draw fits
   init();

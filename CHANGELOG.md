@@ -2,6 +2,13 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.35.0 (22 Dec)
+- **The whole app locks on approved devices:** once a device's approval is published, the app starts on **Who's sewing?** with a tile for each person on this device and for every approved device in the notes, also the ones that cannot open here (their tile says "<Name>'s Face ID works only on <Name>'s device."). This device's tile opens with its own Face ID alone: no passphrase needed. The data is sealed in the lock and the plain copy removed; About cannot turn an approved device's lock off. Story 10.1.
+- **Your existing passkey:** Approve this device and New device? Register it use the passkey you already have for the app (**Use my existing passkey**, on by default and remembered). When none is chosen, the switch goes off and one more tap makes a new one. One passkey can now serve several devices, each still bound by its own device ID.
+- **Safari and the Home Screen app as one device:** they keep separate storage (and device keys), so each still needs its approval, but **This is: Another app on <device>** joins them: the approved list shows one device with its places, and Who's sewing shows one tile.
+- A device approved by request can lock the app with Face ID alone too; a user whose lock has only a passphrase gains Face ID in the same approval.
+- Fix: an older approval with no device ID no longer counts as "this device" at startup.
+
 ## 1.34.0 (22 Dec)
 - **Notes in separate files:** the sealed notes are now a small `users.enc.json` (the ways in: passphrase, devices, NFC tag) and one file per part: the notes (typed notes and photos), the book's voice and the comic, each under its own key derived from the same master key. Approving a device changes only the small users file (about 1 KB instead of 32 MB). The book's voice and the comic download only when first used. Older single-file notes still open. Story 10.2.
 - **About › Downloads:** each part can be downloaded for offline or removed on its own (Class notes, Book voice, Comic, Styles, 3D person, Match my face, Full CAD check), with its size and whether it is stored; plus Download everything and Remove all downloads. Downloaded notes, voices and the 3D person are kept across app updates, and downloaded code is refreshed with each update. Story 10.3.

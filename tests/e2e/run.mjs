@@ -46,7 +46,10 @@ const COMIC_JSON = JSON.stringify([{ who: 'student', text: 'What comes first?' }
 const NOTES_COMIC = await seal([{ ...TYPED, data: Buffer.from(BOOK_MD).toString('base64') }, { name: 'comic/2-step-1-square.json', caption: 'Step 1', type: 'application/json', data: Buffer.from(COMIC_JSON).toString('base64') },
   { name: 'voice/comic/2-step-1-square-0.m4a', caption: 'Step 1 1', type: 'audio/mp4', data: SILENT_M4A }, { name: 'voice/comic/2-step-1-square-2.m4a', caption: 'Step 1 3', type: 'audio/mp4', data: SILENT_M4A }]);
 const notesJSON = (body) => (route) => route.fulfill({ contentType: 'application/json', body });
-// Split notes (vault v4, 1.34.0): the users file, the notes part (typed notes and photos by topic), the voice and the comic.
+// With a virtual authenticator each approval makes its own passkey, as the tests expect, unless a test turns
+// "Use my existing passkey" on (the app's default) itself.
+const newPasskeys = () => { if (localStorage.getItem('bodice.passkeyChoice') === null) localStorage.setItem('bodice.passkeyChoice', '"new"'); };
+// Split notes (vault v4, 1.35.0): the users file, the notes part (typed notes and photos by topic), the voice and the comic.
 const V4 = await sealFiles({
   notes: [{ ...TYPED, data: Buffer.from(BOOK_MD).toString('base64') }, { ...PHOTOS[0], name: 'photos/01-01.png', caption: 'Topic A · Page 1' }, { ...PHOTOS[1], name: 'photos/02-01.png', caption: 'Topic B · Page 1' }],
   voice: [{ name: 'voice/2-step-1-square.m4a', caption: 'Step 1', type: 'audio/mp4', data: SILENT_M4A }],
@@ -543,7 +546,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.34.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.35.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -587,7 +590,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.34.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.35.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -601,7 +604,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.34.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.35.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -1250,6 +1253,7 @@ try {
 
   // ---------------- Approved devices (passkeys with PRF, on a virtual authenticator) and strict mode ----------------
   const fctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
+  await fctx.addInitScript(newPasskeys);
   const fp = await newPage(fctx, 'faceid');
   let live = NOTES; // the published vault: a "publish" serves the downloaded file from then on
   await fp.route('**/notes/notes.enc.json', (r) => notesJSON(live)(r));
@@ -1532,6 +1536,7 @@ try {
   // ---------------- Authenticator codes through the code server (a mocked Worker running the real worker code) ----------------
   {
     const sctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
+    await sctx.addInitScript(newPasskeys);
     const fp = await newPage(sctx, 'codeserver');
     provoked.add('codeserver: Failed to load resource: the server responded with a status of 403 (Forbidden) @ /enroll'); // the wrong setup token, on purpose
     provoked.add('codeserver: Failed to load resource: the server responded with a status of 401 (Unauthorized) @ /share'); // wrong codes, on purpose
@@ -1667,6 +1672,7 @@ try {
   // ---------------- App lock: Face ID or the lock passphrase before anything shows; data encrypted; notes ready ----------------
   {
     const lctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true });
+    await lctx.addInitScript(newPasskeys);
     const lp = await newPage(lctx, 'applock');
     let live = NOTES;
     await lp.route('**/notes/notes.enc.json', (r) => notesJSON(live)(r));
@@ -1859,24 +1865,44 @@ try {
     await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
     ok('scope: the last user (notes only) is picked at launch with an Open button, no Face ID or passphrase', !(await lp.isHidden('#lock-open')) && await lp.isHidden('#lock-pass-group'));
     await lp.click('#lock-open'); await lp.waitForSelector('#app-lock', { state: 'hidden' }); await lp.waitForSelector('#mtable tr', { state: 'attached' });
-    // As Cy: Class notes, Face ID opens: Whole app, then Approve this device: one face check locks the app for Cy too.
+    // As Cy: approve this device. Once the approval is published the whole app locks: at the next start Who's sewing shows
+    // every approved device, and this device's Face ID alone (no passphrase) locks the app for Cy.
     await lp.click('#btn-notes'); await lp.fill('#notes-pass', 'e2e-pass'); await lp.click('#notes-unlock'); await lmsg('Unlocked');
-    ok('scope: the Class notes control shows Notes only for a notes-only user', (await lp.getAttribute('#seg-scope [data-v=notes]', 'aria-pressed')) === 'true');
-    await lp.click('#seg-scope [data-v=app]'); await lmsg('Type a fallback passphrase');
-    await lp.fill('#scope-pass', 'cy-pass-1234'); await lp.fill('#faceid-name', 'Cy phone'); await lp.click('#faceid-add'); await lmsg('Approved: Cy phone.');
-    ok('scope: approving with Whole app also locks the app for Cy with that Face ID', (await lp.textContent('#notes-msg')).includes('The app now locks at startup for you: Face ID')
-      && (await lp.getAttribute('#seg-scope [data-v=app]', 'aria-pressed')) === 'true'
-      && await lp.evaluate(() => { const c = JSON.parse(localStorage.getItem('bodice.users.v1')).users.find((u) => u.name === 'Cy'); return !c.scope && !!c.passkey && !!c.pass; }));
+    await lp.fill('#faceid-name', 'Cy phone'); await lp.click('#faceid-add'); await lmsg('Approved: Cy phone.');
+    ok('lock 1.35: approving does not lock the app yet; it says the app locks once the approval is published', (await lp.textContent('#notes-msg')).includes('Once it is published, the app opens with this device\'s Face ID')
+      && await lp.evaluate(() => JSON.parse(localStorage.getItem('bodice.users.v1')).users.find((u) => u.name === 'Cy').scope === 'notes'));
     { const [dl] = await Promise.all([lp.waitForEvent('download'), lp.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); }
-    ok('scope: the app lock secret never goes into the notes file', !live.includes('lockFace') && !live.includes('prf2'));
-    await axe(lp, 'class notes, Face ID scope');
-    await lp.click('#seg-scope [data-v=notes]'); await lmsg('Cy now opens without a lock');
-    ok('scope: Notes only from Class notes turns Cy back to no lock', (await lp.getAttribute('#seg-scope [data-v=notes]', 'aria-pressed')) === 'true');
-    await lp.click('#seg-scope [data-v=app]'); await lp.fill('#scope-pass', 'short'); await lp.click('#scope-apply'); await lmsg('Use a fallback passphrase of at least 8 characters');
-    await lp.fill('#scope-pass', 'cy-pass-1234'); await lp.click('#scope-apply'); await lmsg('The app now locks at startup for you: Face ID');
-    ok('scope: an approved device locks the whole app from Class notes (Face ID + fallback passphrase)', (await lp.getAttribute('#seg-scope [data-v=app]', 'aria-pressed')) === 'true');
-    await lp.click('#seg-scope [data-v=app]'); // already whole app: nothing changes
+    ok('lock 1.35: no app lock secret in the notes file', !live.includes('lockFace') && !live.includes('prf2'));
+    await axe(lp, 'class notes, approve with the existing passkey switch');
     await lp.click('#sheet-notes [data-close]');
+    // Published: another approved device (made up) is in the file too, bound to a device that is not this one.
+    const other = (() => { const o = JSON.parse(live), mine = o.recipients.find((r) => r.name === 'Cy phone');
+      return JSON.stringify({ ...o, recipients: [...o.recipients, { ...mine, id: 'other-device', name: 'Dee iPad', owner: 'Dee', dev: 'AAAAAAAAAAAAAAAAAAAAAA==' }] }); })();
+    await lp.route('**/notes/users.enc.json', (r) => r.fulfill({ contentType: 'application/json', body: other }));
+    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    const tiles = await lp.$$eval('#lock-users .user-tile', (t) => t.map((b) => b.querySelector('.tile-name').textContent));
+    ok('lock 1.35: Who\'s sewing lists the people on this device and every approved device, also one that cannot open here', tiles.includes('Cy') && tiles.includes('Cy phone') && tiles.includes('Dee')
+      && (await lp.textContent('#lock-title')) === 'Who is sewing?', JSON.stringify(tiles));
+    await lp.click('#lock-users .user-tile:has-text("Dee")');
+    ok('lock 1.35: another device\'s tile says its Face ID works only there, and offers nothing to unlock', (await lp.textContent('#lock-msg')) === 'Dee\'s Face ID works only on Dee\'s device.'
+      && await lp.isHidden('#lock-face-group') && await lp.isHidden('#lock-pass-group') && await lp.isHidden('#lock-open-group'));
+    await lp.click('#lock-users .user-tile:has-text("Cy")');
+    ok('lock 1.35: on an approved device a notes-only user must lock: Face ID, no Open button', (await lp.textContent('#lock-msg')).startsWith('This device is approved, so the whole app locks')
+      && await lp.isHidden('#lock-open-group') && !(await lp.isHidden('#lock-face-group')));
+    await axe(lp, 'lock screen, who is sewing with approved devices');
+    await lp.click('#lock-faceid'); await lp.waitForSelector('#app-lock', { state: 'hidden' }); await lp.waitForSelector('#mtable tr', { state: 'attached' });
+    ok('lock 1.35: this device\'s Face ID alone locked the app for Cy (no passphrase)', await lp.evaluate(() => { const c = JSON.parse(localStorage.getItem('bodice.users.v1')).users.find((u) => u.name === 'Cy'); return !c.scope && !!c.passkey && !c.pass; }));
+    await lp.click('#btn-about');
+    await lp.click('label:has(#lock-app)'); await toastHas('This device is approved for the class notes, so the whole app stays locked.');
+    ok('lock 1.35: an approved device keeps its lock', await lp.isChecked('#lock-app'));
+    await lp.click('#sheet-about [data-close]');
+    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    ok('lock 1.35: once Cy is locked with this device, the device has no tile of its own; Cy opens with Face ID', !(await lp.$$eval('#lock-users .tile-name', (t) => t.map((x) => x.textContent))).includes('Cy phone'));
+    await lp.click('#lock-users .user-tile:has-text("Cy")'); await lp.click('#lock-faceid'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
+    await lp.unroute('**/notes/users.enc.json');
+    // Cy's passphrase for the tests below (Face ID alone so far): set in About, Edit yourself.
+    await lp.click('#btn-about'); await lp.click('#users-list .cell:has-text("Cy") .user-edit'); await lp.fill('#ue-pass', 'cy-pass-1234'); await lp.click('#ue-save'); await toastHas('Saved Cy');
+    await lp.click('#sheet-about [data-close]');
     await lp.click('#btn-about'); await lp.click('#users-list .user-remove'); await toastHas('Removed');
     // Edit yourself: name, passphrase, Face ID off then on again.
     await lp.click('#users-list .user-edit');
@@ -1923,6 +1949,7 @@ try {
     let live = NOTES;
     const phone = async (tag) => {
       const ctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
+      await ctx.addInitScript(newPasskeys);
       const pg = await newPage(ctx, tag);
       await pg.route('**/notes/notes.enc.json', (r) => notesJSON(live)(r));
       const c = await ctx.newCDPSession(pg);
@@ -2017,6 +2044,26 @@ try {
     await newDev.pg.click('#reg-go'); await msgOf(newDev.pg, 'Face ID did not unlock');
     ok('register: a cancelled Face ID leaves no request', true);
     await closeContext(newDev.ctx); await closeContext(approver.ctx);
+    // 1.35.0, first start on an approved device: no passkey to reuse yet (the switch goes off, one more tap makes one), then
+    // once published the app opens on "Who's sewing?" with this device's tile, and its Face ID alone locks the app.
+    const fresh = await phone('first-start');
+    await fresh.pg.click('#btn-notes'); await fresh.pg.fill('#notes-pass', 'e2e-pass'); await fresh.pg.click('#notes-unlock'); await msgOf(fresh.pg, 'Unlocked');
+    await fresh.pg.evaluate(() => { const c = document.getElementById('faceid-existing'); c.checked = true; c.dispatchEvent(new Event('change')); });
+    await fresh.pg.fill('#faceid-name', 'Fresh phone'); await fresh.pg.click('#faceid-add'); await msgOf(fresh.pg, 'No existing passkey was chosen');
+    ok('existing passkey: none found says so and turns the switch off for one more tap', !(await fresh.pg.isChecked('#faceid-existing'))
+      && (await fresh.pg.textContent('#notes-msg')).endsWith('Tap Approve this device again to make a new one.')
+      && await fresh.pg.evaluate(() => localStorage.getItem('bodice.passkeyChoice') === '"existing"'));
+    await fresh.pg.click('#faceid-add'); await msgOf(fresh.pg, 'Approved: Fresh phone.');
+    const { dl: freshDl } = { dl: await Promise.all([fresh.pg.waitForEvent('download'), fresh.pg.click('#vault-download')]).then(([d]) => d) };
+    const published = readFileSync(await freshDl.path(), 'utf8');
+    await fresh.pg.route('**/notes/users.enc.json', (r) => r.fulfill({ contentType: 'application/json', body: published }));
+    await fresh.pg.reload(); await fresh.pg.waitForSelector('#app-lock', { state: 'visible' });
+    ok('first start, approved: the lock screen picks this device\'s tile and offers Face ID only', (await fresh.pg.getAttribute('#lock-users [aria-pressed=true] .tile-name', 'class')) !== null
+      && !(await fresh.pg.isHidden('#lock-face-group')) && await fresh.pg.isHidden('#lock-pass-group'));
+    await fresh.pg.click('#lock-faceid'); await fresh.pg.waitForSelector('#app-lock', { state: 'hidden' }); await fresh.pg.waitForSelector('#mtable tr', { state: 'attached' });
+    ok('first start, approved: Face ID made the device\'s own user, locked with Face ID alone; the plain copy is gone', await fresh.pg.evaluate(() => {
+      const u = JSON.parse(localStorage.getItem('bodice.users.v1')).users; return u.length === 1 && u[0].name === 'Fresh phone' && !!u[0].device && !!u[0].passkey && !u[0].pass && localStorage.getItem('bodice.v2') === null; }));
+    await closeContext(fresh.ctx);
   }
 
   // ---------------- Claude artifact host simulation ----------------

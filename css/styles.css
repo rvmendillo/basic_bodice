@@ -465,3 +465,6 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 .pkg-name { font-weight: 600; }
 .pkg-sub { font-size: 13px; color: var(--label2); overflow-wrap: anywhere; }
 .pkg .nav-text { min-height: 44px; flex: none; }
+
+/* Choices in a cell (This is: …), tall enough to tap */
+.cell select { min-height: 44px; max-width: 60%; border: 0; border-radius: 8px; background: var(--fill); color: var(--label); font: inherit; padding: 0 8px; }
