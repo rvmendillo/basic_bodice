@@ -1,6 +1,6 @@
 # Story 10.7: The dressmaker's layout: Clients, Measure, Draft, Cut
 
-Status: in-progress
+Status: done
 
 ## Story
 As a dressmaker, I want the app laid out the way I work (my clients, their measurements, drafting, cutting), with the cutting list, the fabric I need and a cutting-table mode, so that I can go from a client to cut cloth without hunting for things.
