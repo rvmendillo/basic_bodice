@@ -7,26 +7,26 @@
 //   node scripts/notes-comic.mjs [vault=notes/notes.enc.json]
 // The passphrase is read from the environment only; plain audio exists only in a temporary folder, removed after.
 // Publish the sealed file only once app 1.31.0 is live: earlier versions refuse a vault holding application/json items.
-import { readFileSync, writeFileSync, renameSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encodeVoice } from './voice-encode.mjs';
-import { openVault, changeVault, b64ToBytes, bytesToB64 } from '../js/vault.js';
+import { b64ToBytes, bytesToB64 } from '../js/vault.js';
+import { openNotesDir, saveParts } from './notes-files.mjs';
 import { bookChapters, bookPages, comicName, comicVoiceName, COMIC_TYPE, VOICE_TYPE } from '../js/ebook.js';
-import { dialogueFromNotes, replaceComic } from '../js/comic.js';
+import { dialogueFromNotes } from '../js/comic.js';
 import { DEFAULTS, compute } from '../js/calc.js';
 import { computeSkirt } from '../js/skirt.js';
 
 const { NOTES_PASSPHRASE: pass, PIPER, TALA_VOICE, STUDENT_VOICE } = process.env;
-const file = process.argv[2] ?? 'notes/notes.enc.json';
+const notesDir = process.argv[2] ?? 'notes';
 if (!pass || !PIPER || !TALA_VOICE || !STUDENT_VOICE) {
-  console.error('Usage: NOTES_PASSPHRASE=… PIPER=… TALA_VOICE=… STUDENT_VOICE=… node scripts/notes-comic.mjs [vault]');
+  console.error('Usage: NOTES_PASSPHRASE=… PIPER=… TALA_VOICE=… STUDENT_VOICE=… node scripts/notes-comic.mjs [dir]');
   process.exit(2);
 }
-const text = readFileSync(file, 'utf8');
-const { items, key } = await openVault(text, { passphrase: pass });
-const md = items.filter((it) => it.type === 'text/markdown').map((it) => new TextDecoder().decode(b64ToBytes(it.data))).join('\n\n');
+const nd = await openNotesDir(notesDir, pass);
+const md = nd.parts.notes.filter((it) => it.type === 'text/markdown').map((it) => new TextDecoder().decode(b64ToBytes(it.data))).join('\n\n');
 const titles = (c) => Object.fromEntries(c.steps.map((s) => [s.n, s.title]));
 const pages = bookPages(bookChapters(md, { bodice: titles(compute({ ...DEFAULTS }, {})), skirt: titles(computeSkirt({ ...DEFAULTS }, {})) }));
 const VOICE = { tala: TALA_VOICE, student: STUDENT_VOICE };
@@ -48,7 +48,6 @@ try {
   }
 } finally { rmSync(dir, { recursive: true, force: true }); }
 process.stderr.write('\n');
-const out = await changeVault(text, key, { items: replaceComic(items, fresh) });
-writeFileSync(`${file}.tmp`, out);
-renameSync(`${file}.tmp`, file);
-console.log(`Sealed the comic of ${pages.length} pages (${clips} voiced bubbles, ${(out.length / 1048576).toFixed(1)} MB file) into ${file}.`);
+nd.parts.comic = fresh; // the comic part: dialogue and voices, replaced whole
+const { sizes } = await saveParts(nd, ['comic']);
+console.log(`Sealed the comic of ${pages.length} pages (${clips} voiced bubbles, ${(sizes['comic.enc.json'] / 1048576).toFixed(1)} MB) into ${notesDir}/comic.enc.json.`);

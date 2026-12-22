@@ -15,6 +15,13 @@
 // raw bytes], so base64 is applied once. Older files still open: v2 (that data under a key straight from the passphrase,
 // {"kdf":{...,"salt"},"iv","data"}) and v1 (base64 inside a JSON bundle). PBKDF2-SHA-256 settings still open too.
 // An item is a photo (jpeg, png, webp) or typed notes (text/markdown: the UTF-8 text as base64).
+//
+// v4 (1.34.0): the notes in separate files, so approving a device changes one small file and each package downloads
+// (and can be removed) on its own. notes/users.enc.json: {"v":4,"recipients":[as v3],"check":{"iv","data"},"totp"?,
+// "parts":{"<name>":{"file","size"}}}: the recipients wrap the master key as in v3, and "check" (AES-GCM of CHECK under
+// it) proves a key. Each part, notes/<file>: {"v":4,"part":"<name>","iv","data"}: its items packed as v3, under
+// HKDF-SHA-256(master key, "Basic Bodice Block notes part v4: <name>"), with the part's name as additional data, so a
+// part cannot be passed off as another. Parts: notes (typed notes and photos), voice (the book's voice), comic.
 
 import { argon2idAsync } from '../vendor/noble-hashes/argon2.js';
 
@@ -131,14 +138,17 @@ const validPin = (p) => p === undefined || (!!p && p.name === 'Argon2id' && vali
 const validAlt = (a) => a === undefined || (!!a && typeof a.iv === 'string' && typeof a.wrapped === 'string');
 const optStr = (v) => v === undefined || typeof v === 'string';
 const validEpk = (e) => e === undefined || (!!e && typeof e.x === 'string' && typeof e.y === 'string');
-const validRecipient = (r) => !!r && typeof r.iv === 'string' && typeof r.wrapped === 'string' && (r.code === undefined || typeof r.code === 'boolean') && validAlt(r.alt) && optStr(r.owner) && optStr(r.registered) && validEpk(r.epk) && optStr(r.dev)
+const validRecipient = (r) => !!r && typeof r.iv === 'string' && typeof r.wrapped === 'string' && (r.code === undefined || typeof r.code === 'boolean') && validAlt(r.alt) && optStr(r.owner) && optStr(r.registered) && validEpk(r.epk) && optStr(r.dev) && optStr(r.cred)
   && (r.type === 'tag' ? typeof r.id === 'string' && typeof r.name === 'string' && validPin(r.pin)
     : r.type === 'passkey' ? typeof r.id === 'string' && typeof r.name === 'string' && (r.pin === undefined || (!!r.pin && r.pin.name === 'Argon2id' && validArgon(r.pin))) && validServer(r.server) : ['passphrase', 'recovery'].includes(r.type) && !!r.kdf && validKdf(r.kdf));
+const validParts = (p) => !!p && typeof p === 'object' && !Array.isArray(p)
+  && Object.entries(p).every(([n, f]) => PART_NAME.test(n) && !!f && typeof f.file === 'string' && FILE_NAME.test(f.file) && Number.isInteger(f.size) && f.size >= 0);
 function parse(text) {
   const o = JSON.parse(text);
-  if (o.v === 3 && !(Array.isArray(o.recipients) && o.recipients.every(validRecipient))) throw new Error(NOTES_ERROR);
+  if ((o.v === 3 || o.v === 4) && !(Array.isArray(o.recipients) && o.recipients.every(validRecipient))) throw new Error(NOTES_ERROR);
+  if (o.v === 4 && !(o.check && typeof o.check.iv === 'string' && typeof o.check.data === 'string' && validParts(o.parts))) throw new Error(NOTES_ERROR);
   if (o.totp !== undefined && !(o.totp && typeof o.totp.iv === 'string' && typeof o.totp.wrapped === 'string')) throw new Error(NOTES_ERROR);
-  if (o.v !== 3 && !((o.v === 1 || o.v === 2) && validKdf(o.kdf))) throw new Error(NOTES_ERROR);
+  if (o.v !== 3 && o.v !== 4 && !((o.v === 1 || o.v === 2) && validKdf(o.kdf))) throw new Error(NOTES_ERROR);
   return o;
 }
 
@@ -151,7 +161,7 @@ export async function openVault(text, { passphrase, key } = {}) {
   try {
     const o = parse(text);
     let raw = key && new Uint8Array(key), via = key ? null : 'passphrase'; // which way in opened it: 'passphrase' | 'recovery' (null: a key given)
-    if (!raw && o.v === 3) { // try each typed-secret recipient
+    if (!raw && (o.v === 3 || o.v === 4)) { // try each typed-secret recipient
       for (const r of o.recipients.filter((x) => x.kdf)) { // the passphrase and the recovery code
         raw = await unseal(await rawKey(passphrase, b64ToBytes(r.kdf.salt), r.kdf), r.iv, r.wrapped).catch(() => null);
         if (raw) { via = r.type; break; }
@@ -161,6 +171,10 @@ export async function openVault(text, { passphrase, key } = {}) {
       const salt = b64ToBytes(o.kdf.salt);
       if (salt.length !== 16) throw new Error(NOTES_ERROR);
       raw = await rawKey(passphrase, salt, o.kdf);
+    }
+    if (o.v === 4) { // the users file: the key is proved by the check; the items are in the parts (openPart)
+      if (raw.length !== 32 || utf8(await unseal(raw, o.check.iv, o.check.data)) !== CHECK) throw new Error(NOTES_ERROR);
+      return { items: [], key: raw, via, parts: o.parts };
     }
     if (raw.length !== 32 || b64ToBytes(o.iv).length !== 12) throw new Error(NOTES_ERROR);
     const plain = await unseal(raw, o.iv, o.data);
@@ -178,7 +192,7 @@ export const openNotes = async (text, passphrase) => (await openVault(text, { pa
 export function vaultRecipients(text) {
   try {
     const o = parse(text);
-    return o.v === 3 ? o.recipients.map(({ type, name, id, kind, pin, server, code, alt, owner, registered, epk, dev }) => ({ type, ...(name === undefined ? {} : { name, id, ...(kind ? { kind } : {}), ...(dev ? { dev } : {}), ...(pin ? { pin: true } : {}), ...(server ? { server: true } : {}), ...(alt ? { pinOptional: true } : {}), ...(owner ? { owner } : {}), ...(registered ? { registered } : {}), ...(epk ? { epk: true } : {}) }), ...(typeof code === 'boolean' ? { code } : {}) })) : [];
+    return o.v === 3 || o.v === 4 ? o.recipients.map(({ type, name, id, kind, pin, server, code, alt, owner, registered, epk, dev, cred }) => ({ type, ...(name === undefined ? {} : { name, id, ...(kind ? { kind } : {}), ...(dev ? { dev } : {}), ...(cred ? { cred } : {}), ...(pin ? { pin: true } : {}), ...(server ? { server: true } : {}), ...(alt ? { pinOptional: true } : {}), ...(owner ? { owner } : {}), ...(registered ? { registered } : {}), ...(epk ? { epk: true } : {}) }), ...(typeof code === 'boolean' ? { code } : {}) })) : [];
   } catch { return []; }
 }
 /** Whether the file asks for an authenticator code in the app after unlocking. */
@@ -221,8 +235,13 @@ export const tagRecipients = (text) => (vaultRecipients(text).length ? parse(tex
  */
 export async function changeVault(text, key, change, opts = {}) {
   const o = parse(text);
-  if (o.v !== 3) throw new Error('Notes: re-seal this file first (version 3 is needed).');
+  if (o.v !== 3 && o.v !== 4) throw new Error('Notes: re-seal this file first (version 3 is needed).');
   await openVault(text, { key }); // the key must open it
+  if (change.part) { // v4: a part sealed again (sealPart): its file and size in the list
+    const { name, file, size } = change.part;
+    if (o.v !== 4 || !PART_NAME.test(name) || !FILE_NAME.test(file) || !Number.isInteger(size) || size < 0) throw new TypeError('Notes: give a part { name, file, size } of a version 4 file.');
+    return JSON.stringify({ ...o, parts: { ...o.parts, [name]: { file, size } } });
+  }
   if (change.totp !== undefined) {
     const { totp, ...rest } = o; // eslint-disable-line no-unused-vars
     const unflag = ({ code, ...r }) => r; // eslint-disable-line no-unused-vars
@@ -231,6 +250,7 @@ export async function changeVault(text, key, change, opts = {}) {
     return JSON.stringify({ ...rest, recipients: rest.recipients.map((r) => ({ ...r, code: true })), totp: { iv, wrapped: data } }); // every way in asks for it, until switched off one by one
   }
   if (change.items) { // new contents under the same data key: every way in (passphrase, devices, tags) still opens it
+    if (o.v === 4) throw new TypeError('Notes: a version 4 file keeps its items in parts: seal the part (sealPart).');
     if (!validItems(change.items)) throw new TypeError('Notes: give at least one { name, caption, type, data } item.');
     return JSON.stringify({ ...o, ...(await seal(new Uint8Array(key), pack(change.items))) });
   }
@@ -282,6 +302,65 @@ export async function changeVault(text, key, change, opts = {}) {
   }
   else throw new TypeError('Notes: nothing to change.');
   return JSON.stringify({ ...o, recipients: list });
+}
+
+// ---------- v4: the users file and the parts ----------
+const CHECK = 'Basic Bodice Block notes v4';
+const PART_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+const FILE_NAME = /^[a-z][a-z0-9-]{0,31}\.enc\.json$/;
+/** The users file's name and each part's file, in notes/. */
+export const USERS_FILE = 'users.enc.json';
+export const PART_FILES = Object.freeze({ notes: 'notes.enc.json', voice: 'voice.enc.json', comic: 'comic.enc.json' });
+/** Which part an item goes in: the comic's dialogue and voices, the book's voice, or the notes (typed notes, photos). */
+export const partOf = (it) => (it.name.startsWith('comic/') || it.name.startsWith('voice/comic/') ? 'comic' : it.type.startsWith('audio/') ? 'voice' : 'notes');
+const partKey = async (master, name) => new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32),
+  info: new TextEncoder().encode(`Basic Bodice Block notes part v4: ${name}`) }, await crypto.subtle.importKey('raw', master, 'HKDF', false, ['deriveBits']), 256));
+const ad = (name) => ({ additionalData: new TextEncoder().encode(name) });
+
+/** A part's file text: `items` under the part's own key (derived from the master `key`), bound to its `name`. */
+export async function sealPart(name, items, key) {
+  if (!PART_NAME.test(name) || !validItems(items)) throw new TypeError('Notes: give a part name and at least one { name, caption, type, data } item.');
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, ...ad(name) }, await aesKey(await partKey(new Uint8Array(key), name), 'encrypt'), pack(items));
+  return JSON.stringify({ v: 4, part: name, iv: bytesToB64(iv), data: bytesToB64(new Uint8Array(data)) });
+}
+/** A part's items, opened with the master `key`; the same Error(NOTES_ERROR) for any failure (wrong key, part or file). */
+export async function openPart(text, key, name) {
+  try {
+    const o = JSON.parse(text);
+    if (o.v !== 4 || o.part !== name || !PART_NAME.test(name) || b64ToBytes(o.iv).length !== 12) throw new Error(NOTES_ERROR);
+    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(o.iv), ...ad(name) }, await aesKey(await partKey(new Uint8Array(key), name), 'decrypt'), b64ToBytes(o.data)));
+    const items = unpack(plain);
+    if (!validItems(items)) throw new Error(NOTES_ERROR);
+    return items.map(pick);
+  } catch {
+    throw new Error(NOTES_ERROR);
+  }
+}
+/**
+ * The v4 files for `key`: the users file (from `recipients` and `totp` as they are, e.g. a v3 file's, or a new passphrase)
+ * and a part per name in `parts` ({ name: items }, empty parts left out). Returns { users, files: { file: text } }.
+ */
+export async function sealFiles(parts, key, { recipients, totp, passphrase, ...opts } = {}) {
+  const list = recipients ?? [await secretRecipient('passphrase', passphrase, key, opts)];
+  const files = {}, manifest = {};
+  for (const [name, items] of Object.entries(parts)) {
+    if (!items.length) continue;
+    const file = PART_FILES[name] ?? `${name}.enc.json`, text = await sealPart(name, items, key);
+    files[file] = text; manifest[name] = { file, size: text.length };
+  }
+  const users = JSON.stringify({ v: 4, recipients: list, check: await seal(key, new TextEncoder().encode(CHECK)), ...(totp ? { totp } : {}), parts: manifest });
+  parse(users);
+  return { users, files };
+}
+/** A v3 file's items and ways in as v4 files (same master key, so every way in still opens them): { users, files }. */
+export async function splitVault(text, key) {
+  const o = parse(text);
+  if (o.v !== 3) throw new TypeError('Notes: only a version 3 file can be split.');
+  const { items } = await openVault(text, { key });
+  const parts = { notes: [], voice: [], comic: [] };
+  for (const it of items) parts[partOf(it)].push(it);
+  return sealFiles(parts, key, { recipients: o.recipients, totp: o.totp });
 }
 
 /** A new recovery code: 6 groups of 5 random lowercase letters (about 141 bits), easy to write down and type. */

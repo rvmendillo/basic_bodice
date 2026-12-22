@@ -4,37 +4,37 @@
 // NOTES_PASSPHRASE=… node scripts/notes-reencode.mjs [vault=notes/notes.enc.json]
 // The passphrase is read from the environment only and never printed; plain audio exists only in a temporary folder,
 // removed after, also on error.
-import { readFileSync, writeFileSync, renameSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openVault, changeVault, b64ToBytes, bytesToB64 } from '../js/vault.js';
+import { b64ToBytes, bytesToB64 } from '../js/vault.js';
+import { openNotesDir, saveParts } from './notes-files.mjs';
 import { VOICE_TYPE } from '../js/ebook.js';
 import { encodeVoice } from './voice-encode.mjs';
 
 const pass = process.env.NOTES_PASSPHRASE;
-const file = process.argv[2] ?? 'notes/notes.enc.json';
+const dir = process.argv[2] ?? 'notes';
 if (!pass) {
-  console.error('Usage: NOTES_PASSPHRASE=… node scripts/notes-reencode.mjs [vault]');
+  console.error('Usage: NOTES_PASSPHRASE=… node scripts/notes-reencode.mjs [dir]');
   process.exit(2);
 }
-const text = readFileSync(file, 'utf8');
-const { items, key } = await openVault(text, { passphrase: pass });
-const dir = mkdtempSync(join(tmpdir(), 'reencode-'));
-const total = items.filter((it) => it.type.startsWith('audio/')).length;
+const nd = await openNotesDir(dir, pass);
+const tmp = mkdtempSync(join(tmpdir(), 'reencode-'));
+const names = ['voice', 'comic'];
+const total = names.reduce((n, p) => n + nd.parts[p].filter((it) => it.type.startsWith('audio/')).length, 0);
 let done = 0;
-const out = [];
 try {
-  for (const it of items) {
-    if (!it.type.startsWith('audio/')) { out.push(it); continue; }
-    const src = join(dir, 'in'), dst = join(dir, 'out.m4a');
-    writeFileSync(src, b64ToBytes(it.data));
-    encodeVoice(src, dst);
-    out.push({ ...it, type: VOICE_TYPE, data: bytesToB64(readFileSync(dst)) });
-    process.stderr.write(`\r${++done}/${total} voices`);
+  for (const p of names) {
+    nd.parts[p] = nd.parts[p].map((it) => {
+      if (!it.type.startsWith('audio/')) return it;
+      const src = join(tmp, 'in'), dst = join(tmp, 'out.m4a');
+      writeFileSync(src, b64ToBytes(it.data));
+      encodeVoice(src, dst);
+      process.stderr.write(`\r${++done}/${total} voices`);
+      return { ...it, type: VOICE_TYPE, data: bytesToB64(readFileSync(dst)) };
+    });
   }
-} finally { rmSync(dir, { recursive: true, force: true }); }
+} finally { rmSync(tmp, { recursive: true, force: true }); }
 process.stderr.write('\n');
-const sealed = await changeVault(text, key, { items: out });
-writeFileSync(`${file}.tmp`, sealed);
-renameSync(`${file}.tmp`, file);
-console.log(`Re-encoded ${done} voices (${items.length - done} other items kept); ${file} is now ${(sealed.length / 1048576).toFixed(1)} MB.`);
+const { sizes } = await saveParts(nd, names.filter((p) => nd.parts[p].length));
+console.log(`Re-encoded ${done} voices; ${Object.entries(sizes).map(([f, n]) => `${f} ${(n / 1048576).toFixed(1)} MB`).join(', ')}.`);

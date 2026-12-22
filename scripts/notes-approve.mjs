@@ -4,7 +4,7 @@
 // its data key is wrapped by ECDH to a private key that never leaves that device, and it records the device's id (dev).
 // NOTES_PASSPHRASE=… node scripts/notes-approve.mjs <request-code> [--replace NAME] [vault=notes/notes.enc.json]
 // The passphrase is read from the environment only and never printed.
-import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
 import { openVault, changeVault, passkeyRecipients, vaultRecipients } from '../js/vault.js';
 import { readRequest, approveRequest } from '../js/faceid.js';
 
@@ -20,7 +20,7 @@ export const describe = (text) => vaultRecipients(text).map((x) => (x.type === '
 if (import.meta.url === `file://${process.argv[1]}`) {
   const args = process.argv.slice(2), ri = args.indexOf('--replace');
   const replace = ri >= 0 ? args.splice(ri, 2)[1] : '';
-  const [code, file = 'notes/notes.enc.json'] = args;
+  const [code, file = existsSync('notes/users.enc.json') ? 'notes/users.enc.json' : 'notes/notes.enc.json'] = args; // split notes: only the small users file changes
   const pass = process.env.NOTES_PASSPHRASE;
   if (!code || !pass) { console.error('Usage: NOTES_PASSPHRASE=… node scripts/notes-approve.mjs <request-code> [--replace NAME] [vault]'); process.exit(2); }
   const text = readFileSync(file, 'utf8');
