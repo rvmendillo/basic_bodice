@@ -73,6 +73,8 @@ jobs:
           udid=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("iOS-26")) | .value[] | select(.name | test("^iPhone"))][0].udid')
           echo "simulator: $udid"
           test -n "$udid" && test "$udid" != null
+          xcrun simctl boot "$udid" || true          # booted before the tests: a cold boot can outlast the app launch timeout
+          xcrun simctl bootstatus "$udid" -b
           xcodebuild -project BodiceBlock.xcodeproj -scheme BodiceBlock -destination "id=$udid" \
             -resultBundlePath "$RUNNER_TEMP/ui.xcresult" CODE_SIGNING_ALLOWED=NO test
           mkdir -p "$RUNNER_TEMP/shots"
