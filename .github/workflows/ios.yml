@@ -4,9 +4,9 @@ name: ios
 
 on:
   push:
-    paths: ['ios/**', 'js/calc.js', 'js/skirt.js', 'js/draw.js', 'js/dxf.js', 'js/vault.js', 'js/faceid.js', 'js/styles/**', 'scripts/ios-golden.mjs', 'scripts/ios-vault-golden.mjs', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'js/calc.js', 'js/skirt.js', 'js/draw.js', 'js/dxf.js', 'js/vault.js', 'js/faceid.js', 'js/styles/**', 'js/avatar.js', 'js/look.js', 'js/facefit.js', 'js/facetex.js', 'js/facematch.js', 'js/faceworker.js', 'js/view3d.js', 'assets/**', 'vendor/mediapipe/**', 'scripts/ios-golden.mjs', 'scripts/ios-vault-golden.mjs', 'scripts/ios-face-*.mjs', '.github/workflows/ios.yml']
   pull_request:
-    paths: ['ios/**', 'js/calc.js', 'js/skirt.js', 'js/draw.js', 'js/dxf.js', 'js/vault.js', 'js/faceid.js', 'js/styles/**', 'scripts/ios-golden.mjs', 'scripts/ios-vault-golden.mjs', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'js/calc.js', 'js/skirt.js', 'js/draw.js', 'js/dxf.js', 'js/vault.js', 'js/faceid.js', 'js/styles/**', 'js/avatar.js', 'js/look.js', 'js/facefit.js', 'js/facetex.js', 'js/facematch.js', 'js/faceworker.js', 'js/view3d.js', 'assets/**', 'vendor/mediapipe/**', 'scripts/ios-golden.mjs', 'scripts/ios-vault-golden.mjs', 'scripts/ios-face-*.mjs', '.github/workflows/ios.yml']
   workflow_dispatch:
 
 permissions:
@@ -34,6 +34,8 @@ jobs:
         run: |
           node scripts/ios-golden.mjs "$RUNNER_TEMP/golden"
           diff -r "$RUNNER_TEMP/golden" ios/BodiceKit/Tests/BodiceKitTests/Golden
+          node scripts/ios-face-golden.mjs "$RUNNER_TEMP/facegolden"
+          diff -r "$RUNNER_TEMP/facegolden" ios/BodiceKit/Tests/FaceKitTests/Golden
 
       - name: Toolchain
         run: xcodebuild -version && swift --version

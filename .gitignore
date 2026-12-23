@@ -15,3 +15,5 @@ _snap.html
 ios/**/.build/
 ios/BodiceBlock.xcodeproj/
 ios/BodiceBlock/Info.plist
+ios/Vendor/
+ios/BodiceBlockTests/Fixtures/

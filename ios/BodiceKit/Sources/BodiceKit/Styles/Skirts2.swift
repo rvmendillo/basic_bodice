@@ -134,7 +134,7 @@ enum SkirtStyles2 {
         let hem = smooth(Array(rLow.suffix(2)) + Array(lLow.prefix(2)), 4)
         let rKeep = rightPath.filter { !($0.y < y - 3) } + Array(rLow.dropLast(2))
         let lKeep = Array(lLow.dropFirst(2)) + leftPath.filter { !($0.y < y - 3) }
-        return dedupe(top + rKeep.dropFirst() + hem + lKeep.dropLast())
+        return dedupe(top + Array(rKeep.dropFirst()) + hem + Array(lKeep.dropLast())) // Arrays: the Linux compiler cannot type the mixed slices
     }
 
     static func trumpet(_ b: SkirtBlock) throws -> StyleMake {
