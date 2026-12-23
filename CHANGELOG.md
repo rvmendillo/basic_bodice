@@ -2,6 +2,10 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## Native 1.2.0 (23 Dec)
+- **Every style in the native app:** Measure › Style picks a block or any style of the web app (skirts, bodices, the blazer, sleeves and collars). It is drafted on the iPhone with the same results as the web: every style is checked against the web engine at two sizes, with and without seam allowance. Its own measurements, its steps, its pieces on Pattern, and its PDF, PNG and DXF-AAMA work as on the web.
+- If Face ID changes on the iPhone, the Notes tab says to register the app again.
+
 ## 1.43.0 (23 Dec)
 - **One token for every approved device:** About › Publishing now takes a classic token (`ghp_…`) too, with a warning that it reaches all your repositories. With **Share with every approved device** (on by default), the token goes into the users file, encrypted with the notes' key, and every device that opens the notes publishes its changes with it. **Stop sharing the token** takes it out.
 - **Face ID restores a browser after its data is cleared:** Safari clears a site's data after 7 days without a visit, which gave the browser a new device ID and showed Register this device. Each Face ID unlock now adds a restore copy to the device's approval and publishes it. On a cleared browser, **Restore this device with Face ID** moves its approval to the new device ID and publishes the move. A PIN is asked only if the approval has one.

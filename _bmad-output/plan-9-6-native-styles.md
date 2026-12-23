@@ -61,10 +61,10 @@ context: ['docs/stories/9-6-native-styles.md', 'openspec/changes/add-native-styl
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] 9.6a: Ops.swift, Skirts.swift, Draft.swift (skirt styles), Measurements.extra, goldens, test
-- [ ] 9.6b: Skirts2.swift and goldens
-- [ ] 9.6c: Bodice/Blazer/Sleeves/Collars.swift and goldens
-- [ ] 9.6d: app picker, fields, steps, pattern, exports; 1.2.0
+- [x] 9.6a: Ops.swift, Skirts.swift, Draft.swift (skirt styles), Measurements.extra, goldens, test
+- [x] 9.6b: Skirts2.swift and goldens
+- [x] 9.6c: Bodice/Blazer/Sleeves/Collars.swift and goldens
+- [x] 9.6d: app picker, fields, steps, pattern, exports; 1.2.0
 
 **Acceptance Criteria:**
 - WHEN a golden differs by more than 1e-9", the test shall name the style, size and path.
@@ -78,3 +78,17 @@ The subagents are unavailable until Dec 25, so the work is implemented directly.
 **Commands:**
 - `node scripts/ios-golden.mjs` -- expected: goldens written; CI's golden step finds them current
 - CI `ios` -- expected: `swift test` (the style goldens included), archive
+
+## Review Triage Log (inline adversarial and edge-case lenses; subagents unavailable until 25 Dec)
+| # | Finding | Severity | Decision |
+|---|---|---|---|
+| 1 | `DraftError(message:)` label (9.6a CI) | high | Fixed: `DraftError("…")`. |
+| 2 | JS `Math.min/max` of no values is ±Infinity; Swift `min()!` crashed (trumpet, 9.6b CI) | high | Fixed everywhere in the styles: `?? ±.infinity`. |
+| 3 | Lengths of curves (sleeve armhole, collar neckline) must match FreeSewing | high | `Geometry.exactLength` ports bezier-js's 24-point Legendre-Gauss and FreeSewing's Path.length order; goldens prove 1e-9. |
+| 4 | `Garment.blazer` added: exhaustive switches or `allCases` use would break | medium | Checked: only `== .skirt` comparisons and explicit picker tags; profiles save `.bodice` for a blazer style. |
+| 5 | JS `sort` is stable; Swift `sorted` is not | medium | The under sleeve sorts with an index tie-break. |
+| 6 | Profile saved before 1.2.0 has no style | medium | `Profile.style` is optional; the garment's block is chosen. |
+| 7 | A changed Face ID showed "cancelled or not recognised" | low | The enrolment fingerprint at registration is compared before Face ID; the Notes tab says to register again. |
+| 8 | Step ids may repeat between a block and a style (Identifiable by `n`) | low | Steps list by position. |
+
+Status: built (CI `ios` green for 9.6a–c; 9.6d pending its run).

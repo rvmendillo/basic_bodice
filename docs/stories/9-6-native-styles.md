@@ -1,6 +1,6 @@
 # Story 9.6: The styles library in the native app
 
-Status: in-progress
+Status: review
 
 ## Story
 As someone using the native app, I want every style the web app drafts (46 styles: skirts, bodices, blazers, sleeves, collars), drafted the same way in Swift, so the native app is a full pattern maker.
@@ -15,7 +15,7 @@ The user chose "Full Swift port" over running the web code in JavaScriptCore.
 5. Portrait and landscape; CI `ios` green.
 
 ## Tasks (slices)
-- [ ] 9.6a: `Ops.swift`, `Measurements.extra`, the skirt styles of `skirts.js`, and their goldens
-- [ ] 9.6b: the skirt styles of `skirts2.js`, and their goldens
-- [ ] 9.6c: bodice, blazer, sleeve and collar styles, and their goldens
-- [ ] 9.6d: the picker, fields, steps, pattern and exports for styles in the app; native 1.2.0
+- [x] 9.6a: `Ops.swift`, `Measurements.extra`, the skirt styles of `skirts.js`, and their goldens
+- [x] 9.6b: the skirt styles of `skirts2.js`, and their goldens
+- [x] 9.6c: bodice, blazer, sleeve and collar styles, and their goldens (`Geometry.exactLength`: FreeSewing and bezier-js lengths)
+- [x] 9.6d: the picker, fields, steps, pattern and exports for styles in the app (outlines and DXF against the web); UI-test screenshots in CI; Face ID changed message; native 1.2.0

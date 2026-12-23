@@ -297,7 +297,14 @@ The native app (built by CI as an unsigned IPA) drafts the blocks without a brow
 3. On a device that already opens the notes: **Class notes › Approve a registration**, paste the code, approve, and publish (it publishes itself with your GitHub token). The list shows it as "Face ID (the iOS app, on its iPhone)".
 4. In the app, tap **Open the notes with Face ID**.
 
-The app keeps only the encrypted files, for offline use. It closes the notes when it goes to the background. Removing its entry on the web takes the notes away at its next refresh. **Register again** makes a new key; approving it updates the same entry.
+The app keeps only the encrypted files, for offline use. It closes the notes when it goes to the background. Removing its entry on the web takes the notes away at its next refresh. **Register again** makes a new key; approving it updates the same entry. If Face ID changes on the iPhone (a face added, or Face ID reset), the app's key stops working: the Notes tab says so; tap **Register again** and have the new request approved.
+
+**Styles in the native app (1.2.0).** **Measure › Style** opens every style of the web app: the two blocks, then skirts, bodices, the blazer, sleeves and collars, each marked "From the class notes" or "Standard practice". Choosing one drafts it on the iPhone, with the same numbers as the web app:
+- A style's own measurements (floor length, godet notch, riser, blazer length, sleeve length and cuff, top button, lapel width) show under **This style's measurements**. Leave one empty to use the value shown.
+- **Steps** shows the style's steps after the block's.
+- **Pattern** shows its pieces, with their names, cut counts, darts, notches and fold or pleat lines. With a seam allowance it shows the cutting line too.
+- **Export** makes the PDF (1:1 tiles), the PNG and the DXF-AAMA of the style's pieces.
+- The app keeps the style with your profile.
 
 ## Privacy while the notes are open
 
