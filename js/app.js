@@ -410,161 +410,11 @@ function saveLook(patch) {
 }
 // Customize (like Sims): body, hairstyle, and colours with the sRGB + alpha picker.
 let lookTarget = 'fabric';
-// Match my face: the photo is decoded here, its landmarks found in js/faceworker.js, the face fitted by js/facefit.js.
-// The photo is never stored or sent; the canvas that shows it is cleared when the sheet closes.
-let faceWorker = null, faceMatch = null, faceIds = null, faceBusy = false;
-let faceCtx = null; // while the sheet is open, after a match: what the free server's profile needs (the photo's pixels among it)
-const HF_KEY = 'bodice.hfToken'; // the Hugging Face token, only if the person chose to keep it
-const faceDeltas = new Map();
-async function matchFace(file) {
-  if (faceBusy) return; // one photo at a time: the worker answers in order
-  faceBusy = true;
-  try { await matchFaceNow(file); } finally { faceBusy = false; }
-}
-/** Landmarks (and, with `hair`, the hair mask) of an image, from the face worker. */
-function detectFace(bitmap, hair = false) {
-  faceWorker ??= new Worker(new URL('./faceworker.js', import.meta.url));
-  return new Promise((resolve, reject) => {
-    faceWorker.onmessage = (e) => resolve(e.data);
-    faceWorker.onerror = (e) => { e.preventDefault?.(); faceWorker.terminate(); faceWorker = null; reject(e); };
-    faceWorker.postMessage({ image: bitmap, hair }, [bitmap]); // handed over: this page no longer holds it
-  });
-}
-const skinPixels = new Map(); // sex -> { data, w, h }: the skin texture's pixels, for the face's colour match
-async function skinOf(sex) {
-  if (!skinPixels.has(sex)) {
-    const img = await createImageBitmap(await (await fetch(new URL(`../assets/skin-${sex}.webp`, import.meta.url))).blob());
-    const c = new OffscreenCanvas(img.width, img.height), g = c.getContext('2d'); g.drawImage(img, 0, 0); img.close();
-    skinPixels.set(sex, { data: g.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height });
-  }
-  return skinPixels.get(sex);
-}
-/**
- * The face texture layer (RGBA with a feathered edge, the skin texture's size): the fitted face's texels projected into
- * the photo and coloured from it. `pts` are the photo's face points; `look` holds the fitted face weights; `exact` the 1:1
- * face offsets.
- */
-async function faceLayer(F, T, A, avatar, px, w, h, pts, look, exact) {
-  const skin = await skinOf(look.sex);
-  const pos = A.morph(avatar, A.solveWeights(avatar, state.m, look.sex), { sex: look.sex, face: look.face, exact }); // baked on the 1:1 shape
-  const tris = T.faceTriangles(pts), cam = F.similarity(F.frontOf(pos, faceIds), pts); // the 3D face onto the photo
-  const rp = A.renderPositions(avatar, pos), rn = A.renderPositions(avatar, A.normals(pos, avatar.indices));
-  const B = T.bake({ data: px, w, h }, T.feather(T.triMask(pts, tris, w, h), w, h, Math.round(w / 60)), rp, rn, avatar.render.uv, avatar.render.tri, ([x, , z]) => cam.apply([x, -z]), skin.w, skin.h);
-  const tint = [1, 3, 5].map((i) => parseInt(look.skin.slice(i, i + 2), 16) / 255), tinted = new Uint8ClampedArray(skin.data);
-  for (let i = 0; i < tinted.length; i += 4) for (let c = 0; c < 3; c++) tinted[i + c] = skin.data[i + c] * tint[c];
-  const face = T.colourMatch(B.data, B.alpha, tinted);
-  for (let i = 0; i < B.alpha.length; i++) face[i * 4 + 3] = Math.round(B.alpha[i] * 255);
-  const c = new OffscreenCanvas(skin.w, skin.h); c.getContext('2d').putImageData(new ImageData(face, skin.w, skin.h), 0, 0);
-  return { canvas: c, tris };
-}
-let checkView = null;
-/** Wait until `view` wears the face (its skin texture loads first, up to 5 s), then for two drawn frames. */
-const untilFaceShown = (view, t = 0) => new Promise((r) => (view.wearsFace() || t >= 100 ? requestAnimationFrame(() => requestAnimationFrame(r)) : setTimeout(() => r(untilFaceShown(view, t + 1)), 50)));
-/** Pixel likeness (SSIM) of the person wearing the face, rendered front on, against the photo; null if not found. */
-async function pixelCheck(F, T, A, avatar, parts, lk, faceCanvas, px, w, h, pts, tris, exact) {
-  const { createView } = await import('./view3d.js');
-  checkView ??= createView($('#face-check'));
-  const pos = A.morph(avatar, A.solveWeights(avatar, state.m, lk.sex), { sex: lk.sex, face: lk.face, exact }), none = new Float32Array(0);
-  checkView.show(avatar, parts, pos, { positions: none, indices: new Uint32Array(0), normals: none, seams: none }, lk);
-  checkView.setFace(faceCanvas); checkView.hair(null); checkView.look('face');
-  await untilFaceShown(checkView); // the skin texture loads first, then two frames are drawn
-  const cv = $('#face-check canvas'), rw = cv.width, rh = cv.height;
-  const g = new OffscreenCanvas(rw, rh).getContext('2d'); g.drawImage(cv, 0, 0);
-  const rpx = g.getImageData(0, 0, rw, rh).data, res = await detectFace(await createImageBitmap(cv));
-  if (res.error || res.faces.length !== 1) return null;
-  const rp = res.faces[0].points.map(([x, y]) => [x * rw, y * rh]), ids = tris.flat();
-  const t = F.similarity(ids.map((i) => pts[i]), ids.map((i) => rp[i]));
-  const mask = T.triMask(pts, tris, w, h);
-  return T.ssim(T.grey(px), T.resampleGrey(T.grey(rpx), rw, rh, t.apply, w, h), w, h, mask);
-}
-async function matchFaceNow(file) {
-  openSheet('#sheet-face');
-  const status = $('#face-status'), canvas = $('#face-canvas');
-  $('#face-report').hidden = true; faceMatch = null; faceCtx = null; $('#face-cloud-status').textContent = '';
-  status.textContent = 'Finding your face and hair (the first time loads the face models, about 19 MB)…';
-  try {
-    const [F, T, A, { avatar, parts }] = await Promise.all([import('./facefit.js'), import('./facetex.js'), import('./avatar.js'), personFiles()]);
-    faceIds ??= (await (await fetch(new URL('../assets/face-landmarks.json', import.meta.url))).json()).ids;
-    const bitmap = await createImageBitmap(file), k = Math.min(1, 720 / Math.max(bitmap.width, bitmap.height));
-    const w = Math.round(bitmap.width * k), h = Math.round(bitmap.height * k), g = canvas.getContext('2d');
-    canvas.width = w; canvas.height = h; g.drawImage(bitmap, 0, 0, w, h);
-    const px = g.getImageData(0, 0, w, h).data;
-    const res = await detectFace(bitmap, true);
-    if (res.error) throw new Error(res.error);
-    if (res.faces.length !== 1) { status.textContent = res.faces.length ? 'More than one face: use a photo of one face.' : 'No face found: use a clear, front-facing photo of one face.'; return; }
-    const pts = res.faces[0].points.map(([x, y]) => [x * w, y * h]), lk = currentLook(), pose = F.headPose(pts, res.faces[0].matrix);
-    if (Math.max(...Object.values(pose).map(Math.abs)) > F.MAX_TURN) { status.textContent = `The face is turned or tilted (${Math.round(Math.max(...Object.values(pose).map(Math.abs)))}°): face the camera, head level, and try again.`; return; }
-    const base = A.morph(avatar, A.solveWeights(avatar, state.m, lk.sex), { sex: lk.sex }), P0 = F.frontOf(base, faceIds);
-    if (!faceDeltas.size) for (const t of avatar.face) { const at = new Map(); t.ids.forEach((v, i) => at.set(v, i)); faceDeltas.set(t.name, faceIds.map((v) => (at.has(v) ? [t.deltas[at.get(v) * 3], -t.deltas[at.get(v) * 3 + 2]] : [0, 0]))); }
-    const r = F.fitFace({ points: pts, matrix: res.faces[0].matrix }, P0, [...faceDeltas.values()]);
-    faceMatch = { face: Object.fromEntries([...faceDeltas.keys()].map((n, i) => [n, Math.round(r.weights[i] * 1000) / 1000])), ...F.sampleLook(px, w, h, pts) };
-    // hair: the mask is the photo's full size; the points and pixels here are the shown size
-    let hairNote = 'Hairstyle: not found, kept as it is.';
-    if (res.hair) {
-      const { mask: m, w: mw, h: mh } = res.hair, small = new Uint8Array(w * h);
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) small[y * w + x] = m[Math.min(mh - 1, Math.floor(y * mh / h)) * mw + Math.min(mw - 1, Math.floor(x * mw / w))];
-      const f = F.hairFeatures(small, w, h, pts);
-      if (f) { const pick = F.pickHair(f), col = F.hairColour(px, small); faceMatch.hair = pick.hair; if (col) faceMatch.hairColor = col; hairNote = `Hairstyle: ${HAIRSTYLES[pick.hair]} (${Math.round(pick.confidence * 100)}% sure; change it in Customize).`; }
-    }
-    // the face itself, pixel for pixel, laid on the skin texture, and how alike the person wearing it looks
-    // 1:1: the fitted head warped so every face point (0..467, no irises) lands on the photo's, then checked
-    const look = cleanLook({ ...lk, ...faceMatch }), ids = faceIds.slice(0, 468);
-    const fitted = A.morph(avatar, A.solveWeights(avatar, state.m, look.sex), { sex: look.sex, face: look.face });
-    const toModel = F.similarity(pts.slice(0, 468), F.frontOf(fitted, ids)), targets = pts.slice(0, 468).map(toModel.apply);
-    const exact = F.exactFace(fitted, avatar.indices, ids, targets), checks = F.faceChecks(fitted, F.applyExact(Float32Array.from(fitted), exact), avatar.indices, ids, targets);
-    const layer = await faceLayer(F, T, A, avatar, px, w, h, pts, look, exact);
-    const likeness = await pixelCheck(F, T, A, avatar, parts, look, layer.canvas, px, w, h, pts, layer.tris, exact).catch(() => null);
-    faceMatch.layer = layer.canvas; faceMatch.exact = exact;
-    faceCtx = { F, T, A, avatar, px: px.slice(), w, h, pts, matrix: res.faces[0].matrix, look, ids, fitted, targets, k: toModel.s };
-    // the photo's points (green) and the matched face put back on the photo (orange)
-    const back = F.similarity(r.model, r.aligned.map((_, i) => pts[i]));
-    for (const [list, colour] of [[pts, '#34c759'], [r.model.map(back.apply), '#ff9500']]) { g.fillStyle = colour; for (const [x, y] of list) g.fillRect(x - 1, y - 1, 2, 2); }
-    const pct = (x) => `${(x * 100).toFixed(1)}%`;
-    $('#face-verdict').textContent = `${r.verdict} match`; $('#face-verdict').className = `face-verdict ${r.verdict.toLowerCase()}`;
-    $('#face-numbers').replaceChildren(...[`Before matching: ${pct(r.before)} off`, `After matching: ${pct(r.after)} off (Good is under ${pct(F.GOOD)})`,
-      `By part: ${Object.entries(r.regions).map(([part, e]) => `${part} ${pct(e)}`).join(', ')}`,
-      likeness == null ? 'Pixel likeness: could not be measured' : `Pixel likeness of the 3D face to the photo: ${Math.round(likeness * 100)}% (SSIM)`,
-      `1:1 shape: ${checks[0].detail} (every face point where the photo has it)`, hairNote, `Head turn: ${Math.round(Math.abs(r.pose.yaw))}°, tilt ${Math.round(Math.abs(r.pose.roll))}°`].map((t) => elem('li', [txt(t)])));
-    $('#face-hints').textContent = [...r.hints, 'Off is the average distance between the photo\'s face points and the matched face, as a share of the distance between the eyes. Pixel likeness compares the 3D face with the photo, 100% being the same. 1:1 is the front view: depth comes from one photo, so the profile is estimated (closer with the free server below), and the light differs, so pixel likeness is never a literal 100%.'].join(' ');
-    showFaceChecks(checks);
-    $('#face-use').disabled = r.verdict === 'Poor';
-    $('#face-report').hidden = false;
-    status.textContent = 'Matched on this phone. Nothing was uploaded.';
-  } catch (e) {
-    status.textContent = `Your face could not be matched: ${stopped(e)}`;
-  }
-}
-function showFaceChecks(checks) {
-  $('#face-checks').replaceChildren(...checks.map((c) => elem('li', [txt(`${c.ok ? '✓' : '✗'} ${c.label}: ${c.detail}`)], c.ok ? 'ok' : 'bad')));
-}
-/**
- * Higher quality (1.38.0), only when asked and confirmed: the photo (re-encoded, so without its location or other details)
- * goes to the free public server, whose 3D head gives the 1:1 shape its profile; the face layer is baked again on it.
- */
-async function improveProfile() {
-  const ctx = faceCtx, status = $('#face-cloud-status');
-  if (!ctx || faceBusy) return;
-  if (!window.confirm('Upload this photo to the free public server (Pixel3DMM on Hugging Face)? Hugging Face and the server\'s author receive the photo and may keep it. Only the photo is sent, without its location or other details.')) return;
-  const token = $('#face-hf-token').value.trim();
-  if ($('#face-hf-remember').checked && token) writeJSON(HF_KEY, token); else removeKey(HF_KEY);
-  faceBusy = true; $('#face-cloud').disabled = true;
-  try {
-    const C = await import('./facecloud.js'), { F, T, A, avatar, pts } = ctx;
-    const shot = new OffscreenCanvas(ctx.w, ctx.h); shot.getContext('2d').putImageData(new ImageData(ctx.px, ctx.w, ctx.h), 0, 0);
-    const glb = await C.serverHead(await shot.convertToBlob({ type: 'image/jpeg', quality: 0.92 }), { token, onStatus: (t) => { status.textContent = t; } });
-    const face = pts.slice(0, 468), eyes = pts.length >= 478 ? [pts[468], pts[473]] : [[33, 133], [362, 263]].map(([a, b]) => [(pts[a][0] + pts[b][0]) / 2, (pts[a][1] + pts[b][1]) / 2]);
-    const d = C.headDepth(C.readGlb(glb), face, eyes);
-    if (d.coverage < 0.9 || d.noseOff > 0.25) throw new Error('The free server\'s 3D face did not line up with the photo: try a clearer, front-facing photo.');
-    const depth = C.profileTargets(d.depth, face, ctx.matrix, ctx.k, ctx.ids.map((v) => ctx.fitted[v * 3 + 1]));
-    const exact = F.exactFace(ctx.fitted, avatar.indices, ctx.ids, ctx.targets, { depth });
-    showFaceChecks(F.faceChecks(ctx.fitted, F.applyExact(Float32Array.from(ctx.fitted), exact), avatar.indices, ctx.ids, ctx.targets, depth));
-    const layer = await faceLayer(F, T, A, avatar, ctx.px, ctx.w, ctx.h, pts, ctx.look, exact);
-    if (faceCtx !== ctx || !faceMatch) return; // the sheet closed, or another photo, meanwhile
-    faceMatch.layer = layer.canvas; faceMatch.exact = exact;
-    status.textContent = `Done: the profile follows the free server's 3D face at ${depth.filter((y) => y != null).length} face points. Use this face to keep it.`;
-  } catch (e) {
-    status.textContent = `${e.message} The match made on this phone is kept.`;
-  } finally { faceBusy = false; $('#face-cloud').disabled = false; }
+// Match my face: js/facematch.js, loaded when first used (the photo is never stored or sent unless asked).
+let faceUi = null;
+async function faceMatcher() {
+  if (!faceUi) { faceUi = await import('./facematch.js'); faceUi.setup({ openSheet, currentLook, measurements: () => state.m, personFiles }); }
+  return faceUi;
 }
 /** Keep the face layer and the 1:1 face shape for this profile, encrypted on this device, and show them. */
 async function useFace(layer, exact) {
@@ -597,14 +447,13 @@ async function showLookPanel() {
   createColorPicker($('#look-picker'), { value: lk[lookTarget], label: `${{ skin: 'Skin', hairColor: 'Hair', eyes: 'Eye', fabric: 'Fabric' }[lookTarget]} colour`, presets: PRESETS[lookTarget], onChange: (hex) => saveLook({ [lookTarget]: hex }) });
 }
 function bindLook() {
-  $('#sheet-face').addEventListener('close', () => { const c = $('#face-canvas'); c.width = 0; c.height = 0; faceMatch = null; faceCtx = null; }); // the photo is let go, however the sheet closes (Done, Esc, backdrop)
-  $('#face-cloud').onclick = improveProfile;
-  { const kept = readJSON(HF_KEY); if (typeof kept === 'string') { $('#face-hf-token').value = kept; $('#face-hf-remember').checked = true; } }
+  $('#sheet-face').addEventListener('close', () => { const c = $('#face-canvas'); c.width = 0; c.height = 0; faceUi?.clear(); }); // the photo is let go, however the sheet closes (Done, Esc, backdrop)
+  $('#face-cloud').onclick = async () => (await faceMatcher()).improveProfile();
   $('#face-pick').onclick = () => $('#face-file').click();
-  $('#face-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) matchFace(f); };
+  $('#face-file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) (await faceMatcher()).matchFace(f); };
   $('#face-again').onclick = () => $('#face-file').click();
   $('#face-use').onclick = async () => {
-    const { layer, exact, ...look } = faceMatch;
+    const { layer, exact, ...look } = faceUi.matched();
     const { deleteFace } = await import('./facestore.js');
     await deleteFace(current().id).catch(() => {}); // an older face never stays on with a new match
     if ($('#face-keep').checked) await useFace(layer, exact).catch((e) => toast(`Your face could not be kept on this phone: ${e.message}`));
@@ -2366,8 +2215,10 @@ const publisher = () => import('./publish.js');
 const tokenKept = (id) => !!(id && readJSON(TOKENS)?.[id]?.data);
 /** The person in and their lock key: a GitHub token is kept for them only, and opens only while they are in. */
 const tokenOwner = () => (lockRec && !isOpenUser(lockRec) && curK ? { K: curK, user: lockRec.id } : null);
-/** Publishing from here: split notes (only the small users file changes) and a token kept for the person in. */
-const canPublish = () => !!notesParts && !!tokenOwner() && tokenKept(lockRec.id);
+/** Whether a users file holds a token shared with every approved device (1.43.0; js/publish.js opens it). */
+const sharedIn = (text) => { try { return !!JSON.parse(text)?.publish?.data; } catch { return false; } };
+/** Publishing from here: split notes (only the small users file changes) and a token: the person's own, or one shared. */
+const canPublish = () => !!notesParts && ((!!tokenOwner() && tokenKept(lockRec.id)) || sharedIn(notesText) || sharedIn(notesBase));
 let publishing = Promise.resolve(null); // one publish at a time: each starts from the file the one before published
 /**
  * Publish the users file as changed here (story 10.9). Resolves to null once published (or nothing new to publish), or
@@ -2380,7 +2231,7 @@ function publishHere() {
     if (run !== notesRun || text === notesBase) return null; // the notes closed meanwhile, or nothing new since the last publish
     try {
       const P = await publisher();
-      const token = await P.loadToken(tokenOwner());
+      const token = await P.loadToken(tokenOwner()) ?? await P.sharedToken(text, notesKey) ?? await P.sharedToken(notesBase, notesKey);
       if (!token) return 'the token kept here does not open: keep it again in About › Publishing.';
       await P.publishUsers(text, { base: notesBase, token });
     } catch (e) { return e instanceof TypeError ? NO_NET : e.message; } // a TypeError: the module could not load
@@ -2998,6 +2849,7 @@ function appLock(approvals = { text: '', mine: [] }, { register = false } = {}) 
     const msg = (t) => { $('#lock-msg').textContent = t; };
     const finish = async (K, pre) => {
       await enterAs(lockRec, K, pre);
+      if (pre?.prf) maintainUsers(approvals, pre); // in the background: what this device fixes in the users file by itself
       $('#lock-pass').value = '';
       document.body.classList.remove('app-locked');
       $('#app-lock').hidden = true;
@@ -3062,10 +2914,11 @@ function appLock(approvals = { text: '', mine: [] }, { register = false } = {}) 
       $('#lock-users').hidden = false; $('#lock-title').textContent = 'Register this device';
       $('#lock-users').onclick = (e) => { const b = e.target.closest('button'); if (b) pickRegister(b.dataset.device); };
       for (const id of ['#lock-face-group', '#lock-pass-group', '#lock-open-group', '#lock-pin-cell']) $(id).hidden = true;
-      const canRestore = restorable(approvals.text).length > 0;
+      const canRestore = restorable(approvals.text).length > 0, needPin = restorable(approvals.text).every((r) => !r.restore);
       $('#lock-restore-group').hidden = !canRestore;
+      $('#lock-restore-pin-cell').hidden = !needPin;
       $('#lock-reg').open = !canRestore;
-      msg(canRestore ? 'This app opens on registered devices only. Was this device approved before its website data was cleared? Restore it with Face ID and its PIN; otherwise register it.'
+      msg(canRestore ? `This app opens on registered devices only. Was this device approved before its website data was cleared (Safari clears it after 7 days without a visit)? Restore it with Face ID${needPin ? ' and its PIN' : ''}: its approval moves to this device; otherwise register it.`
         : 'This app opens on registered devices only. Register this one, then approve it on one of the devices above.');
     } else if (last || !devices.length) pick(last ?? users[0]);
     else pickDevice(devices.find((g) => g.places.some((r) => mineIds.has(r.id))) ?? devices[0]);
@@ -3080,7 +2933,7 @@ function appLock(approvals = { text: '', mine: [] }, { register = false } = {}) 
         users = [...users.filter((u) => !isOpenUser(u)), lockRec]; saveUsers(); removeKey(DATA_KEY);
         approvedHere = true; $('#lock-restore-pin').value = '';
         await useFaceBackups(r);
-        toast('Restored with Face ID and its PIN. To keep it after the next update, publish the users file (Class notes).');
+        toast('Restored with Face ID.');
         await finish(K, { id: r.id, prf: r.prf });
       } catch (e) { msg(faceError(e, 'this device')); $('#lock-restore-pin').select(); }
     };
@@ -3338,6 +3191,7 @@ function bindAppLock() {
   segmented('#seg-lockafter', () => data.prefs.lockAfter, (v) => { data.prefs.lockAfter = Number(v); save(); });
   $('#btn-about').addEventListener('click', () => { $('#lock-setup').hidden = true; renderUsers(); renderAutoBackups(); renderOldPasskeys(); renderPublishing(); if (users.length || $('#lock-app').checked) fetchLockIds(); });
   $('#gh-token-save').onclick = keepGitHubToken;
+  $('#gh-token-unshare').onclick = unshareGitHubToken;
   $('#gh-token-forget').onclick = async () => {
     try { (await publisher()).forgetToken(lockRec?.id); toast('Token forgotten on this device. Revoke it on GitHub too if it is no longer needed.'); } catch { toast(NO_NET); }
     renderPublishing();
@@ -3440,31 +3294,68 @@ async function bootApprovals() {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000); // a slow network does not hold the app back
   try {
     const res = await fetch(USERS_URL, { cache: 'no-cache', signal: ctl.signal });
-    const text = withRebound(res.ok ? await res.text() : ''); // a restore here, not yet published, counts already
+    const raw = res.ok ? await res.text() : '', text = withRebound(raw); // a restore here, not yet published, counts already
     // Only an approval bound to this device (its device ID), or a request registered here, makes this device "approved":
     // an older synced entry with no device ID could be any device's, and must not lock out a visitor.
     const here = (await deviceKey()).id;
     const mine = passkeyRecipients(text).filter((r) => r.kind !== 'key' && !r.server && (r.dev ? r.dev === here : !!r.epk && regHere(credOf(r))));
     const any = passkeyRecipients(text).some((r) => r.kind !== 'key');
     if (any) writeJSON(GATED_KEY, true); // devices are approved: from now on an unregistered copy of the app opens only to register
-    return { text, mine, gated: any || readJSON(GATED_KEY) === true };
+    return { text, raw, mine, gated: any || readJSON(GATED_KEY) === true };
   } catch { return { text: '', mine: [], gated: readJSON(GATED_KEY) === true }; } finally { clearTimeout(t); }
 }
 const GATED_KEY = 'bodice.gated.v1'; // devices are approved for this app: kept so an offline start stays locked too
 let publishedUsers = ''; // the users file as fetched at startup
 /** About › Older passkeys: how many the notes retired, and the button that asks Passwords to remove them (on confirm). */
-/** About › Publishing: whether a token is kept for the person in (the token itself never shows again). */
+/** About › Publishing: whether a token is kept for the person in, or shared with every approved device (never shown again). */
 function renderPublishing() {
-  const kept = !!lockRec && tokenKept(lockRec.id);
+  const kept = !!lockRec && tokenKept(lockRec.id), shared = sharedIn(publishedUsers);
   $('#gh-token-forget').hidden = !kept;
-  $('#gh-token-state').textContent = !tokenOwner() ? 'Turn the app lock on to keep a token: it is kept under your lock.'
-    : kept ? 'Your token is kept here, encrypted: changes to the users file publish themselves.' : 'No token kept for you: changes are downloaded and sent to be published.';
+  $('#gh-token-unshare').hidden = !shared;
+  $('#gh-token-state').textContent = [shared ? 'A token is shared with every approved device (in the users file, encrypted): changes publish themselves on each.' : '',
+    kept ? 'Your own token is kept here, encrypted: changes to the users file publish themselves.' : !tokenOwner() ? 'To keep a token for you only, turn the app lock on: it is kept under your lock.' : '',
+    !shared && !kept ? 'No token here: changes are downloaded and sent to be published.' : ''].filter(Boolean).join(' ');
 }
 async function keepGitHubToken() {
   const typed = $('#gh-token').value;
   $('#gh-token').value = ''; // never left in the page
-  try { await (await publisher()).saveToken(typed, tokenOwner()); toast('Token kept on this device, encrypted, for you only.'); } catch (e) { toast(e instanceof TypeError ? NO_NET : e.message); }
+  try { const r = await (await publisher()).keepToken(typed, { share: $('#gh-token-share').checked, owner: tokenOwner(), users: usersAndKey }); published(r); toast(r.msg); } catch (e) { toast(e instanceof TypeError ? NO_NET : e.message); }
   renderPublishing();
+}
+/** A users file just published from About (shared or no longer): the notes, when open, go on from it. */
+function published({ file, open }) {
+  if (!file) return;
+  publishedUsers = file;
+  if (open) { notesText = file; notesBase = file; notesPending = false; }
+}
+/**
+ * The users file and the notes' data key for a change made outside Class notes: the notes' own while they are open, else
+ * the file fetched, with the key kept this session or opened with Face ID.
+ */
+async function usersAndKey() {
+  if (notesKey && notesParts) return { text: notesText, base: notesBase, key: notesKey, open: true };
+  const res = await fetch(USERS_URL, { cache: 'no-cache' });
+  if (!res.ok) throw new Error(`Could not load the users file (error ${res.status}).`);
+  const raw = await res.text(), text = withRebound(raw);
+  return { text, base: raw, key: sessionKey()?.key ?? (await unlockWithFaceId(text)).key };
+}
+async function unshareGitHubToken() {
+  try { published(await (await publisher()).setShared(null, { owner: tokenOwner(), users: usersAndKey })); toast('The token is no longer shared. Revoke it on GitHub too if it is no longer needed.'); } catch (e) { toast(e instanceof TypeError ? NO_NET : e.message); }
+  renderPublishing();
+}
+/**
+ * After a Face ID unlock (1.43.0): this device's own fixes to the users file, published by themselves (js/publish.js
+ * fixUsers): its approval moved to its new device ID after a restore, and a restore copy without a PIN. Quiet unless a
+ * move could not be published; tried again at the next unlock.
+ */
+async function maintainUsers({ raw }, face) {
+  if (!raw) return; // offline
+  const start = withRebound(raw), moved = start !== raw; // a restore just made here is in it
+  try {
+    const file = await (await publisher()).fixUsers(start, raw, face, tokenOwner());
+    if (file) publishedUsers = file;
+    if (file && moved) toast('This device\'s approval moved to its new device ID and was published.');
+  } catch (e) { if (moved) toast(`This device's approval moved here but is not published yet: ${e instanceof TypeError ? NO_NET : e.message}`); }
 }
 function renderOldPasskeys() {
   const n = retiredCreds(publishedUsers).length;

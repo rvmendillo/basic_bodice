@@ -66,8 +66,8 @@
     <button class="cell cell-button" id="lock-unlock">Unlock <span class="chev">›</span></button>
   </div>
   <div class="group" id="lock-restore-group" hidden>
-    <label class="cell"><span class="cell-label">This device's PIN</span><input type="password" id="lock-restore-pin" inputmode="numeric" autocomplete="off"></label>
-    <button class="cell cell-button" id="lock-restore">Restore this device (Face ID + PIN) <span class="chev">›</span></button>
+    <label class="cell" id="lock-restore-pin-cell"><span class="cell-label">This device's PIN</span><input type="password" id="lock-restore-pin" inputmode="numeric" autocomplete="off"></label>
+    <button class="cell cell-button" id="lock-restore">Restore this device with Face ID <span class="chev">›</span></button>
   </div>
   <details class="group reg-box" id="lock-reg">
     <summary class="cell cell-button">New device? Register it <span class="chev">›</span></summary>
@@ -469,12 +469,14 @@
   </div>
   <div class="group-title">Publishing</div>
   <div class="group">
-    <label class="cell"><span class="cell-label">GitHub token</span><input type="text" class="secret-field" id="gh-token" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="github_pat_…"></label>
-    <button class="cell cell-button" id="gh-token-save">Keep the token for me <span class="chev">›</span></button>
+    <label class="cell"><span class="cell-label">GitHub token</span><input type="text" class="secret-field" id="gh-token" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="github_pat_… or ghp_…"></label>
+    <label class="cell"><span class="cell-label">Share with every approved device</span><input type="checkbox" class="switch" id="gh-token-share" checked></label>
+    <button class="cell cell-button" id="gh-token-save">Keep the token <span class="chev">›</span></button>
     <button class="cell cell-button destructive" id="gh-token-forget" hidden>Forget my token</button>
+    <button class="cell cell-button destructive" id="gh-token-unshare" hidden>Stop sharing the token</button>
   </div>
   <p class="footnote" id="gh-token-state" role="status"></p>
-  <p class="footnote">With your own token, each change to the class notes' users file (an approval, a removal, a rename) publishes itself. Make one at github.com › Settings › Developer settings › Fine-grained tokens: only this repository, Repository permissions › Contents: Read and write, and an expiry. It is kept encrypted on this device, for you only, and opens only while you are in. Anyone who gets it could change the app itself: revoke it on GitHub at once if this device is lost.</p>
+  <p class="footnote">With a token, each change to the users file (an approval, a removal, a device restored) publishes itself. Shared, it is in the users file, encrypted with the notes' key: every approved device publishes, and anyone approved can read it. Kept for you, it stays here, encrypted, under your lock. A fine-grained token (only this repository, Contents: Read and write) is safer than a classic one, which reaches all your repositories. Revoke it on GitHub at once if a device is lost.</p>
   <div class="group" id="old-passkeys" hidden>
     <div class="cell"><span class="cell-label">Older passkeys no longer used</span><span class="cell-value" id="old-passkeys-count"></span></div>
     <button class="cell cell-button" id="old-passkeys-go">Remove them from Passwords <span class="chev">›</span></button>

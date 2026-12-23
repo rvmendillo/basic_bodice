@@ -2,6 +2,11 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.43.0 (23 Dec)
+- **One token for every approved device:** About › Publishing now takes a classic token (`ghp_…`) too, with a warning that it reaches all your repositories. With **Share with every approved device** (on by default), the token goes into the users file, encrypted with the notes' key, and every device that opens the notes publishes its changes with it. **Stop sharing the token** takes it out.
+- **Face ID restores a browser after its data is cleared:** Safari clears a site's data after 7 days without a visit, which gave the browser a new device ID and showed Register this device. Each Face ID unlock now adds a restore copy to the device's approval and publishes it. On a cleared browser, **Restore this device with Face ID** moves its approval to the new device ID and publishes the move. A PIN is asked only if the approval has one.
+- Match my face loads when first used, so the app starts lighter.
+
 ## 1.42.0 (22 Dec) and native 1.1.0
 - **The class notes in the native iPhone app:** with no Apple Team ID, the app makes its own key, which only Face ID on that iPhone can use. Its request code is approved on the web like any device (Class notes › Approve a registration); then its **Notes** tab opens the typed notes and photos with Face ID. The app keeps only the encrypted files, and closes the notes in the background.
 - The web app accepts and lists the native app ("Face ID (the iOS app, on its iPhone)").

@@ -610,7 +610,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.42.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.43.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -654,7 +654,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.42.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.43.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -668,7 +668,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.42.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.43.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -887,12 +887,13 @@ try {
       return json(200, {});
     });
     const toastIs = (t) => rs.waitForFunction((x) => (document.querySelector('.toast-msg')?.textContent ?? '').startsWith(x), t);
-    ok('publishing: no token kept for this person yet', (await rs.textContent('#gh-token-state')).startsWith('No token kept for you') && await rs.isHidden('#gh-token-forget'));
-    await rs.fill('#gh-token', `ghp_${'x'.repeat(36)}`); await rs.click('#gh-token-save'); await toastIs('A classic token reaches every repository');
-    ok('publishing: a classic token is refused, and not left in the page', (await rs.inputValue('#gh-token')) === '' && await rs.evaluate(() => localStorage.getItem('bodice.ghToken.v1') === null));
+    ok('publishing: no token kept for this person yet', (await rs.textContent('#gh-token-state')).startsWith('No token here') && await rs.isHidden('#gh-token-forget') && await rs.isHidden('#gh-token-unshare'));
+    await rs.uncheck('#gh-token-share'); // kept for this person only (1.39.2); shared with every approved device below (1.43.0)
+    await rs.fill('#gh-token', 'not-a-token'); await rs.click('#gh-token-save'); await toastIs('That is not a GitHub token');
+    ok('publishing: something else than a token is refused, and not left in the page', (await rs.inputValue('#gh-token')) === '' && await rs.evaluate(() => localStorage.getItem('bodice.ghToken.v1') === null));
     const madeUp = `github_pat_${'Ex4mple'.repeat(6)}`;
     await rs.fill('#gh-token', madeUp); await rs.click('#gh-token-save'); await toastIs('Token kept on this device, encrypted, for you only.');
-    ok('publishing: the token is kept encrypted for this person, never readable', (await rs.textContent('#gh-token-state')).startsWith('Your token is kept here')
+    ok('publishing: the token is kept encrypted for this person, never readable', (await rs.textContent('#gh-token-state')).startsWith('Your own token is kept here')
       && await rs.evaluate((t) => !Object.values({ ...localStorage }).join().includes(t.slice(11)), madeUp) && !(await rs.isHidden('#gh-token-forget')));
     await axe(rs, 'about, publishing');
     await rs.click('#sheet-about [data-close]');
@@ -926,6 +927,57 @@ try {
     await rs.click('#sheet-about [data-close]');
     await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
     ok('restore: once published, the copy kept here is forgotten', await rs.evaluate(() => localStorage.getItem('bodice.rebound.v1') === null));
+    // 1.43.0 (story 10.12): one token shared with every approved device; Face ID alone restores a device and publishes the move.
+    await rs.click('#lock-faceid'); await rs.waitForSelector('#app-lock', { state: 'hidden' });
+    await rs.click('#btn-about');
+    ok('shared token (1.43.0): sharing with every approved device is the default', await rs.isChecked('#gh-token-share') && await rs.isHidden('#gh-token-unshare'));
+    const classic = `ghp_${'C1assic'.repeat(5)}Z`; // made up
+    await rs.fill('#gh-token', classic); await rs.click('#gh-token-save');
+    await toastIs('Token shared with every approved device and published. A classic token reaches every repository you own');
+    const shared = gh.remote['gh-pages'], lastPuts = () => gh.calls.filter((c) => c.m === 'PUT').slice(-2);
+    ok('shared token: in the users file, encrypted (never in plain text), published with the token itself', !!JSON.parse(shared).publish?.data && !shared.includes(classic.slice(4))
+      && gh.remote['claude/main'] === shared && lastPuts().every((c) => c.auth === `Bearer ${classic}`));
+    ok('shared token: About says so and offers Stop sharing', (await rs.textContent('#gh-token-state')).startsWith('A token is shared with every approved device') && await rs.isVisible('#gh-token-unshare')
+      && (await rs.inputValue('#gh-token')) === '');
+    await axe(rs, 'about, shared token');
+    pub = shared; await rs.click('#sheet-about [data-close]');
+    await rs.click('#btn-notes'); await rmsg('Unlocked');
+    await rs.click('#faceid-list .faceid-edit'); await rs.selectOption('#edit-pin-action', 'remove'); await rs.click('#edit-save'); await rmsg('Published: live in about a minute');
+    const noPin = JSON.parse(gh.remote['gh-pages']).recipients.find((r) => r.name === 'Ana phone');
+    ok('shared token: a change publishes itself with the shared token (no token of this person\'s own)', !noPin.pin && !noPin.rescue && lastPuts().every((c) => c.auth === `Bearer ${classic}`));
+    pub = gh.remote['gh-pages']; await rs.click('#sheet-notes [data-close]');
+    await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    await rs.click('#lock-faceid'); await rs.waitForSelector('#app-lock', { state: 'hidden' });
+    const anaNow = () => JSON.parse(gh.remote['gh-pages']).recipients.find((r) => r.name === 'Ana phone');
+    for (let i = 0; i < 100 && !anaNow().restore; i++) await rs.waitForTimeout(100);
+    const withCopy = anaNow();
+    ok('restore copy (1.43.0): the next Face ID unlock adds one without a PIN, with its app, published by itself', !!withCopy.restore?.wrapped && withCopy.place === 'Browser'
+      && lastPuts().every((c) => c.auth === `Bearer ${classic}`) && gh.remote['claude/main'] === gh.remote['gh-pages']);
+    pub = gh.remote['gh-pages'];
+    // Safari clears a site's data after 7 days without a visit: a new device ID, the same synced passkey
+    await rs.evaluate(async () => { localStorage.clear(); await new Promise((r) => { const q = indexedDB.deleteDatabase('bodice-device'); q.onsuccess = q.onerror = q.onblocked = () => r(); }); });
+    await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    ok('restore (1.43.0): after the clear, Face ID alone restores it (no PIN asked)', (await rs.textContent('#lock-title')) === 'Register this device' && await rs.isVisible('#lock-restore')
+      && await rs.isHidden('#lock-restore-pin') && (await rs.textContent('#lock-msg')).includes('Restore it with Face ID: its approval moves to this device'), await rs.textContent('#lock-msg'));
+    await axe(rs, 'lock screen, restore with Face ID');
+    await rs.click('#lock-restore'); await rs.waitForSelector('#app-lock', { state: 'hidden' });
+    await toastIs('This device\'s approval moved to its new device ID and was published.');
+    const movedTo = JSON.parse(gh.remote['gh-pages']).recipients.filter((r) => r.name === 'Ana phone');
+    ok('restore: the move is published with the shared token: one entry, a new device ID, its copy kept', movedTo.length === 1 && movedTo[0].dev !== withCopy.dev && !!movedTo[0].restore
+      && gh.remote['claude/main'] === gh.remote['gh-pages'] && lastPuts().every((c) => c.auth === `Bearer ${classic}`));
+    pub = gh.remote['gh-pages'];
+    await rs.click('#btn-about'); await rs.click('#gh-token-unshare'); await toastIs('The token is no longer shared.');
+    ok('shared token: Stop sharing takes it out of the users file, published', !JSON.parse(gh.remote['gh-pages']).publish && await rs.isHidden('#gh-token-unshare')
+      && (await rs.textContent('#gh-token-state')).startsWith('No token here'));
+    // a shared token that does not open with these notes' key (made up): nothing is published, and the message says why
+    pub = JSON.stringify({ ...JSON.parse(gh.remote['gh-pages']), publish: { v: 1, iv: 'AAAAAAAAAAAAAAAA', data: 'AAAAAAAAAAAAAAAAAAAAAAAA' } });
+    const putsBefore = gh.calls.filter((c) => c.m === 'PUT').length;
+    await rs.click('#sheet-about [data-close]'); await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    await rs.click('#lock-faceid'); await rs.waitForSelector('#app-lock', { state: 'hidden' });
+    await rs.click('#btn-notes'); await rmsg('Unlocked');
+    await rs.click('#faceid-list .faceid-edit'); await rs.fill('#edit-owner', 'Ana R'); await rs.click('#edit-save'); await rmsg('Saved Ana phone.');
+    ok('shared token: one that does not open here publishes nothing and says so', (await rs.textContent('#notes-msg')).includes('Not published: the token kept here does not open')
+      && await rs.isVisible('#vault-publish') && gh.calls.filter((c) => c.m === 'PUT').length === putsBefore, await rs.textContent('#notes-msg'));
     await closeContext(rsctx);
   }
 

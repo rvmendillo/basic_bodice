@@ -142,7 +142,7 @@ const validEpk = (e) => e === undefined || (!!e && typeof e.x === 'string' && ty
 const validRescue = (r) => r === undefined || (!!r && validAlt(r) && !!r.pin && r.pin.name === 'Argon2id' && validArgon(r.pin));
 const validRecipient = (r) => !!r && typeof r.iv === 'string' && typeof r.wrapped === 'string' && (r.code === undefined || typeof r.code === 'boolean') && validAlt(r.alt) && optStr(r.owner) && optStr(r.registered) && validEpk(r.epk) && optStr(r.dev) && optStr(r.cred) && optStr(r.place) && optStr(r.group)
   && (r.type === 'tag' ? typeof r.id === 'string' && typeof r.name === 'string' && validPin(r.pin)
-    : r.type === 'passkey' ? typeof r.id === 'string' && typeof r.name === 'string' && (r.pin === undefined || (!!r.pin && r.pin.name === 'Argon2id' && validArgon(r.pin))) && validServer(r.server) && validRescue(r.rescue) : ['passphrase', 'recovery'].includes(r.type) && !!r.kdf && validKdf(r.kdf));
+    : r.type === 'passkey' ? typeof r.id === 'string' && typeof r.name === 'string' && (r.pin === undefined || (!!r.pin && r.pin.name === 'Argon2id' && validArgon(r.pin))) && validServer(r.server) && validRescue(r.rescue) && validAlt(r.restore) : ['passphrase', 'recovery'].includes(r.type) && !!r.kdf && validKdf(r.kdf));
 const validParts = (p) => !!p && typeof p === 'object' && !Array.isArray(p)
   && Object.entries(p).every(([n, f]) => PART_NAME.test(n) && !!f && typeof f.file === 'string' && FILE_NAME.test(f.file) && Number.isInteger(f.size) && f.size >= 0);
 function parse(text) {
@@ -150,6 +150,7 @@ function parse(text) {
   if ((o.v === 3 || o.v === 4) && !(Array.isArray(o.recipients) && o.recipients.every(validRecipient))) throw new Error(NOTES_ERROR);
   if (o.v === 4 && !(o.check && typeof o.check.iv === 'string' && typeof o.check.data === 'string' && validParts(o.parts))) throw new Error(NOTES_ERROR);
   if (o.totp !== undefined && !(o.totp && typeof o.totp.iv === 'string' && typeof o.totp.wrapped === 'string')) throw new Error(NOTES_ERROR);
+  if (o.publish !== undefined && !(o.publish && typeof o.publish.iv === 'string' && typeof o.publish.data === 'string')) throw new Error(NOTES_ERROR); // the shared GitHub token (1.43.0), encrypted
   if (o.v !== 3 && o.v !== 4 && !((o.v === 1 || o.v === 2) && validKdf(o.kdf))) throw new Error(NOTES_ERROR);
   return o;
 }
@@ -282,8 +283,8 @@ export async function changeVault(text, key, change, opts = {}) {
     if (!list.some((r) => r.id === id && (r.type === 'passkey' || r.type === 'tag')) || !validAlt({ iv, wrapped }) || !validPin(pin) || !validAlt(alt) || !validRescue(rescue)) throw new Error('Notes: no such way in.');
     list = list.map((r) => {
       if (r.id !== id) return r;
-      const { pin: _p, alt: _a, rescue: _r, ...rest } = r; // eslint-disable-line no-unused-vars
-      return { ...rest, iv, wrapped, ...(pin ? { pin } : {}), ...(alt ? { alt } : {}), ...(rescue ? { rescue } : {}) }; // a PIN removed: no restore copy either
+      const { pin: _p, alt: _a, rescue: _r, restore: _s, ...rest } = r; // eslint-disable-line no-unused-vars
+      return { ...rest, iv, wrapped, ...(pin ? { pin } : {}), ...(alt ? { alt } : {}), ...(rescue ? { rescue } : {}), ...(!pin && r.restore ? { restore: r.restore } : {}) }; // a PIN removed: no PIN restore copy; a PIN set: none without it
     });
   } else if (change.convert) { // a request-approved or older entry bound to its device: its epk goes, dev and the new wrap come
     const { id, dev, iv, wrapped, pin, alt, rescue } = change.convert;
@@ -291,9 +292,13 @@ export async function changeVault(text, key, change, opts = {}) {
     if (!ok || !list.some((r) => r.id === id && r.type === 'passkey' && r.kind !== 'key' && !r.server && (!r.dev || r.dev === dev))) throw new Error('Notes: no such device to update.');
     list = list.map((r) => {
       if (r.id !== id) return r;
-      const { pin: _p, alt: _a, epk: _e, dev: _d, rescue: _r, ...rest } = r; // eslint-disable-line no-unused-vars
-      return { ...rest, dev, iv, wrapped, ...(pin ? { pin } : {}), ...(alt ? { alt } : {}), ...(rescue ? { rescue } : {}) };
+      const { pin: _p, alt: _a, epk: _e, dev: _d, rescue: _r, restore: _s, ...rest } = r; // eslint-disable-line no-unused-vars
+      return { ...rest, dev, iv, wrapped, ...(pin ? { pin } : {}), ...(alt ? { alt } : {}), ...(rescue ? { rescue } : {}), ...(!pin && r.restore ? { restore: r.restore } : {}) };
     });
+  } else if (change.restore) { // 1.43.0: the restore copy of a passkey with no PIN (its secret alone), and the app it is on
+    const { id, iv, wrapped, place } = change.restore;
+    if (!validAlt({ iv, wrapped }) || !optStr(place) || !list.some((r) => r.id === id && r.type === 'passkey' && r.kind !== 'key' && !r.server && !r.pin)) throw new Error('Notes: no such device to update.');
+    list = list.map((r) => (r.id === id ? { ...r, restore: { iv, wrapped }, ...(place && !r.place ? { place } : {}) } : r));
   } else if (change.setAlt || change.dropAlt) { // a PIN entry that also opens without its PIN (alt: the key wrapped by the device or tag alone)
     const id = change.setAlt?.id ?? change.dropAlt;
     if (!list.some((r) => r.id === id && r.pin) || (change.setAlt && !(change.setAlt.alt && validAlt(change.setAlt.alt)))) throw new Error('Notes: no such entry with a PIN.');

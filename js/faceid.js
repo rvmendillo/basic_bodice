@@ -247,26 +247,40 @@ export function uniqueEntryName(name, text, together, place = '') {
 }
 
 // ---------- Restore after a data clear (1.39.1): Face ID + the PIN open a copy not bound to a device, then bind it again ----------
-/** Approved devices that can be restored here: entries with a restore copy (not security keys). */
-export const restorable = (text) => passkeyRecipients(text).filter((r) => r.rescue && r.kind !== 'key');
+/** Approved devices that can be restored here: entries with a restore copy, with a PIN (rescue) or without (restore; not security keys). */
+export const restorable = (text) => passkeyRecipients(text).filter((r) => (r.rescue || r.restore) && r.kind !== 'key');
+/** 1.43.0: whether an entry should get a restore copy without a PIN (Face ID alone): a Face ID passkey with no PIN or code server. */
+export const wantsRestore = (r) => r?.type === 'passkey' && r.kind !== 'key' && !r.server && !r.pin && !r.restore;
+/** The entry of passkey `cred` for this app (Safari or the Home Screen app): the one with its place, else the only one with none. */
+function entryForHere(text, cred) {
+  const all = passkeyRecipients(text).filter((r) => credOf(r) === cred && r.kind !== 'key' && !r.server), none = all.filter((r) => !r.place);
+  return all.find((r) => r.place === placeHere()) ?? (none.length === 1 ? none[0] : null);
+}
 /**
- * After this app's website data was cleared (so a new device key): Face ID with a passkey that has a restore copy, and its
- * PIN, open the key; the entry is then bound to this device again (Face ID alone opens it here, as before). `ids`: the
- * passkeys to offer (one device's). Returns { key, entry (bound here, replacing `replaces`), replaces, id, prf, prf2, user }.
+ * After this app's website data was cleared (Safari clears a site's data after 7 days without a visit), so a new device
+ * key: Face ID with a passkey that has a restore copy opens the key, with the PIN when the copy has one; this app's entry
+ * of that passkey is then bound to this device again (Face ID alone opens it here, as before). `ids`: the passkeys to offer
+ * (one device's). Returns { key, entry (bound here, replacing `replaces`), replaces, id, prf, prf2, user }.
  */
 export async function restoreHere(text, pin, ids) {
-  const all = restorable(text);
+  const all = restorable(text), offered = ids?.length ? all.filter((r) => ids.includes(credOf(r))) : all;
   if (!all.length) throw new Error('No approved device can be restored here: register this one.');
-  if (!pin) throw new Error('Type the PIN set for this device.');
+  if (!pin && offered.length && offered.every((r) => !r.restore)) throw new Error('Type the PIN set for this device.');
   const got = await signIn([...new Set(ids?.length ? ids : all.map(credOf))], true); // the app lock's secret in the same face check
-  const entry = all.find((r) => credOf(r) === got.id);
-  if (!entry) throw new Error('That passkey has no restore copy: register this device.');
-  let key;
-  try { key = await unwrapKey(got.prf, entry.rescue, await pinSecret(pin, entry.rescue.pin)); } catch { throw new Error(PIN_ERROR); }
+  const copies = all.filter((r) => credOf(r) === got.id), entry = entryForHere(text, got.id);
+  if (!copies.length) throw new Error('That passkey has no restore copy: register this device.');
+  if (!entry) throw new Error('This passkey is approved for the other app on that device, not this one: register this app as its other place.');
+  const plain = [entry, ...copies].find((r) => r.restore), withPin = [entry, ...copies].find((r) => r.rescue);
+  let key = plain ? await unwrapKey(got.prf, plain.restore).catch(() => null) : null; // Face ID alone
+  if (!key) {
+    if (!withPin) throw new Error('That restore copy did not open: register this device.');
+    if (!pin) throw new Error('Type the PIN set for this device.');
+    try { key = await unwrapKey(got.prf, withPin.rescue, await pinSecret(pin, withPin.rescue.pin)); } catch { throw new Error(PIN_ERROR); }
+  }
   const here = await deviceKey();
   const { epk: _e, dev: _d, iv: _i, wrapped: _w, alt, pin: _p, ...rest } = entry; // eslint-disable-line no-unused-vars
   const fields = await wrapFields(await bound(got.prf, { dev: here.id, name: entry.name }), key, { pin, pinOptional: !!alt });
-  return { key, entry: { ...rest, dev: here.id, ...fields }, replaces: entry.id, id: got.id, prf: got.prf, prf2: got.prf2, user: got.user };
+  return { key, entry: { ...rest, dev: here.id, place: placeHere(), ...fields }, replaces: entry.id, id: got.id, prf: got.prf, prf2: got.prf2, user: got.user };
 }
 
 // ---------- Older passkeys (1.39.1): each device asks its passkey manager to drop the ones the notes no longer use ----------

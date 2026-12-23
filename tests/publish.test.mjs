@@ -1,23 +1,28 @@
 // Publishing the users file to GitHub (1.39.2, story 10.9): the repository, the token kept encrypted for one person on
-// one device, the API calls (mocked), the base check (no lost update) and each way GitHub can refuse. Made-up tokens only.
+// one device, the API calls (mocked), the base check (no lost update) and each way GitHub can refuse. 1.43.0 (story
+// 10.12): classic tokens too, and a token shared with every approved device inside the users file. Made-up tokens only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { useDeviceStore } from '../js/devicekey.js';
-import { repoOf, cleanToken, saveToken, loadToken, hasToken, forgetToken, gitBlobSha, githubMessage, publishUsers, API, PAGES_BRANCH, TOKEN_KEY, NEEDS_LOCK, STALE } from '../js/publish.js';
+import { repoOf, cleanToken, saveToken, loadToken, hasToken, forgetToken, gitBlobSha, githubMessage, publishUsers, API, PAGES_BRANCH, TOKEN_KEY, NEEDS_LOCK, STALE,
+  isClassic, isShared, shareToken, sharedToken, NOT_TOKEN, CLASSIC_NOTE } from '../js/publish.js';
 import { readJSON, writeJSON } from '../js/store.js';
 
 const memory = () => { let v; return { get: async () => v, put: async (x) => { v = x; } }; };
 const TOKEN = `github_pat_${'A1b2'.repeat(10)}`;
 const K = new Uint8Array(32).fill(7), K2 = new Uint8Array(32).fill(9);
 
-test('the repository from the page; a fine-grained token as pasted', () => {
+const CLASSIC = `ghp_${'Xy9'.repeat(12)}`;
+test('the repository from the page; a fine-grained or classic token as pasted', () => {
   const doc = (content) => ({ querySelector: () => (content == null ? null : { content }) });
   assert.deepEqual(repoOf(doc('rvmendillo/basic_bodice')), { owner: 'rvmendillo', repo: 'basic_bodice' });
   for (const bad of ['', 'nope', 'a/b/c', '-x/y', 'x/..', null]) assert.equal(repoOf(doc(bad)), null, String(bad));
   assert.equal(repoOf(undefined), null);
   assert.equal(cleanToken(`  ${TOKEN}\n`), TOKEN);
-  for (const bad of ['', 'password123', 'github_pat_short', `github_pat_${'a'.repeat(30)} extra`, `ghp_${'x'.repeat(36)}`, null]) assert.equal(cleanToken(bad), null, String(bad));
+  assert.equal(cleanToken(` ${CLASSIC} `), CLASSIC, 'a classic token too (1.43.0)');
+  assert.ok(isClassic(CLASSIC) && !isClassic(TOKEN) && !isClassic(null));
+  for (const bad of ['', 'password123', 'github_pat_short', `github_pat_${'a'.repeat(30)} extra`, 'ghp_short', `gho_${'x'.repeat(36)}`, `ghs_${'x'.repeat(36)}`, null]) assert.equal(cleanToken(bad), null, String(bad));
 });
 
 test('the token: encrypted for one person on this device; another device, person or key opens nothing; forgotten on request', async () => {
@@ -26,7 +31,7 @@ test('the token: encrypted for one person on this device; another device, person
   await assert.rejects(saveToken(TOKEN, {}), { message: NEEDS_LOCK });
   await assert.rejects(saveToken(TOKEN, null), { message: NEEDS_LOCK });
   assert.equal(await loadToken(null), null, 'no person in: nothing opens');
-  await assert.rejects(saveToken(`ghp_${'x'.repeat(36)}`, { K, user: 'u1' }), /classic token reaches every repository/);
+  await assert.rejects(saveToken(`gho_${'x'.repeat(36)}`, { K, user: 'u1' }), { message: NOT_TOKEN }); // an OAuth app's token: not one a person pastes
   await assert.rejects(saveToken('not a token', { K, user: 'u1' }), /not a GitHub token/);
   assert.equal(await loadToken({ K, user: 'u1' }), null); assert.equal(hasToken('u1'), false); assert.equal(hasToken(''), false);
   await saveToken(TOKEN, { K, user: 'u1' });
@@ -115,7 +120,7 @@ test('publish: each refusal says what to do; nothing without a token or a reposi
   assert.match(await fail({ offline: true }), /could not be reached/);
   assert.match(githubMessage(500), /error \(500\)/);
   assert.equal(githubMessage(422), STALE);
-  await assert.rejects(publishUsers('x', { token: '', repo }), /Keep a GitHub token first/);
+  await assert.rejects(publishUsers('x', { token: '', repo }), /Keep or share a GitHub token first/);
   await assert.rejects(publishUsers('x', { token: TOKEN, repo: null }), /does not know its GitHub repository/);
   const f = globalThis.fetch, gh = mockGitHub({ files: { 'claude/main': 'old', [PAGES_BRANCH]: 'old' } });
   globalThis.fetch = gh.fetchFn;
@@ -124,4 +129,36 @@ test('publish: each refusal says what to do; nothing without a token or a reposi
   globalThis.document = { querySelector: () => null };
   await assert.rejects(publishUsers('x', { token: TOKEN }), /does not know its GitHub repository/, 'the page\'s repository by default');
   delete globalThis.document;
+});
+
+test('1.43.0: a classic token is kept like a fine-grained one (the app warns that it reaches every repository)', async () => {
+  useDeviceStore(memory());
+  await saveToken(CLASSIC, { K, user: 'u9' });
+  assert.equal(await loadToken({ K, user: 'u9' }), CLASSIC);
+  forgetToken('u9'); useDeviceStore(null);
+  assert.match(CLASSIC_NOTE, /every repository/);
+});
+
+test('1.43.0: a token shared with every approved device: in the users file, encrypted under the notes key; only that key opens it', async () => {
+  const master = crypto.getRandomValues(new Uint8Array(32)), other = crypto.getRandomValues(new Uint8Array(32));
+  const users = JSON.stringify({ v: 4, recipients: [{ type: 'passphrase' }], check: { iv: 'a', data: 'b' }, parts: {}, totp: { iv: 'c', wrapped: 'd' } });
+  assert.equal(isShared(users), false); assert.equal(isShared('not json'), false); assert.equal(isShared(''), false);
+  assert.equal(await sharedToken(users, master), null, 'none shared');
+  const shared = await shareToken(users, master, ` ${CLASSIC} `);
+  assert.ok(isShared(shared));
+  assert.ok(!shared.includes(CLASSIC) && !shared.includes(CLASSIC.slice(4)), 'never in plain text');
+  const o = JSON.parse(shared);
+  assert.deepEqual(Object.keys(o.publish).sort(), ['data', 'iv', 'v']);
+  assert.deepEqual({ ...o, publish: undefined }, { ...JSON.parse(users), publish: undefined }, 'the rest of the file is kept');
+  assert.equal(await sharedToken(shared, master), CLASSIC);
+  assert.equal(await sharedToken(shared, other), null, 'another key opens nothing');
+  assert.equal(await sharedToken(shared, null), null);
+  const moved = JSON.stringify({ ...o, publish: { ...o.publish, data: JSON.parse(await shareToken(users, master, TOKEN)).publish.data } }); // another token's data with this iv
+  assert.equal(await sharedToken(moved, master), null, 'tampered: nothing opens');
+  const replaced = await shareToken(shared, master, TOKEN);
+  assert.equal(await sharedToken(replaced, master), TOKEN, 'shared again: the new token replaces the old');
+  const gone = await shareToken(replaced, master, null);
+  assert.equal(isShared(gone), false); assert.deepEqual(JSON.parse(gone), JSON.parse(users), 'no longer shared: the file as before');
+  await assert.rejects(shareToken(users, master, 'nope'), { message: NOT_TOKEN });
+  await assert.rejects(shareToken(users, master, ''), { message: NOT_TOKEN });
 });

@@ -13,6 +13,7 @@ const key = crypto.getRandomValues(new Uint8Array(32));
 const users = async () => (await sealFiles({ notes: [{ name: 'a.md', caption: 'A', type: 'text/markdown', data: 'QQ==' }] }, key, { passphrase: 'made-up-pass', ...FAST })).users;
 const pub = async () => crypto.subtle.exportKey('jwk', (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])).publicKey);
 const request = async (fields) => { const p = await pub(); return REQUEST_PREFIX + Buffer.from(JSON.stringify({ v: 1, x: p.x, y: p.y, ...fields })).toString('base64url'); };
+const credOfFile = (t, name) => { const r = passkeyRecipients(t).find((x) => x.name === name); return r.cred ?? r.id; };
 const DEV1 = 'AAAAAAAAAAAAAAAAAAAAAA==', DEV2 = 'BBBBBBBBBBBBBBBBBBBBBB==', DEV3 = 'CCCCCCCCCCCCCCCCCCCCCC==';
 
 test('names: unique among devices, keys and tags (any case); another app on a device is named after it with its place', async () => {
@@ -160,4 +161,73 @@ test('restore after a data clear: a PIN brings a restore copy; Face ID + the PIN
   const other = { ...passkeyRecipients(file)[0], id: 'b3RoZXI=', cred: 'b3RoZXI=', name: 'Other' };
   await assert.rejects(restoreHere(JSON.stringify({ ...JSON.parse(file), recipients: [...JSON.parse(file).recipients.filter((r) => r.type !== 'passkey'), other] }), '246810', ['b3RoZXI=']), /That passkey has no restore copy/);
   useDeviceStore(null);
+});
+
+test('1.43.0: a restore copy without a PIN (Face ID alone) moves this app\'s approval to its new device ID after a data clear', async () => {
+  const { restoreHere, restorable, wantsRestore, wrapKey, unlockWithFaceId, rewrapEntry } = await import('../js/faceid.js');
+  const RAW = new Uint8Array([5, 5, 5, 5]), PRF = new Uint8Array(32).fill(3), PRF2 = new Uint8Array(32).fill(4);
+  const passkey = { rawId: RAW.buffer, response: {}, getClientExtensionResults: () => ({ prf: { enabled: true, results: { first: PRF.buffer, second: PRF2.buffer } } }) };
+  Object.defineProperty(globalThis.navigator, 'credentials', { configurable: true, value: { create: async () => passkey, get: async () => passkey } });
+  useDeviceStore(memory());
+  let file = await users();
+  const safari = await approveDevice('RV (Browser)', key, { text: file }); // Face ID alone: no PIN, so no restore copy yet
+  assert.equal(safari.rescue, undefined);
+  file = await changeVault(file, key, { addPasskey: safari });
+  const added = passkeyRecipients(file).find((r) => r.id === safari.id);
+  assert.ok(wantsRestore(added), 'Face ID alone: it wants a restore copy');
+  const cred = credOfFile(file, 'RV (Browser)');
+  const home = { ...passkeyRecipients(file)[0], id: 'aG9tZQ==', name: 'RV', place: 'Home Screen app', dev: DEV1 }; // the Home Screen app: the same passkey, its own entry
+  file = JSON.stringify({ ...JSON.parse(file), recipients: [...JSON.parse(file).recipients, { ...home, cred }] });
+  assert.equal(restorable(file).length, 0, 'none yet: a clear now could not be restored');
+  // the next Face ID unlock adds the copy (js/app.js), with the place of the app it is on
+  const copy = await wrapKey(PRF, key);
+  await assert.rejects(changeVault(file, key, { restore: { id: 'bm9uZQ==', ...copy } }), /no such device/);
+  await assert.rejects(changeVault(file, key, { restore: { id: safari.id, iv: 1, wrapped: 'x' } }), /no such device/);
+  await assert.rejects(changeVault(file, key, { restore: { id: safari.id, ...copy, place: 7 } }), /no such device/);
+  file = await changeVault(file, key, { restore: { id: safari.id, ...copy, place: 'Somewhere' } });
+  const withCopy = passkeyRecipients(file).find((r) => r.id === safari.id);
+  assert.deepEqual(withCopy.restore, copy); assert.equal(withCopy.place, 'Browser', 'a place already set is kept');
+  assert.equal(wantsRestore(withCopy), false); assert.equal(wantsRestore({ ...added, pin: {} }), false); assert.equal(wantsRestore({ ...added, server: {} }), false);
+  assert.equal(wantsRestore({ ...added, kind: 'key' }), false); assert.equal(wantsRestore(null), false);
+  assert.deepEqual(restorable(file).map((r) => r.name), ['RV (Browser)']);
+  // Safari clears the site's data (7 days without a visit): a new device key, the same synced passkey
+  useDeviceStore(memory());
+  await assert.rejects(unlockWithFaceId(file), /not approved yet/);
+  const back = await restoreHere(file, '');
+  assert.deepEqual([...back.key], [...key], 'Face ID alone: no PIN');
+  assert.equal(back.replaces, safari.id, 'this app\'s entry (Browser), not the Home Screen app\'s');
+  assert.equal(back.entry.place, 'Browser'); assert.ok(back.entry.dev && back.entry.dev !== safari.dev); assert.deepEqual(back.entry.restore, copy, 'its copy stays for the next clear');
+  file = await changeVault(file, key, { replace: { id: back.replaces, entry: back.entry } });
+  assert.deepEqual([...(await unlockWithFaceId(file)).key], [...key], 'bound here again: Face ID alone opens it');
+  assert.equal(passkeyRecipients(file).find((r) => r.id === home.id).dev, DEV1, 'the Home Screen app\'s entry untouched');
+  // only the other app's entry for this passkey: refused, it is not taken from it
+  const onlyHome = JSON.stringify({ ...JSON.parse(file), recipients: JSON.parse(file).recipients.filter((r) => r.id !== safari.id).map((r) => (r.id === home.id ? { ...r, restore: copy } : r)) });
+  await assert.rejects(restoreHere(onlyHome, ''), /approved for the other app on that device/);
+  // an older entry with no place, the only one of its passkey: it is this app's
+  const older = JSON.stringify({ ...JSON.parse(onlyHome), recipients: JSON.parse(onlyHome).recipients.map((r) => (r.id === home.id ? { ...r, place: undefined } : r)) });
+  assert.equal((await restoreHere(older, '')).replaces, home.id);
+  // a copy that does not open (another passkey's secret), and no PIN copy to fall back on: refused
+  const wrong = JSON.stringify({ ...JSON.parse(file), recipients: JSON.parse(file).recipients.map((r) => (r.id === safari.id ? { ...r, restore: { ...copy, wrapped: JSON.parse(onlyHome).check.data } } : r)) });
+  await assert.rejects(restoreHere(wrong, ''), /That restore copy did not open/);
+  // a PIN set later: the copy without it goes (the PIN copy replaces it); the PIN removed again: no copy until the next unlock
+  const pinned = await rewrapEntry(passkeyRecipients(file).find((r) => r.id === safari.id), key, { pin: '864200' });
+  const withPin = passkeyRecipients(await changeVault(file, key, { rewrap: pinned })).find((r) => r.id === safari.id);
+  assert.ok(withPin.rescue && !withPin.restore && withPin.pin);
+  const noPin = passkeyRecipients(await changeVault(file, key, { rewrap: { id: safari.id, iv: pinned.iv, wrapped: pinned.wrapped } })).find((r) => r.id === safari.id);
+  assert.deepEqual(noPin.restore, copy, 'a rewrap without a PIN keeps the copy');
+  await assert.rejects(changeVault(await changeVault(file, key, { rewrap: pinned }), key, { restore: { id: safari.id, ...copy } }), /no such device/, 'never for an entry with a PIN');
+  useDeviceStore(null);
+});
+
+test('1.43.0: the users file refuses a damaged restore copy or shared token; older apps ignore both', async () => {
+  const { vaultRecipients: parseVault } = await import('../js/vault.js'); // a damaged file: no ways in at all
+  const file = JSON.parse(await users());
+  const pass = file.recipients[0];
+  const one = (extra) => JSON.stringify({ ...file, ...extra });
+  assert.equal(parseVault(one({ publish: { v: 1, iv: 'a', data: 'b' } })).length, 1);
+  assert.equal(parseVault(one({ publish: { iv: 1 } })).length, 0);
+  assert.equal(parseVault(one({ publish: null })).length, 0);
+  const pk = { type: 'passkey', id: 'cGs=', name: 'P', iv: 'a', wrapped: 'b' };
+  assert.equal(parseVault(one({ recipients: [pass, { ...pk, restore: { iv: 'c', wrapped: 'd' } }] })).length, 2);
+  assert.equal(parseVault(one({ recipients: [pass, { ...pk, restore: { iv: 'c' } }] })).length, 0);
 });

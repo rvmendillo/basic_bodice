@@ -105,12 +105,19 @@ An item that does not apply says why.
 - The approval is revocable: remove the entry on the web, and the next refresh finds no entry (A01).
 - Sideloading signs the app with the user's free Apple ID. Anyone who can sideload onto an unlocked iPhone still needs that iPhone's Face ID to use the key.
 
-## Publishing from the app (1.39.2)
-- The token is the publisher's own, pasted on their device: never in the code, the repository, CI, logs, backups or exports (A02, A07; Mobile M1 Improper Credential Usage). Only fine-grained tokens are accepted: classic tokens reach every repository of their owner (A01, least privilege: this repository, Contents only, with an expiry).
+## Publishing from the app (1.39.2; shared token and classic tokens 1.43.0)
+- A token is never in plain text in the code, the repository, CI, logs, backups or exports (A02, A07; Mobile M1 Improper Credential Usage). A fine-grained token (this repository, Contents only, with an expiry) is advised (A01, least privilege). A classic token is accepted at the owner's request, with a warning: it reaches every repository of its owner.
+- Shared with every approved device (1.43.0, at the owner's request): the users file holds `publish: { iv, data }`, AES-256-GCM under HKDF-SHA-256(ikm = the notes' data key, info "Basic Bodice Block GitHub token v1:shared"), with additional data "publish". Only a device that opens the notes can read it. Residual risk, accepted by the owner: every approved person can read the shared token. Removing a device does not change the data key, so a removed device that kept it could too. Revoke the token on GitHub when a device or person is removed.
 - At rest: AES-256-GCM under HKDF(ikm = the person's lock key K, salt = bits from the device's non-extractable key, info = per person). A copy of the storage, another device, another person on the device, or the app while locked cannot open it (M9 Insecure Data Storage).
 - In use: only to `api.github.com` over HTTPS (CSP `connect-src`), with `cache: 'no-store'`. Only `notes/users.enc.json` (the ciphertext of the ways in) is written.
 - Integrity: a change made from an older users file is refused before anything is written. Both branches must still hold the git blob SHA of the file the notes were opened from, and GitHub's own `sha` check covers a race (A04, A08). `scripts/deploy-pages.sh` refuses to deploy a users file that differs from the source on origin.
 - Residual risk, accepted by the owner: whoever holds the token (for example, a stolen device that is unlocked) can change the repository, the app's code included. The help text says to set an expiry and to revoke the token at once if a device is lost.
+
+## Restore with Face ID alone (1.43.0)
+- After a Face ID unlock, a device whose entry has no PIN, no code server and no copy adds `restore: { iv, wrapped }`: the data key wrapped under its passkey's PRF secret alone (HKDF as for every passkey wrap). It is published like any other change. Entries with a PIN keep the PIN copy (1.39.1) and never get one without it. Setting a PIN removes it.
+- Why (the owner's request, "if device id not matches, update using the github classic token"): Safari clears a site's storage after 7 days of use without a visit (WebKit tracking prevention). That cost the browser its device key and its approval.
+- Residual risk, accepted by the owner: the passkey syncs through iCloud Keychain. So any of the owner's Apple devices with it, after Face ID or Touch ID, can restore that app's entry and bind it to itself. This weakens "one approval per device" (1.24.0) for entries without a PIN. A PIN keeps the stronger rule.
+- Only the entry of the app restoring (Safari or the Home Screen app, by its place) is bound again, never the other app's of the same passkey.
 
 ## Face photos (1.25.0)
 - Constitution VI: a photo for Match my face is decoded on the phone, its points found in a worker, and dropped (the ImageBitmap closed in the worker, the preview canvas cleared on close). It is never uploaded, stored, cached or logged; only the fitted numbers (face weights, colours) are kept, in the profile (encrypted with the app lock when it is on).

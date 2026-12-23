@@ -226,14 +226,16 @@ About, **Backup**: type a backup passphrase (8 or more characters) and tap **Bac
 
 ### What needs publishing
 
-Changes to the class notes file (approved devices, keys, tags, PINs, codes, the passphrase, the recovery code) work right away on the device where you made them, until you close the notes. To keep them, and for every other device, tap **Download updated vault** and send the file to Claude. With your own GitHub token kept in **About › Publishing**, the change publishes itself instead (below). Settings that live on a device (the app lock, users, profiles and measurements) never need publishing.
+Changes to the class notes file (approved devices, keys, tags, PINs, codes, the passphrase, the recovery code) work right away on the device where you made them, until you close the notes. To keep them, and for every other device, tap **Download updated vault** and send the file to Claude. With a GitHub token kept or shared in **About › Publishing**, the change publishes itself instead (below). Settings that live on a device (the app lock, users, profiles and measurements) never need publishing.
 
-### Publish from the app (your own GitHub token)
-1. On GitHub: **Settings › Developer settings › Personal access tokens › Fine-grained tokens › Generate new token**. Repository access: **Only select repositories**, this app's repository. Permissions: **Repository permissions › Contents: Read and write**. Set an expiry, then copy the token (it starts with `github_pat_`). A classic token (`ghp_…`) is refused because it reaches every repository you own.
-2. In the app (with the app lock on): **About › Publishing**, paste it in **GitHub token** and tap **Keep the token for me**. It is kept encrypted on this device, for you only, and opens only while you are in.
-3. From then on, each change in Class notes (an approval, a removal, a rename) publishes itself: "Published: live in about a minute, for every device." If it cannot (no internet, an expired token, someone else published first), the message says why; tap **Publish now** to try again, or download the file as before.
+### Publish from the app (a GitHub token)
+1. On GitHub, make a token. The safer kind is fine-grained: **Settings › Developer settings › Personal access tokens › Fine-grained tokens › Generate new token**, then **Only select repositories** (this app's repository), **Repository permissions › Contents: Read and write**, and an expiry. It starts with `github_pat_`. A classic token (`ghp_…`, with the `repo` scope) also works, but it reaches every repository you own, and the app warns about that.
+2. In the app: **About › Publishing**, paste it in **GitHub token** and tap **Keep the token**.
+   - With **Share with every approved device** on (the default), the token goes into the users file, encrypted with the notes' key, and is published at once. Every device that opens the notes then publishes its changes with it. Anyone approved can read it.
+   - With it off, the token is kept encrypted on this device, for you only, and opens only while you are in. This needs the app lock.
+3. From then on, each change in Class notes (an approval, a removal, a rename) publishes itself: "Published: live in about a minute, for every device." If it cannot (no internet, an expired token, someone else published first), the message says why. Tap **Publish now** to try again, or download the file as before.
 
-If someone published first, close the notes, open them again, and make the change again: the app never writes over a newer file. **Forget my token** removes it from this device; removing a person from the device forgets theirs. Anyone who gets your token could change the app itself: if the device is lost, revoke the token on GitHub at once (**Settings › Developer settings › Fine-grained tokens**).
+If someone published first, close the notes, open them again, and make the change again: the app never writes over a newer file. **Forget my token** removes your own token from this device, and removing a person from the device forgets theirs. **Stop sharing the token** takes the shared one out of the users file. Anyone who gets a token could change the app itself: if a device is lost, revoke the token on GitHub at once (**Settings › Developer settings**).
 
 ### Change the passphrase, the recovery code, a user
 
@@ -254,7 +256,11 @@ Once devices are approved, the app is locked everywhere (1.39.1):
 - There is no "Class notes only" choice any more: every user on a device locks the whole app. A user added before 1.39.1 without a lock locks with Face ID the first time an approved device opens.
 
 ### Restore after clearing website data
-Clearing Safari's website data (or removing the Home Screen app) keeps your passkey (it is in iCloud Keychain) but loses this browser's device key, so its approval no longer opens there. If the device was approved **with a PIN**, the lock screen offers **Restore this device (Face ID + PIN)**: type the PIN, look at the phone, and the app opens; the approval is bound to the new device key again, with no other device needed. It counts on this device at once; open Class notes and send the users file to be published so it stays. A device approved without a PIN registers again instead: the approval then replaces its old entry. Profiles kept only in that browser are gone with its data: keep a backup in Files (About › Backup).
+Safari clears a site's data after 7 days without a visit, and so does **Clear History and Website Data**; removing the Home Screen app does the same for it. Your passkey stays (it is in iCloud Keychain), but this browser's device key goes, so it gets a new device ID and opens on **Register this device**.
+
+Since 1.43.0, each Face ID unlock of an approved device gives its approval a restore copy and publishes it (with a kept or shared token). After a clear, the lock screen offers **Restore this device with Face ID**: look at the phone, and the app opens. The approval moves to the new device ID and is published by itself; a PIN is asked only if the approval has one. Only this app's approval is restored (Safari's, or the Home Screen app's), never the other app's.
+
+A device whose approval had no restore copy yet registers again instead; the approval then replaces its old entry. Profiles kept only in that browser are gone with its data: keep a backup in Files (About › Backup).
 
 ### Users on one device
 

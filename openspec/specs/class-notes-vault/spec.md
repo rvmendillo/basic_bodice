@@ -68,15 +68,15 @@ The system SHALL show this device's public ID and SHALL let a device approved by
 - **THEN** the entry carries this device's ID and no other device can open the notes with it
 
 ### Requirement: A publisher's own token, kept safe
-The system SHALL accept only a fine-grained GitHub token. It SHALL keep the token encrypted under a key from this device's own key and the app lock key of the person who saved it. It SHALL never put the token in the code, the repository, CI, a backup or an export.
+The system SHALL accept a fine-grained (`github_pat_`) or a classic (`ghp_`) GitHub token, and SHALL warn that a classic one reaches every repository of its owner. A token kept for one person SHALL be encrypted under this device's own key and that person's app lock key. No token SHALL be in plain text in the code, the repository, CI, a backup or an export.
 
 #### Scenario: Another device
 - **WHEN** a copy of this device's storage is opened on another device
-- **THEN** the token SHALL NOT open
+- **THEN** a token kept for one person SHALL NOT open
 
 #### Scenario: A classic token
 - **WHEN** a classic token (ghp_) is pasted
-- **THEN** it SHALL be refused, because it reaches every repository of its owner
+- **THEN** it SHALL be accepted with a warning that it reaches every repository of its owner
 
 ### Requirement: No lost update
 The system SHALL refuse to publish when the users file on either branch differs from the one the notes were opened from, before anything is written.
@@ -84,3 +84,14 @@ The system SHALL refuse to publish when the users file on either branch differs 
 #### Scenario: Someone published first
 - **WHEN** the users file on GitHub changed since the notes were opened here
 - **THEN** nothing SHALL be written, and the message SHALL say to open the notes again and redo the change
+
+### Requirement: A token shared with every approved device
+The system SHALL keep a shared token in the users file only as ciphertext under a key derived from the notes' data key. Every device that opens the notes SHALL publish its changes with it, unless its person keeps a token of their own.
+
+#### Scenario: Shared
+- **WHEN** a token is kept with Share with every approved device on
+- **THEN** the users file SHALL hold it encrypted, and the file SHALL be published
+
+#### Scenario: Stop sharing
+- **WHEN** Stop sharing the token is tapped
+- **THEN** the token SHALL be taken out of the users file, and the file SHALL be published
