@@ -1,4 +1,5 @@
-// Screenshots of every tab for a skirt, a bodice, a blazer and a collar style, in portrait and in landscape (story 9.6d).
+// Screenshots of every tab for a skirt, a bodice, a blazer and a collar style, in portrait and in landscape (story 9.6d),
+// and of the 3D tab and Match my face (story 9.7).
 // CI exports them from the result bundle (artifact BodiceBlock-screenshots) to be checked by eye. The tests check that
 // each style can be chosen, that each screen opens, and the landscape layout itself (the window, the tab bar along its
 // bottom, the navigation bar inside it), since the simulator's landscape captures can come out rotated. One test per
@@ -22,15 +23,65 @@ final class ScreenshotTests: XCTestCase {
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
             let o = orientation == .portrait ? "portrait" : "landscape"
-            for tab in ["Measure", "Steps", "Pattern", "Export"] {
+            // the Draft tab holds the steps and the pattern (story 9.7), shown one at a time
+            for (tab, part) in [("Measure", ""), ("Draft", "Steps"), ("Draft", "Pattern"), ("Export", "")] {
                 let button = app.tabBars.buttons[tab]
                 XCTAssertTrue(button.waitForExistence(timeout: 20), "the \(tab) tab (\(o))")
                 button.tap()
-                checkLayout(app, landscape: orientation != .portrait, "\(name) \(tab) \(o)")
-                shot(app, "\(name)-\(tab.lowercased())-\(o)")
-                if orientation != .portrait { shotScreen("\(name)-\(tab.lowercased())-\(o)-screen") }
+                if !part.isEmpty {
+                    let segment = app.segmentedControls["draft-part"].buttons[part]
+                    XCTAssertTrue(segment.waitForExistence(timeout: 20), "Draft › \(part) (\(o))")
+                    segment.tap()
+                }
+                let screen = (part.isEmpty ? tab : part).lowercased()
+                checkLayout(app, landscape: orientation != .portrait, "\(name) \(screen) \(o)")
+                shot(app, "\(name)-\(screen)-\(o)")
+                if orientation != .portrait { shotScreen("\(name)-\(screen)-\(o)-screen") }
             }
         }
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    /// The 3D tab and Match my face (story 9.7): the face rendered from the avatar by the web's own code (CI's
+    /// WEB_FACE_DIR) is matched by the app itself (its DEBUG-only UITEST_FACE hook), then used.
+    @MainActor func testPersonAndFaceMatch() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let dir = try XCTUnwrap(ProcessInfo.processInfo.environment["WEB_FACE_DIR"], "WEB_FACE_DIR: the web's test face folder (CI)")
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST_FACE"] = dir + "/test-face.png"
+        app.launch()
+        let tab = app.tabBars.buttons["3D"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 30), "the 3D tab")
+        tab.tap()
+        let verdict = app.staticTexts["face-verdict"]
+        XCTAssertTrue(verdict.waitForExistence(timeout: 420), "the match finished: \(app.staticTexts["face-status"].label)")
+        XCTAssertEqual(verdict.label, "Good match")
+        shot(app, "face-match-portrait")
+        for id in ["landmarks", "flipped", "outline", "smooth", "neck"] {
+            let check = app.staticTexts["face-check-\(id)"]
+            var tries = 0
+            while !check.isHittable && tries < 8 { app.swipeUp(); tries += 1 }
+            XCTAssertTrue(check.label.hasPrefix("✓"), check.label)
+        }
+        shot(app, "face-match-checks-portrait")
+        let use = app.buttons["face-use"]
+        var tries = 0
+        while !use.isHittable && tries < 8 { app.swipeUp(); tries += 1 }
+        use.tap()
+        sleep(12) // the person is made again, wearing the face
+        checkLayout(app, landscape: false, "3D portrait")
+        shot(app, "3d-face-portrait")
+        for side in ["Side", "Back"] {
+            let segment = app.segmentedControls["turn-to"].buttons[side]
+            if segment.waitForExistence(timeout: 10) { segment.tap(); sleep(3); shot(app, "3d-\(side.lowercased())-portrait") }
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(4)
+        app.segmentedControls["turn-to"].buttons["Front"].tap()
+        sleep(3)
+        checkLayout(app, landscape: true, "3D landscape")
+        shot(app, "3d-face-landscape")
+        shotScreen("3d-face-landscape-screen")
         XCUIDevice.shared.orientation = .portrait
     }
 

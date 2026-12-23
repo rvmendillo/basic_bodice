@@ -1,4 +1,4 @@
-# XcodeGen project for the native app (story 9.1). Generate with: cd ios && xcodegen generate
+# XcodeGen project for the native app (story 9.1). Generate with: cd ios && scripts/mediapipe.sh && xcodegen generate
 name: BodiceBlock
 options:
   bundleIdPrefix: app.basicbodice
@@ -12,19 +12,46 @@ targets:
     type: application
     platform: iOS
     scheme:
-      testTargets: [BodiceBlockUITests]
-    sources: [BodiceBlock]
+      testTargets: [BodiceBlockTests, BodiceBlockUITests]
+    sources:
+      - BodiceBlock
+      # The 3D person (Anny, Apache-2.0; MakeHuman CC0 eyes, brows, lashes, hair and skins) and the face landmark map,
+      # and MediaPipe's face landmarker and hair segmenter models (Apache-2.0): the web's own files (story 9.7)
+      - path: ../assets
+        type: folder
+        buildPhase: resources
+      - path: ../vendor/mediapipe/face_landmarker.task
+        buildPhase: resources
+      - path: ../vendor/mediapipe/hair_segmenter.task
+        buildPhase: resources
     dependencies:
       - package: BodiceKit
       - package: BodiceKit
         product: NotesKit
+      - package: BodiceKit
+        product: FaceKit
+      # MediaPipe Tasks for iOS 0.10.35 (static; fetched by scripts/mediapipe.sh, never committed)
+      - framework: Vendor/MediaPipeTasksCommon.xcframework
+        embed: false
+      - framework: Vendor/MediaPipeTasksVision.xcframework
+        embed: false
+      - sdk: Accelerate.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreImage.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
+      - sdk: Metal.framework
+      - sdk: QuartzCore.framework
+      - sdk: libc++.tbd
     info:
       path: BodiceBlock/Info.plist
       properties:
         CFBundleDisplayName: Bodice Block
-        CFBundleShortVersionString: "1.2.0"
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: "1.3.0"
+        CFBundleVersion: "4"
         NSFaceIDUsageDescription: Face ID opens the class notes with this app's own key, kept on this iPhone only.
+        NSCameraUsageDescription: Match my face can take a photo of your face. It is read on this iPhone only, never uploaded or saved, and let go once matched.
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         ITSAppUsesNonExemptEncryption: false
@@ -43,6 +70,29 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+        # MediaPipe's calculators register themselves from its graph library: load all of it, as its pod does
+        OTHER_LDFLAGS[sdk=iphonesimulator*]: $(inherited) -force_load "$(SRCROOT)/Vendor/graph_libraries/libMediaPipeTasksCommon_simulator_graph.a"
+        OTHER_LDFLAGS[sdk=iphoneos*]: $(inherited) -force_load "$(SRCROOT)/Vendor/graph_libraries/libMediaPipeTasksCommon_device_graph.a"
+  # The face match in the simulator (story 9.7): MediaPipe's points on the web's rendered test face against the web's,
+  # the pipeline on the web's points, 1:1 with the iPhone's own points, and the face store. Run by CI.
+  BodiceBlockTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [BodiceBlockTests]
+    dependencies:
+      - target: BodiceBlock
+      - package: BodiceKit
+      - package: BodiceKit
+        product: FaceKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.basicbodice.BodiceBlockTests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_IDENTITY: ""

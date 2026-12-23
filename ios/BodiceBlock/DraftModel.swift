@@ -2,6 +2,7 @@
 // and the drafted block or style (or the engine's error).
 import Observation
 import BodiceKit
+import FaceKit
 
 @MainActor @Observable
 final class DraftModel {
@@ -15,6 +16,8 @@ final class DraftModel {
     /// The drafted style (nil for a block): its pieces, allowances and first step.
     private(set) var styled: StyledDraft?
     private(set) var error: String?
+    /// The 3D person's look: body, hairstyle, colours and face weights (story 9.7).
+    private(set) var look = DEFAULT_LOOK
 
     @ObservationIgnored let store: ProfileStore
     /// The last measurements that parsed: a field typed invalid keeps its saved value in the profile.
@@ -32,6 +35,7 @@ final class DraftModel {
             styleId = saved.style.flatMap { Styles.byId($0)?.id } ?? (saved.garment == .skirt ? "skirt-basic" : "bodice-basic")
             options = saved.options
             profileName = saved.name
+            look = saved.look?.cleaned() ?? DEFAULT_LOOK
         }
         redraft()
     }
@@ -81,7 +85,7 @@ final class DraftModel {
                 block = d.block
             }
             error = nil
-            store.save(Profile(name: profileName, measurements: m, garment: garment == .skirt ? .skirt : .bodice, options: options, style: styleId))
+            save()
         } catch let e as DraftError {
             block = nil; styled = nil
             error = e.message
@@ -89,6 +93,22 @@ final class DraftModel {
             block = nil; styled = nil
             self.error = error.localizedDescription
         }
+    }
+
+    /// The profile as it stands, saved (the measurements that parsed).
+    private func save() {
+        store.save(Profile(name: profileName, measurements: lastGood, garment: garment == .skirt ? .skirt : .bodice, options: options, style: styleId, look: look))
+    }
+
+    /// Change the 3D person's look and keep it with the profile.
+    func setLook(_ l: Look) {
+        look = l.cleaned()
+        save()
+    }
+
+    /// The measurements the 3D body is shaped to (inches): bust, waist, hip and back waist length, as typed when they parse.
+    var bodyMeasurements: [String: Double] {
+        Dictionary(uniqueKeysWithValues: SHAPED.map { ($0, value($0) ?? lastGood[$0]) })
     }
 
     /// The title of exports: the block's or the style's name, and the profile.

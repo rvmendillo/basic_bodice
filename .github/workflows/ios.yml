@@ -13,7 +13,28 @@ permissions:
   contents: read
 
 jobs:
+  # The web's own answer for the face match parity tests (story 9.7): the test face rendered from the avatar by the web's
+  # code, the face points its MediaPipe finds and its fit, 1:1 warp and checks. Made here, never committed.
+  web-face:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: The web's test face and its answers
+        run: node scripts/ios-face-web.mjs "$RUNNER_TEMP/webface"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-face
+          path: ${{ runner.temp }}/webface
+          if-no-files-found: error
+
   build:
+    needs: web-face
     # macOS 26, standard x64 (Intel) runner: the arm64 runners were out of capacity (Dec 2026: "The job was not acquired by
     # Runner of type hosted"). The newest Xcode 26 on the image (iOS 26 SDK, Swift 6.2) is chosen below.
     runs-on: macos-26-intel
@@ -44,6 +65,14 @@ jobs:
         working-directory: ios/BodiceKit
         run: swift test
 
+      - name: MediaPipe for iOS (pinned version and SHA-256)
+        run: ios/scripts/mediapipe.sh
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: web-face
+          path: ${{ runner.temp }}/webface
+
       - name: Generate the Xcode project
         run: |
           brew install xcodegen
@@ -69,8 +98,10 @@ jobs:
           path: ${{ runner.temp }}/ipa/BodiceBlock.ipa
           if-no-files-found: error
 
-      - name: Screenshots (UI tests on an iOS 26 simulator, portrait and landscape)
+      - name: Face match against the web, and screenshots (tests on an iOS 26 simulator, portrait and landscape)
         working-directory: ios
+        env:
+          TEST_RUNNER_WEB_FACE_DIR: ${{ runner.temp }}/webface
         run: |
           udid=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("iOS-26")) | .value[] | select(.name | test("^iPhone"))][0].udid')
           echo "simulator: $udid"

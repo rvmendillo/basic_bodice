@@ -2,6 +2,7 @@
 // (unreadable while the device is locked). Nothing leaves the device.
 import Foundation
 import BodiceKit
+import FaceKit
 
 struct Profile: Codable, Equatable {
     var name: String
@@ -10,6 +11,8 @@ struct Profile: Codable, Equatable {
     var options: DraftOptions
     /// The chosen block or style (story 9.6); nil in a profile saved before the styles (then the garment's block).
     var style: String? = nil
+    /// The 3D person's look (story 9.7); nil in a profile saved before it (then the default look).
+    var look: Look? = nil
 }
 
 struct ProfileStore {
