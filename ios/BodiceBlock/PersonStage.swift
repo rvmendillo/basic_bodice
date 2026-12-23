@@ -7,11 +7,22 @@ import Metal
 import FaceKit
 
 struct PersonStage: View {
+    /// RealityKit needs an Apple GPU: a simulator on an Intel Mac has Metal but not that GPU, and RealityKit stops
+    /// the app there, so it gets the CPU render.
+    static let realityKitRuns: Bool = {
+        guard let device = MTLCreateSystemDefaultDevice() else { return false }
+        #if targetEnvironment(simulator)
+        return device.supportsFamily(.apple7)
+        #else
+        return true
+        #endif
+    }()
+
     let scene: PersonScene?
     let side: String
 
     var body: some View {
-        if MTLCreateSystemDefaultDevice() != nil {
+        if Self.realityKitRuns {
             RealityStage(scene: scene, side: side)
         } else {
             CPUStage(scene: scene, side: side)

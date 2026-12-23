@@ -18,6 +18,15 @@ enum FaceStore {
 
     /// The AES-256-GCM key: HKDF-SHA256 over this device's key agreed with itself.
     static func key() throws -> SymmetricKey {
+        #if targetEnvironment(simulator)
+        // an unsigned simulator build has no Keychain: a key for this run only (never on a device)
+        do { return try madeKey() } catch { return processKey }
+        #else
+        return try madeKey()
+        #endif
+    }
+
+    private static func madeKey() throws -> SymmetricKey {
         let secret: SharedSecret
         if SecureEnclave.isAvailable {
             let priv: SecureEnclave.P256.KeyAgreement.PrivateKey
