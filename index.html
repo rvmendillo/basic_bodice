@@ -60,12 +60,14 @@
   <div class="user-tiles" id="lock-users" role="group" aria-label="Who is sewing?" hidden></div>
   <div class="group" id="lock-open-group" hidden><button class="cell cell-button" id="lock-open">Open <span class="chev">›</span></button></div>
   <div class="group" id="lock-face-group">
+    <label class="cell" id="lock-code-cell" hidden><span class="cell-label">Authenticator code</span><input type="text" id="lock-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="From the app"></label>
     <label class="cell" id="lock-pin-cell" hidden><span class="cell-label">PIN</span><input type="password" id="lock-pin" inputmode="numeric" autocomplete="off"></label><button class="cell cell-button" id="lock-faceid">Unlock with Face ID <span class="chev">›</span></button></div>
   <div class="group" id="lock-pass-group">
     <label class="cell"><span class="cell-label">Passphrase</span><input type="password" id="lock-pass" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
     <button class="cell cell-button" id="lock-unlock">Unlock <span class="chev">›</span></button>
   </div>
   <div class="group" id="lock-restore-group" hidden>
+    <label class="cell" id="lock-restore-code-cell" hidden><span class="cell-label">Authenticator code</span><input type="text" id="lock-restore-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="From the app"></label>
     <label class="cell" id="lock-restore-pin-cell"><span class="cell-label">This device's PIN</span><input type="password" id="lock-restore-pin" inputmode="numeric" autocomplete="off"></label>
     <button class="cell cell-button" id="lock-restore">Restore this device with Face ID <span class="chev">›</span></button>
   </div>

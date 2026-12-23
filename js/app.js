@@ -2061,7 +2061,7 @@ async function unlockNotes(how = false) {
   }
   let askCode = false;
   // The in-app code: needed for a way in that asks for it; optional for the others, but a typed code is always checked.
-  if (opened && vaultHasTotp(got.text) && (code || needsCode(got.text, opened.via))) {
+  if (opened && vaultHasTotp(got.text) && (code || needsCode(got.text, opened.via)) && !(pre && lockCodeChecked)) { // checked on the lock screen this session (1.44.0)
     const ok = code && await checkCode(await vaultTotp(got.text, opened.key), code);
     if (!ok) {
       const again = tag ? 'Unlock with the NFC tag' : face ? 'Unlock with Face ID or key' : 'Unlock';
@@ -2805,6 +2805,8 @@ let preNotes = null; // { id, prf } or { phrase }: the startup unlock, kept to o
 let sessionNotes = null; // { user, key, via }: a locked user's notes key, in memory only, for this app session; never stored
 /** The session notes key, only while the same locked user is in. */
 const sessionKey = () => (sessionNotes && lockRec && !isOpenUser(lockRec) && sessionNotes.user === lockRec.id ? sessionNotes : null);
+let lockCodeChecked = false; // the authenticator code was checked on the lock screen (1.44.0): the notes do not ask again this session
+const CODE_FIRST = 'Type the current code from Microsoft Authenticator, then tap Unlock with Face ID again.';
 let lockIds = []; // approved Face ID devices in the notes file, fetched when a lock is being set up
 let approvedHere = false; // this device is approved for the class notes: the whole app always locks (1.35.0)
 const saveUsers = () => writeJSON(USERS_KEY, { v: 1, users });
@@ -2915,6 +2917,7 @@ function appLock(approvals = { text: '', mine: [] }, { register = false } = {}) 
       $('#lock-users').onclick = (e) => { const b = e.target.closest('button'); if (b) pickRegister(b.dataset.device); };
       for (const id of ['#lock-face-group', '#lock-pass-group', '#lock-open-group', '#lock-pin-cell']) $(id).hidden = true;
       const canRestore = restorable(approvals.text).length > 0, needPin = restorable(approvals.text).every((r) => !r.restore);
+      $('#lock-restore-code-cell').hidden = !restorable(approvals.text).some((r) => needsCode(approvals.text, r.id)); // 1.44.0: its code too
       $('#lock-restore-group').hidden = !canRestore;
       $('#lock-restore-pin-cell').hidden = !needPin;
       $('#lock-reg').open = !canRestore;
@@ -2925,8 +2928,14 @@ function appLock(approvals = { text: '', mine: [] }, { register = false } = {}) 
     $('#lock-open').onclick = () => finish(null, null);
     // Restore (Face ID + PIN): the website data was cleared, so a new device key; the approval is bound here again.
     $('#lock-restore').onclick = async () => {
+      const code = $('#lock-restore-code').value.trim();
+      if (!$('#lock-restore-code-cell').hidden && !code) { msg(CODE_FIRST.replace('Unlock with Face ID', 'Restore this device with Face ID')); $('#lock-restore-code').focus(); return; }
       try {
         const r = await restoreHere(approvals.text, $('#lock-restore-pin').value, restoreIds?.length ? restoreIds : undefined);
+        if (needsCode(approvals.text, r.replaces)) { // 1.44.0: the approval needs the authenticator code: nothing is restored without it
+          if (!(await checkCode(await vaultTotp(approvals.text, r.key), code))) { msg('Wrong authenticator code.'); $('#lock-restore-code').select(); return; }
+          lockCodeChecked = true; $('#lock-restore-code').value = '';
+        }
         writeJSON(REBOUND_KEY, { ...(readJSON(REBOUND_KEY) ?? {}), [r.replaces]: r.entry }); // counts here until it is published
         const { record, K } = await makeLock(JSON.stringify(readJSON(DATA_KEY) ?? defaultData()), { face: { id: r.id, prf2: r.prf2 } });
         lockRec = { id: newUserId(), name: cleanUserName(r.entry.owner || r.entry.name, 'Owner'), device: r.entry.group ?? r.entry.id, ...record };
@@ -2950,10 +2959,23 @@ function appLock(approvals = { text: '', mine: [] }, { register = false } = {}) 
       } catch (e) { msg(faceError(e)); }
     };
     $('#lock-reg-copy').onclick = async () => msg((await copyText($('#lock-reg-code').value)) ? 'Request copied.' : 'Could not copy: select the request and copy it.');
+    // 1.44.0: this device's way in needs the authenticator code: the lock screen asks for it, checked right after Face ID.
+    const codeWays = approvals.mine.filter((r) => needsCode(approvals.text, r.id));
+    $('#lock-code-cell').hidden = !codeWays.length;
+    $('#lock-code').onkeydown = (e) => { if (e.key === 'Enter') $('#lock-faceid').click(); };
+    const lockCode = async (face) => {
+      const entry = codeWays.find((x) => credOf(x) === face.id), found = entry && await notesKeyFromPrf(approvals.text, face.id, face.prf);
+      if (!found) return true; // no code for this passkey, or one the notes check when they open (a PIN or a code server)
+      if (!(await checkCode(await vaultTotp(approvals.text, found.key), $('#lock-code').value.trim()))) { msg('Wrong authenticator code.'); $('#lock-code').select(); return false; }
+      lockCodeChecked = true; $('#lock-code').value = '';
+      return true;
+    };
     $('#lock-faceid').onclick = async () => {
+      if (codeWays.length && !$('#lock-code').value.trim()) { msg(CODE_FIRST); $('#lock-code').focus(); return; }
       if (device || (approved && isOpenUser(lockRec))) { // this device's Face ID locks the app now: a new user for the device, or the notes-only user
         try {
           const r = await faceBoth(mineCreds);
+          if (!(await lockCode(r))) return;
           const plain = lockRec ? lockRec.data : users.length ? JSON.stringify(defaultData()) : JSON.stringify(readJSON(DATA_KEY) ?? defaultData());
           const { record, K } = await makeLock(plain, { face: { id: r.id, prf2: r.prf2 } });
           if (lockRec) { const { data: _d, scope: _s, ...rest } = lockRec; lockRec = { ...rest, ...record, device: device?.id ?? rest.device }; users = users.map((u) => (u.id === lockRec.id ? lockRec : u)); } // eslint-disable-line no-unused-vars
@@ -2968,6 +2990,7 @@ function appLock(approvals = { text: '', mine: [] }, { register = false } = {}) 
       if (!lockRec.passkey) { msg('Face ID is not set up for this user: use the passphrase.'); $('#lock-pass').focus(); return; }
       try {
         const r = await faceBoth([lockRec.passkey.id]);
+        if (!(await lockCode(r))) return;
         const K = await openLock(lockRec, { prf2: r.prf2, pin: $('#lock-pin').value });
         await useFaceBackups(r);
         await finish(K, { id: r.id, prf: r.prf });

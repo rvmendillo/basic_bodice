@@ -113,6 +113,10 @@ An item that does not apply says why.
 - Integrity: a change made from an older users file is refused before anything is written. Both branches must still hold the git blob SHA of the file the notes were opened from, and GitHub's own `sha` check covers a race (A04, A08). `scripts/deploy-pages.sh` refuses to deploy a users file that differs from the source on origin.
 - Residual risk, accepted by the owner: whoever holds the token (for example, a stolen device that is unlocked) can change the repository, the app's code included. The help text says to set an expiry and to revoke the token at once if a device is lost.
 
+## The authenticator code on the lock screen (1.44.0)
+- A way in with its Code switch on needs the authenticator code on the app lock too (A07, a second factor when chosen). The code is checked right after Face ID, with the authenticator key opened from that same face check (sealed under the notes' data key, in memory only). A missing or wrong code opens nothing, and nothing is made or changed before it is right.
+- It is a local check, like the notes' own. The code server (1.13) remains the option that makes the code part of the key itself.
+
 ## Restore with Face ID alone (1.43.0)
 - After a Face ID unlock, a device whose entry has no PIN, no code server and no copy adds `restore: { iv, wrapped }`: the data key wrapped under its passkey's PRF secret alone (HKDF as for every passkey wrap). It is published like any other change. Entries with a PIN keep the PIN copy (1.39.1) and never get one without it. Setting a PIN removes it.
 - Why (the owner's request, "if device id not matches, update using the github classic token"): Safari clears a site's storage after 7 days of use without a visit (WebKit tracking prevention). That cost the browser its device key and its approval.

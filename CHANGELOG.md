@@ -2,6 +2,9 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.44.0 (23 Dec)
+- **The authenticator code on the lock screen:** when this device's way in needs the authenticator code, the lock screen asks for it above Unlock with Face ID, and checks it right after Face ID. The class notes then open without asking again.
+
 ## Native 1.2.0 (23 Dec)
 - **Every style in the native app:** Measure › Style picks a block or any style of the web app (skirts, bodices, the blazer, sleeves and collars). It is drafted on the iPhone with the same results as the web: every style is checked against the web engine at two sizes, with and without seam allowance. Its own measurements, its steps, its pieces on Pattern, and its PDF, PNG and DXF-AAMA work as on the web.
 - If Face ID changes on the iPhone, the Notes tab says to register the app again.

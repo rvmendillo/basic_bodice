@@ -610,7 +610,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.43.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.44.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -654,7 +654,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.43.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.44.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -668,7 +668,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.43.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.44.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -966,6 +966,43 @@ try {
     ok('restore: the move is published with the shared token: one entry, a new device ID, its copy kept', movedTo.length === 1 && movedTo[0].dev !== withCopy.dev && !!movedTo[0].restore
       && gh.remote['claude/main'] === gh.remote['gh-pages'] && lastPuts().every((c) => c.auth === `Bearer ${classic}`));
     pub = gh.remote['gh-pages'];
+    // 1.44.0 (story 10.13): with the authenticator code switched on for this device, the lock screen asks for it.
+    await rs.click('#btn-notes'); await rmsg('Unlocked');
+    await rs.click('#totp-start'); await rs.waitForFunction(() => !document.getElementById('totp-setup').hidden);
+    const lockSecret = (await rs.textContent('#totp-key')).replace(/\s/g, ''), nowStep = () => Math.floor(Date.now() / 1000 / STEP);
+    await rs.fill('#totp-first', await totpCode(lockSecret, nowStep())); await rs.click('#totp-apply'); await rmsg('Published: live in about a minute');
+    pub = gh.remote['gh-pages'];
+    ok('lock code (1.44.0): the code is on for this device in the published file', JSON.parse(pub).recipients.find((r) => r.name === 'Ana phone')?.code === true && !!JSON.parse(pub).totp);
+    await rs.click('#sheet-notes [data-close]'); await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    ok('lock code: the lock screen asks for the authenticator code, before Face ID', await rs.isVisible('#lock-code') && await rs.evaluate(() => {
+      const [c, f] = ['lock-code', 'lock-faceid'].map((i) => document.getElementById(i));
+      return !!(c.compareDocumentPosition(f) & 4);
+    }));
+    await axe(rs, 'lock screen, authenticator code');
+    await rs.click('#lock-faceid'); await rs.waitForFunction(() => document.getElementById('lock-msg').textContent.startsWith('Type the current code from Microsoft Authenticator'));
+    ok('lock code: without the code, Face ID is not asked; the field is focused', await rs.isVisible('#app-lock') && (await rs.evaluate(() => document.activeElement.id)) === 'lock-code');
+    await rs.fill('#lock-code', '000000'); await rs.click('#lock-faceid'); await rs.waitForFunction(() => document.getElementById('lock-msg').textContent === 'Wrong authenticator code.');
+    ok('lock code: a wrong code keeps the app locked', await rs.isVisible('#app-lock'));
+    await rs.fill('#lock-code', await totpCode(lockSecret, nowStep())); await rs.press('#lock-code', 'Enter'); await rs.waitForSelector('#app-lock', { state: 'hidden' });
+    ok('lock code: the right code (Enter) opens the app, and the field is emptied', await rs.isVisible('#view-measure') && (await rs.inputValue('#lock-code')) === '');
+    await rs.click('#btn-notes'); await rmsg('Unlocked');
+    ok('lock code: the notes then open without asking for the code again', (await rs.inputValue('#notes-code')) === '');
+    // after a data clear, Restore with Face ID asks for the code too: nothing is restored without it
+    await rs.click('#sheet-notes [data-close]');
+    await rs.evaluate(async () => { localStorage.clear(); await new Promise((r) => { const q = indexedDB.deleteDatabase('bodice-device'); q.onsuccess = q.onerror = q.onblocked = () => r(); }); });
+    await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    ok('lock code: the restore asks for the code too', await rs.isVisible('#lock-restore-code') && await rs.isVisible('#lock-restore'));
+    await rs.click('#lock-restore'); await rs.waitForFunction(() => document.getElementById('lock-msg').textContent.startsWith('Type the current code from Microsoft Authenticator, then tap Restore'));
+    ok('lock code: without it, Face ID is not asked; the field is focused', (await rs.evaluate(() => document.activeElement.id)) === 'lock-restore-code');
+    await rs.fill('#lock-restore-code', '000000'); await rs.click('#lock-restore'); await rs.waitForFunction(() => document.getElementById('lock-msg').textContent === 'Wrong authenticator code.');
+    ok('lock code: a wrong code restores nothing', await rs.isVisible('#app-lock') && await rs.evaluate(() => localStorage.getItem('bodice.rebound.v1') === null));
+    await rs.fill('#lock-restore-code', await totpCode(lockSecret, nowStep())); await rs.click('#lock-restore'); await rs.waitForSelector('#app-lock', { state: 'hidden' });
+    await toastIs('This device\'s approval moved to its new device ID and was published.');
+    ok('lock code: the right code restores it, and the move is published', (await rs.inputValue('#lock-restore-code')) === '');
+    pub = gh.remote['gh-pages'];
+    await rs.click('#btn-notes'); await rmsg('Unlocked');
+    await rs.click('#totp-remove'); await rmsg('The app no longer asks for a code.');
+    pub = gh.remote['gh-pages']; await rs.click('#sheet-notes [data-close]');
     await rs.click('#btn-about'); await rs.click('#gh-token-unshare'); await toastIs('The token is no longer shared.');
     ok('shared token: Stop sharing takes it out of the users file, published', !JSON.parse(gh.remote['gh-pages']).publish && await rs.isHidden('#gh-token-unshare')
       && (await rs.textContent('#gh-token-state')).startsWith('No token here'));

@@ -254,8 +254,10 @@ test('the committed notes files are only base64 of AES-GCM ciphertext (structure
   const read = (f) => readFileSync(new URL(`../notes/${f}`, import.meta.url), 'utf8');
   // The users file (vault v4): the ways in, each a wrapped key; a key check; the parts' files and sizes; nothing readable.
   const users = JSON.parse(read('users.enc.json'));
-  assert.deepEqual(Object.keys(users).filter((k) => k !== 'totp' && k !== 'retired').sort(), ['check', 'parts', 'recipients', 'v']);
+  assert.deepEqual(Object.keys(users).filter((k) => !['totp', 'retired', 'publish'].includes(k)).sort(), ['check', 'parts', 'recipients', 'v']);
   if (users.totp) assert.deepEqual([b64ToBytes(users.totp.iv).length, Object.keys(users.totp).sort().join()], [12, 'iv,wrapped'], 'the authenticator secret: sealed');
+  if (users.publish) assert.deepEqual([b64ToBytes(users.publish.iv).length, Object.keys(users.publish).sort().join()], [12, 'data,iv,v'], 'the shared GitHub token (1.43.0): sealed');
+  assert.ok(!/gh[pousr]_|github_pat_/.test(JSON.stringify(users)), 'no GitHub token in plain text');
   if (users.retired) assert.ok(users.retired.every((id) => typeof id === 'string' && b64ToBytes(id).length >= 16), 'retired: passkey ids only');
   assert.equal(users.v, 4, 'format v4: the ways in apart from the parts');
   assert.ok(users.recipients.length >= 1 && users.recipients.some((r) => r.type === 'passphrase' || r.type === 'recovery'), 'a typed way in always remains');

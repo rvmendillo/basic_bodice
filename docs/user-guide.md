@@ -255,6 +255,9 @@ Once devices are approved, the app is locked everywhere (1.39.1):
 - **A device or browser that is not registered** opens only on **Register this device**: the approved devices are listed, and registering is the way in (tap your device's tile if this is its other app, for example Safari next to the Home Screen app). Nothing else of the app opens until it is approved and the users file is published. This also holds offline.
 - There is no "Class notes only" choice any more: every user on a device locks the whole app. A user added before 1.39.1 without a lock locks with Face ID the first time an approved device opens.
 
+### The authenticator code on the lock screen
+When a device's way in needs the authenticator code (its **Code** switch in Class notes), the lock screen asks for it too (1.44.0). Type the current code from your authenticator app in **Authenticator code**, then tap **Unlock with Face ID** (or press Enter). A wrong code keeps the app locked. The class notes then open without asking for the code again, until the app locks again. **Restore this device with Face ID** (after the website data is cleared) asks for the code too.
+
 ### Restore after clearing website data
 Safari clears a site's data after 7 days without a visit, and so does **Clear History and Website Data**; removing the Home Screen app does the same for it. Your passkey stays (it is in iCloud Keychain), but this browser's device key goes, so it gets a new device ID and opens on **Register this device**.
 
