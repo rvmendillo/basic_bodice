@@ -1,30 +1,34 @@
 // Screenshots of every tab for a skirt, a bodice, a blazer and a collar style, in portrait and in landscape (story 9.6d).
-// CI exports them from the result bundle (artifact BodiceBlock-screenshots) to be checked by eye; the test itself only
-// checks that each screen opens and that each style can be chosen.
+// CI exports them from the result bundle (artifact BodiceBlock-screenshots) to be checked by eye. The tests check that
+// each style can be chosen, that each screen opens, and the landscape layout itself (the window, the tab bar along its
+// bottom, the navigation bar inside it), since the simulator's landscape captures can come out rotated. One test per
+// style, each with a fresh launch, so a stuck simulator costs one style (CI retries it), not the whole run.
 import XCTest
 
 final class ScreenshotTests: XCTestCase {
-    static let styles = [("skirt-pencil", "skirt-pencil"), ("bodice-princess-armhole", "bodice-princess"), ("blazer-three-panel", "blazer-three-panel"), ("collar-notch", "collar-notch")]
+    override func setUp() { continueAfterFailure = true }
+
+    @MainActor func testSkirtPencil() throws { try run("skirt-pencil", "skirt-pencil", stylesShot: true) }
+    @MainActor func testBodicePrincess() throws { try run("bodice-princess-armhole", "bodice-princess") }
+    @MainActor func testBlazerThreePanel() throws { try run("blazer-three-panel", "blazer-three-panel") }
+    @MainActor func testCollarNotch() throws { try run("collar-notch", "collar-notch") }
 
     @MainActor
-    func testEveryTabInBothOrientations() throws {
-        continueAfterFailure = true
+    private func run(_ id: String, _ name: String, stylesShot: Bool = false) throws {
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launch()
-        for (id, name) in Self.styles {
-            XCUIDevice.shared.orientation = .portrait
-            choose(app, id, shoot: id == Self.styles[0].0)
-            for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
-                XCUIDevice.shared.orientation = orientation
-                let o = orientation == .portrait ? "portrait" : "landscape"
-                for tab in ["Measure", "Steps", "Pattern", "Export"] {
-                    let button = app.tabBars.buttons[tab]
-                    XCTAssertTrue(button.waitForExistence(timeout: 10), "the \(tab) tab (\(o))")
-                    button.tap()
-                    checkLayout(app, landscape: orientation != .portrait, "\(name) \(tab) \(o)")
-                    shot(app, "\(name)-\(tab.lowercased())-\(o)")
-                    if orientation != .portrait { shotScreen("\(name)-\(tab.lowercased())-\(o)-screen") }
-                }
+        choose(app, id, shoot: stylesShot)
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation
+            let o = orientation == .portrait ? "portrait" : "landscape"
+            for tab in ["Measure", "Steps", "Pattern", "Export"] {
+                let button = app.tabBars.buttons[tab]
+                XCTAssertTrue(button.waitForExistence(timeout: 20), "the \(tab) tab (\(o))")
+                button.tap()
+                checkLayout(app, landscape: orientation != .portrait, "\(name) \(tab) \(o)")
+                shot(app, "\(name)-\(tab.lowercased())-\(o)")
+                if orientation != .portrait { shotScreen("\(name)-\(tab.lowercased())-\(o)-screen") }
             }
         }
         XCUIDevice.shared.orientation = .portrait
@@ -33,9 +37,11 @@ final class ScreenshotTests: XCTestCase {
     /// Measure › Style, then the style's row (scrolled to), which drafts it and goes back.
     @MainActor
     private func choose(_ app: XCUIApplication, _ id: String, shoot: Bool) {
-        app.tabBars.buttons["Measure"].tap()
+        let measure = app.tabBars.buttons["Measure"]
+        XCTAssertTrue(measure.waitForExistence(timeout: 30), "the app opened")
+        measure.tap()
         let row = app.buttons["style-row"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "the Style row on Measure")
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "the Style row on Measure")
         row.tap()
         if shoot { shot(app, "styles-portrait") }
         let item = app.buttons["style-\(id)"]
@@ -45,8 +51,8 @@ final class ScreenshotTests: XCTestCase {
         item.tap()
     }
 
-    /// The layout itself, as the screenshots may come out rotated on the simulator: the window is landscape (or portrait),
-    /// the tab bar lies along its bottom edge inside it, and the screen's content is inside the window.
+    /// The layout itself: the window is landscape (or portrait), the tab bar lies along its bottom edge inside it, and
+    /// the navigation bar is inside the window.
     @MainActor
     private func checkLayout(_ app: XCUIApplication, landscape: Bool, _ what: String) {
         let win = app.windows.firstMatch.frame, bar = app.tabBars.firstMatch.frame
