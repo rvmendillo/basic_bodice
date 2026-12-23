@@ -73,9 +73,12 @@ targets:
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_IDENTITY: ""
-        # MediaPipe's calculators register themselves from its graph library: load all of it, as its pod does
-        OTHER_LDFLAGS[sdk=iphonesimulator*]: $(inherited) -force_load "$(SRCROOT)/Vendor/graph_libraries/libMediaPipeTasksCommon_simulator_graph.a"
-        OTHER_LDFLAGS[sdk=iphoneos*]: $(inherited) -force_load "$(SRCROOT)/Vendor/graph_libraries/libMediaPipeTasksCommon_device_graph.a"
+        # MediaPipe's static libraries, linked as its pod does: -ObjC loads their Objective-C categories (without it the
+        # first face match ends in "unrecognized selector"), and its calculators register themselves from its graph
+        # library, loaded whole. A setting for one SDK replaces the plain one, so each carries -ObjC.
+        OTHER_LDFLAGS: $(inherited) -ObjC
+        OTHER_LDFLAGS[sdk=iphonesimulator*]: $(inherited) -ObjC -force_load "$(SRCROOT)/Vendor/graph_libraries/libMediaPipeTasksCommon_simulator_graph.a"
+        OTHER_LDFLAGS[sdk=iphoneos*]: $(inherited) -ObjC -force_load "$(SRCROOT)/Vendor/graph_libraries/libMediaPipeTasksCommon_device_graph.a"
   # The face match in the simulator (story 9.7): MediaPipe's points on the web's rendered test face against the web's,
   # the pipeline on the web's points, 1:1 with the iPhone's own points, and the face store. Run by CI.
   BodiceBlockTests:

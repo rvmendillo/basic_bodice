@@ -36,12 +36,26 @@ enum FaceStore {
                 priv = k
             } else {
                 priv = P256.KeyAgreement.PrivateKey()
-                try DeviceKey.write(priv.rawRepresentation, "face-key-soft")
+                do {
+                    try DeviceKey.write(priv.rawRepresentation, "face-key-soft")
+                } catch {
+                    #if targetEnvironment(simulator)
+                    // an unsigned simulator build has no Keychain: a key for this run only (never on a device)
+                    return processKey
+                    #else
+                    throw error
+                    #endif
+                }
             }
             secret = try priv.sharedSecretFromKeyAgreement(with: priv.publicKey)
         }
         return secret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(count: 32), sharedInfo: info, outputByteCount: 32)
     }
+
+    #if targetEnvironment(simulator)
+    /// The simulator without a Keychain (unsigned CI builds): a key that lives only in this process.
+    static let processKey = SymmetricKey(size: .bits256)
+    #endif
 
     static func seal(_ plain: Data, _ name: String) throws -> Data {
         guard let out = try AES.GCM.seal(plain, using: key(), authenticating: Data(name.utf8)).combined else { throw CocoaError(.coderInvalidValue) }

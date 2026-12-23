@@ -54,7 +54,10 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(tab.waitForExistence(timeout: 30), "the 3D tab")
         tab.tap()
         let verdict = app.staticTexts["face-verdict"]
-        XCTAssertTrue(verdict.waitForExistence(timeout: 420), "the match finished: \(app.staticTexts["face-status"].label)")
+        let deadline = Date().addingTimeInterval(420)
+        while !verdict.exists && app.state == .runningForeground && Date() < deadline { sleep(2) } // a stopped app fails at once
+        XCTAssertEqual(app.state, .runningForeground, "the app is still running")
+        XCTAssertTrue(verdict.waitForExistence(timeout: 5), "the match finished: \(app.staticTexts["face-status"].label)")
         XCTAssertEqual(verdict.label, "Good match")
         shot(app, "face-match-portrait")
         for id in ["landmarks", "flipped", "outline", "smooth", "neck"] {
