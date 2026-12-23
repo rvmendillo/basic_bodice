@@ -11,26 +11,31 @@ final class FaceSession {
     var busy = false
     var wear = true
     private(set) var outcome: MatchOutcome?
+    /// Counts the sheet's closings: a match still running when it closed is dropped, never kept.
+    @ObservationIgnored private var generation = 0
 
     func match(_ image: UIImage, files: PersonFiles, measurements: [String: Double], look: Look) async {
         guard !busy else { return } // one photo at a time
         busy = true
-        defer { busy = false }
+        let mine = generation
+        defer { if generation == mine { busy = false } }
         outcome = nil
         status = "Finding your face and hair…"
         guard let cg = image.upright(maxSide: 1920) else { status = "Your face could not be matched: the photo could not be read."; return }
         do {
-            outcome = try await FaceMatching.run(photo: SendableImage(cg: cg), files: files, measurements: measurements, look: look)
+            let o = try await FaceMatching.run(photo: SendableImage(cg: cg), files: files, measurements: measurements, look: look)
+            guard generation == mine else { return } // the sheet closed meanwhile: the photo is let go
+            outcome = o
             status = "Matched on this phone. Nothing was uploaded."
         } catch let refused as MatchRefused {
-            status = refused.message
+            if generation == mine { status = refused.message }
         } catch {
-            status = "Your face could not be matched: \(error.localizedDescription)"
+            if generation == mine { status = "Your face could not be matched: \(error.localizedDescription)" }
         }
     }
 
-    /// The sheet closed: the photo's match and pixels are let go.
-    func clear() { outcome = nil; status = ""; busy = false }
+    /// The sheet closed: the photo's match and pixels are let go, and a match still running is dropped.
+    func clear() { generation += 1; outcome = nil; status = ""; busy = false }
 }
 
 struct FaceMatchView: View {

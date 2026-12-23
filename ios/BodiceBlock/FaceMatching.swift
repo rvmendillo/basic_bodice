@@ -3,6 +3,7 @@
 // the photo's points and its geometry checks, the face from the photo baked onto the skin, and the pixel likeness of the
 // person wearing it. The photo is used here and let go: never stored, sent or logged.
 import UIKit
+import BodiceKit
 import FaceKit
 
 /// What a match gives: the look and shape to use, and the report.
@@ -132,8 +133,11 @@ enum FaceMatching {
         let baked = bake(px, soft, renderPositions(a, pos), renderPositions(a, normals(pos, a.indices)), a.renderUV, a.renderTri, { cam.apply(P2($0.x, -$0.z)) }, skin.w, skin.h)
         let layer = faceLayer(baked: baked, skin: skin, skinColour: matched.skin)
         // the person wearing it, front on, for the pixel check (no hair, as the web's check view)
-        let wearing = PersonScene.make(files, measurements: measurements, look: { var l = matched; l.hair = ""; return l }(), face: (layer, exact), id: 0)
-        let render = renderMeshes(wearing.meshes.map(\.renderMesh), camera: faceCamera(pos), w: 768, h: 768)
+        var bald = matched
+        bald.hair = ""
+        let wearing = PersonScene.make(files, measurements: measurements, look: bald, face: (layer: layer, exact: exact), id: 0)
+        let meshes: [RenderMesh] = wearing.meshes.map { $0.renderMesh }
+        let render = renderMeshes(meshes, camera: faceCamera(pos), w: 768, h: 768)
         // the photo's points (green) and the matched face put back on the photo (orange)
         var overlay = px
         let back = similarity(r.model, pts)

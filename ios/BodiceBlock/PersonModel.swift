@@ -62,7 +62,7 @@ struct PersonScene: Sendable {
     static func make(_ files: PersonFiles, measurements: [String: Double], look: Look, face: (layer: RGBAImage, exact: ExactFace)?, id: Int) -> PersonScene {
         let a = files.avatar, pos = files.body(measurements, look, exact: face?.exact), nrm = normals(pos, a.indices)
         let rp = renderPositions(a, pos), rn = renderPositions(a, nrm)
-        let cut = (bodyInfo(a, look.sex).landmarks["nape"] ?? 0.45) - 0.1
+        let cut = (bodyInfo(a, look.sex).landmarks["nape"] ?? 0.45) - 0.07 // the neck and the shoulders' tops, above the chest
         var tri: [UInt32] = []
         var t = 0
         while t + 2 < a.renderTri.count {

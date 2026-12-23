@@ -3,14 +3,14 @@ title: '1:1 face match in the native app'
 type: feature
 ticket: '9-7-native-face-match'
 created: '2026-12-23'
-status: in-progress
+status: in-review
 baseline_revision: '1c4067d8c3ddd5b670c3590d217fc34c15b35b89'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [inline-adversarial, inline-edge-case]
 review_loop_iteration: 0
 context: ['docs/stories/9-7-native-face-match.md', 'openspec/changes/add-native-face-match/design.md', 'js/facematch.js', 'tests/facefit.test.mjs']
 ---
@@ -99,10 +99,28 @@ Success signal: CI shows the iOS points within 1% of the eye distance of the web
 - AC7: WHILE Match my face is open, the app shall hold the photo in memory only, and shall release it when the sheet closes.
 
 ## Implementation Notes
+- **Linux Swift 6.2:** FaceKit is built and tested with the Linux toolchain (`/opt/swift`) in a scratch package that links the sources (NotesKit needs CryptoKit). Release and debug: 15 tests green. On macOS CI the golden diff and `swift test` passed too (run 51332984367).
+- **Linux-only surprises:** JSONSerialization returns NSDecimalNumber for long decimals, and its `doubleValue` is not the nearest double, so it is read from its digits. One BodiceKit expression (`Skirts2.swift`) needed `Array(...)` for the Linux type checker; the meaning is unchanged.
+- **Name clash:** BodiceKit has a `Pt` type, so FaceKit's point is `P2`.
+- **Web parity data:** `scripts/ios-face-web.mjs` reproduces the e2e's test face. The app's CSP refuses fetching data: URLs, so the PNG comes from `canvas.toBlob`. The web gives Good with 4473 vertices moved, checks ✓✓✓✓✓, and hair short03.
+- **Files:**
+  - FaceKit: `JS`, `Avatar`, `Look`, `FaceFit`, `FaceTex`, `HeadRender`.
+  - App: `Images`, `FaceDetector`, `FaceMatching`, `FaceMatchView`, `FaceStore`, `PersonModel`, `PersonStage`, `PersonView`, `LookView`, `DraftView`.
+  - `ios/scripts/mediapipe.sh`, `project.yml`, `BodiceBlockTests`, UI tests, `ios.yml`.
 
 ## Plan Change Log
 
 ## Review Triage Log
+Pass 1, inline (adversarial and edge-case lenses; subagents unavailable until 25 Dec). Verdicts: high 0, medium 1, low 2, false 2, maybe-false 1.
+
+| # | Finding | Verdict | Route | Evidence / action |
+|---|---|---|---|---|
+| 1 | Closing Match my face while a match runs: the task finishes later and stores the outcome (the photo's pixels in `overlay`) after the sheet closed. | medium | patch | It broke "let go when the sheet closes" (AC7). Fixed: `FaceSession` counts closings and drops a late result. |
+| 2 | The head-and-shoulders cut (nape − 0.10 m) can show the top of the chest when zoomed out. | low | patch | The female nape is at 0.479 and the bust at 0.331, so the cut at 0.379 leaves the upper chest. Raised to nape − 0.07 m. |
+| 3 | Constitution VI describes the face store as the web's IndexedDB only. | low | patch | The native store is new behaviour the binding spec did not cover. Amended VI (1.3.1) to name the native store. |
+| 4 | `faceChecks` reads `f1[263]`: it crashes with fewer than 264 face points. | false | reject | Every caller passes the 468 face points (FaceMatching, tests). The JS would compute NaN, but the path cannot be reached. |
+| 5 | `FaceStore.load()` at launch could make a Secure Enclave key with no face kept. | false | reject | `open()` (which calls `key()`) runs only after both files are read; with none kept it returns first. |
+| 6 | MediaPipe's iOS transform matrix may be transposed against the web's packed data, so the pose would differ. | maybe-false | defer → CI | The parity test prints both and compares poses within 3°. The pose check uses the matrix only for the turn limit. Settled by CI. |
 
 ## Design Notes
 - **Coordinates:** a point (x, y, z) becomes (x, z, −y) for RealityKit (a proper rotation; the winding is kept).

@@ -27,7 +27,8 @@ optional higher-quality profile sends that one photo, re-encoded without its met
 keep it; never automatically, never in the background, and with nothing else (no measurements, names or notes). The
 server's answer (a 3D head) is used on the device and dropped; only the fitted shape is kept, as below. Kept: the fitted numbers (face weights, colours, hairstyle) in the profile, and, if the
 user chooses, the face texture made from the photo, encrypted (AES-GCM) under this device's non-extractable key in this
-device's IndexedDB, never synced, exported, backed up or uploaded, and deleted with "Delete face". Tests, demos and
+device's IndexedDB (in the native app: under a key derived from this iPhone's Secure Enclave, in its own storage, excluded
+from backups), never synced, exported, backed up or uploaded, and deleted with "Delete face". Tests, demos and
 store assets never use a real person's face: they use faces rendered from the avatar itself.
 
 ## Process
@@ -41,4 +42,4 @@ store assets never use a real person's face: they use faces rendered from the av
 
 Version in 4 places (`js/version.js`, `sw.js`, `package.json`, `tests/e2e/run.mjs`); CHANGELOG and decisions updated; privacy checks (no images outside `icons/`, `store/` and the CC0 3D textures in `assets/`, no passphrase in the repository); then commit, push, deploy to `gh-pages` and check the live version.
 
-**Version**: 1.3.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-22 (VI: the opt-in free server for the profile, confirmed each time; I: vault v4)
+**Version**: 1.3.1 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-23 (VI: the native app's face store; 2026-12-22: the opt-in free server for the profile, confirmed each time; I: vault v4)

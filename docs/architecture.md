@@ -123,3 +123,16 @@ A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` br
 - GitHub Actions runs both. On the default branch it then pushes to `gh-pages`.
 
 See [testing](testing.md).
+
+## The native app's face match (native 1.3.0, story 9.7)
+- **FaceKit** (`ios/BodiceKit/Sources/FaceKit`, Foundation only) ports `js/avatar.js`, `js/look.js`, `js/facefit.js` and `js/facetex.js` line for line. It keeps V8's `Math.hypot` and `Math.round`, `Uint8ClampedArray` and `Float32Array` stores, and the operation order. `HeadRender` draws the head front on, on the CPU, for the pixel-likeness check.
+- **Goldens:** `scripts/ios-face-golden.mjs` writes the web's answers (faces made from the avatar, made-up pixels) to `FaceKitTests/Golden`, and CI checks that they are current. FaceKitTests match them: the avatar and the body exactly, the fit and the 1:1 offsets to 1e-9, the same checks and packed bytes. They run with `swift test`, on macOS and on Linux.
+- **Points:** MediaPipe Tasks for iOS 0.10.35 (Apache-2.0, static; `ios/scripts/mediapipe.sh`), with the web's `face_landmarker.task` and `hair_segmenter.task`.
+- **App:**
+  - `FaceDetector` runs MediaPipe;
+  - `FaceMatching` follows `js/facematch.js` in order and wording;
+  - `PersonStage` draws with RealityKit (ARView `.nonAR`), or the CPU render without Metal;
+  - `FaceStore` keeps the face encrypted.
+- **Parity in CI:**
+  - a Linux job runs `scripts/ios-face-web.mjs`, which renders the e2e's test face with the web's code and records the web's points and answers;
+  - `BodiceBlockTests` checks, in the simulator, the iPhone's points and the pipeline on the web's points against them, and 1:1 on the iPhone's own points.

@@ -309,6 +309,14 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 - **Export** makes the PDF (1:1 tiles), the PNG and the DXF-AAMA of the style's pieces.
 - The app keeps the style with your profile.
 
+**The 3D person and Match my face (1.3.0).** The **3D** tab shows a person shaped to your bust, waist, hip and back waist length: head and shoulders for now (the garment on the person comes later). Tap **Front**, **Side**, **Back** or **Face**; drag to turn and pinch to zoom.
+- **Customize:** the body (female or male), the hairstyle (or none), and the colours of skin, hair and eyes, with transparency. The app keeps them with your profile.
+- **Match my face from a photo** (or **Camera**): use a clear photo of one face, looking at the camera, in even light. The app finds the face points with the same model as the web app, fits the face and warps the head so every face point lands where the photo has it, then shows how close it is, as the web does: the verdict, how far off before and after, by part, the pixel likeness, the 1:1 shape and the face geometry check (each ✓ or ✗).
+- **Use this face, hairstyle and colours** keeps them (not for a Poor match). With **Wear my face from the photo** on, the person wears the face from the photo. It is kept encrypted on this iPhone only, never in backups or exports; **Delete face** removes it.
+- The photo is read on the iPhone, never uploaded or saved, and let go when Match my face closes.
+
+**Steps and Pattern** are one **Draft** tab in 1.3.0, as on the web: pick **Steps** or **Pattern** at its top.
+
 ## Privacy while the notes are open
 
 - When you switch away from the app, the notes are hidden at once, so the app switcher shows nothing. After 5 minutes away, they lock.

@@ -2,6 +2,18 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## Native 1.3.0 (23 Dec)
+- **Match my face in the native app, 1:1 as on the web:** a new **3D** tab shows the person shaped to your measurements (head and shoulders, for now), with Front, Side, Back and Face, drag to turn and pinch to zoom. **Customize** sets the body, the hairstyle and the colours of skin, hair and eyes (with alpha). **Match my face** takes a photo from the library or the camera and gives the web's result for the same photo:
+  - the same 478 face points (MediaPipe's own model, the web's file);
+  - the same fit and checker numbers;
+  - the head warped so every face point lands where the photo has it;
+  - the same face geometry check;
+  - the face from the photo laid on the person.
+
+  CI checks this against the web on a face rendered from the avatar.
+- **The photo stays on the iPhone:** it is read there and let go when the sheet closes. If you choose **Wear my face**, the face and its shape are kept encrypted under a key only this iPhone's Secure Enclave can make, never in backups; **Delete face** removes them.
+- **Steps** and **Pattern** are now one **Draft** tab, as on the web.
+
 ## 1.44.0 (23 Dec)
 - **The authenticator code on the lock screen:** when this device's way in needs the authenticator code, the lock screen asks for it above Unlock with Face ID, and checks it right after Face ID. The class notes then open without asking again.
 

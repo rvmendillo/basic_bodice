@@ -70,7 +70,7 @@ Decisions:
    Version: native 1.3.0 (build 4).
 
 ## Tasks (slices)
-- [ ] 9.7a: `FaceKit` with goldens (avatar, look, face fit, face texture) and a CPU head render for the pixel check; `swift test`.
+- [x] 9.7a: `FaceKit` with goldens (avatar, look, face fit, face texture) and a CPU head render for the pixel check; `swift test`.
 - [ ] 9.7b: the app side.
   - MediaPipe for iOS: a pinned download, checked by SHA-256, linked statically. The avatar files and the two models go in the app bundle.
   - The 3D tab (RealityKit), Customize, Match my face, and the encrypted face store.

@@ -105,6 +105,12 @@ An item that does not apply says why.
 - The approval is revocable: remove the entry on the web, and the next refresh finds no entry (A01).
 - Sideloading signs the app with the user's free Apple ID. Anyone who can sideload onto an unlocked iPhone still needs that iPhone's Face ID to use the key.
 
+## Match my face in the native app (native 1.3.0)
+- The photo is read on the iPhone only (constitution VI): MediaPipe runs from the app bundle on the CPU, with no network. The photo is held in memory while Match my face is open and let go when it closes. It is never written, cached, uploaded or logged.
+- Kept, only if the user chooses **Wear my face**: the face texture and the 1:1 offsets. They are AES-256-GCM under HKDF-SHA-256 of a Secure Enclave P-256 key agreed with itself (this device only, no user presence, info "Basic Bodice Block face texture v1"), with the record name as additional data. They live in `Application Support/face/`, with complete file protection, excluded from backups (Mobile M9 Insecure Data Storage). The texture is never kept without its shape. **Delete face** removes both. The simulator has no Secure Enclave and uses a software key, kept this device only in the Keychain.
+- Supply chain (A08, Mobile M2): MediaPipe Tasks for iOS is fetched in CI from Google's own CocoaPods release URLs, pinned to 0.10.35 by SHA-256, and never committed. The models are the web's own `vendor/mediapipe` files.
+- Tests use faces rendered from the avatar only. The test face is rendered in CI by the web's code; no face image is in the repository.
+
 ## Publishing from the app (1.39.2; shared token and classic tokens 1.43.0)
 - A token is never in plain text in the code, the repository, CI, logs, backups or exports (A02, A07; Mobile M1 Improper Credential Usage). A fine-grained token (this repository, Contents only, with an expiry) is advised (A01, least privilege). A classic token is accepted at the owner's request, with a warning: it reaches every repository of its owner.
 - Shared with every approved device (1.43.0, at the owner's request): the users file holds `publish: { iv, data }`, AES-256-GCM under HKDF-SHA-256(ikm = the notes' data key, info "Basic Bodice Block GitHub token v1:shared"), with additional data "publish". Only a device that opens the notes can read it. Residual risk, accepted by the owner: every approved person can read the shared token. Removing a device does not change the data key, so a removed device that kept it could too. Revoke the token on GitHub when a device or person is removed.
