@@ -1,6 +1,6 @@
 # Story 9.6: The styles library in the native app
 
-Status: review
+Status: done
 
 ## Story
 As someone using the native app, I want every style the web app drafts (46 styles: skirts, bodices, blazers, sleeves, collars), drafted the same way in Swift, so the native app is a full pattern maker.

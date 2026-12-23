@@ -91,4 +91,4 @@ The subagents are unavailable until Dec 25, so the work is implemented directly.
 | 7 | A changed Face ID showed "cancelled or not recognised" | low | The enrolment fingerprint at registration is compared before Face ID; the Notes tab says to register again. |
 | 8 | Step ids may repeat between a block and a style (Identifiable by `n`) | low | Steps list by position. |
 
-Status: built (CI `ios` green for 9.6a–c; 9.6d pending its run).
+Status: built (CI `ios` green for 9.6a–d, run 51272598170: goldens, swift test, IPA, UI screenshots in both orientations).
