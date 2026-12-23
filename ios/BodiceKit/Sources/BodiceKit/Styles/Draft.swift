@@ -75,6 +75,24 @@ public enum Styles {
                   fields: [FLOOR] + KNEE),
         StyleInfo(id: "skirt-var-mermaid-knee", family: "skirt", name: "Mermaid with knee cut-out", fromNotes: "standard", base: "skirt-basic", floor: true, shape: true,
                   fields: [FLOOR] + KNEE),
+        StyleInfo(id: "bodice-shoulder-dart", family: "bodice", name: "Style 2: shoulder bust dart", fromNotes: "notes", base: "bodice-basic"),
+        StyleInfo(id: "bodice-side-dart", family: "bodice", name: "Style 3: side bust dart", fromNotes: "notes", base: "bodice-shoulder-dart"),
+        StyleInfo(id: "bodice-princess-shoulder", family: "bodice", name: "Style 4: princess from the shoulder", fromNotes: "notes", base: "bodice-shoulder-dart"),
+        StyleInfo(id: "bodice-princess-armhole", family: "bodice", name: "Style 5: princess from the armhole", fromNotes: "notes", base: "bodice-shoulder-dart"),
+        StyleInfo(id: "blazer-basic", family: "blazer", name: "Basic blazer block", fromNotes: "notes", base: "bodice-basic", blazer: true, fields: Blazer.FIELDS),
+        StyleInfo(id: "blazer-three-panel", family: "blazer", name: "Classic three-panel blazer", fromNotes: "notes", base: "blazer-basic", blazer: true, fields: Blazer.FIELDS),
+        StyleInfo(id: "sleeve-basic", family: "sleeve", name: "Basic sleeve block (loose)", fromNotes: "notes", base: "bodice-basic", fields: Sleeves.FIELDS),
+        StyleInfo(id: "sleeve-basic-fitted", family: "sleeve", name: "Basic sleeve block (fitted)", fromNotes: "notes", base: "bodice-basic", fields: Sleeves.FIELDS),
+        StyleInfo(id: "sleeve-blazer", family: "sleeve", name: "Basic blazer sleeve block", fromNotes: "notes", base: "blazer-basic", blazer: true, fields: Blazer.FIELDS + Sleeves.FIELDS),
+        StyleInfo(id: "sleeve-tailored", family: "sleeve", name: "Tailored two-piece sleeve", fromNotes: "notes", base: "sleeve-blazer", blazer: true, fields: Blazer.FIELDS + Sleeves.FIELDS),
+        StyleInfo(id: "collar-neckline", family: "collar", name: "Neckline adjustment", fromNotes: "notes", base: "bodice-basic"),
+        StyleInfo(id: "collar-stand", family: "collar", name: "Collar stand", fromNotes: "notes", base: "collar-neckline"),
+        StyleInfo(id: "collar-fall", family: "collar", name: "Basic collar fall", fromNotes: "notes", base: "collar-stand"),
+        StyleInfo(id: "collar-trubenized", family: "collar", name: "Trubenized collar", fromNotes: "notes", base: "collar-fall"),
+        StyleInfo(id: "collar-sports", family: "collar", name: "Sports collar", fromNotes: "notes", base: "collar-neckline"),
+        StyleInfo(id: "collar-shawl", family: "collar", name: "Shawl collar", fromNotes: "notes", base: "blazer-basic", blazer: true, fields: Blazer.FIELDS + [Collars.BUTTON]),
+        StyleInfo(id: "collar-notch", family: "collar", name: "Tailored notch collar", fromNotes: "notes", base: "blazer-basic", blazer: true,
+                  fields: Blazer.FIELDS + [Collars.BUTTON, Collars.LAPEL]),
     ]
     static let FLOOR = StyleField(key: "floorLength", label: "Floor length (waist to floor)", value: 40)
     static let KNEE = [StyleField(key: "kneeLevel", label: "Knee level (waist to knee)", value: 22), StyleField(key: "kneeRound", label: "Knee round", value: 15)]
@@ -98,6 +116,17 @@ public enum Styles {
         }
     }
 
+    /// A bodice, blazer, sleeve or collar style's moves on its block.
+    static func make(_ s: StyleInfo, _ c: Block, _ m: Measurements) throws -> StyleMake? {
+        switch s.family {
+        case "bodice": return try BodiceStyles.make(s.id, c, m)
+        case "blazer": return try Blazer.make(s.id, c, m)
+        case "sleeve": return try Sleeves.make(s.id, c, m)
+        case "collar": return try Collars.make(s.id, c, m)
+        default: return nil
+        }
+    }
+
     /// Draft a style that is not a block: the block's result, the style's steps after the block's, and its pieces.
     public static func draft(_ id: String, _ m: Measurements, _ opt: DraftOptions = DraftOptions()) throws -> StyledDraft {
         guard let s = byId(id), !s.block else { throw DraftError("Not a style: \(id)") }
@@ -108,8 +137,16 @@ public enum Styles {
             var o = opt
             o.pattern = 1
             base = try Skirt.computeSkirt(SkirtStyles.styleMeasures(s, m), o)
-        } else {
-            throw DraftError("\(s.name) is not in the native app yet.")
+        } else { // the bodice block (Pattern 2: one front dart) or the blazer block, measured by the style
+            if s.blazer {
+                base = try Blazer.computeBlazer(m, opt)
+            } else {
+                var o = opt
+                o.pattern = 2
+                base = try Bodice.compute(m, o)
+            }
+            guard let made = try make(s, base, m) else { throw DraftError("Unknown style: \(s.id)") }
+            r = (made.pieces, made.steps, made.allowances)
         }
         let top = base.bottom - 3 // below the block (and a skirt block's waist band)
         let pieces = layOut(r.pieces, top)

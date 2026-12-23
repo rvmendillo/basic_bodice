@@ -68,7 +68,7 @@ public struct Measurements: Codable, Equatable, Sendable {
     public func value(_ key: String) -> Double? { Measurements.keyPaths[key].map { self[keyPath: $0] } ?? extra?[key] }
 }
 
-public enum Garment: String, Codable, CaseIterable, Sendable { case bodice, skirt }
+public enum Garment: String, Codable, CaseIterable, Sendable { case bodice, skirt, blazer }
 
 /// The fields: key and label, in form order (js/calc.js FIELDS).
 public let FIELDS: [(key: String, label: String)] = [
@@ -184,6 +184,22 @@ public struct Block: Sendable {
     public var seam: Double
     public var gap: Double
     public var width: Double, top: Double, bottom: Double
+    /// The blazer block's own parts (js computeBlazer: arms, edges, x); nil for the bodice and the skirt.
+    public var blazer: BlazerParts? = nil
 
     public func pt(_ k: String) -> Pt { pts[k]! }
+}
+
+/// An edge of a piece outline: its points and its kind (the sewing allowance it takes).
+public struct EdgeRun: Equatable, Sendable {
+    public var pts: [Pt]
+    public var kind: String
+}
+/// What only the blazer block has (js computeBlazer): its armholes, its outline edges, and the measurements with the
+/// blazer's ease (`x`).
+public struct BlazerParts: Sendable {
+    public var armFront: [Seg], armBack: [Seg]
+    public var back: [EdgeRun], front: [EdgeRun]
+    public var x: [String: Double]
+    public var fslY: Double, bslY: Double
 }
