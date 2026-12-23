@@ -21,7 +21,9 @@ final class ScreenshotTests: XCTestCase {
                     let button = app.tabBars.buttons[tab]
                     XCTAssertTrue(button.waitForExistence(timeout: 10), "the \(tab) tab (\(o))")
                     button.tap()
+                    checkLayout(app, landscape: orientation != .portrait, "\(name) \(tab) \(o)")
                     shot(app, "\(name)-\(tab.lowercased())-\(o)")
+                    if orientation != .portrait { shotScreen("\(name)-\(tab.lowercased())-\(o)-screen") }
                 }
             }
         }
@@ -41,6 +43,28 @@ final class ScreenshotTests: XCTestCase {
         while !item.isHittable && tries < 30 { app.swipeUp(); tries += 1 }
         XCTAssertTrue(item.isHittable, "style \(id) in the list")
         item.tap()
+    }
+
+    /// The layout itself, as the screenshots may come out rotated on the simulator: the window is landscape (or portrait),
+    /// the tab bar lies along its bottom edge inside it, and the screen's content is inside the window.
+    @MainActor
+    private func checkLayout(_ app: XCUIApplication, landscape: Bool, _ what: String) {
+        let win = app.windows.firstMatch.frame, bar = app.tabBars.firstMatch.frame
+        XCTAssertEqual(win.width > win.height, landscape, "\(what): window \(win)")
+        XCTAssertTrue(win.insetBy(dx: -1, dy: -1).contains(bar), "\(what): tab bar \(bar) inside the window \(win)")
+        XCTAssertGreaterThan(bar.midY, win.midY, "\(what): tab bar at the bottom")
+        XCTAssertGreaterThan(bar.width, win.width / 3, "\(what): tab bar along the bottom edge")
+        let title = app.navigationBars.firstMatch.frame
+        if !title.isEmpty { XCTAssertTrue(win.insetBy(dx: -1, dy: -1).contains(title), "\(what): navigation bar \(title) inside the window") }
+    }
+
+    /// The whole screen as XCUIScreen captures it (a second view of landscape, for the rotated simulator captures).
+    @MainActor
+    private func shotScreen(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
     }
 
     @MainActor

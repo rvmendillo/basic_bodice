@@ -102,12 +102,22 @@ struct BlockDrawing {
         return path
     }
 
-    /// Each style piece's name and cut, at the middle of the piece (inches).
+    /// Each style piece's name and cut, at its centroid (inches): inside the piece, off its seams for the usual shapes.
     var labels: [(text: String, at: CGPoint)] {
-        (styled?.pieces ?? []).map { pc in
-            let xs = pc.pts.map(\.x), ys = pc.pts.map(\.y)
-            return ("\(pc.name)\n\(pc.cut)", CGPoint(x: ((xs.min() ?? 0) + (xs.max() ?? 0)) / 2, y: ((ys.min() ?? 0) + (ys.max() ?? 0)) / 2))
+        (styled?.pieces ?? []).map { pc in ("\(pc.name)\n\(pc.cut)", Self.centroid(pc.pts)) }
+    }
+    /// The area centroid of a closed outline (its box's middle when it has no area).
+    static func centroid(_ pts: [Pt]) -> CGPoint {
+        var a = 0.0, cx = 0.0, cy = 0.0
+        for i in pts.indices {
+            let p = pts[i], q = pts[(i + 1) % pts.count], c = p.x * q.y - q.x * p.y
+            a += c; cx += (p.x + q.x) * c; cy += (p.y + q.y) * c
         }
+        if abs(a) < 1e-9 {
+            let xs = pts.map(\.x), ys = pts.map(\.y)
+            return CGPoint(x: ((xs.min() ?? 0) + (xs.max() ?? 0)) / 2, y: ((ys.min() ?? 0) + (ys.max() ?? 0)) / 2)
+        }
+        return CGPoint(x: cx / (3 * a), y: cy / (3 * a))
     }
 
     /// Draw into a Core Graphics context (PDF, PNG). `scale` points per inch.
