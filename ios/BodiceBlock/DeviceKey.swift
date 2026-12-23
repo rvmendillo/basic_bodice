@@ -10,11 +10,12 @@ import Security
 import NotesKit
 
 enum DeviceKeyError: LocalizedError {
-    case noKey, notMade
+    case noKey, notMade, faceIdChanged
     var errorDescription: String? {
         switch self {
         case .noKey: "This app has no key yet: register it first."
         case .notMade: "This iPhone could not make a key that only Face ID opens."
+        case .faceIdChanged: "Face ID changed on this iPhone (a face was added or Face ID was reset), so this app's key no longer opens the notes. Tap Register again, then have the new request approved and published."
         }
     }
 }
@@ -53,6 +54,14 @@ enum DeviceKey {
         return (kept("id"), kept("dev"))
     }
     static var isRegistered: Bool { read("key") != nil }
+    /// Face ID's enrolment fingerprint: it changes when a face is added or Face ID is reset, and the key then stops working
+    /// (it was made with the current enrolment only). Nil without Face ID (the simulator).
+    static func biometryState() -> Data? {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else { return nil }
+        return context.evaluatedPolicyDomainState
+    }
     /// The request code shown after registering, kept to show again.
     static var savedCode: String? { read("code").flatMap { String(data: $0, encoding: .utf8) } }
 
@@ -63,6 +72,7 @@ enum DeviceKey {
             guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet], nil) else { throw DeviceKeyError.notMade }
             let key = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: access)
             try write(key.dataRepresentation, "key"); try write(Data("enclave".utf8), "kind")
+            if let state = biometryState() { try write(state, "biometry") } // to tell a changed Face ID from a cancelled one
             publicKey = key.publicKey
         } else {
             let key = P256.KeyAgreement.PrivateKey() // the simulator
@@ -79,6 +89,7 @@ enum DeviceKey {
     static func openEntry(_ entry: RequestEntry, users: UsersFile, reason: String) async throws -> Data {
         guard let blob = read("key") else { throw DeviceKeyError.noKey }
         let enclave = read("kind") == Data("enclave".utf8)
+        if enclave, let kept = read("biometry"), let now = biometryState(), kept != now { throw DeviceKeyError.faceIdChanged }
         return try await Task.detached(priority: .userInitiated) {
             let context = LAContext()
             context.localizedReason = reason // the Secure Enclave asks for Face ID when the key is used

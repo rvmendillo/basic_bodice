@@ -29,16 +29,18 @@ struct ExportView: View {
         }
         .navigationTitle("Export")
         .onChange(of: model.block?.steps) { files = [] }
+        .onChange(of: model.styleId) { files = [] }
     }
 
-    private var title: String { "\(model.garment == .skirt ? "Basic Skirt Block" : "Basic Bodice Block") - \(model.profileName)" }
+    private var title: String { model.title }
 
     private func make(_ b: Block) {
+        let d = BlockDrawing(block: b, styled: model.styled)
         do {
             files = [
-                try Exporter.file(Exporter.pdf(b, title: title), name: model.fileStem + ".pdf"),
-                try Exporter.file(Exporter.png(b), name: model.fileStem + ".png"),
-                try Exporter.file(Exporter.dxf(b, size: ""), name: model.fileStem + ".dxf"),
+                try Exporter.file(Exporter.pdf(d, title: title), name: model.fileStem + ".pdf"),
+                try Exporter.file(Exporter.png(d), name: model.fileStem + ".png"),
+                try Exporter.file(Exporter.dxf(b, styled: model.styled, size: ""), name: model.fileStem + ".dxf"),
             ]
             failure = nil
         } catch {
@@ -52,7 +54,7 @@ struct ExportView: View {
         info.jobName = title
         let pc = UIPrintInteractionController.shared
         pc.printInfo = info
-        pc.printingItem = Exporter.pdf(b, title: title)
+        pc.printingItem = Exporter.pdf(BlockDrawing(block: b, styled: model.styled), title: title)
         pc.present(animated: true)
     }
 }

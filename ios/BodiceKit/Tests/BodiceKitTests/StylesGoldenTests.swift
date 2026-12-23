@@ -51,6 +51,18 @@ final class StylesGoldenTests: XCTestCase {
             if r.allowances.count != ((c["allowances"] as? [String: Any]) ?? [:]).count { mt.failures.append("\(path).allowances: different kinds") }
             mt.eq(r.block.width, c["width"], path + ".width"); mt.eq(r.block.bottom, c["bottom"], path + ".bottom")
             mt.eq(r.firstStyleStep, c["firstStyleStep"], path + ".firstStyleStep")
+            if let outs = c["outlines"] as? [[String: Any]] { // the pieces as drawn and exported (js draw.js styleOutlines)
+                let mine = styleOutlines(r)
+                if mine.count != outs.count { mt.failures.append("\(path).outlines: \(mine.count) != js \(outs.count)"); continue }
+                for (k, (o, g)) in zip(mine, outs).enumerated() {
+                    list(&mt, o.pts, g["pts"], "\(path).outlines[\(k)].pts")
+                    let sa = (g["sa"] as? [Any]) ?? []
+                    if o.sa.count != sa.count { mt.failures.append("\(path).outlines[\(k)].sa: \(o.sa.count) != js \(sa.count)") }
+                    for (j, (v, gv)) in zip(o.sa, sa).enumerated() { mt.eq(v, gv, "\(path).outlines[\(k)].sa[\(j)]") }
+                    if let cut = g["cut"] as? [Any] { list(&mt, offsetOutline(o), cut, "\(path).outlines[\(k)].cut") }
+                }
+            }
+            if let dxf = c["dxf"] as? String { mt.eq(DXF.toDXF(r, size: "8", style: (c["styleName"] as? String) ?? ""), dxf, path + ".dxf") }
         }
         XCTAssert(mt.failures.isEmpty, "\(mt.failures.count) differences:\n" + mt.failures.prefix(40).joined(separator: "\n"))
     }

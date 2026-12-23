@@ -119,6 +119,8 @@ const pieceOf = (pc) => ({
   darts: (pc.darts ?? []).map((d) => ({ l: P(d.l), apex: P(d.apex), r: P(d.r) })), notches: (pc.notches ?? []).map(P),
   lines: (pc.lines ?? []).map((l) => l.map(P)), sa: pc.sa ?? [], area: pc.area ?? 0,
 });
+/** One style per family whose DXF is compared (size 8, with seam allowance). */
+const DXF_STYLES = ['skirt-godet', 'skirt-pleat-half-knife', 'skirt-circle-full', 'bodice-princess-armhole', 'blazer-three-panel', 'sleeve-tailored', 'collar-notch'];
 export function stylesGolden(ids = NATIVE_STYLES) {
   const cases = [];
   for (const id of ids) for (const size of [8, 16]) for (const seam of [0, 0.625]) cases.push({ id, size, input: SIZES[size], opt: { pattern: 1, den: 8, seam } });
@@ -127,7 +129,8 @@ export function stylesGolden(ids = NATIVE_STYLES) {
     try {
       const r = draftStyle(id, input, opt);
       return { id, size, input, opt, error: null, pieces: r.pieces.map(pieceOf), steps: r.steps.map((st) => ({ n: st.n, title: st.title, text: st.text })),
-        allowances: r.allowances, width: r.width, bottom: r.bottom, firstStyleStep: r.firstStyleStep };
+        allowances: r.allowances, width: r.width, bottom: r.bottom, firstStyleStep: r.firstStyleStep,
+        ...(opt.seam ? { outlines: outlinesOf(r) } : {}), ...(opt.seam && size === 8 && DXF_STYLES.includes(id) ? { dxf: toDXF(r, { size: '8', style: r.styleName }), styleName: r.styleName } : {}) };
     } catch (e) { return { id, size, input, opt, error: e.message }; }
   });
 }

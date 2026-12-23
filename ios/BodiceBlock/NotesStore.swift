@@ -31,6 +31,8 @@ import NotesKit
             let raw = try await DeviceKey.openEntry(entry, users: users, reason: "Open the class notes")
             items = try Vault.openPart(await fetch(users.parts["notes"] ?? "notes.enc.json"), name: "notes", master: SymmetricKey(data: raw))
             phase = .open
+        } catch DeviceKeyError.faceIdChanged {
+            items = []; phase = .failed(DeviceKeyError.faceIdChanged.localizedDescription)
         } catch NotesError.damaged {
             items = []; phase = .failed("The notes did not open: a file changed or is damaged. Refresh, or register this app again.")
         } catch let error as URLError where error.code == .notConnectedToInternet {

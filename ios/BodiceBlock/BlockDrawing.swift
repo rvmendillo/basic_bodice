@@ -1,15 +1,30 @@
-// Drawing a block from BodiceKit's outlines: the same pieces, darts and grain lines on screen (Canvas),
-// in the PDF and in the PNG. Inches with y up are mapped to points with y down.
+// Drawing a block or a style from BodiceKit's outlines: the same pieces, darts, notches, inner lines and piece names on
+// screen (Canvas), in the PDF and in the PNG. Inches with y up are mapped to points with y down.
 import SwiftUI
+import UIKit
 import BodiceKit
 
 struct BlockDrawing {
     let block: Block
+    /// The drafted style, when one is chosen: its pieces are drawn instead of the block's.
+    let styled: StyledDraft?
+    /// The outlines drawn: a style's pieces (with a skirt's waist band), else the block's pieces.
+    let outlines: [Outline]
 
-    /// The block's bounds in inches (x: 0...width, y: bottom...top), with room for the seam allowance.
+    init(block: Block, styled: StyledDraft? = nil) {
+        self.block = block
+        self.styled = styled
+        outlines = styled.map(styleOutlines) ?? pieceOutlines(block)
+    }
+
+    /// The bounds in inches, with room for the seam allowance: the block's, or around a style's pieces.
     var bounds: CGRect {
         let m = block.seam + 0.5
-        return CGRect(x: -m, y: block.bottom - m, width: block.width + 2 * m, height: block.top - block.bottom + 2 * m)
+        guard styled != nil else { return CGRect(x: -m, y: block.bottom - m, width: block.width + 2 * m, height: block.top - block.bottom + 2 * m) }
+        let all = outlines.flatMap(\.pts)
+        let xs = all.map(\.x), ys = all.map(\.y)
+        guard let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() else { return CGRect(x: 0, y: 0, width: 1, height: 1) }
+        return CGRect(x: x0 - m, y: y0 - m, width: x1 - x0 + 2 * m, height: y1 - y0 + 2 * m)
     }
 
     /// Maps inches to points: `scale` points per inch, the bounds' top-left at `origin`.
@@ -20,10 +35,10 @@ struct BlockDrawing {
 
     static func cg(_ p: Pt) -> CGPoint { CGPoint(x: p.x, y: p.y) }
 
-    /// The sewing lines of every piece (exact curves).
+    /// The sewing lines of every piece (exact curves for a block).
     var sewPath: Path {
         var path = Path()
-        for o in pieceOutlines(block) {
+        for o in outlines {
             for edge in o.paths {
                 for seg in edge {
                     switch seg {
@@ -41,7 +56,7 @@ struct BlockDrawing {
     var cutPath: Path? {
         guard block.seam > 0 else { return nil }
         var path = Path()
-        for o in pieceOutlines(block) where o.sa.contains(where: { $0 > 0 }) {
+        for o in outlines where o.sa.contains(where: { $0 > 0 }) {
             let pts = offsetOutline(o).map(Self.cg)
             guard let first = pts.first else { continue }
             path.move(to: first)
@@ -51,9 +66,15 @@ struct BlockDrawing {
         return path
     }
 
-    /// The final darts' legs (not the earlier-step stages): waist point, apex, waist point, and the dart below the waist when there is one.
+    /// The darts' legs: a style's darts on its pieces, or the block's final darts (and their parts below the waist).
     var dartPath: Path {
         var path = Path()
+        if let s = styled {
+            for d in s.pieces.flatMap(\.darts) {
+                path.move(to: Self.cg(d.l)); path.addLine(to: Self.cg(d.apex)); path.addLine(to: Self.cg(d.r))
+            }
+            return path
+        }
         for d in ["back", "front1", "front2"].compactMap({ block.darts[$0] }) {
             path.move(to: Self.cg(d.l)); path.addLine(to: Self.cg(d.apex)); path.addLine(to: Self.cg(d.r))
             if let lo = d.lower {
@@ -61,6 +82,32 @@ struct BlockDrawing {
             }
         }
         return path
+    }
+
+    /// A style's notches (small crosses) and inner lines (pleat folds, sleeve lines, the facing), drawn dashed.
+    var notchPath: Path {
+        var path = Path()
+        for q in (styled?.pieces ?? []).flatMap(\.notches) {
+            path.move(to: CGPoint(x: q.x - 0.12, y: q.y)); path.addLine(to: CGPoint(x: q.x + 0.12, y: q.y))
+            path.move(to: CGPoint(x: q.x, y: q.y - 0.12)); path.addLine(to: CGPoint(x: q.x, y: q.y + 0.12))
+        }
+        return path
+    }
+    var linePath: Path {
+        var path = Path()
+        for l in (styled?.pieces ?? []).flatMap(\.lines) where l.count > 1 {
+            path.move(to: Self.cg(l[0]))
+            for q in l.dropFirst() { path.addLine(to: Self.cg(q)) }
+        }
+        return path
+    }
+
+    /// Each style piece's name and cut, at the middle of the piece (inches).
+    var labels: [(text: String, at: CGPoint)] {
+        (styled?.pieces ?? []).map { pc in
+            let xs = pc.pts.map(\.x), ys = pc.pts.map(\.y)
+            return ("\(pc.name)\n\(pc.cut)", CGPoint(x: ((xs.min() ?? 0) + (xs.max() ?? 0)) / 2, y: ((ys.min() ?? 0) + (ys.max() ?? 0)) / 2))
+        }
     }
 
     /// Draw into a Core Graphics context (PDF, PNG). `scale` points per inch.
@@ -78,6 +125,19 @@ struct BlockDrawing {
         ctx.setLineDash(phase: 0, lengths: [])
         ctx.addPath(dartPath.applying(t).cgPath)
         ctx.setStrokeColor(CGColor(red: 0.6, green: 0.1, blue: 0.2, alpha: 1)); ctx.setLineWidth(0.8); ctx.strokePath()
+        ctx.addPath(notchPath.applying(t).cgPath)
+        ctx.setStrokeColor(CGColor(gray: 0, alpha: 1)); ctx.setLineWidth(0.8); ctx.strokePath()
+        ctx.setLineDash(phase: 0, lengths: [4, 3])
+        ctx.addPath(linePath.applying(t).cgPath)
+        ctx.setStrokeColor(CGColor(gray: 0.35, alpha: 1)); ctx.setLineWidth(0.6); ctx.strokePath()
+        ctx.setLineDash(phase: 0, lengths: [])
         ctx.restoreGState()
+        UIGraphicsPushContext(ctx)
+        let font = UIFont.systemFont(ofSize: max(7, min(11, scale / 5)))
+        for l in labels {
+            let at = l.at.applying(t), s = l.text as NSString, size = s.size(withAttributes: [.font: font])
+            s.draw(at: CGPoint(x: at.x - size.width / 2, y: at.y - size.height / 2), withAttributes: [.font: font, .foregroundColor: UIColor.darkGray])
+        }
+        UIGraphicsPopContext()
     }
 }

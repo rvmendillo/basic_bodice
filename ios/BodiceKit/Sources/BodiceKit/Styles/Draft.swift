@@ -157,3 +157,15 @@ public enum Styles {
         return StyledDraft(block: base, style: s, pieces: pieces, allowances: r.allowances, firstStyleStep: r.steps[0].n)
     }
 }
+
+/// The style's pieces as outlines (js/draw.js `styleOutlines`): each edge straight, with the allowance of its kind (0 with
+/// no seam allowance, and on a fold; a kind with none takes the side's). A skirt style keeps its block's waist band.
+public func styleOutlines(_ d: StyledDraft) -> [Outline] {
+    let seam = d.block.seam, a = d.allowances
+    let out = d.pieces.map { pc -> Outline in
+        let n = pc.pts.count
+        let sa = pc.kinds.map { k -> Double in seam == 0 || k == "fold" ? 0 : a[k] ?? a["side"] ?? 0 }
+        return Outline(pts: pc.pts, sa: sa, paths: pc.pts.indices.map { [.M(pc.pts[$0]), .L(pc.pts[($0 + 1) % n])] }, starts: Array(pc.pts.indices))
+    }
+    return d.block.garment == .skirt ? out + [pieceOutlines(d.block)[2]] : out
+}

@@ -11,7 +11,8 @@ targets:
   BodiceBlock:
     type: application
     platform: iOS
-    scheme: {}
+    scheme:
+      testTargets: [BodiceBlockUITests]
     sources: [BodiceBlock]
     dependencies:
       - package: BodiceKit
@@ -21,8 +22,8 @@ targets:
       path: BodiceBlock/Info.plist
       properties:
         CFBundleDisplayName: Bodice Block
-        CFBundleShortVersionString: "1.1.0"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "1.2.0"
+        CFBundleVersion: "3"
         NSFaceIDUsageDescription: Face ID opens the class notes with this app's own key, kept on this iPhone only.
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
@@ -42,6 +43,23 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+  # Screenshots of every tab in portrait and landscape (story 9.6d), run on the simulator by CI.
+  BodiceBlockUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [BodiceBlockUITests]
+    dependencies:
+      - target: BodiceBlock
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.basicbodice.BodiceBlockUITests
+        TEST_TARGET_NAME: BodiceBlock
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_IDENTITY: ""

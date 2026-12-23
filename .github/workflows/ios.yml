@@ -17,7 +17,7 @@ jobs:
     # macOS 26, standard x64 (Intel) runner: the arm64 runners were out of capacity (Dec 2026: "The job was not acquired by
     # Runner of type hosted"). The newest Xcode 26 on the image (iOS 26 SDK, Swift 6.2) is chosen below.
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -66,3 +66,22 @@ jobs:
           name: BodiceBlock-unsigned-ipa
           path: ${{ runner.temp }}/ipa/BodiceBlock.ipa
           if-no-files-found: error
+
+      - name: Screenshots (UI tests on an iOS 26 simulator, portrait and landscape)
+        working-directory: ios
+        run: |
+          udid=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("iOS-26")) | .value[] | select(.name | test("^iPhone"))][0].udid')
+          echo "simulator: $udid"
+          test -n "$udid" && test "$udid" != null
+          xcodebuild -project BodiceBlock.xcodeproj -scheme BodiceBlock -destination "id=$udid" \
+            -resultBundlePath "$RUNNER_TEMP/ui.xcresult" CODE_SIGNING_ALLOWED=NO test
+          mkdir -p "$RUNNER_TEMP/shots"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui.xcresult" --output-path "$RUNNER_TEMP/shots"
+          ls "$RUNNER_TEMP/shots" | head -60
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: BodiceBlock-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn

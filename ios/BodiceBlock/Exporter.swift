@@ -9,9 +9,8 @@ enum Exporter {
     static let margin: CGFloat = 36                     // 1/2"
     static let ppi: CGFloat = 72                        // 1:1 scale
 
-    /// PDF: page 1 is the whole block fitted to the page; then 1:1 tiles, each with its row/column label.
-    static func pdf(_ b: Block, title: String) -> Data {
-        let d = BlockDrawing(block: b)
+    /// PDF: page 1 is the whole block (or style) fitted to the page; then 1:1 tiles, each with its row/column label.
+    static func pdf(_ d: BlockDrawing, title: String) -> Data {
         let page = CGRect(origin: .zero, size: pageSize)
         let area = page.insetBy(dx: margin, dy: margin)
         let renderer = UIGraphicsPDFRenderer(bounds: page)
@@ -45,9 +44,8 @@ enum Exporter {
         }
     }
 
-    /// PNG of the whole block, 40 points per inch, on white.
-    static func png(_ b: Block) -> Data {
-        let d = BlockDrawing(block: b)
+    /// PNG of the whole block (or style), 40 points per inch, on white.
+    static func png(_ d: BlockDrawing) -> Data {
         let scale: CGFloat = 40
         let size = CGSize(width: d.bounds.width * scale, height: d.bounds.height * scale)
         let format = UIGraphicsImageRendererFormat()
@@ -58,8 +56,10 @@ enum Exporter {
         }
     }
 
-    static func dxf(_ b: Block, size: String) -> Data {
-        Data(DXF.toDXF(b, size: size, style: b.garment == .skirt ? "Basic Skirt Block" : "Basic Bodice Block").utf8)
+    /// DXF-AAMA: a style's pieces (named, with notches and inner lines), or the block's.
+    static func dxf(_ b: Block, styled: StyledDraft?, size: String) -> Data {
+        if let s = styled { return Data(DXF.toDXF(s, size: size, style: s.style.name).utf8) }
+        return Data(DXF.toDXF(b, size: size, style: b.garment == .skirt ? "Basic Skirt Block" : "Basic Bodice Block").utf8)
     }
 
     /// Write `data` to a protected temporary file and return its URL.

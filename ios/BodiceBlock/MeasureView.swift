@@ -1,4 +1,5 @@
-// Measure: the notes' measurements, typed as fractions ("35 4/8"), decimals or cm, and the drafting options.
+// Measure: the chosen block or style, the notes' measurements (typed as fractions "35 4/8", decimals or cm), a style's
+// own measurements (empty: its default), and the drafting options.
 import SwiftUI
 import BodiceKit
 
@@ -10,21 +11,31 @@ struct MeasureView: View {
         Form {
             Section("Profile") {
                 TextField("Name", text: $model.profileName)
-                Picker("Block", selection: $model.garment) {
-                    Text("Bodice").tag(Garment.bodice)
-                    Text("Skirt").tag(Garment.skirt)
+                NavigationLink { StylesView() } label: {
+                    LabeledContent("Style", value: model.style.name)
                 }
-                .pickerStyle(.segmented)
+                .accessibilityIdentifier("style-row")
             }
             Section("Measurements (inches, e.g. 35 4/8, or cm)") {
                 ForEach(fieldsFor(model.garment), id: \.key) { f in
                     MeasureRow(key: f.key, label: f.label)
                 }
             }
+            if !model.style.fields.isEmpty {
+                Section {
+                    ForEach(model.style.fields, id: \.key) { f in
+                        MeasureRow(key: f.key, label: f.label, fallback: f.value)
+                    }
+                } header: { Text("This style's measurements") } footer: {
+                    Text("Leave a field empty to use the value shown (standard practice for Size 8).")
+                }
+            }
             Section("Options") {
-                Picker("Pattern", selection: $model.options.pattern) {
-                    Text("1: two front darts").tag(1)
-                    Text("2: one front dart").tag(2)
+                if model.styleId == "bodice-basic" {
+                    Picker("Pattern", selection: $model.options.pattern) {
+                        Text("1: two front darts").tag(1)
+                        Text("2: one front dart").tag(2)
+                    }
                 }
                 Picker("Fractions", selection: $model.options.den) {
                     Text("Eighths").tag(8)
@@ -40,7 +51,6 @@ struct MeasureView: View {
         }
         .navigationTitle("Measure")
         .onChange(of: model.text) { model.redraft() }
-        .onChange(of: model.garment) { model.redraft() }
         .onChange(of: model.options) { model.redraft() }
         .onChange(of: model.profileName) { model.redraft() }
     }
@@ -50,22 +60,25 @@ struct MeasureRow: View {
     @Environment(DraftModel.self) private var model
     let key: String
     let label: String
+    /// A style's own measurement: empty is allowed, and this value is used.
+    var fallback: Double? = nil
 
     var body: some View {
         let binding = Binding(get: { model.text[key] ?? "" }, set: { model.text[key] = $0 })
-        let v = model.value(key)
+        let v = model.value(key), empty = model.isEmpty(key)
+        let invalid = v == nil && !(fallback != nil && empty)
         HStack {
             Text(label)
             Spacer()
-            TextField("0", text: binding)
+            TextField(fallback.map { fmt($0, 8) } ?? "0", text: binding)
                 .multilineTextAlignment(.trailing)
                 .keyboardType(.numbersAndPunctuation)
                 .autocorrectionDisabled()
                 .frame(maxWidth: 140)
-                .foregroundStyle(v == nil ? Color.red : Color.primary)
+                .foregroundStyle(invalid ? Color.red : Color.primary)
                 .accessibilityLabel(label)
-                .accessibilityValue(v == nil ? "invalid" : fmt(v!, model.options.den) + " inches")
-            if v == nil { Text("invalid").font(.caption).foregroundStyle(.red) }
+                .accessibilityValue(invalid ? "invalid" : v.map { fmt($0, model.options.den) + " inches" } ?? "default " + fmt(fallback ?? 0, 8) + " inches")
+            if invalid { Text("invalid").font(.caption).foregroundStyle(.red) }
         }
     }
 }

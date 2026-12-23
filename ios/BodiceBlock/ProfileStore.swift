@@ -8,6 +8,8 @@ struct Profile: Codable, Equatable {
     var measurements: Measurements
     var garment: Garment
     var options: DraftOptions
+    /// The chosen block or style (story 9.6); nil in a profile saved before the styles (then the garment's block).
+    var style: String? = nil
 }
 
 struct ProfileStore {

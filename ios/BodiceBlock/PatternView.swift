@@ -1,4 +1,4 @@
-// Pattern: the drafted block on a Canvas, pinch to zoom; portrait and landscape.
+// Pattern: the drafted block or style on a Canvas, pinch to zoom; portrait and landscape.
 import SwiftUI
 import BodiceKit
 
@@ -10,7 +10,7 @@ struct PatternView: View {
     var body: some View {
         Group {
             if let b = model.block {
-                let d = BlockDrawing(block: b)
+                let d = BlockDrawing(block: b, styled: model.styled)
                 GeometryReader { geo in
                     let fit = min(geo.size.width / d.bounds.width, geo.size.height / d.bounds.height)
                     let scale = fit * zoom * pinch
@@ -22,9 +22,14 @@ struct PatternView: View {
                             ctx.stroke(d.sewPath.applying(t), with: .color(.primary),
                                        style: StrokeStyle(lineWidth: b.seam > 0 ? 1 : 1.5, dash: b.seam > 0 ? [6, 4] : []))
                             ctx.stroke(d.dartPath.applying(t), with: .color(.pink), lineWidth: 1)
+                            ctx.stroke(d.notchPath.applying(t), with: .color(.primary), lineWidth: 1)
+                            ctx.stroke(d.linePath.applying(t), with: .color(.secondary), style: StrokeStyle(lineWidth: 0.8, dash: [4, 3]))
+                            for l in d.labels {
+                                ctx.draw(Text(l.text).font(.caption2).foregroundStyle(.secondary), at: l.at.applying(t))
+                            }
                         }
                         .frame(width: size.width, height: size.height)
-                        .accessibilityLabel("\(b.garment == .skirt ? "Skirt" : "Bodice") block pattern")
+                        .accessibilityLabel(model.style.block ? "\(b.garment == .skirt ? "Skirt" : "Bodice") block pattern" : "\(model.style.name) pattern pieces")
                     }
                     .gesture(MagnifyGesture()
                         .updating($pinch) { v, s, _ in s = v.magnification }
@@ -34,7 +39,7 @@ struct PatternView: View {
                 ContentUnavailableView("No draft", systemImage: "exclamationmark.triangle", description: Text(model.error ?? ""))
             }
         }
-        .navigationTitle("Pattern")
+        .navigationTitle(model.style.block ? "Pattern" : model.style.name)
         .toolbar {
             ToolbarItem { Button("Fit") { zoom = 1 } }
         }

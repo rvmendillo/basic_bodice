@@ -16,8 +16,12 @@ public struct DXFPiece: Equatable, Sendable {
     /// The axis the straight grain runs along: "y" (the centre lines), or "x" for a band over three times longer than
     /// it is wide (a waist band is cut with its length along the grain; js `dxfPieces`).
     public let grain: String
+    /// A style piece's notches and inner lines (pleat folds, sleeve lines, the facing).
+    public var notches: [Pt] = []
+    public var lines: [[Pt]] = []
     public static func == (a: DXFPiece, b: DXFPiece) -> Bool {
         a.name == b.name && a.qty == b.qty && a.cut == b.cut && a.sew == b.sew && a.fold?.0 == b.fold?.0 && a.fold?.1 == b.fold?.1 && a.grain == b.grain
+            && a.notches == b.notches && a.lines == b.lines
     }
 }
 
@@ -55,10 +59,37 @@ public enum DXF {
         }
     }
 
+    /// A style's pieces to export (js `dxfPieces` of a drafted style): the quantity from its "Cut n", the fold where an edge
+    /// is on the fold; a skirt style's waist band as the block's.
+    public static func pieces(_ d: StyledDraft) -> [DXFPiece] {
+        let names = d.pieces.map(\.name) + (d.block.garment == .skirt ? ["Waist band"] : [])
+        return styleOutlines(d).enumerated().map { i, piece in
+            let pc: StylePiece? = i < d.pieces.count ? d.pieces[i] : nil
+            let anySA = piece.sa.contains { $0 > 0 }
+            let seamed = d.block.seam > 0 && anySA
+            let fi = pc.map { $0.kinds.firstIndex(of: "fold") ?? -1 } ?? (piece.sa[0] == 0 && anySA ? 0 : -1)
+            let fold: (Pt, Pt)? = fi >= 0 ? (piece.pts[fi], piece.pts[(fi + 1) % piece.pts.count]) : nil
+            let qty = pc.map { qtyOf($0.cut) } ?? (fold != nil ? 1 : 2)
+            let xs = piece.pts.map(\.x), ys = piece.pts.map(\.y)
+            let grain = xs.max()! - xs.min()! > 3 * (ys.max()! - ys.min()!) ? "x" : "y"
+            return DXFPiece(name: names[i], qty: qty, cut: seamed ? offsetOutline(piece) : piece.pts, sew: seamed ? piece.pts : nil, fold: fold, grain: grain,
+                            notches: pc?.notches ?? [], lines: pc?.lines ?? [])
+        }
+    }
+    /// The first number of a piece's cut ("Cut 4 (lining)" -> 4), or 1.
+    static func qtyOf(_ cut: String) -> Int {
+        let digits = cut.drop { !$0.isNumber }.prefix { $0.isNumber }
+        return Int(digits) ?? 1
+    }
+
     /// The DXF-AAMA text for block `c` (js `toDXF`).
-    public static func toDXF(_ c: Block, size: String = "", style: String = "Basic Bodice Block") -> String {
+    public static func toDXF(_ c: Block, size: String = "", style: String = "Basic Bodice Block") -> String { render(pieces(c), size: size, style: style) }
+    /// The DXF-AAMA text for a drafted style.
+    public static func toDXF(_ d: StyledDraft, size: String = "", style: String) -> String { render(pieces(d), size: size, style: style) }
+
+    static func render(_ list: [DXFPiece], size: String, style: String) -> String {
         var blocks: [String] = [], inserts: [String] = []
-        for (i, p) in pieces(c).enumerated() {
+        for (i, p) in list.enumerated() {
             let id = "P\(i + 1)"
             let xs = p.cut.map(\.x), ys = p.cut.map(\.y)
             let midP = P((xs.min()! + xs.max()!) / 2, (ys.min()! + ys.max()!) / 2), h = ys.max()! - ys.min()!, w = xs.max()! - xs.min()!
@@ -68,6 +99,8 @@ public enum DXF {
             body += p.grain == "x" ? line(P(midP.x - w * 0.3, midP.y), P(midP.x + w * 0.3, midP.y), AAMA.GRAIN) // a band: along its length
                 : line(P(midP.x, midP.y - h * 0.3), P(midP.x, midP.y + h * 0.3), AAMA.GRAIN)
             if let f = p.fold { body += line(f.0, f.1, AAMA.MIRROR) }
+            for l in p.lines where l.count > 1 { body += line(l[0], l[1], AAMA.INTERNAL) } // pleat folds and other inner lines
+            for q in p.notches { body += line(P(q.x - 0.15, q.y), P(q.x + 0.15, q.y), AAMA.NOTCH) } // a style's notches
             body += text(P(midP.x - 1, midP.y + 0.6), "Piece Name: \(p.name)", AAMA.TEXT)
             body += text(P(midP.x - 1, midP.y + 0.2), "Size: \(size.isEmpty ? "-" : size)", AAMA.TEXT)
             body += text(P(midP.x - 1, midP.y - 0.2), "Quantity: \(p.qty)", AAMA.TEXT)
