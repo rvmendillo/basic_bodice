@@ -119,7 +119,9 @@ extension FaceMatching {
             let T = similarity3(av, scan)
             var err = 0.0
             for (a, b) in zip(av, scan) { let d = T.apply(a) - b; err += (d.x * d.x + d.y * d.y + d.z * d.z).squareRoot() }
-            guard err / Double(av.count) < 0.006 else { return nil } // more than 6 mm off: keep the front view's bake
+            // more than 1 cm off: keep the front view's bake. A camera this near sees the face in perspective, which alone
+            // puts the flat 1:1 head 3 to 5 mm off; what is left is taken up by each view's own face points, below.
+            guard err / Double(av.count) < 0.01 else { return nil }
             func toAvatar(_ q: V3) -> V3 { let u = (q - T.t) / T.s; return T.r0 * u.x + T.r1 * u.y + T.r2 * u.z }
             let a = files.avatar, nrm = normals(pos, a.indices)
             var faceNormals: [V3] = []
@@ -134,9 +136,17 @@ extension FaceMatching {
                     for n in faceNormals { mean += shIrradiance(f.sh, world(n)) / Double(faceNormals.count) }
                     if mean.x > 0 && mean.y > 0 && mean.z > 0 { shade = { n in shIrradiance(f.sh, world(n)) / mean } }
                 }
-                return BakeView(image: img, alpha: soft,
-                                project: { p in turnedPoint(f.project(f.world(T.apply(p))).0, view.turn, f.native.w, f.native.h) },
-                                toCamera: { p in unit3(camAv - p) }, shade: shade)
+                let lined = { (p: V3) -> P2 in turnedPoint(f.project(f.world(T.apply(p))).0, view.turn, f.native.w, f.native.h) }
+                // the face points this view sees squarely enough, where the line-up puts them and where the view has them
+                var from: [P2] = [], to: [P2] = []
+                for (i, v) in ids468.enumerated() where i < vp.count {
+                    let p = V3(Double(pos[v * 3]), Double(pos[v * 3 + 1]), Double(pos[v * 3 + 2])), c = unit3(camAv - p), n = faceNormals[i]
+                    if n.x * c.x + n.y * c.y + n.z * c.z > 0.35 { from.append(lined(p)); to.append(vp[i]) }
+                }
+                let xs = vp.map(\.x), snap = PointSnap(from: from, to: to, reach: 0.05 * ((xs.max() ?? 1) - (xs.min() ?? 0)))
+                return BakeView(image: img, alpha: soft, project: { p in snap.apply(lined(p)) },
+                                toCamera: { p in unit3(camAv - p) }, shade: shade,
+                                distance: { p in let d = camAv - p; return (d.x * d.x + d.y * d.y + d.z * d.z).squareRoot() })
             }
             let baked = bakeViews(bakeViewsList, renderPositions(a, pos), renderPositions(a, nrm), a.renderUV, a.renderTri, 2048, 2048)
             return faceLayer(baked: baked, skin: skinFor(matched.sex), skinColour: matched.skin)

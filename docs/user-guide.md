@@ -324,7 +324,7 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 
   The app measures your face's depth, so the 1:1 face matches your profile too: the check list adds **Profile on the 3D face's (1:1)**. The face is taken from the three views, with the light evened out. Nothing is recorded or uploaded; the frames are let go once matched.
 - **A sharper face:** a photo's face is kept on its own 2048-pixel texture.
-- **Face sliders:** 3D › Customize › **Face** has a slider for each face change (head, eyes, brows, nose, mouth, chin). A slider changes the person when you let it go; **Reset the face** puts them back to zero. After a 1:1 match, the sliders change your face from its matched shape; Match my face again for 1:1.
+- **Face sliders:** 3D › Customize › **Face** has a slider for each face change (head, eyes, brows, nose, mouth, chin). A slider changes the person when you let it go; **Reset the face** puts them back to zero. With a matched face worn, the sliders change it from its 1:1 shape, and **Back to my matched face** brings that shape back (a face kept before 1.4.1 has none to go back to: match it again).
 
 ## Privacy while the notes are open
 

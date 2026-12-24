@@ -15,6 +15,8 @@ enum FaceStore {
     static var dir: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("face", isDirectory: true) }
     static var textureURL: URL { dir.appendingPathComponent("\(record).bin") }
     static var shapeURL: URL { dir.appendingPathComponent("\(record)-shape.bin") }
+    /// The matched face's slider values, for Reset (story 9.8): its 1:1 shape was measured on top of them.
+    static var weightsURL: URL { dir.appendingPathComponent("\(record)-weights.bin") }
 
     /// The AES-256-GCM key: HKDF-SHA256 over this device's key agreed with itself.
     static func key() throws -> SymmetricKey {
@@ -74,8 +76,8 @@ enum FaceStore {
         try AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: key(), authenticating: Data(name.utf8))
     }
 
-    /// Keep the face texture and its 1:1 shape, encrypted.
-    static func save(layer: RGBAImage, exact: ExactFace) throws {
+    /// Keep the face texture, its 1:1 shape and its slider values, encrypted.
+    static func save(layer: RGBAImage, exact: ExactFace, weights: [String: Double] = [:]) throws {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var folder = dir
         var values = URLResourceValues()
@@ -83,10 +85,11 @@ enum FaceStore {
         try folder.setResourceValues(values)
         var header = Data()
         for v in [UInt32(layer.w), UInt32(layer.h)] { withUnsafeBytes(of: v.littleEndian) { header.append(contentsOf: $0) } }
-        let pixels = try (Data(layer.data) as NSData).compressed(using: .zlib) as Data
+        let pixels = try (Data(layer.data) as NSData).compressed(using: .lz4) as Data // quick: the 2048-pixel face is 16 MB
         do {
             try seal(header + pixels, record).write(to: textureURL, options: [.atomic, .completeFileProtection])
             try seal(Data(packExact(exact)), "\(record):shape").write(to: shapeURL, options: [.atomic, .completeFileProtection])
+            try seal(JSONEncoder().encode(weights), "\(record):weights").write(to: weightsURL, options: [.atomic, .completeFileProtection])
         } catch {
             delete() // never a texture without its shape
             throw error
@@ -100,15 +103,26 @@ enum FaceStore {
               let exact = unpackExact([UInt8](shape)) else { return nil }
         let w = Int(plain.prefix(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian })
         let h = Int(plain.dropFirst(4).prefix(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian })
-        guard let pixels = try? (Data(plain.dropFirst(8)) as NSData).decompressed(using: .zlib) as Data, pixels.count == w * h * 4 else { return nil }
-        return (RGBAImage(w: w, h: h, data: [UInt8](pixels)), exact)
+        let packed = Data(plain.dropFirst(8)) as NSData
+        // LZ4, or zlib for a face kept by 1.4.0 or older
+        for way in [NSData.CompressionAlgorithm.lz4, .zlib] {
+            if let pixels = try? packed.decompressed(using: way) as Data, pixels.count == w * h * 4 { return (RGBAImage(w: w, h: h, data: [UInt8](pixels)), exact) }
+        }
+        return nil
+    }
+
+    /// The kept face's slider values, or nil: none kept (a face from 1.4.0 or older has none).
+    static func loadWeights() -> [String: Double]? {
+        guard let sealed = try? Data(contentsOf: weightsURL), let plain = try? open(sealed, "\(record):weights") else { return nil }
+        return try? JSONDecoder().decode([String: Double].self, from: plain)
     }
 
     static var isKept: Bool { FileManager.default.fileExists(atPath: textureURL.path) }
 
-    /// Delete face: the texture and the shape.
+    /// Delete face: the texture, the shape and the slider values.
     static func delete() {
         try? FileManager.default.removeItem(at: textureURL)
         try? FileManager.default.removeItem(at: shapeURL)
+        try? FileManager.default.removeItem(at: weightsURL)
     }
 }

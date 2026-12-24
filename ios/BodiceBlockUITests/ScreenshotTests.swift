@@ -97,11 +97,20 @@ final class ScreenshotTests: XCTestCase {
             tries = 0
             while !slider.isHittable && tries < 20 { scrollControls(app, down: true); tries += 1 }
             XCTAssertTrue(slider.isHittable, "the face sliders")
-            let before = stage.screenshot().pngRepresentation
+            let before = stage.screenshot().pngRepresentation, was = slider.value as? String
             slider.adjust(toNormalizedSliderPosition: 0.95)
             sleep(8)
             XCTAssertNotEqual(stage.screenshot().pngRepresentation, before, "the slider moved the person")
             shot(app, "3d-face-slider-portrait")
+            // the matched face comes back (story 9.9)
+            let back = app.buttons["face-reset"]
+            tries = 0
+            while !back.isHittable && tries < 20 { scrollControls(app, down: true); tries += 1 }
+            XCTAssertEqual(back.label, "Back to my matched face")
+            back.tap()
+            tries = 0
+            while !slider.isHittable && tries < 20 { scrollControls(app, down: false); tries += 1 }
+            XCTAssertEqual(slider.value as? String, was, "the matched value is back")
         } else {
             XCTFail("Customize › Face")
         }

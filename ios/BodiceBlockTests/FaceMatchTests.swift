@@ -175,7 +175,10 @@ final class FaceMatchTests: XCTestCase {
         var layer = RGBAImage(w: 8, h: 8)
         for i in 0..<64 { layer.data.replaceSubrange((i * 4)..<(i * 4 + 4), with: [UInt8(i * 3), 200, UInt8(255 - i), UInt8(i * 4 % 256)]) }
         let exact = ExactFace(ids: [3, 70000, 9], dx: [0.0123, -0.004, 0.001], dz: [-0.00001, 0, -0.002], dy: [0, 0, 0])
-        try FaceStore.save(layer: layer, exact: exact)
+        let weights = ["nose-trans-forward": 0.25, "head-trans-up": -0.4]
+        try FaceStore.save(layer: layer, exact: exact, weights: weights)
+        XCTAssertEqual(FaceStore.loadWeights(), weights, "the matched slider values, for Reset")
+        XCTAssertNil(try Data(contentsOf: FaceStore.weightsURL).range(of: Data("nose".utf8)), "sealed too")
         let sealed = try Data(contentsOf: FaceStore.textureURL)
         XCTAssertNil(sealed.range(of: Data(layer.data.prefix(16))), "no plain pixels in the file")
         XCTAssertNil(sealed.range(of: Data([0x89, 0x50, 0x4e, 0x47])), "no image in the file")
@@ -188,6 +191,42 @@ final class FaceMatchTests: XCTestCase {
         FaceStore.delete()
         XCTAssertNil(FaceStore.load(), "Delete face removes it")
         XCTAssertFalse(FileManager.default.fileExists(atPath: FaceStore.shapeURL.path), "and its 1:1 shape")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: FaceStore.weightsURL.path), "and its slider values")
+    }
+
+    /// A face kept by 1.4.0 (zlib, no slider values) still opens.
+    func testAFaceKeptByAnOlderVersionStillOpens() throws {
+        FaceStore.delete()
+        var layer = RGBAImage(w: 4, h: 4)
+        for i in 0..<64 { layer.data[i] = UInt8(i * 3) }
+        let exact = ExactFace(ids: [3], dx: [0.01], dz: [0.02], dy: [0])
+        try FaceStore.save(layer: layer, exact: exact)
+        var old = Data()
+        for v in [UInt32(4), UInt32(4)] { withUnsafeBytes(of: v.littleEndian) { old.append(contentsOf: $0) } }
+        old += try (Data(layer.data) as NSData).compressed(using: .zlib) as Data
+        try FaceStore.seal(old, FaceStore.record).write(to: FaceStore.textureURL)
+        try FileManager.default.removeItem(at: FaceStore.weightsURL)
+        XCTAssertEqual(FaceStore.load()?.layer, layer)
+        XCTAssertNil(FaceStore.loadWeights())
+        FaceStore.delete()
+    }
+
+    /// Reset goes back to the matched face (story 9.8), and a deleted face's skin is not kept in memory.
+    @MainActor func testTheMatchedValuesAreKeptForResetAndLetGo() throws {
+        let person = PersonModel(), exact = ExactFace(ids: [3], dx: [0.01], dz: [0.02], dy: [0])
+        try person.keep(layer: RGBAImage(w: 8, h: 8), exact: exact, weights: ["nose-hump-incr": 0.5])
+        XCTAssertEqual(person.matched, ["nose-hump-incr": 0.5])
+        let id = person.version
+        var made = 0
+        func skin(_ look: String = "skin-female #ffffffff") -> RGBAImage { WornSkin.shared.skin(face: id, look) { made += 1; return RGBAImage(w: 2, h: 2) } }
+        _ = skin(); _ = skin()
+        XCTAssertEqual(made, 1, "laid once while nothing about it changes")
+        _ = skin("skin-female #c08060ff")
+        XCTAssertEqual(made, 2, "another skin colour is laid again")
+        person.forget()
+        XCTAssertNil(person.matched)
+        _ = skin(); _ = skin()
+        XCTAssertEqual(made, 4, "a deleted face's skin is not kept")
     }
 }
 

@@ -138,7 +138,7 @@ struct FaceSliders: View {
         DisclosureGroup("Face", isExpanded: $open) {
             VStack(alignment: .leading, spacing: 6) {
                 if person.face != nil {
-                    Text("Moving a slider changes your matched face from its 1:1 shape. Match my face again for 1:1.").font(.footnote).foregroundStyle(.secondary)
+                    Text(person.matched != nil ? "Moving a slider changes your matched face from its 1:1 shape. Back to my matched face brings it back." : "Moving a slider changes your matched face from its 1:1 shape. Match my face again for 1:1.").font(.footnote).foregroundStyle(.secondary)
                 }
                 let names = person.files?.avatar.face.map(\.name) ?? []
                 ForEach(Self.groups, id: \.title) { group in
@@ -152,7 +152,8 @@ struct FaceSliders: View {
                         }
                     }
                 }
-                Button("Reset the face") { var l = model.look; l.face = [:]; model.setLook(l) }
+                // a matched face goes back to its own values: its 1:1 shape was measured on top of them
+                Button(person.matched != nil ? "Back to my matched face" : "Reset the face") { var l = model.look; l.face = person.matched ?? [:]; model.setLook(l) }
                     .buttonStyle(.bordered).accessibilityIdentifier("face-reset")
             }
         }

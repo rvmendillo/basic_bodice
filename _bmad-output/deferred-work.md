@@ -4,6 +4,4 @@
   evidence: `.biometryCurrentSet` invalidates the Secure Enclave key on re-enrolment; NotesStore shows the generic Face ID message.
 
 ## Deferred from: code review of plan-9-8-native-hyperreal-face (2026-12-24)
-- Side views have no occlusion test in `bakeViews`: look at a scanned face from the side on a device for the nose's colour on the far cheek.
-- The scan's 6 mm line-up limit against the 3 to 5 mm that perspective alone gives: check on a device that the report says "the texture from 3 views".
-- Time on a device: a slider's release with a 2048-pixel face worn, and "Use this face" (16 MB compressed on the main thread).
+Built in story 9.9 (native 1.4.1); what is left is a look on a Face ID iPhone (that story's device checklist): no nose colour on the far cheek, "the texture from 3 views" in the report, and how long a slider's release and "Use this face" take.

@@ -50,6 +50,25 @@ struct PersonMesh: Sendable {
     }
 }
 
+/// The skin with the worn face laid on it, kept between changes that do not touch it (a slider, a hairstyle): laying a
+/// 2048-pixel face is most of a rebuild. Only the face worn now is kept, in memory; Delete face lets it go.
+final class WornSkin: @unchecked Sendable {
+    static let shared = WornSkin()
+    private let lock = NSLock()
+    private var worn: Int?, key = "", image: RGBAImage?
+
+    /// The face worn now (its number), or nil for none: any other face's skin is let go.
+    func wear(_ id: Int?) { lock.withLock { worn = id; key = ""; image = nil } }
+
+    func skin(face id: Int?, _ look: String, make: () -> RGBAImage) -> RGBAImage {
+        guard let id else { return make() }
+        if let kept = lock.withLock({ worn == id && key == look ? image : nil }) { return kept }
+        let made = make()
+        lock.withLock { if worn == id { key = look; image = made } } // a face deleted meanwhile is not kept
+        return made
+    }
+}
+
 /// Everything the 3D view shows, made off the main thread.
 struct PersonScene: Sendable {
     let id: Int
@@ -59,7 +78,7 @@ struct PersonScene: Sendable {
     let body: [Float]
 
     /// Head and shoulders: the body is cut below the shoulders until the garment drape comes to the native app.
-    static func make(_ files: PersonFiles, measurements: [String: Double], look: Look, face: (layer: RGBAImage, exact: ExactFace)?, id: Int) -> PersonScene {
+    static func make(_ files: PersonFiles, measurements: [String: Double], look: Look, face: (layer: RGBAImage, exact: ExactFace)?, faceId: Int? = nil, id: Int) -> PersonScene {
         let a = files.avatar, pos = files.body(measurements, look, exact: face?.exact), nrm = normals(pos, a.indices)
         let rp = renderPositions(a, pos), rn = renderPositions(a, nrm)
         let cut = (bodyInfo(a, look.sex).landmarks["nape"] ?? 0.45) - 0.07 // the neck and the shoulders' tops, above the chest
@@ -72,7 +91,7 @@ struct PersonScene: Sendable {
         }
         let skinKey = "skin-\(look.sex)", skin = files.textures[skinKey] ?? RGBAImage(w: 1, h: 1, data: [255, 255, 255, 255])
         var meshes = [PersonMesh(positions: rp, normals: rn, uv: a.renderUV, tri: tri,
-                                 texture: face.map { skinComposite(skin, tint: look.skin, face: $0.layer) } ?? skin,
+                                 texture: face.map { f in WornSkin.shared.skin(face: faceId, "\(skinKey) \(look.skin)") { skinComposite(skin, tint: look.skin, face: f.layer) } } ?? skin,
                                  tint: face == nil ? look.skin : "#ffffffff")]
         func part(_ name: String, _ texture: String, tint: String, cutout: Bool) {
             guard let p = files.parts[name], let tex = files.textures[texture] else { return }
@@ -116,6 +135,8 @@ final class PersonModel {
     private(set) var files: PersonFiles?
     private(set) var loadError: String?
     private(set) var face: (layer: RGBAImage, exact: ExactFace)?
+    /// The worn face's slider values as matched, for Reset; nil with none worn, or one kept by 1.4.0 or older.
+    private(set) var matched: [String: Double]?
     private(set) var version = 0
     @ObservationIgnored private var loading = false
 
@@ -125,23 +146,26 @@ final class PersonModel {
         defer { loading = false }
         do {
             let f = try await Task.detached(priority: .userInitiated) { try PersonFiles.load() }.value
-            let kept = await Task.detached(priority: .userInitiated) { FaceStore.load() }.value
-            files = f; face = kept; version += 1
+            let (kept, weights) = await Task.detached(priority: .userInitiated) { (FaceStore.load(), FaceStore.loadWeights()) }.value
+            files = f; face = kept; matched = kept == nil ? nil : weights; version += 1
+            WornSkin.shared.wear(kept == nil ? nil : version)
         } catch {
             loadError = "The 3D person could not be loaded: \(error.localizedDescription)"
         }
     }
 
     /// Wear this face (kept encrypted on this iPhone).
-    func keep(layer: RGBAImage, exact: ExactFace) throws {
-        try FaceStore.save(layer: layer, exact: exact)
-        face = (layer, exact); version += 1
+    func keep(layer: RGBAImage, exact: ExactFace, weights: [String: Double]) throws {
+        try FaceStore.save(layer: layer, exact: exact, weights: weights)
+        face = (layer, exact); matched = weights; version += 1
+        WornSkin.shared.wear(version)
     }
 
     /// Delete face: the model's face is back.
     func forget() {
         FaceStore.delete()
-        face = nil; version += 1
+        face = nil; matched = nil; version += 1
+        WornSkin.shared.wear(nil)
     }
 }
 

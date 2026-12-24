@@ -69,8 +69,8 @@ struct PersonView: View {
     private func rebuild() async {
         guard let files = person.files else { return }
         builds += 1
-        let measurements = model.bodyMeasurements, look = model.look, face = person.face, id = builds
-        let made = await Task.detached(priority: .userInitiated) { PersonScene.make(files, measurements: measurements, look: look, face: face, id: id) }.value
+        let measurements = model.bodyMeasurements, look = model.look, face = person.face, faceId = person.version, id = builds
+        let made = await Task.detached(priority: .userInitiated) { PersonScene.make(files, measurements: measurements, look: look, face: face, faceId: faceId, id: id) }.value
         if id == builds { scene = made } // a newer change was made meanwhile: its scene comes next
     }
 
@@ -95,7 +95,7 @@ struct PersonView: View {
         person.forget()
         problem = nil
         if wear {
-            do { try person.keep(layer: o.layer, exact: o.exact) } catch { problem = "Your face could not be kept on this phone: \(error.localizedDescription)" }
+            do { try person.keep(layer: o.layer, exact: o.exact, weights: o.look.face) } catch { problem = "Your face could not be kept on this phone: \(error.localizedDescription)" }
         }
         model.setLook(o.look)
         matching = false
