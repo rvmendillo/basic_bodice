@@ -88,6 +88,12 @@ Success signal: the goldens and the synthetic-view tests pass in CI; on the user
 
 ## Review Triage Log
 
+| Source | Finding | Outcome |
+|---|---|---|
+| CI run 1 | A test expression the macOS compiler could not type-check in time | Patched: split (06dc0c3) |
+| CI run 2 | FaceScan used `ARView` without importing RealityKit | Patched (0e648c1) |
+| CI run 3 | testPersonAndFaceMatch ran out of its 7 minutes, three times; every other test passed. The app was compiled without optimisation for the tests, and the 2048-pixel bake about doubled the match there (parity test 124 s in 1.3.0, 213 s here) | Patched: the simulator tests compile with the released app's optimisation; the app's code is unchanged |
+
 ## Verification
 
 **Commands:**
