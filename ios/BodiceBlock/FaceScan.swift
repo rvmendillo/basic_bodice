@@ -4,6 +4,7 @@
 // views, lined up in 3D on the face points and evened out with ARKit's light estimate. Frames live in memory only
 // while the scan is made and matched.
 import UIKit
+import AVFoundation
 import ARKit
 import RealityKit
 import CoreImage
@@ -144,7 +145,8 @@ extension FaceMatching {
         let measured = depthPx.compactMap { $0 }.count
         var o = try await run(photo: SendableImage(cg: cg), files: files, measurements: measurements, look: look, detector: detector,
                               given: front.face, hairMask: front.hair, depthPx: depthPx, bakeOverride: bakeOverride)
-        o.numbers.append("Scan: measured depth at \(measured) of 468 face points; the texture from \(views.count) views")
+        let sides = o.baked && views.count > 1 ? "the texture from \(views.count) views" : "the texture from the front view only (the side views could not be used)"
+        o.numbers.append("Scan: measured depth at \(measured) of 468 face points; \(sides)")
         return o
     }
 }
@@ -192,12 +194,14 @@ final class FaceScanner {
 
     private func poll() {
         guard let frame = view?.session.currentFrame, let face = frame.anchors.compactMap({ $0 as? ARFaceAnchor }).first, face.isTracked else {
-            message = "Look at the camera"
+            let access = AVCaptureDevice.authorizationStatus(for: .video)
+            message = access == .denied || access == .restricted ? "Bodice Block cannot use the camera. Allow it in Settings › Apps › Bodice Block › Camera, then scan again." : "Look at the camera"
             return
         }
-        let rel = frame.camera.transform.inverse * face.transform
-        let ahead = SIMD3<Float>(rel.columns.2.x, rel.columns.2.y, rel.columns.2.z) // the face's front, in the camera's frame
-        let yaw = Double(atan2(ahead.x, ahead.z)) * 180 / .pi, pitch = Double(asin(max(-1, min(1, ahead.y)))) * 180 / .pi
+        // the camera's axis in the face's space, not the face's in the camera's: ARKit's camera x runs along the phone's
+        // long side, so there a turn of the head in portrait reads as a nod
+        let axis = face.transform.inverse * frame.camera.transform.columns.2
+        let (yaw, pitch) = headTurn(cameraAxis: V3(Double(axis.x), Double(axis.y), Double(axis.z)))
         if front == nil {
             message = "Look straight at the camera, head level"
             if abs(yaw) < 6 && abs(pitch) < 12 { front = keep(frame, face, yaw) }

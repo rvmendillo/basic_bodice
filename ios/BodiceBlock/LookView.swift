@@ -156,7 +156,6 @@ struct FaceSliders: View {
                     .buttonStyle(.bordered).accessibilityIdentifier("face-reset")
             }
         }
-        .accessibilityIdentifier("face-sliders")
     }
 
     private func value(_ name: String) -> Binding<Double> {

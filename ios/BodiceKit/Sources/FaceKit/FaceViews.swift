@@ -129,6 +129,14 @@ public func bakeViews(_ views: [BakeView], _ pos: [Float], _ norm: [Float], _ uv
     return (data, alpha)
 }
 
+/// How far a face is turned (yaw, to its sides) and nodded (pitch) from a camera, in degrees, from the camera's own axis
+/// (the way out of its lens's front, back towards the viewer: ARKit's camera z) seen in the face's space (x to a side,
+/// y up, z out of the face). The phone rolls about that axis, so portrait and landscape give the same angles.
+public func headTurn(cameraAxis v: V3) -> (yaw: Double, pitch: Double) {
+    let u = unit(v)
+    return (atan2(u.x, u.z) * 180 / .pi, asin(max(-1, min(1, u.y))) * 180 / .pi)
+}
+
 /// Irradiance at a unit normal from spherical-harmonic light (ARKit's estimate: 27 floats, nine for red, then green,
 /// then blue). Only the ambient and directional bands (the first four of each nine: L00, L1−1, L10, L11) are used: the
 /// robust part of the estimate (Ramamoorthi and Hanrahan's constants).

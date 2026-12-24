@@ -21,7 +21,7 @@ final class FaceSession {
         defer { if generation == mine { busy = false } }
         outcome = nil
         status = "Finding your face and hair…"
-        guard let cg = image.upright(maxSide: 1920) else { status = "Your face could not be matched: the photo could not be read."; return }
+        guard let cg = image.upright(maxSide: 2048) else { status = "Your face could not be matched: the photo could not be read."; return }
         do {
             let o = try await FaceMatching.run(photo: SendableImage(cg: cg), files: files, measurements: measurements, look: look)
             guard generation == mine else { return } // the sheet closed meanwhile: the photo is let go

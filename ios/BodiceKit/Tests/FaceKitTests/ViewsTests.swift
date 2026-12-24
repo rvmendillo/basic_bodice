@@ -91,6 +91,31 @@ final class ViewsTests: XCTestCase {
         XCTAssertEqual(shIrradiance([], V3(1, 0, 0)), V3(1, 1, 1), "no estimate: no change")
     }
 
+    /// The scan's guide (story 9.8): a turn of the head is a yaw however the phone is held, and never a nod.
+    func testATurnOfTheHeadIsTheSameInPortraitAndLandscape() {
+        func about(_ axis: Int, _ deg: Double) -> [V3] { // a rotation's columns
+            let c = cos(deg * .pi / 180), s = sin(deg * .pi / 180)
+            switch axis {
+            case 0: return [V3(1, 0, 0), V3(0, c, s), V3(0, -s, c)]
+            case 1: return [V3(c, 0, -s), V3(0, 1, 0), V3(s, 0, c)]
+            default: return [V3(c, s, 0), V3(-s, c, 0), V3(0, 0, 1)]
+            }
+        }
+        func times(_ m: [V3], _ v: V3) -> V3 { m[0] * v.x + m[1] * v.y + m[2] * v.z }
+        func back(_ m: [V3], _ v: V3) -> V3 { V3((m[0] * v).sum(), (m[1] * v).sum(), (m[2] * v).sum()) }
+        for held in [0.0, 90, 180, 270] { // the phone, rolled about its camera's axis
+            let phone = about(2, held)
+            for turn in [-30.0, -5, 0, 25] {
+                let t = headTurn(cameraAxis: back(about(1, turn), times(phone, V3(0, 0, 1))))
+                XCTAssertEqual(t.yaw, -turn, accuracy: 1e-9, "held at \(held)°, turned \(turn)°")
+                XCTAssertEqual(t.pitch, 0, accuracy: 1e-9)
+                let nod = headTurn(cameraAxis: back(about(0, turn), times(phone, V3(0, 0, 1))))
+                XCTAssertEqual(nod.pitch, turn, accuracy: 1e-9, "held at \(held)°, nodded \(turn)°")
+                XCTAssertEqual(nod.yaw, 0, accuracy: 1e-9)
+            }
+        }
+    }
+
     func testASharperBakeKeepsMoreOfThePhoto() {
         // a fine checker photo, and the same at half size: baked into 256 and 128 textures over the same face points
         let w = 480, h = 600

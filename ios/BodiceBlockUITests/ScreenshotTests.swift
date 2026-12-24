@@ -78,30 +78,49 @@ final class ScreenshotTests: XCTestCase {
             let segment = app.segmentedControls["turn-to"].buttons[side]
             if segment.waitForExistence(timeout: 10) { segment.tap(); sleep(3); shot(app, "3d-\(side.lowercased())-portrait") }
         }
-        // Customize › Face (story 9.8): a slider moves the person
-        let faceGroup = app.buttons["Face"]
+        // Customize › Face (story 9.8): a slider moves the person, seen from the side (the nose, forward). "Face" is also a
+        // part of the turn-to control, so the group is the button of that name outside it.
+        let turnTo = app.segmentedControls["turn-to"]
+        turnTo.buttons["Side"].tap()
+        sleep(3)
+        let stage = app.descendants(matching: .any)["person-stage"].firstMatch
+        XCTAssertTrue(stage.exists, "the person")
+        func faceGroup() -> XCUIElement? {
+            let picker = turnTo.exists ? turnTo.frame : .zero
+            return app.buttons.matching(NSPredicate(format: "label == %@", "Face")).allElementsBoundByIndex.first { !picker.intersects($0.frame) && $0.isHittable }
+        }
         tries = 0
-        while !faceGroup.isHittable && tries < 10 { app.swipeUp(); tries += 1 }
-        if faceGroup.isHittable {
-            faceGroup.tap()
+        while faceGroup() == nil && tries < 10 { scrollControls(app, down: true); tries += 1 }
+        if let group = faceGroup() {
+            group.tap()
             let slider = app.sliders["face-slider-nose-trans-forward"]
             tries = 0
-            while !slider.isHittable && tries < 10 { app.swipeUp(); tries += 1 }
+            while !slider.isHittable && tries < 20 { scrollControls(app, down: true); tries += 1 }
             XCTAssertTrue(slider.isHittable, "the face sliders")
+            let before = stage.screenshot().pngRepresentation
             slider.adjust(toNormalizedSliderPosition: 0.95)
             sleep(8)
+            XCTAssertNotEqual(stage.screenshot().pngRepresentation, before, "the slider moved the person")
             shot(app, "3d-face-slider-portrait")
         } else {
             XCTFail("Customize › Face")
         }
+        tries = 0
+        while !turnTo.buttons["Front"].isHittable && tries < 30 { scrollControls(app, down: false); tries += 1 }
+        turnTo.buttons["Front"].tap()
         XCUIDevice.shared.orientation = .landscapeLeft
-        sleep(4)
-        app.segmentedControls["turn-to"].buttons["Front"].tap()
-        sleep(3)
+        sleep(6)
         checkLayout(app, landscape: true, "3D landscape")
         shot(app, "3d-face-landscape")
         shotScreen("3d-face-landscape-screen")
         XCUIDevice.shared.orientation = .portrait
+    }
+
+    /// Scroll the 3D tab's controls (its lower half in portrait), without turning the person above them.
+    @MainActor
+    private func scrollControls(_ app: XCUIApplication, down: Bool) {
+        let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.84)), high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.62))
+        (down ? low : high).press(forDuration: 0.05, thenDragTo: down ? high : low)
     }
 
     /// Measure › Style, then the style's row (scrolled to), which drafts it and goes back.

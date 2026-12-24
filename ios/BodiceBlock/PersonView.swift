@@ -76,6 +76,7 @@ struct PersonView: View {
 
     private func start(_ image: UIImage) {
         guard let files = person.files else { problem = person.loadError ?? "The 3D person is still loading: try again in a moment."; return }
+        problem = nil
         matching = true
         let measurements = model.bodyMeasurements, look = model.look
         Task { await session.match(image, files: files, measurements: measurements, look: look) }
@@ -83,6 +84,7 @@ struct PersonView: View {
 
     private func startScan(_ frames: [ScanFrame]) {
         guard let files = person.files else { problem = person.loadError ?? "The 3D person is still loading: try again in a moment."; return }
+        problem = nil
         matching = true
         let measurements = model.bodyMeasurements, look = model.look
         Task { await session.matchScan(frames, files: files, measurements: measurements, look: look) }
@@ -91,6 +93,7 @@ struct PersonView: View {
     /// Use this face: an older face never stays on with a new match; the face is kept only if worn.
     private func use(_ o: MatchOutcome, _ wear: Bool) {
         person.forget()
+        problem = nil
         if wear {
             do { try person.keep(layer: o.layer, exact: o.exact) } catch { problem = "Your face could not be kept on this phone: \(error.localizedDescription)" }
         }

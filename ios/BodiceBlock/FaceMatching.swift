@@ -25,6 +25,8 @@ struct MatchOutcome: Sendable {
     let fit: FitResult
     let likeness: Double?
     let weights: [String: Double]
+    /// The texture came from the scan's own views (story 9.8), not the front photo's bake.
+    let baked: Bool
 }
 
 /// A photo that cannot be matched, with the web's message.
@@ -88,12 +90,12 @@ enum FaceMatching {
         ]
         return MatchOutcome(look: maths.look, exact: maths.exact, layer: maths.layer, verdict: r.verdict, numbers: numbers, checks: checks,
                             hints: (r.hints + [hintsNote]).joined(separator: " "), overlay: maths.overlay, points: pts, rawPoints: found.points,
-                            matrix: found.matrix, fit: r, likeness: likeness, weights: maths.weights)
+                            matrix: found.matrix, fit: r, likeness: likeness, weights: maths.weights, baked: maths.baked)
     }
 
     struct Maths: Sendable {
         let fit: FitResult, look: Look, weights: [String: Double], exact: ExactFace, checks: [FaceCheck], layer: RGBAImage
-        let tris: [[Int]], render: RGBAImage, overlay: RGBAImage, hairNote: String
+        let tris: [[Int]], render: RGBAImage, overlay: RGBAImage, hairNote: String, baked: Bool
     }
 
     /// The maths of a match, off the main thread (js/facematch.js, in its order).
@@ -137,8 +139,8 @@ enum FaceMatching {
         let skin = files.textures["skin-\(matched.sex)"] ?? RGBAImage(w: 1, h: 1, data: [255, 255, 255, 255])
         let pos = files.body(measurements, matched, exact: exact)
         let tris = faceTriangles(pts)
-        let layer: RGBAImage
-        if let scanned = bakeOverride?(pos, matched) {
+        let layer: RGBAImage, scan = bakeOverride?(pos, matched)
+        if let scanned = scan {
             layer = scanned // the scan's views (story 9.8)
         } else {
             let src = hi ?? px, size = hi == nil ? skin.w : 2048
@@ -165,6 +167,6 @@ enum FaceMatching {
                 for y in y0..<(y0 + 2) where y >= 0 && y < h { for x in x0..<(x0 + 2) where x >= 0 && x < w { for c in 0..<3 { overlay.data[(y * w + x) * 4 + c] = colour[c] }; overlay.data[(y * w + x) * 4 + 3] = 255 } }
             }
         }
-        return Maths(fit: r, look: matched, weights: weights, exact: exact, checks: checks, layer: layer, tris: tris, render: render, overlay: overlay, hairNote: hairNote)
+        return Maths(fit: r, look: matched, weights: weights, exact: exact, checks: checks, layer: layer, tris: tris, render: render, overlay: overlay, hairNote: hairNote, baked: scan != nil)
     }
 }
