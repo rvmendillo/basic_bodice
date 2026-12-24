@@ -5,6 +5,7 @@
 // while the scan is made and matched.
 import UIKit
 import ARKit
+import RealityKit
 import CoreImage
 import simd
 import BodiceKit
