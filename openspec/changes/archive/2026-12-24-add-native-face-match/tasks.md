@@ -29,13 +29,13 @@
 - [x] 4.1 Add `scripts/ios-face-web.mjs`: render the web's test face and record its points, matrix and pipeline results; a Linux job in `ios.yml` uploads them
 - [x] 4.2 Add the `BodiceBlockTests` target (hosted in the app, simulator): the iOS points against the web's (within 1% of the eye distance on average), the pipeline on the web's points equal to the web's, 1:1 on the iPhone's points (Good, worst under 0.1 mm, five checks ✓, SSIM ≥ 60%), and the face store sealed with Delete
 - [x] 4.3 Add UI screenshots of the 3D tab and of Match my face (the rendered test face) in portrait and landscape
-- [ ] 4.4 `ios.yml`: MediaPipe fetched, goldens checked, the artifact downloaded, the path triggers extended; CI green
+- [x] 4.4 `ios.yml`: MediaPipe fetched, goldens checked, the artifact downloaded, the path triggers extended; CI green
 
 ## 5. Docs and release
 
 - [x] 5.1 Update the user guide (the native 3D and Match my face), CHANGELOG (Native 1.3.0), decisions, and the third-party notices (MediaPipe)
-- [ ] 5.2 Native 1.3.0 (build 4) in `ios/project.yml`; story 9.7 done; `openspec validate --all --strict`
-- [ ] 5.3 `npm run check` at 100% (web unchanged, new scripts linted); deploy check: the live web version unchanged (native-only release)
+- [x] 5.2 Native 1.3.0 (build 4) in `ios/project.yml`; story 9.7 done; `openspec validate --all --strict`
+- [x] 5.3 `npm run check` at 100% (web unchanged, new scripts linted); deploy check: the live web version unchanged (native-only release)
 
 ## Workflow follow-up
 

@@ -1,6 +1,6 @@
 # Story 9.7: 1:1 face match in the native app
 
-Status: in-progress
+Status: done
 
 ## Story
 As someone using the native app, I want to match my face from a photo exactly as the web app does, so the native app's person looks like me while the photo stays on my iPhone. That means:
@@ -71,11 +71,11 @@ Decisions:
 
 ## Tasks (slices)
 - [x] 9.7a: `FaceKit` with goldens (avatar, look, face fit, face texture) and a CPU head render for the pixel check; `swift test`.
-- [ ] 9.7b: the app side.
+- [x] 9.7b: the app side.
   - MediaPipe for iOS: a pinned download, checked by SHA-256, linked statically. The avatar files and the two models go in the app bundle.
   - The 3D tab (RealityKit), Customize, Match my face, and the encrypted face store.
   - A Draft tab (Steps | Pattern, as on the web) so that five tabs still fit.
-- [ ] 9.7c: in CI, the web test face and its points (Playwright, Linux job), the parity and 1:1 tests in the simulator, and the screenshots. Then docs, and native 1.3.0.
+- [x] 9.7c: in CI, the web test face and its points (Playwright, Linux job), the parity and 1:1 tests in the simulator, and the screenshots. Then docs, and native 1.3.0.
 
 ## Dev notes
 - **Coordinates:** the avatar is Z up, front −Y, in metres. RealityKit is Y up, front +Z, so a point (x, y, z) becomes (x, z, −y).

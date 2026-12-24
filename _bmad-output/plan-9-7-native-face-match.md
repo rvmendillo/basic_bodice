@@ -3,7 +3,7 @@ title: '1:1 face match in the native app'
 type: feature
 ticket: '9-7-native-face-match'
 created: '2026-12-23'
-status: in-review
+status: done
 baseline_revision: '1c4067d8c3ddd5b670c3590d217fc34c15b35b89'
 route: full
 route_source: auto
@@ -121,6 +121,9 @@ Pass 1, inline (adversarial and edge-case lenses; subagents unavailable until 25
 | 4 | `faceChecks` reads `f1[263]`: it crashes with fewer than 264 face points. | false | reject | Every caller passes the 468 face points (FaceMatching, tests). The JS would compute NaN, but the path cannot be reached. |
 | 5 | `FaceStore.load()` at launch could make a Secure Enclave key with no face kept. | false | reject | `open()` (which calls `key()`) runs only after both files are read; with none kept it returns first. |
 | 6 | MediaPipe's iOS transform matrix may be transposed against the web's packed data, so the pose would differ. | maybe-false | defer → CI | The parity test prints both and compares poses within 3°. The pose check uses the matrix only for the turn limit. Settled by CI. |
+| CI run 3 | Every MediaPipe call stopped the app | Patched: `-ObjC` link flag (its ObjC categories) | 7e7a440 |
+| CI run 4 | Unsigned simulator: Secure Enclave reported, no Keychain, `notMade` | Patched: simulator-only per-run key on any key failure | b4dbe07 |
+| CI run 4 | 3D tab stopped the app on the Intel-Mac simulator | Patched: CPU render where there is no Apple GPU (simulator only) | b4dbe07 |
 
 ## Design Notes
 - **Coordinates:** a point (x, y, z) becomes (x, z, −y) for RealityKit (a proper rotation; the winding is kept).
