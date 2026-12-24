@@ -7,7 +7,9 @@ struct PersonView: View {
     @Environment(DraftModel.self) private var model
     @Environment(PersonModel.self) private var person
     @State private var side = "front"
-    @State private var scene: PersonScene?
+    /// The person made last, and the client it was made for: another client never sees it.
+    @State private var made: (client: String, scene: PersonScene)?
+    private var scene: PersonScene? { made?.client == model.current ? made?.scene : nil }
     @State private var session = FaceSession()
     @State private var matching = false
     @State private var problem: String?
@@ -15,8 +17,8 @@ struct PersonView: View {
     @State private var builds = 0
 
     /// What the person depends on: rebuilt when any of it changes.
-    struct SceneKey: Equatable { let version: Int; let look: Look; let measurements: [String: Double] }
-    private var sceneKey: SceneKey { SceneKey(version: person.version, look: model.look, measurements: model.bodyMeasurements) }
+    struct SceneKey: Equatable { let client: String; let version: Int; let look: Look; let measurements: [String: Double] }
+    private var sceneKey: SceneKey { SceneKey(client: model.current, version: person.version, look: model.look, measurements: model.bodyMeasurements) }
 
     var body: some View {
         GeometryReader { geo in
@@ -50,7 +52,7 @@ struct PersonView: View {
         }
         .navigationTitle("3D")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await person.load() }
+        .task(id: model.current) { await person.load(model.current) }
         .task(id: sceneKey) { await rebuild() }
         .sheet(isPresented: $matching, onDismiss: { session.clear() }) {
             FaceMatchView(session: session, use: use, photo: start)
@@ -63,9 +65,11 @@ struct PersonView: View {
     private func rebuild() async {
         guard let files = person.files else { return }
         builds += 1
-        let measurements = model.bodyMeasurements, look = model.look, face = person.face, faceId = person.version, id = builds
-        let made = await Task.detached(priority: .userInitiated) { PersonScene.make(files, measurements: measurements, look: look, face: face, faceId: faceId, id: id) }.value
-        if id == builds { scene = made } // a newer change was made meanwhile: its scene comes next
+        // a client chosen a moment ago: no face until theirs is opened
+        let client = model.current, face = person.client == client ? person.face : nil
+        let measurements = model.bodyMeasurements, look = model.look, faceId = person.version, id = builds
+        let next = await Task.detached(priority: .userInitiated) { PersonScene.make(files, measurements: measurements, look: look, face: face, faceId: faceId, id: id) }.value
+        if id == builds { made = (client, next) } // a newer change was made meanwhile: its scene comes next
     }
 
     private func start(_ image: UIImage) {

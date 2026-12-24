@@ -19,24 +19,120 @@ final class DraftModel {
     /// The 3D person's look: body, hairstyle, colours and face weights (story 9.7).
     private(set) var look = DEFAULT_LOOK
 
+    /// Every client, and the id of the one on screen.
+    private(set) var profiles: [Profile]
+    private(set) var current: String
+    /// A client just deleted, for Undo: its place and profile.
+    private(set) var deleted: (index: Int, profile: Profile)?
+
     @ObservationIgnored let store: ProfileStore
     /// The last measurements that parsed: a field typed invalid keeps its saved value in the profile.
     @ObservationIgnored private var lastGood = Measurements()
 
     init(store: ProfileStore) {
         self.store = store
-        let saved = store.load()
-        let m = saved?.measurements ?? .defaults
-        lastGood = m
+        let read = store.load(), library = read?.library ?? Library.empty
+        unread = read == nil
+        if read?.kept == true { FaceStore.keepOnly(Set(library.profiles.map(\.id))) } // a client deleted just before the app closed
+        profiles = library.profiles
+        current = library.current
+        text = [:]
+        show(library.profiles.first { $0.id == library.current } ?? library.profiles[0])
+    }
+
+    /// The clients could not be read (the iPhone was locked): nothing is saved over them, and they are read again when the
+    /// app is on screen.
+    @ObservationIgnored private var unread = false
+    func readAgain() {
+        guard unread, let library = store.load()?.library else { return }
+        unread = false
+        profiles = library.profiles
+        show(library.profiles.first { $0.id == library.current } ?? library.profiles[0])
+    }
+
+    /// Show a client: their measurements, style, options and look.
+    private func show(_ p: Profile) {
+        current = p.id
+        lastGood = p.measurements
+        text = Self.texts(p.measurements)
+        styleId = p.style.flatMap { Styles.byId($0)?.id } ?? (p.garment == .skirt ? "skirt-basic" : "bodice-basic")
+        options = p.options
+        profileName = p.name
+        look = p.look?.cleaned() ?? DEFAULT_LOOK
+        redraft()
+    }
+    private static func texts(_ m: Measurements) -> [String: String] {
         var t = Dictionary(uniqueKeysWithValues: FIELDS.map { ($0.key, fmt(m[$0.key], 16)) })
         for (k, v) in m.extra ?? [:] { t[k] = fmt(v, 16) }
-        text = t
-        if let saved {
-            styleId = saved.style.flatMap { Styles.byId($0)?.id } ?? (saved.garment == .skirt ? "skirt-basic" : "bodice-basic")
-            options = saved.options
-            profileName = saved.name
-            look = saved.look?.cleaned() ?? DEFAULT_LOOK
-        }
+        return t
+    }
+
+    // MARK: clients
+
+    var client: Profile { profiles.first { $0.id == current } ?? profiles[0] }
+    /// The clients in the web's order: the next fitting first, then by name.
+    func ordered(today: String) -> [Profile] {
+        clientOrder(profiles.map { (name: $0.name, fitting: $0.client.fitting) }, today: today).map { profiles[$0] }
+    }
+
+    func switchTo(_ id: String) {
+        guard id != current, let p = profiles.first(where: { $0.id == id }) else { return }
+        save()
+        show(p)
+    }
+    /// A new client, made the current one; its name made unique.
+    func add(_ p: Profile) {
+        save()
+        var q = p
+        q.name = uniqueName(p.name, profiles.map(\.name))
+        profiles.append(q)
+        show(q)
+        save()
+    }
+    func addNew() { add(Profile(name: "New profile", options: DraftOptions(pattern: 2))) }
+    func duplicate() {
+        let c = client
+        add(Profile(name: "\(c.name) copy", measurements: lastGood, garment: c.garment, options: options, style: styleId, look: look))
+    }
+    func add(_ s: SharedProfile) {
+        add(Profile(name: s.name, measurements: s.measurements, garment: s.skirt ? .skirt : .bodice,
+                    options: DraftOptions(den: s.den, pattern: s.removeSecondDart ? 2 : 1, curves: s.curves), style: s.style.isEmpty ? nil : s.style))
+    }
+    /// Delete a client (never the last). Their face goes when Undo is no longer offered (`forgetDeleted`).
+    func delete(_ id: String) {
+        guard profiles.count > 1, let i = profiles.firstIndex(where: { $0.id == id }) else { return }
+        save()
+        forgetDeleted()
+        deleted = (i, profiles.remove(at: i))
+        if id == current { show(profiles[min(i, profiles.count - 1)]) }
+        save()
+    }
+    func undoDelete() {
+        guard let d = deleted else { return }
+        deleted = nil
+        profiles.insert(d.profile, at: min(d.index, profiles.count))
+        save()
+        switchTo(d.profile.id)
+    }
+    func forgetDeleted() {
+        if let d = deleted { FaceStore.delete(d.profile.id) }
+        deleted = nil
+    }
+    /// A client's next fitting and notes.
+    func setClient(_ id: String, _ c: ClientInfo) {
+        guard let i = profiles.firstIndex(where: { $0.id == id }) else { return }
+        profiles[i].client = c.cleaned()
+        save()
+    }
+    /// A link that opens these measurements in the web app, or in this one.
+    var shareURL: URL? {
+        MeasureLink.url(SharedProfile(name: client.name, measurements: lastGood, den: options.den, removeSecondDart: options.pattern == 2,
+                                    skirt: garment == .skirt, style: style.block ? "" : styleId, curves: options.curves))
+    }
+    /// The class sample's values, back in this client.
+    func resetToSample() {
+        lastGood = .defaults
+        text = Self.texts(.defaults)
         redraft()
     }
 
@@ -53,7 +149,7 @@ final class DraftModel {
     }
 
     /// Inches of a field, or nil when the text is not a measurement.
-    func value(_ key: String) -> Double? { parseInches(text[key] ?? "") }
+    func value(_ key: String) -> Double? { parseInches(text[key] ?? "").flatMap { validMeasurement($0) ? $0 : nil } } // 1 to 120 inches, as the web
     /// A style's own field left empty: its default is used.
     func isEmpty(_ key: String) -> Bool { (text[key] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -97,8 +193,17 @@ final class DraftModel {
 
     /// The profile as it stands, saved (the measurements that parsed).
     private func save() {
-        store.save(Profile(name: profileName, measurements: lastGood, garment: garment == .skirt ? .skirt : .bodice, options: options, style: styleId, look: look))
+        if let i = profiles.firstIndex(where: { $0.id == current }) {
+            let p = profiles[i]
+            profiles[i] = Profile(id: p.id, name: cleanName(profileName, p.name), measurements: lastGood, garment: garment == .skirt ? .skirt : .bodice,
+                                  options: options, style: styleId, look: look, client: p.client)
+        }
+        if unread { return }
+        store.save(Library(current: current, profiles: profiles))
     }
+
+    /// The name as typed, kept at once, also while a measurement is wrong; an empty one keeps the last name.
+    func rename() { save() }
 
     /// Change the 3D person's look and keep it with the profile.
     func setLook(_ l: Look) {
@@ -114,12 +219,12 @@ final class DraftModel {
     /// The title of exports: the block's or the style's name, and the profile.
     var title: String {
         let name = style.block ? (garment == .skirt ? "Basic Skirt Block" : "Basic Bodice Block") : style.name
-        return "\(name) - \(profileName)"
+        return "\(name) - \(cleanName(profileName, client.name))"
     }
 
     /// A file name for exports: "bodice-me", "skirt-me", or the style's id ("skirt-pencil-me").
     var fileStem: String {
-        let name = profileName.lowercased().filter { $0.isLetter || $0.isNumber }
+        let name = cleanName(profileName, client.name).lowercased().filter { $0.isLetter || $0.isNumber }
         return "\(style.block ? garment.rawValue : styleId)-\(name.isEmpty ? "block" : name)"
     }
 }

@@ -42,6 +42,52 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    /// Clients and Advanced (story 9.10): a new client, a fitting set for today, the first client still there, and the
+    /// curves and the measurement table; in both orientations.
+    @MainActor func testClientsAndAdvanced() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launch()
+        func tap(_ e: XCUIElement, _ what: String) { XCTAssertTrue(e.waitForExistence(timeout: 20), what); e.tap() }
+        func find(_ e: XCUIElement, _ what: String) { // scrolled to
+            var tries = 0
+            while !e.isHittable && tries < 12 { app.swipeUp(); tries += 1 }
+            XCTAssertTrue(e.isHittable, what)
+        }
+        tap(app.tabBars.buttons["Measure"], "the Measure tab")
+        tap(app.buttons["clients-row"], "All clients")
+        let before = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'client-New profile'")).count
+        find(app.buttons["client-new"], "New client"); app.buttons["client-new"].tap()
+        tap(app.buttons["clients-row"], "All clients again")
+        let mine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'client-New profile'"))
+        XCTAssertTrue(mine.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertEqual(mine.count, before + 1, "the new client is in the list")
+        tap(app.buttons["Fitting and notes"].firstMatch, "Fitting and notes")
+        let set = app.switches["A fitting is set"]
+        XCTAssertTrue(set.waitForExistence(timeout: 20), "A fitting is set")
+        if set.value as? String != "1" { (set.switches.firstMatch.exists ? set.switches.firstMatch : set).tap() } // a retry finds it on
+        XCTAssertEqual(set.value as? String, "1", "the fitting is on")
+        shot(app, "client-fitting-portrait")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Fitting today'")).firstMatch.waitForExistence(timeout: 20)
+            || app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fitting today'")).firstMatch.exists, "the fitting in the list")
+        for (o, name) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeLeft, "landscape")] {
+            XCUIDevice.shared.orientation = o
+            sleep(1)
+            checkLayout(app, landscape: o != .portrait, "clients \(name)")
+            shot(app, "clients-\(name)")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        app.navigationBars.buttons.firstMatch.tap()
+        find(app.buttons["advanced-row"], "Advanced"); app.buttons["advanced-row"].tap()
+        for (o, name) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeLeft, "landscape")] {
+            XCUIDevice.shared.orientation = o
+            XCTAssertTrue(app.textFields["curve-hip"].waitForExistence(timeout: 20), "the curves")
+            shot(app, "advanced-\(name)")
+        }
+        XCUIDevice.shared.orientation = .portrait
+    }
+
     /// The 3D tab and Match my face (story 9.7): the face rendered from the avatar by the web's own code (CI's
     /// WEB_FACE_DIR) is matched by the app itself (its DEBUG-only UITEST_FACE hook), then used.
     @MainActor func testPersonAndFaceMatch() throws {
@@ -139,16 +185,10 @@ final class ScreenshotTests: XCTestCase {
         shot(app, "face-choose-portrait")
         for round in 1...2 { // again on the same sheet, as Try another photo does
             choose.tap()
-            // a photo is named by its kind and day ("Photo, 30 March 2018, …"); the sheet's own buttons have an icon named Photo
-            let photos = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info' OR label BEGINSWITH 'Photo, '"))
-            _ = photos.firstMatch.waitForExistence(timeout: 60)
-            if let photo = photos.allElementsBoundByIndex.first(where: { $0.isHittable }) {
-                photo.tap()
-            } else { // the photos are another app's screen, and may not be named here: the first is at the top left
-                print("photos, round \(round): no photo by name\n\(app.debugDescription)")
-                shotScreen("face-photos-portrait")
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: 0.45)).tap()
-            }
+            // the photos are another app's screen: each is there, with its place, but never "hittable", so it is tapped by its place
+            let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
+            XCTAssertTrue(photo.waitForExistence(timeout: 60), "the iPhone's photos, round \(round)")
+            photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             let answered = NSPredicate(format: "label BEGINSWITH 'No face found'")
             XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: answered, object: status)], timeout: 180), .completed, "round \(round): \(status.label)")
         }

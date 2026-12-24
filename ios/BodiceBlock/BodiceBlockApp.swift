@@ -17,6 +17,9 @@ struct BodiceBlockApp: App {
 }
 
 struct ContentView: View {
+    @Environment(DraftModel.self) private var model
+    @Environment(\.scenePhase) private var phase
+
     var body: some View {
         TabView {
             NavigationStack { MeasureView() }
@@ -30,5 +33,6 @@ struct ContentView: View {
             NavigationStack { NotesView() }
                 .tabItem { Label("Notes", systemImage: "book.closed") }
         }
+        .onChange(of: phase, initial: true) { _, now in if now == .active { model.readAgain() } }
     }
 }

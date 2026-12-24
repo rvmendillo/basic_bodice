@@ -178,8 +178,8 @@ final class FaceMatchTests: XCTestCase {
         let weights = ["nose-trans-forward": 0.25, "head-trans-up": -0.4]
         try FaceStore.save(layer: layer, exact: exact, weights: weights)
         XCTAssertEqual(FaceStore.loadWeights(), weights, "the matched slider values, for Reset")
-        XCTAssertNil(try Data(contentsOf: FaceStore.weightsURL).range(of: Data("nose".utf8)), "sealed too")
-        let sealed = try Data(contentsOf: FaceStore.textureURL)
+        XCTAssertNil(try Data(contentsOf: FaceStore.weightsURL()).range(of: Data("nose".utf8)), "sealed too")
+        let sealed = try Data(contentsOf: FaceStore.textureURL())
         XCTAssertNil(sealed.range(of: Data(layer.data.prefix(16))), "no plain pixels in the file")
         XCTAssertNil(sealed.range(of: Data([0x89, 0x50, 0x4e, 0x47])), "no image in the file")
         let values = try FaceStore.dir.resourceValues(forKeys: [.isExcludedFromBackupKey])
@@ -190,8 +190,8 @@ final class FaceMatchTests: XCTestCase {
         for (a, b) in zip(back.exact.dx, exact.dx) { XCTAssertEqual(a, b, accuracy: 1e-5) }
         FaceStore.delete()
         XCTAssertNil(FaceStore.load(), "Delete face removes it")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: FaceStore.shapeURL.path), "and its 1:1 shape")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: FaceStore.weightsURL.path), "and its slider values")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: FaceStore.shapeURL().path), "and its 1:1 shape")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: FaceStore.weightsURL().path), "and its slider values")
     }
 
     /// A face kept by 1.4.0 (zlib, no slider values) still opens.
@@ -204,8 +204,8 @@ final class FaceMatchTests: XCTestCase {
         var old = Data()
         for v in [UInt32(4), UInt32(4)] { withUnsafeBytes(of: v.littleEndian) { old.append(contentsOf: $0) } }
         old += try (Data(layer.data) as NSData).compressed(using: .zlib) as Data
-        try FaceStore.seal(old, FaceStore.record).write(to: FaceStore.textureURL)
-        try FileManager.default.removeItem(at: FaceStore.weightsURL)
+        try FaceStore.seal(old, FaceStore.record).write(to: FaceStore.textureURL())
+        try FileManager.default.removeItem(at: FaceStore.weightsURL())
         XCTAssertEqual(FaceStore.load()?.layer, layer)
         XCTAssertNil(FaceStore.loadWeights())
         FaceStore.delete()

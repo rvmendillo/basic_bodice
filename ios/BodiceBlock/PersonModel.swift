@@ -139,31 +139,51 @@ final class PersonModel {
     private(set) var matched: [String: Double]?
     private(set) var version = 0
     @ObservationIgnored private var loading = false
+    /// The client whose face this is.
+    @ObservationIgnored private(set) var client = FaceStore.record
+    /// The client asked for last: chosen while the files were still loading, theirs is opened after.
+    @ObservationIgnored private var wanted = FaceStore.record
 
-    func load() async {
+    /// The files once, and the client's kept face (another client has another face, or none).
+    func load(_ id: String = FaceStore.record) async {
+        wanted = id
+        if files != nil && id != client { await wear(id) }
         guard files == nil, !loading else { return }
+        client = id
         loading = true
         defer { loading = false }
         do {
             let f = try await Task.detached(priority: .userInitiated) { try PersonFiles.load() }.value
-            let (kept, weights) = await Task.detached(priority: .userInitiated) { (FaceStore.load(), FaceStore.loadWeights()) }.value
+            let (kept, weights) = await Task.detached(priority: .userInitiated) { (FaceStore.load(id), FaceStore.loadWeights(id)) }.value
             files = f; face = kept; matched = kept == nil ? nil : weights; version += 1
             WornSkin.shared.wear(kept == nil ? nil : version)
+            if wanted != client { await wear(wanted) }
         } catch {
             loadError = "The 3D person could not be loaded: \(error.localizedDescription)"
         }
     }
 
+    /// Another client: the last one's face goes at once, then theirs is opened.
+    private func wear(_ id: String) async {
+        client = id
+        face = nil; matched = nil; version += 1
+        WornSkin.shared.wear(nil)
+        let (kept, weights) = await Task.detached(priority: .userInitiated) { (FaceStore.load(id), FaceStore.loadWeights(id)) }.value
+        guard client == id, let kept, face == nil else { return } // another client was chosen, or a face matched, meanwhile
+        face = kept; matched = weights; version += 1
+        WornSkin.shared.wear(version)
+    }
+
     /// Wear this face (kept encrypted on this iPhone).
     func keep(layer: RGBAImage, exact: ExactFace, weights: [String: Double]) throws {
-        try FaceStore.save(layer: layer, exact: exact, weights: weights)
+        try FaceStore.save(layer: layer, exact: exact, weights: weights, for: client)
         face = (layer, exact); matched = weights; version += 1
         WornSkin.shared.wear(version)
     }
 
     /// Delete face: the model's face is back.
     func forget() {
-        FaceStore.delete()
+        FaceStore.delete(client)
         face = nil; matched = nil; version += 1
         WornSkin.shared.wear(nil)
     }

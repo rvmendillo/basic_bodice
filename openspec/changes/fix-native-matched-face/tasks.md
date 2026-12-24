@@ -7,7 +7,7 @@
 
 ## 2. Review and release
 - [x] 2.1 bmad-review, then bmad-code-review; their patches
-- [ ] 2.2 User guide, CHANGELOG (Native 1.4.1), decisions; native 1.4.1 (build 6); CI green; `openspec validate --all --strict`
+- [x] 2.2 User guide, CHANGELOG (Native 1.4.1), decisions; native 1.4.1 (build 6); CI green; `openspec validate --all --strict`
 
 ## Workflow follow-up
 - Archive with `openspec-archive-change fix-native-matched-face` once green and `add-native-face-scan` is archived.

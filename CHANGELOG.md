@@ -2,6 +2,12 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## Native 1.5.0 (24 Dec)
+- **Clients:** Measure › All clients keeps everyone you sew for, each with their own measurements, style, options, 3D look and matched face, next fitting and notes. The next fitting comes first. Your present profile becomes the first client.
+- **Share links** made here open in the web app, and the web's links open here.
+- **Measure › Advanced:** the curve settings, the measurement table and Reset to Size 8.
+- A measurement over 120 inches is refused, as on the web.
+
 ## Native 1.4.1 (24 Dec)
 - **Back to my matched face:** Customize › Face puts your matched face back after you move its sliders. Before, Reset left neither your face nor the model's.
 - **A better scan from the side:** a side view no longer gives colour to what it cannot see, such as the far cheek behind the nose, and each view is moved onto its own face points. Good scans are no longer turned down for being a little off.

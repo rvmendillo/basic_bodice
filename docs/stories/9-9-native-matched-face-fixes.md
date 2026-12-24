@@ -1,6 +1,6 @@
 # Story 9.9: The matched face, finished
 
-Status: in-progress
+Status: review
 
 ## Story
 As someone wearing my matched face in the native app, I want Reset to give my own face back, a scan's side views to land where they belong, and the sliders to answer quickly, so the closest face the app can make stays mine while I adjust it.
@@ -23,7 +23,7 @@ Decisions:
 - [x] 9.9a: kept values, Reset, older faces
 - [x] 9.9b: hidden parts, snapping, the 1 cm limit
 - [x] 9.9c: the worn skin kept between changes, LZ4
-- [ ] 9.9d: both BMAD reviews, docs, native 1.4.1 (build 6), CI green
+- [x] 9.9d: both BMAD reviews, docs, native 1.4.1 (build 6), CI green
 
 ## Device checklist
 1. Scan your face, then look at it from the side: no nose colour on the far cheek, and the report says the texture came from 3 views.

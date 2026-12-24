@@ -309,6 +309,14 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 - **Export** makes the PDF (1:1 tiles), the PNG and the DXF-AAMA of the style's pieces.
 - The app keeps the style with your profile.
 
+**Clients (1.5.0).** **Measure › All clients** lists everyone you sew for, with bust, waist and hip, the next fitting first. Tap one to work on their measurements, style, options and 3D person.
+- **Fitting and notes** keeps a client's next fitting and notes (up to 1000 characters), on this iPhone only.
+- **New client with Size 8 values** and **Duplicate** add one. A copy has the measurements, style and look, not the fitting, the notes or the matched face.
+- Swipe a client to **Delete** them, with **Undo** until you leave the list. Their matched face goes too. The last client stays.
+- **Share** makes the same link as the web app. To add one someone sent you, copy it and tap **Paste**: its measurements show first, and **Add as a new client** saves them. The link holds the measurements themselves, so send it only to people who should see them.
+
+**Advanced (1.5.0).** **Measure › Advanced** has the curve settings (and **Use standard curves**), the measurement table and **Reset to Size 8**, as in the web app.
+
 **The 3D person and Match my face (1.3.0).** The **3D** tab shows a person shaped to your bust, waist, hip and back waist length: head and shoulders for now (the garment on the person comes later). Tap **Front**, **Side**, **Back** or **Face**; drag to turn and pinch to zoom.
 - **Customize:** the body (female or male), the hairstyle (or none), and the colours of skin, hair and eyes, with transparency. The app keeps them with your profile.
 - **Match my face from a photo**, then **Choose a photo** (or **Camera**): use a clear photo of one face, looking at the camera, in even light. The app finds the face points with the same model as the web app, fits the face and warps the head so every face point lands where the photo has it, then shows how close it is, as the web does: the verdict, how far off before and after, by part, the pixel likeness, the 1:1 shape and the face geometry check (each ✓ or ✗).

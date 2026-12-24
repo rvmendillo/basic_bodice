@@ -9,8 +9,10 @@ struct MeasureView: View {
     var body: some View {
         @Bindable var model = model
         Form {
-            Section("Profile") {
-                TextField("Name", text: $model.profileName)
+            Section("Client") {
+                TextField("Name", text: $model.profileName).onSubmit { model.profileName = model.client.name } // as kept: cleaned, and never empty
+                NavigationLink { ClientsView() } label: { LabeledContent("All clients", value: String(model.profiles.count)) }
+                    .accessibilityIdentifier("clients-row")
                 NavigationLink { StylesView() } label: {
                     LabeledContent("Style", value: model.style.name)
                 }
@@ -45,6 +47,7 @@ struct MeasureView: View {
                     ForEach(SEAMS, id: \.self) { s in Text(s == 0 ? "None (net)" : fmt(s, 8) + "\"").tag(s) }
                 }
             }
+            Section { NavigationLink("Advanced") { AdvancedView() }.accessibilityIdentifier("advanced-row") }
             if let e = model.error {
                 Section { Text(e).foregroundStyle(.red).accessibilityLabel("Error: \(e)") }
             }
@@ -52,7 +55,7 @@ struct MeasureView: View {
         .navigationTitle("Measure")
         .onChange(of: model.text) { model.redraft() }
         .onChange(of: model.options) { model.redraft() }
-        .onChange(of: model.profileName) { model.redraft() }
+        .onChange(of: model.profileName) { model.rename() }
     }
 }
 

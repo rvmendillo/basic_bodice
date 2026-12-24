@@ -40,7 +40,7 @@ struct CPUStage: View {
             if let image { Image(uiImage: image).resizable().scaledToFit() } else { ProgressView() }
         }
         .task(id: "\(scene?.id ?? -1)-\(side)") {
-            guard let scene else { return }
+            guard let scene else { image = nil; return }
             let side = side
             let rgba = await Task.detached(priority: .userInitiated) { scene.cpuRender(side: side, size: 640) }.value
             image = rgba.cgImage.map { UIImage(cgImage: $0) }
@@ -64,7 +64,7 @@ struct RealityStage: UIViewRepresentable {
     }
     func updateUIView(_ view: ARView, context: Context) {
         context.coordinator.turn(to: side)
-        if let scene { context.coordinator.show(scene) }
+        if let scene { context.coordinator.show(scene) } else { context.coordinator.clear() }
     }
 }
 
@@ -119,6 +119,13 @@ final class StageCoordinator: NSObject {
     }
 
     static func rk(_ v: SIMD3<Double>) -> SIMD3<Float> { SIMD3(Float(v.x), Float(v.z), Float(-v.y)) }
+
+    /// Nobody to show yet (another client was chosen).
+    func clear() {
+        guard shown != -1 else { return }
+        shown = -1
+        for c in Array(root.children) { c.removeFromParent() }
+    }
 
     func show(_ scene: PersonScene) {
         guard scene.id != shown else { return }
