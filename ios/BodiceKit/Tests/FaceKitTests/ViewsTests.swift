@@ -7,12 +7,20 @@ import FaceKit
 final class ViewsTests: XCTestCase {
     func testTheThreeDSimilarityIsRecovered() {
         var pts: [V3] = []
-        for i in 0..<60 { let k = Double(i); pts.append(V3(sin(k * 1.3) * 0.08, cos(k * 0.7) * 0.11, sin(k * 2.9) * 0.04)) }
-        let ang = 0.6, axis = V3(0.3, 0.9, 0.2) / (0.3 * 0.3 + 0.9 * 0.9 + 0.2 * 0.2).squareRoot(), s = 1.7, t = V3(0.2, -1.4, 0.55)
+        for i in 0..<60 {
+            let k = Double(i)
+            let x: Double = sin(k * 1.3) * 0.08, y: Double = cos(k * 0.7) * 0.11, z: Double = sin(k * 2.9) * 0.04
+            pts.append(V3(x, y, z))
+        }
+        let ang = 0.6, s = 1.7, t = V3(0.2, -1.4, 0.55)
+        let len: Double = (0.3 * 0.3 + 0.9 * 0.9 + 0.2 * 0.2).squareRoot()
+        let axis = V3(0.3, 0.9, 0.2) / len
         func rot(_ v: V3) -> V3 { // Rodrigues
-            let c = cos(ang), sn = sin(ang), d = axis.x * v.x + axis.y * v.y + axis.z * v.z
-            let cr = V3(axis.y * v.z - axis.z * v.y, axis.z * v.x - axis.x * v.z, axis.x * v.y - axis.y * v.x)
-            return v * c + cr * sn + axis * (d * (1 - c))
+            let c = cos(ang), sn = sin(ang)
+            let d: Double = (v * axis).sum()
+            let cx: Double = axis.y * v.z - axis.z * v.y, cy: Double = axis.z * v.x - axis.x * v.z, cz: Double = axis.x * v.y - axis.y * v.x
+            let a: V3 = v * c, b: V3 = V3(cx, cy, cz) * sn, e: V3 = axis * (d * (1 - c))
+            return a + b + e
         }
         let moved = pts.map { rot($0) * s + t }
         let f = similarity3(pts, moved)
