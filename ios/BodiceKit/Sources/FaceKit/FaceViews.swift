@@ -95,10 +95,11 @@ public struct PointSnap: Sendable {
     let from: [P2], reach: Double
     let passes: [[P2]]
     public init(from: [P2], to: [P2], reach: Double, rounds: Int = 6) {
-        self.from = from; self.reach = max(reach, 1e-9)
+        let r = max(reach, 1e-9)
+        self.from = from; self.reach = r
         var left = zip(from, to).map { $1 - $0 }, all: [[P2]] = []
         for _ in 0..<rounds { // what one smooth pass leaves over, the next takes
-            let moved = from.map { PointSnap.blend($0, from, left, self.reach) }
+            let moved = from.map { PointSnap.blend($0, from, left, r) }
             all.append(left)
             left = zip(left, moved).map { $0 - $1 }
         }
