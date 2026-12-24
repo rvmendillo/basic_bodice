@@ -125,6 +125,33 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    /// Match my face with a photo chosen from the iPhone's own photos (the simulator's, which show no face): the photo is
+    /// read and answered on the sheet. The other test hands its photo in, so it never opens the photos.
+    @MainActor func testChoosingAPhoto() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launch()
+        app.tabBars.buttons["3D"].tap()
+        let match = app.buttons["face-pick"]
+        XCTAssertTrue(match.waitForExistence(timeout: 30), "Match my face from a photo")
+        sleep(20) // the person is loading
+        var tries = 0
+        while !match.isHittable && tries < 20 { scrollControls(app, down: true); tries += 1 }
+        match.tap()
+        let choose = app.buttons["face-choose"], status = app.staticTexts["face-status"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 10), "the sheet")
+        shot(app, "face-choose-portrait")
+        for round in 1...2 { // again on the same sheet, as Try another photo does
+            choose.tap()
+            let photo = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info' OR label BEGINSWITH 'Photo'")).firstMatch
+            XCTAssertTrue(photo.waitForExistence(timeout: 60), "the iPhone's photos, round \(round)")
+            photo.tap()
+            let answered = NSPredicate(format: "label BEGINSWITH 'No face found'")
+            XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: answered, object: status)], timeout: 180), .completed, "round \(round): \(status.label)")
+        }
+        shot(app, "face-chosen-portrait")
+    }
+
     /// Scroll the 3D tab's controls (its lower half in portrait), without turning the person above them.
     @MainActor
     private func scrollControls(_ app: XCUIApplication, down: Bool) {

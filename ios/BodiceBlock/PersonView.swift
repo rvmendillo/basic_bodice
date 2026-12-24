@@ -1,7 +1,6 @@
 // The 3D tab (story 9.7): the person shaped to the measurements and the look, wearing the matched face if one is kept;
 // Front, Side, Back and Face; Customize; Match my face. Portrait: the view above the controls; landscape: beside them.
 import SwiftUI
-import PhotosUI
 import FaceKit
 
 struct PersonView: View {
@@ -11,7 +10,6 @@ struct PersonView: View {
     @State private var scene: PersonScene?
     @State private var session = FaceSession()
     @State private var matching = false
-    @State private var picker = false
     @State private var problem: String?
 
     @State private var builds = 0
@@ -38,7 +36,7 @@ struct PersonView: View {
                             Text("Front").tag("front"); Text("Side").tag("side"); Text("Back").tag("back"); Text("Face").tag("face")
                         }
                         .pickerStyle(.segmented).accessibilityIdentifier("turn-to")
-                        LookView(onPhoto: start, onScan: startScan)
+                        LookView(onMatch: { matching = true }, onScan: startScan)
                         Text("The body is shaped to your bust, waist, hip and back waist length. Drag to turn, pinch to zoom. Head and shoulders: the garment on the person comes in a later version.")
                             .font(.footnote).foregroundStyle(.secondary)
                         Text("3D person: Anny (NAVER LABS Europe, Apache-2.0); eyes, brows, lashes, hair and skins from MakeHuman (CC0); face points by MediaPipe (Google, Apache-2.0).")
@@ -54,13 +52,9 @@ struct PersonView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await person.load() }
         .task(id: sceneKey) { await rebuild() }
-        .sheet(isPresented: $matching) {
-            FaceMatchView(session: session, use: use, again: { matching = false; picker = true })
+        .sheet(isPresented: $matching, onDismiss: { session.clear() }) {
+            FaceMatchView(session: session, use: use, photo: start)
         }
-        .photosPicker(isPresented: $picker, selection: Binding(get: { nil }, set: { item in
-            guard let item else { return }
-            Task { if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { start(image) } }
-        }), matching: .images)
         #if DEBUG
         .task { await uiTestFace() }
         #endif
@@ -75,19 +69,20 @@ struct PersonView: View {
     }
 
     private func start(_ image: UIImage) {
-        guard let files = person.files else { problem = person.loadError ?? "The 3D person is still loading: try again in a moment."; return }
-        problem = nil
-        matching = true
-        let measurements = model.bodyMeasurements, look = model.look
-        Task { await session.match(image, files: files, measurements: measurements, look: look) }
+        ready { files, measurements, look in await session.match(image, files: files, measurements: measurements, look: look) }
     }
 
     private func startScan(_ frames: [ScanFrame]) {
-        guard let files = person.files else { problem = person.loadError ?? "The 3D person is still loading: try again in a moment."; return }
+        ready { files, measurements, look in await session.matchScan(frames, files: files, measurements: measurements, look: look) }
+    }
+
+    /// Open the sheet, and match in it: or say there why not (behind it, nobody would see).
+    private func ready(_ match: @escaping @MainActor (PersonFiles, [String: Double], Look) async -> Void) {
         problem = nil
         matching = true
+        guard let files = person.files else { session.refuse(person.loadError ?? "The 3D person is still loading: try again in a moment."); return }
         let measurements = model.bodyMeasurements, look = model.look
-        Task { await session.matchScan(frames, files: files, measurements: measurements, look: look) }
+        Task { await match(files, measurements, look) }
     }
 
     /// Use this face: an older face never stays on with a new match; the face is kept only if worn.

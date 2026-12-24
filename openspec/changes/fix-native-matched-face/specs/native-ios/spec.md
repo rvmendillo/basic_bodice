@@ -26,6 +26,17 @@ The native app SHALL take a texel's colour only from a view that sees that place
 - **WHEN** the side views are further off
 - **THEN** the front view alone SHALL be used, and the report SHALL say so
 
+### Requirement: A chosen photo is always answered
+The native app SHALL let the user choose or take the photo on the Match my face sheet itself, and SHALL answer every photo there: with the match, or with why there is none.
+
+#### Scenario: Another photo
+- **WHEN** a second photo is chosen on the same sheet
+- **THEN** it SHALL be matched in place of the first
+
+#### Scenario: A photo that cannot be opened
+- **WHEN** the photo does not load, for example from iCloud with no internet
+- **THEN** the sheet SHALL say so, and another photo can be chosen
+
 ## MODIFIED Requirements
 
 ### Requirement: A native face photo stays on the iPhone

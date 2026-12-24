@@ -3,6 +3,7 @@
 // photo", "Use this face, hairstyle and colours" (not for a Poor match) and "Try another photo". Closing it lets the
 // photo go.
 import SwiftUI
+import PhotosUI
 import FaceKit
 
 @MainActor @Observable
@@ -13,6 +14,27 @@ final class FaceSession {
     private(set) var outcome: MatchOutcome?
     /// Counts the sheet's closings: a match still running when it closed is dropped, never kept.
     @ObservationIgnored private var generation = 0
+
+    /// Read a chosen photo; nil, with the reason on screen, when it cannot be opened (it may still be in iCloud).
+    func read(_ item: PhotosPickerItem) async -> UIImage? {
+        guard !busy else { return nil }
+        busy = true
+        let mine = generation
+        defer { if generation == mine { busy = false } }
+        outcome = nil
+        status = "Opening the photo…"
+        do {
+            let data = try await item.loadTransferable(type: Data.self)
+            guard generation == mine else { return nil } // the sheet closed meanwhile
+            if let data, let image = UIImage(data: data) { return image }
+            status = "That photo could not be opened. Try another one."
+        } catch {
+            if generation == mine { status = "That photo could not be opened: \(error.localizedDescription) If it is in iCloud, check the internet and try again." }
+        }
+        return nil
+    }
+    /// Why no match was started.
+    func refuse(_ why: String) { outcome = nil; status = why }
 
     func match(_ image: UIImage, files: PersonFiles, measurements: [String: Double], look: Look) async {
         guard !busy else { return } // one photo at a time
@@ -62,13 +84,16 @@ struct FaceMatchView: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var session: FaceSession
     let use: (MatchOutcome, Bool) -> Void
-    let again: () -> Void
+    let photo: (UIImage) -> Void
+    @State private var picked: PhotosPickerItem?
+    @State private var camera = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(session.status).accessibilityIdentifier("face-status")
+                    Text(session.status.isEmpty ? "Use a clear photo of one face, looking at the camera, in even light. It is read on this iPhone, never uploaded or saved." : session.status)
+                        .accessibilityIdentifier("face-status")
                     if session.busy { ProgressView().frame(maxWidth: .infinity) }
                     if let o = session.outcome {
                         if let cg = o.overlay.cgImage {
@@ -89,7 +114,17 @@ struct FaceMatchView: View {
                         Button("Use this face, hairstyle and colours") { use(o, session.wear) }
                             .buttonStyle(.borderedProminent).disabled(!o.canUse).accessibilityIdentifier("face-use")
                     }
-                    Button("Try another photo") { again() }.buttonStyle(.bordered).disabled(session.busy)
+                    // the photo is chosen from here, over this sheet: nothing has to open while the photos are closing
+                    HStack {
+                        PhotosPicker(selection: $picked, matching: .images) {
+                            Label(session.status.isEmpty ? "Choose a photo" : "Try another photo", systemImage: "photo")
+                        }
+                        .accessibilityIdentifier("face-choose")
+                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                            Button { camera = true } label: { Label("Camera", systemImage: "camera") }
+                        }
+                    }
+                    .buttonStyle(.bordered).disabled(session.busy)
                 }
                 .padding()
             }
@@ -97,6 +132,11 @@ struct FaceMatchView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .onDisappear { session.clear() }
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            picked = nil // the same photo can be chosen again
+            Task { if let image = await session.read(item) { photo(image) } }
+        }
+        .sheet(isPresented: $camera) { CameraPicker { image in camera = false; if let image { photo(image) } }.ignoresSafeArea() }
     }
 }

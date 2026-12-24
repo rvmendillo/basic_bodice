@@ -79,11 +79,12 @@ context: ['docs/stories/9-9-native-matched-face-fixes.md', 'openspec/changes/fix
 ### 2026-12-24
 Two passes, both inline and in turn (no subagents): `bmad-review` (adversarial, edge cases, verification gaps), then `bmad-code-review` (its lenses, and the intent: story 9.9, the OpenSpec change, the constitution). Read by inspection; CI compiles and tests it.
 
-**Code review complete.** 0 `decision-needed`, 3 `patch`, 1 `defer`, 4 rejected.
+**Code review complete.** 0 `decision-needed`, 3 `patch` (and 1 from the user), 1 `defer`, 4 rejected.
 
 - [x] [Review][Patch] medium: a face kept by 1.4.0 is zlib; if LZ4 read it as some other bytes instead of failing, zlib was never tried and the face looked lost. Each way is now tried and checked by its size [ios/BodiceBlock/FaceStore.swift]
 - [x] [Review][Patch] low: no test would fail if the kept skin ignored a change of skin colour; one now does [ios/BodiceBlockTests/FaceMatchTests.swift]
 - [x] [Review][Patch] low: nothing checked the button on a matched face; the screen test now moves a slider, taps Back to my matched face and looks at the slider [ios/BodiceBlockUITests/ScreenshotTests.swift]
+- [x] [User][Patch] high: "upload photo not working". The sheet was asked to open while the photos were still closing, which iOS may drop, and a photo that failed to load was ignored in silence; no test opened the photos. The photo is now chosen on the sheet, each failure is shown, and a UI test chooses two real photos [ios/BodiceBlock/{FaceMatchView,LookView,PersonView}.swift, ios/BodiceBlockUITests/ScreenshotTests.swift]
 - [x] [Review][Defer] The side views with a real camera: the story's device checklist — deferred: needs a Face ID iPhone
 
 Rejected:
