@@ -38,7 +38,7 @@ struct PersonView: View {
                             Text("Front").tag("front"); Text("Side").tag("side"); Text("Back").tag("back"); Text("Face").tag("face")
                         }
                         .pickerStyle(.segmented).accessibilityIdentifier("turn-to")
-                        LookView(onPhoto: start)
+                        LookView(onPhoto: start, onScan: startScan)
                         Text("The body is shaped to your bust, waist, hip and back waist length. Drag to turn, pinch to zoom. Head and shoulders: the garment on the person comes in a later version.")
                             .font(.footnote).foregroundStyle(.secondary)
                         Text("3D person: Anny (NAVER LABS Europe, Apache-2.0); eyes, brows, lashes, hair and skins from MakeHuman (CC0); face points by MediaPipe (Google, Apache-2.0).")
@@ -70,7 +70,8 @@ struct PersonView: View {
         guard let files = person.files else { return }
         builds += 1
         let measurements = model.bodyMeasurements, look = model.look, face = person.face, id = builds
-        scene = await Task.detached(priority: .userInitiated) { PersonScene.make(files, measurements: measurements, look: look, face: face, id: id) }.value
+        let made = await Task.detached(priority: .userInitiated) { PersonScene.make(files, measurements: measurements, look: look, face: face, id: id) }.value
+        if id == builds { scene = made } // a newer change was made meanwhile: its scene comes next
     }
 
     private func start(_ image: UIImage) {
@@ -78,6 +79,13 @@ struct PersonView: View {
         matching = true
         let measurements = model.bodyMeasurements, look = model.look
         Task { await session.match(image, files: files, measurements: measurements, look: look) }
+    }
+
+    private func startScan(_ frames: [ScanFrame]) {
+        guard let files = person.files else { problem = person.loadError ?? "The 3D person is still loading: try again in a moment."; return }
+        matching = true
+        let measurements = model.bodyMeasurements, look = model.look
+        Task { await session.matchScan(frames, files: files, measurements: measurements, look: look) }
     }
 
     /// Use this face: an older face never stays on with a new match; the face is kept only if worn.

@@ -9,6 +9,8 @@ import { parseAvatar, parseParts, morph, solveWeights, measuresWith, normals, re
 import { fitFace, frontOf, similarity, solve, headPose, sampleColour, sampleLook, exactFace, applyExact, packExact, unpackExact, faceChecks, hairFeatures, pickHair, hairColour, HAIR_SHAPES } from '../js/facefit.js';
 import { delaunay, faceTriangles, bake, triMask, feather, colourMatch, grey, ssim, resampleGrey } from '../js/facetex.js';
 import { cleanLook } from '../js/look.js';
+import { headDepth, profileTargets } from '../js/facecloud.js';
+import { head as madeHead } from '../tests/helpers/glb.mjs';
 import { DEFAULTS } from '../js/calc.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -186,9 +188,41 @@ function hairGolden() {
   };
 }
 
+/** The free server's depth code (js/facecloud.js) on the e2e's made-up FLAME-sized head (story 9.8: the TrueDepth scan uses it). */
+function depthGolden() {
+  const S = 2000, TH = 0.1, OX = 360, OY = 400;
+  const toPhoto = ([x, y]) => [S * (Math.cos(TH) * x - Math.sin(TH) * -y) + OX, S * (Math.sin(TH) * x + Math.cos(TH) * -y) + OY];
+  const grid = [];
+  for (let y = -0.09; y <= 0.09; y += 0.015) for (let x = -0.07; x <= 0.07; x += 0.014) grid.push([x, y]);
+  grid.splice(1, 0, [0, 0]); // point 1: the nose tip
+  const h = madeHead(), pts = grid.map(toPhoto), eyes = [[-0.03, 0.03], [0.03, 0.03]].map(toPhoto).reverse();
+  const eyesOnly = h.indices.filter((_, i) => h.indices[i - (i % 3)] >= 3931);
+  const more = [...pts, ...[[0, -0.06], [0.5, 0.5]].map(toPhoto)], moved = pts.map(([x, y], i) => (i === 1 ? [x + 0.05 * S, y] : [x, y]));
+  const lone = [toPhoto([0, 0])], loneEyes = [[-0.03, 0.03], [0.03, 0.03]].map(toPhoto);
+  const q = [[0, 0, 30], [40, 10, 0], [-40, 10, 0], [0, -50, 10], [0, 60, 5]], fittedY = [0.1, 0.2, 0.3, 0.4, 0.5], k = 0.001;
+  const profiles = [0, 0.3].map((yaw) => {
+    const c = Math.cos(yaw), sn = Math.sin(yaw), cam = q.map(([x, y, z]) => [c * x + sn * z, y, -sn * x + c * z]);
+    const p = cam.map(([x, y]) => [x + 300, -y + 300]), depth = cam.map(([, , z]) => -z + 1000), matrix = yaw ? [c, 0, -sn, 0, 0, 1, 0, 0, sn, 0, c, 0, 0, 0, 0, 1] : null;
+    return { pts: p, depth, matrix, k, fittedY, out: profileTargets(depth, p, matrix, k, fittedY) };
+  });
+  const some = { pts: [[0, 0], [1, 1], [2, 2]], depth: [1000, null, 1010], matrix: null, k, fittedY: [0.1, 0.2, 0.3] };
+  some.out = profileTargets(some.depth, some.pts, null, k, some.fittedY);
+  const out = (d) => ({ depth: d.depth, coverage: d.coverage, scale: d.scale, noseOff: Number.isFinite(d.noseOff) ? d.noseOff : null });
+  return {
+    positions: b64(new Uint8Array(h.positions.buffer)), indices: b64(new Uint8Array(h.indices.buffer)), eyesOnly: b64(new Uint8Array(eyesOnly.buffer)),
+    cases: [
+      { name: 'plain', pts, eyes, result: out(headDepth(h, pts, eyes)) },
+      { name: 'mouth and outside', pts: more, eyes, result: out(headDepth(h, more, eyes)) },
+      { name: 'moved nose', pts: moved, eyes, result: out(headDepth(h, moved, eyes)) },
+      { name: 'eyeballs only', pts: lone, eyes: loneEyes, eyesOnly: true, result: out(headDepth({ positions: h.positions, indices: eyesOnly }, lone, loneEyes)) },
+    ],
+    profiles: [...profiles, some],
+  };
+}
+
 export function writeFaceGolden(dir = FACE_GOLDEN_DIR) {
   mkdirSync(dir, { recursive: true });
-  const files = { 'avatar.json': avatarGolden(), 'fit.json': fitGolden(), 'exact.json': exactGolden(), 'tex.json': texGolden(), 'look.json': lookGolden(), 'hair.json': hairGolden() };
+  const files = { 'avatar.json': avatarGolden(), 'fit.json': fitGolden(), 'exact.json': exactGolden(), 'tex.json': texGolden(), 'look.json': lookGolden(), 'hair.json': hairGolden(), 'depth.json': depthGolden() };
   for (const [name, data] of Object.entries(files)) writeFileSync(join(dir, name), `${JSON.stringify(data)}\n`);
   return Object.keys(files);
 }

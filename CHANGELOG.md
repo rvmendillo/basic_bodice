@@ -2,6 +2,14 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## Native 1.4.0 (23 Dec)
+- **Scan with the Face ID camera:** on an iPhone with Face ID, Match my face can scan your face. You look at the camera, then turn your head slowly to each side.
+  - The face's depth is measured, not guessed, so the 1:1 face also matches your profile (nose, brow, chin). The check adds "Profile on the 3D face's (1:1)".
+  - The face is taken from three sides and its light evened out.
+  - The frames stay on the iPhone and are let go once matched.
+- **A sharper face:** the face from a photo is laid on its own 2048-pixel texture, from the photo at up to 2048 pixels.
+- **Face sliders:** Customize › Face sets each of the 30 face changes (head, eyes, brows, nose, mouth, chin), as in Create-a-Sim, with Reset.
+
 ## Native 1.3.0 (23 Dec)
 - **Match my face in the native app, 1:1 as on the web:** a new **3D** tab shows the person shaped to your measurements (head and shoulders, for now), with Front, Side, Back and Face, drag to turn and pinch to zoom. **Customize** sets the body, the hairstyle and the colours of skin, hair and eyes (with alpha). **Match my face** takes a photo from the library or the camera and gives the web's result for the same photo:
   - the same 478 face points (MediaPipe's own model, the web's file);

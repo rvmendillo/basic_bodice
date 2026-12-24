@@ -9,6 +9,9 @@ struct LookView: View {
     @Environment(PersonModel.self) private var person
     /// A photo to match (from the library or the camera).
     let onPhoto: (UIImage) -> Void
+    /// A TrueDepth scan to match (story 9.8).
+    var onScan: ([ScanFrame]) -> Void = { _ in }
+    @State private var scanning = false
     @State private var target = "skin"
     @State private var picked: PhotosPickerItem?
     @State private var camera = false
@@ -52,9 +55,16 @@ struct LookView: View {
                     Button { camera = true } label: { Label("Camera", systemImage: "camera") }.buttonStyle(.bordered)
                 }
             }
+            if FaceScanner.isSupported {
+                Button { scanning = true } label: { Label("Scan with the Face ID camera", systemImage: "faceid") }
+                    .buttonStyle(.borderedProminent).accessibilityIdentifier("face-scan")
+                Text("The closest match: the Face ID camera measures your face's depth while you turn your head slowly, and the face is taken from three sides.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if person.face != nil {
                 Button("Delete face", role: .destructive) { person.forget() }.accessibilityIdentifier("face-delete")
             }
+            FaceSliders()
             Text("The photo stays on this phone: it is read here, never uploaded or saved, and let go once matched. Kept: the face shape, hairstyle and colours, and, if you choose, the face made from it, encrypted on this phone only (Delete face removes it).")
                 .font(.footnote).foregroundStyle(.secondary)
         }
@@ -64,6 +74,7 @@ struct LookView: View {
             Task { if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { onPhoto(image) } }
         }
         .sheet(isPresented: $camera) { CameraPicker { image in camera = false; if let image { onPhoto(image) } }.ignoresSafeArea() }
+        .fullScreenCover(isPresented: $scanning) { FaceScanView { frames in scanning = false; if !frames.isEmpty { onScan(frames) } } }
     }
 
     private func row(_ label: String, @ViewBuilder _ content: () -> some View) -> some View {
@@ -99,5 +110,62 @@ struct CameraPicker: UIViewControllerRepresentable {
             done(info[.originalImage] as? UIImage)
         }
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil) }
+    }
+}
+
+/// Customize › Face (story 9.8): each of the 30 face changes from −1 to 1, by part of the face, as Create-a-Sim's
+/// sliders. A slider shows its value while dragged and changes the person when let go.
+struct FaceSliders: View {
+    @Environment(DraftModel.self) private var model
+    @Environment(PersonModel.self) private var person
+    @State private var open = false
+    @State private var dragging: [String: Double] = [:]
+
+    static let labels: [String: String] = [
+        "head-trans-up": "Up or down", "head-trans-forward": "Forward or back", "head-scale-depth-incr": "Depth",
+        "head-angle-out": "Tilt", "head-trans-out": "Sideways", "head-scale-vert-incr": "Length", "head-scale-horiz-incr": "Width",
+        "head-back-scale-depth-incr": "Back of the head", "chin-height-incr": "Height", "chin-bones-incr": "Jaw",
+        "chin-prognathism-incr": "Forward", "mouth-trans-forward": "Forward", "mouth-trans-out": "Sideways", "mouth-trans-up": "Height",
+        "mouth-angles-up": "Corners", "mouth-scale-horiz-incr": "Width", "mouth-upperlip-width-incr": "Upper lip",
+        "eye-trans-up": "Height", "eye-trans-out": "Spacing", "eye-scale-incr": "Size", "eye-push1-out": "Shape",
+        "eyebrows-trans-up": "Height", "eyebrows-trans-forward": "Forward", "nose-trans-up": "Height", "nose-trans-out": "Sideways",
+        "nose-trans-forward": "Forward", "nose-hump-incr": "Bridge", "nose-scale-depth-incr": "Depth", "nose-scale-vert-incr": "Length",
+        "nose-base-up": "Tip",
+    ]
+    static let groups: [(title: String, prefix: String)] = [("Head", "head-"), ("Eyes", "eye-"), ("Brows", "eyebrows-"), ("Nose", "nose-"), ("Mouth", "mouth-"), ("Chin", "chin-")]
+
+    var body: some View {
+        DisclosureGroup("Face", isExpanded: $open) {
+            VStack(alignment: .leading, spacing: 6) {
+                if person.face != nil {
+                    Text("Moving a slider changes your matched face from its 1:1 shape. Match my face again for 1:1.").font(.footnote).foregroundStyle(.secondary)
+                }
+                let names = person.files?.avatar.face.map(\.name) ?? []
+                ForEach(Self.groups, id: \.title) { group in
+                    Text(group.title).font(.subheadline.weight(.semibold)).padding(.top, 4)
+                    ForEach(names.filter { $0.hasPrefix(group.prefix) }, id: \.self) { name in
+                        HStack {
+                            Text(Self.labels[name] ?? name).font(.subheadline).frame(width: 118, alignment: .leading)
+                            Slider(value: value(name), in: -1...1, onEditingChanged: { editing in if !editing { commit(name) } })
+                                .accessibilityIdentifier("face-slider-\(name)")
+                                .accessibilityLabel("\(group.title): \(Self.labels[name] ?? name)")
+                        }
+                    }
+                }
+                Button("Reset the face") { var l = model.look; l.face = [:]; model.setLook(l) }
+                    .buttonStyle(.bordered).accessibilityIdentifier("face-reset")
+            }
+        }
+        .accessibilityIdentifier("face-sliders")
+    }
+
+    private func value(_ name: String) -> Binding<Double> {
+        Binding(get: { dragging[name] ?? model.look.face[name] ?? 0 }, set: { dragging[name] = $0 })
+    }
+    private func commit(_ name: String) {
+        guard let v = dragging.removeValue(forKey: name) else { return }
+        var l = model.look
+        l.face[name] = (v * 1000).rounded() / 1000
+        model.setLook(l)
     }
 }

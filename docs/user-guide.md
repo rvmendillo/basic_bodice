@@ -317,6 +317,15 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 
 **Steps and Pattern** are one **Draft** tab in 1.3.0, as on the web: pick **Steps** or **Pattern** at its top.
 
+**The closest face (1.4.0).**
+- **Scan with the Face ID camera** (iPhones with Face ID), in 3D › Customize:
+  1. Look straight at the camera, head level, until **Front** is ticked.
+  2. Turn your head slowly to one side, then the other, until **Both sides** is ticked.
+
+  The app measures your face's depth, so the 1:1 face matches your profile too: the check list adds **Profile on the 3D face's (1:1)**. The face is taken from the three views, with the light evened out. Nothing is recorded or uploaded; the frames are let go once matched.
+- **A sharper face:** a photo's face is kept on its own 2048-pixel texture.
+- **Face sliders:** 3D › Customize › **Face** has a slider for each face change (head, eyes, brows, nose, mouth, chin). A slider changes the person when you let it go; **Reset the face** puts them back to zero. After a 1:1 match, the sliders change your face from its matched shape; Match my face again for 1:1.
+
 ## Privacy while the notes are open
 
 - When you switch away from the app, the notes are hidden at once, so the app switcher shows nothing. After 5 minutes away, they lock.

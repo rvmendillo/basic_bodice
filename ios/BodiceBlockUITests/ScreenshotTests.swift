@@ -78,6 +78,22 @@ final class ScreenshotTests: XCTestCase {
             let segment = app.segmentedControls["turn-to"].buttons[side]
             if segment.waitForExistence(timeout: 10) { segment.tap(); sleep(3); shot(app, "3d-\(side.lowercased())-portrait") }
         }
+        // Customize › Face (story 9.8): a slider moves the person
+        let faceGroup = app.buttons["Face"]
+        tries = 0
+        while !faceGroup.isHittable && tries < 10 { app.swipeUp(); tries += 1 }
+        if faceGroup.isHittable {
+            faceGroup.tap()
+            let slider = app.sliders["face-slider-nose-trans-forward"]
+            tries = 0
+            while !slider.isHittable && tries < 10 { app.swipeUp(); tries += 1 }
+            XCTAssertTrue(slider.isHittable, "the face sliders")
+            slider.adjust(toNormalizedSliderPosition: 0.95)
+            sleep(8)
+            shot(app, "3d-face-slider-portrait")
+        } else {
+            XCTFail("Customize › Face")
+        }
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(4)
         app.segmentedControls["turn-to"].buttons["Front"].tap()

@@ -12,7 +12,7 @@ struct MatchOutcome: Sendable {
     let exact: ExactFace
     let layer: RGBAImage
     let verdict: String
-    let numbers: [String]
+    var numbers: [String]
     let checks: [FaceCheck]
     let hints: String
     /// The photo with the face points found (green) and the matched face (orange).
@@ -44,7 +44,8 @@ enum FaceMatching {
     /// Match the face in `photo` (upright). `points`: the photo's face points to use instead of finding them (the web's,
     /// for the parity test); otherwise MediaPipe finds them.
     static func run(photo: SendableImage, files: PersonFiles, measurements: [String: Double], look: Look,
-                    detector: FaceDetector = .shared, given: FoundFace? = nil, hairMask: HairMask? = nil) async throws -> MatchOutcome {
+                    detector: FaceDetector = .shared, given: FoundFace? = nil, hairMask: HairMask? = nil,
+                    depthPx: [Double?]? = nil, bakeOverride: (@Sendable ([Float], Look) -> RGBAImage?)? = nil) async throws -> MatchOutcome {
         let full = photo.cg
         let (w, h) = shownSize(full.width, full.height)
         guard let px = RGBAImage(full, width: w, height: h) else { throw MatchRefused(message: "The photo could not be read.") }
@@ -63,8 +64,11 @@ enum FaceMatching {
         if worst > MAX_TURN {
             throw MatchRefused(message: "The face is turned or tilted (\(Int(jsRound(worst)))°): face the camera, head level, and try again.")
         }
+        // the face texture comes from the photo at up to 2048 pixels (story 9.8: sharper than the web's 720-pixel copy)
+        let k2 = min(1, 2048 / Double(max(full.width, full.height)))
+        guard let hi = RGBAImage(full, width: Int(jsRound(Double(full.width) * k2)), height: Int(jsRound(Double(full.height) * k2))) else { throw MatchRefused(message: "The photo could not be read.") }
         let maths = try await Task.detached(priority: .userInitiated) { () -> Maths in
-            try fitAndWarp(files: files, measurements: measurements, look: look, px: px, pts: pts, found: found, hair: hair)
+            try fitAndWarp(files: files, measurements: measurements, look: look, px: px, pts: pts, found: found, hair: hair, hi: hi, depthPx: depthPx, bakeOverride: bakeOverride)
         }.value
         // the pixel check: the person wearing the face, rendered front on, its points found again (nil if not found)
         var likeness: Double? = nil
@@ -93,7 +97,8 @@ enum FaceMatching {
     }
 
     /// The maths of a match, off the main thread (js/facematch.js, in its order).
-    static func fitAndWarp(files: PersonFiles, measurements: [String: Double], look: Look, px: RGBAImage, pts: [P2], found: FoundFace, hair: HairMask?) throws -> Maths {
+    static func fitAndWarp(files: PersonFiles, measurements: [String: Double], look: Look, px: RGBAImage, pts: [P2], found: FoundFace, hair: HairMask?, hi: RGBAImage? = nil,
+                           depthPx: [Double?]? = nil, bakeOverride: (@Sendable ([Float], Look) -> RGBAImage?)? = nil) throws -> Maths {
         let a = files.avatar, ids = files.faceIds, w = px.w, h = px.h
         let base = morph(a, solveWeights(a, measurements, look.sex), sex: look.sex), P0 = frontOf(base, ids)
         let r = fitFace(points: pts, matrix: found.matrix, base: P0, deltas: faceDeltas(a, ids))
@@ -123,15 +128,26 @@ enum FaceMatching {
         let ids468 = Array(ids.prefix(468)), first = Array(pts.prefix(468))
         let fitted = morph(a, solveWeights(a, measurements, matched.sex), sex: matched.sex, face: matched.face)
         let toModel = similarity(first, frontOf(fitted, ids468)), targets: [P2?] = first.map(toModel.apply)
-        let exact = exactFace(fitted, a.indices, ids468, targets)
-        let checks = faceChecks(fitted, applyExact(fitted, exact), a.indices, ids468, targets)
-        // the face itself, pixel for pixel, baked on the 1:1 shape and laid on the skin texture
+        // a measured profile (story 9.8, the scan): each face point at its depth, as the web's free-server profile
+        let depth: [Double?]? = depthPx.map { profileTargets($0, first, found.matrix, toModel.s, ids468.map { Double(fitted[$0 * 3 + 1]) }) }
+        let exact = exactFace(fitted, a.indices, ids468, targets, depth: depth)
+        let checks = faceChecks(fitted, applyExact(fitted, exact), a.indices, ids468, targets, depth)
+        // the face itself, pixel for pixel, baked on the 1:1 shape and laid on the skin texture: from the photo at up to
+        // 2048 pixels into a 2048 × 2048 face texture (story 9.8), the same points scaled to it
         let skin = files.textures["skin-\(matched.sex)"] ?? RGBAImage(w: 1, h: 1, data: [255, 255, 255, 255])
         let pos = files.body(measurements, matched, exact: exact)
-        let tris = faceTriangles(pts), cam = similarity(frontOf(pos, ids), pts)
-        let soft = feather(triMask(pts, tris, w, h), w, h, Int(jsRound(Double(w) / 60)))
-        let baked = bake(px, soft, renderPositions(a, pos), renderPositions(a, normals(pos, a.indices)), a.renderUV, a.renderTri, { cam.apply(P2($0.x, -$0.z)) }, skin.w, skin.h)
-        let layer = faceLayer(baked: baked, skin: skin, skinColour: matched.skin)
+        let tris = faceTriangles(pts)
+        let layer: RGBAImage
+        if let scanned = bakeOverride?(pos, matched) {
+            layer = scanned // the scan's views (story 9.8)
+        } else {
+            let src = hi ?? px, size = hi == nil ? skin.w : 2048
+            let srcPts = found.points.map { P2($0[0] * Double(src.w), $0[1] * Double(src.h)) }
+            let cam = similarity(frontOf(pos, ids), srcPts)
+            let soft = feather(triMask(srcPts, tris, src.w, src.h), src.w, src.h, Int(jsRound(Double(src.w) / 60)))
+            let baked = bake(src, soft, renderPositions(a, pos), renderPositions(a, normals(pos, a.indices)), a.renderUV, a.renderTri, { cam.apply(P2($0.x, -$0.z)) }, size, size)
+            layer = faceLayer(baked: baked, skin: skin, skinColour: matched.skin)
+        }
         // the person wearing it, front on, for the pixel check (no hair, as the web's check view)
         var bald = matched
         bald.hair = ""

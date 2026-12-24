@@ -217,7 +217,10 @@ public func bake(_ src: RGBAImage, _ alphaSrc: [Float], _ pos: [Float], _ norm: 
 
 /// The face texture layer from a bake: colour-matched to the skin texture tinted with the skin colour, its alpha the
 /// bake's weights (js/facematch.js faceLayer).
-public func faceLayer(baked: (data: [UInt8], alpha: [Float]), skin: RGBAImage, skinColour: String) -> RGBAImage {
+public func faceLayer(baked: (data: [UInt8], alpha: [Float]), skin original: RGBAImage, skinColour: String) -> RGBAImage {
+    // a face baked larger than the skin texture (story 9.8: 2048 over the 1024 skin) is matched to the skin scaled up
+    let side = Int(Double(baked.alpha.count).squareRoot().rounded())
+    let skin = side * side == baked.alpha.count && side != original.w ? original.scaled(side, side) : original
     let rgb = parseHex(skinColour) ?? [255, 255, 255]
     let tint = (0..<3).map { Double(rgb[$0]) / 255 }
     var tinted = skin.data
@@ -230,7 +233,9 @@ public func faceLayer(baked: (data: [UInt8], alpha: [Float]), skin: RGBAImage, s
 
 /// The skin texture as the 3D person wears it (js/view3d.js applySkin): the skin multiplied by its tint, then, if there
 /// is one, the face from the photo laid over it by its alpha. Opaque.
-public func skinComposite(_ skin: RGBAImage, tint: String, face: RGBAImage?) -> RGBAImage {
+public func skinComposite(_ original: RGBAImage, tint: String, face: RGBAImage?) -> RGBAImage {
+    // a face layer larger than the skin (story 9.8) keeps its detail: the skin is scaled up under it
+    let skin = face.map { $0.w > original.w ? original.scaled($0.w, $0.h) : original } ?? original
     let rgb = parseHex(tint) ?? [255, 255, 255]
     var out = skin.data
     var i = 0

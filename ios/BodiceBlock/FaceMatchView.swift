@@ -34,6 +34,26 @@ final class FaceSession {
         }
     }
 
+    /// Match a TrueDepth scan (story 9.8): its frames are let go once matched.
+    func matchScan(_ frames: [ScanFrame], files: PersonFiles, measurements: [String: Double], look: Look) async {
+        guard !busy else { return }
+        busy = true
+        let mine = generation
+        defer { if generation == mine { busy = false } }
+        outcome = nil
+        status = "Reading your scan…"
+        do {
+            let o = try await FaceMatching.runScan(frames: frames, files: files, measurements: measurements, look: look)
+            guard generation == mine else { return }
+            outcome = o
+            status = "Scanned on this iPhone. Nothing was uploaded."
+        } catch let refused as MatchRefused {
+            if generation == mine { status = refused.message }
+        } catch {
+            if generation == mine { status = "Your scan could not be matched: \(error.localizedDescription)" }
+        }
+    }
+
     /// The sheet closed: the photo's match and pixels are let go, and a match still running is dropped.
     func clear() { generation += 1; outcome = nil; status = ""; busy = false }
 }
