@@ -93,9 +93,10 @@ final class ClientsTests: XCTestCase {
         try FaceStore.save(layer: layer, exact: exact, weights: ["nose-hump-incr": 0.5], for: "pwith")
         defer { FaceStore.delete("pwith"); FaceStore.delete("pwithout") }
         let person = PersonModel()
-        async let first: Void = person.load("pwith")
+        let first = Task { await person.load("pwith") }
+        while person.client != "pwith" { await Task.yield() } // it has begun
         await person.load("pwithout") // chosen while the files are still loading
-        await first
+        await first.value
         XCTAssertNil(person.loadError)
         XCTAssertEqual(person.client, "pwithout"); XCTAssertNil(person.face); XCTAssertNil(person.matched)
         await person.load("pwith")
