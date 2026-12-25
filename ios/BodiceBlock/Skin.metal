@@ -19,5 +19,5 @@ void skinSurface(realitykit::surface_parameters params)
     float3 n = normalize(params.geometry().normal());
     float3 v = normalize(params.geometry().view_direction());
     half edge = half(pow(1.0 - saturate(abs(dot(n, v))), 2.0));
-    params.surface().set_emissive_color(albedo * albedo * half3(0.16h, 0.06h, 0.04h) * (0.25h + edge) // kept small: it shows in shadow too);
+    params.surface().set_emissive_color(albedo * albedo * half3(0.16h, 0.06h, 0.04h) * (0.25h + edge)); // kept small: it shows in shadow too
 }
