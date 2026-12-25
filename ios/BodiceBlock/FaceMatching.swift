@@ -66,7 +66,8 @@ enum FaceMatching {
         }
         // the face texture comes from the photo at up to 2048 pixels (story 9.8: sharper than the web's 720-pixel copy)
         let k2 = min(1, 2048 / Double(max(full.width, full.height)))
-        guard let hi = RGBAImage(full, width: Int(jsRound(Double(full.width) * k2)), height: Int(jsRound(Double(full.height) * k2))) else { throw MatchRefused(message: "The photo could not be read.") }
+        // a scan bakes from its own views: no 2048 copy of the front view
+        let hi = bakeOverride != nil ? nil : RGBAImage(full, width: Int(jsRound(Double(full.width) * k2)), height: Int(jsRound(Double(full.height) * k2)))
         let maths = try await Task.detached(priority: .userInitiated) { () -> Maths in
             try fitAndWarp(files: files, measurements: measurements, look: look, px: px, pts: pts, found: found, hair: hair, hi: hi, depthPx: depthPx, bakeOverride: bakeOverride)
         }.value

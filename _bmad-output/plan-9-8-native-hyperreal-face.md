@@ -88,6 +88,20 @@ Success signal: the goldens and the synthetic-view tests pass in CI; on the user
 
 ## Review Triage Log
 
+| Lens | Finding | Decision |
+|------|---------|----------|
+| edge | `measuredDepth`: an empty ARKit mesh crashes on `Z.sorted()[Z.count / 2]` | Patched: no mesh, no depth |
+| adversarial | A scan also made a 2048 copy of the front view it never used | Patched: no copy when the scan bakes |
+| adversarial | Face sliders: VoiceOver's adjust has no drag, so the value never reached the person | Patched: committed at once when not dragging |
+| edge | Reset the face left a dragged value showing | Patched: cleared |
+| adversarial | UI test 420 s limit: the 2048 bake is slow on the Intel simulator (unit match 239 s, was 88 s) | Patched test limit to 900 s; bake speed goes to the performance pass (#43) |
+| edge | A side view MediaPipe cannot read upright is left out | Kept: the report says how many views were used |
+| adversarial | The 3D line-up may be off (ARKit and avatar points disagree) | Kept: more than 6 mm off falls back to the front view's bake |
+| adversarial | ARKit's SH order within each colour is undocumented | Kept: bands 0–1 only, shading clamped 0.6–1.6 |
+| edge | Turning fast past 40° between polls skips a side | Kept: the guide keeps asking until both sides are kept |
+| adversarial | Frames (about 11 MB each) are held while matching | Kept: three frames, let go after the match (Constitution VI) |
+| edge | A photo stored before 1.4.0 has a 1024 layer | Kept: `faceLayer`/`skinComposite` take either size |
+
 ## Verification
 
 **Commands:**

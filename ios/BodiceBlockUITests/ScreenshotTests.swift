@@ -54,7 +54,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(tab.waitForExistence(timeout: 30), "the 3D tab")
         tab.tap()
         let verdict = app.staticTexts["face-verdict"]
-        let deadline = Date().addingTimeInterval(420)
+        let deadline = Date().addingTimeInterval(900) // the 2048 face bake in a debug build on an Intel simulator
         while !verdict.exists && app.state == .runningForeground && Date() < deadline { sleep(2) } // a stopped app fails at once
         XCTAssertEqual(app.state, .runningForeground, "the app is still running")
         XCTAssertTrue(verdict.waitForExistence(timeout: 5), "the match finished: \(app.staticTexts["face-status"].label)")

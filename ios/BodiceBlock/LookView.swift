@@ -120,6 +120,7 @@ struct FaceSliders: View {
     @Environment(PersonModel.self) private var person
     @State private var open = false
     @State private var dragging: [String: Double] = [:]
+    @State private var editing: Set<String> = []
 
     static let labels: [String: String] = [
         "head-trans-up": "Up or down", "head-trans-forward": "Forward or back", "head-scale-depth-incr": "Depth",
@@ -146,13 +147,13 @@ struct FaceSliders: View {
                     ForEach(names.filter { $0.hasPrefix(group.prefix) }, id: \.self) { name in
                         HStack {
                             Text(Self.labels[name] ?? name).font(.subheadline).frame(width: 118, alignment: .leading)
-                            Slider(value: value(name), in: -1...1, onEditingChanged: { editing in if !editing { commit(name) } })
+                            Slider(value: value(name), in: -1...1, onEditingChanged: { on in if on { editing.insert(name) } else { editing.remove(name); commit(name) } })
                                 .accessibilityIdentifier("face-slider-\(name)")
                                 .accessibilityLabel("\(group.title): \(Self.labels[name] ?? name)")
                         }
                     }
                 }
-                Button("Reset the face") { var l = model.look; l.face = [:]; model.setLook(l) }
+                Button("Reset the face") { dragging = [:]; var l = model.look; l.face = [:]; model.setLook(l) }
                     .buttonStyle(.bordered).accessibilityIdentifier("face-reset")
             }
         }
@@ -160,7 +161,10 @@ struct FaceSliders: View {
     }
 
     private func value(_ name: String) -> Binding<Double> {
-        Binding(get: { dragging[name] ?? model.look.face[name] ?? 0 }, set: { dragging[name] = $0 })
+        Binding(get: { dragging[name] ?? model.look.face[name] ?? 0 }, set: { v in
+            dragging[name] = v
+            if !editing.contains(name) { commit(name) } // VoiceOver's adjust has no drag: it changes the person at once
+        })
     }
     private func commit(_ name: String) {
         guard let v = dragging.removeValue(forKey: name) else { return }

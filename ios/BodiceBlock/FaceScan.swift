@@ -82,6 +82,7 @@ extension FaceMatching {
             let u = turnedPoint(q, v.turn, f.native.w, f.native.h)
             X.append(u.x * s); Y.append(u.y * s); Z.append(d)
         }
+        if Z.isEmpty { return Array(repeating: nil, count: pts.count) } // ARKit gave no face mesh
         if !metres {
             let z0 = Z.sorted()[Z.count / 2], focal = Double(f.intrinsics[0][0]) * s
             Z = Z.map { $0 * focal / z0 } // a depth in pixels at the face's distance, as the image's own
