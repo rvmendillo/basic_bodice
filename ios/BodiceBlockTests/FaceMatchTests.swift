@@ -130,9 +130,16 @@ final class FaceMatchTests: XCTestCase {
         XCTAssertEqual(back.layer, layer)
         XCTAssertEqual(back.exact.ids, exact.ids)
         for (a, b) in zip(back.exact.dx, exact.dx) { XCTAssertEqual(a, b, accuracy: 1e-5) }
+        XCTAssertNil(back.extras, "a face kept without extras has none")
+        // story 9.9: the hair, eyes and scan kept with it, sealed, and deleted with it
+        let extras = FaceExtras(hair: layer, hairId: "short03", eyes: layer, scan: ScanSurface(points: [0.1, 0.2, 0.3], tri: [0, 0, 0], anchors: [1, 2, 3]))
+        try FaceStore.save(layer: layer, exact: exact, extras: extras)
+        XCTAssertEqual(try XCTUnwrap(FaceStore.load()).extras, extras)
+        XCTAssertNil(try Data(contentsOf: FaceStore.extrasURL).range(of: Data("BBX1".utf8)), "the extras are sealed")
         FaceStore.delete()
         XCTAssertNil(FaceStore.load(), "Delete face removes it")
         XCTAssertFalse(FileManager.default.fileExists(atPath: FaceStore.shapeURL.path), "and its 1:1 shape")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: FaceStore.extrasURL.path), "and its extras")
     }
 }
 

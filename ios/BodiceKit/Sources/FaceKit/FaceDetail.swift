@@ -1,0 +1,213 @@
+// The hyperreal head (story 9.9): a denser head (each head triangle split in four), its front moved onto the scanned
+// face's own surface (the detail between the face points), the hair and the eyes coloured from the photo, and what is
+// kept of them on the phone. Foundation only, as the rest of FaceKit.
+import Foundation
+
+/// The scanned face's surface in the avatar's frame at the match, with the 468 face points of the matched body it was
+/// lined up on (so a later body, with other measurements, carries it along).
+public struct ScanSurface: Sendable, Equatable {
+    public var points: [Float], tri: [UInt32], anchors: [Float]
+    public init(points: [Float], tri: [UInt32], anchors: [Float]) { self.points = points; self.tri = tri; self.anchors = anchors }
+}
+
+/// What a match keeps besides the face texture and the 1:1 shape: the hair and eye textures made from the photo (the
+/// hair's for one hairstyle) and the scanned surface.
+public struct FaceExtras: Sendable, Equatable {
+    public var hair: RGBAImage?, hairId: String?, eyes: RGBAImage?, scan: ScanSurface?
+    public init(hair: RGBAImage? = nil, hairId: String? = nil, eyes: RGBAImage? = nil, scan: ScanSurface? = nil) {
+        self.hair = hair; self.hairId = hairId; self.eyes = eyes; self.scan = scan
+    }
+}
+
+/// Each triangle split in four at its edges' middles: positions and UVs halfway, normals averaged. The first vertices
+/// are the mesh's own; the new ones follow, in the order the edges are first met (the same for the same triangles).
+public func refineMesh(_ pos: [Float], _ nrm: [Float], _ uv: [Float], _ tri: [UInt32]) -> (positions: [Float], normals: [Float], uv: [Float], tri: [UInt32]) {
+    var P = pos, N = nrm, U = uv, T: [UInt32] = []
+    T.reserveCapacity(tri.count * 4)
+    var mid: [UInt64: UInt32] = [:]
+    func middle(_ a: UInt32, _ b: UInt32) -> UInt32 {
+        let key = UInt64(min(a, b)) << 32 | UInt64(max(a, b))
+        if let m = mid[key] { return m }
+        let m = UInt32(P.count / 3), i = Int(a), j = Int(b)
+        for k in 0..<3 { P.append((P[i * 3 + k] + P[j * 3 + k]) / 2) }
+        var n = (0..<3).map { Double(N[i * 3 + $0]) + Double(N[j * 3 + $0]) }
+        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).squareRoot()
+        if l > 0 { n = n.map { $0 / l } }
+        for k in 0..<3 { N.append(Float(n[k])) }
+        for k in 0..<2 { U.append((U[i * 2 + k] + U[j * 2 + k]) / 2) }
+        mid[key] = m
+        return m
+    }
+    var t = 0
+    while t + 2 < tri.count {
+        let a = tri[t], b = tri[t + 1], c = tri[t + 2]
+        let ab = middle(a, b), bc = middle(b, c), ca = middle(c, a)
+        T += [a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca]
+        t += 3
+    }
+    return (P, N, U, T)
+}
+
+/// The front of a head moved onto the scanned surface: each front-facing vertex (normal towards −Y) found over the
+/// scan (seen from the front, along Y) takes the scan's depth when it is within `maxOffset`; the move fades out over a
+/// few rings at the scan's edge, so the head stays whole. `anchorsNow`: the body's 468 face points now.
+public func displaceToScan(_ pos: [Float], _ nrm: [Float], _ tri: [UInt32], _ scan: ScanSurface, anchorsNow: [V3], maxOffset: Double) -> [Float] {
+    let n = pos.count / 3
+    let stored = stride(from: 0, to: scan.anchors.count - 2, by: 3).map { V3(Double(scan.anchors[$0]), Double(scan.anchors[$0 + 1]), Double(scan.anchors[$0 + 2])) }
+    guard stored.count == anchorsNow.count, stored.count >= 3, scan.tri.count >= 3 else { return pos }
+    let T = similarity3(stored, anchorsNow)
+    let S = stride(from: 0, to: scan.points.count - 2, by: 3).map { T.apply(V3(Double(scan.points[$0]), Double(scan.points[$0 + 1]), Double(scan.points[$0 + 2]))) }
+    // the scan's triangles binned on a grid over X and Z
+    var lo = P2(.infinity, .infinity), hi = P2(-.infinity, -.infinity)
+    for p in S { lo = P2(min(lo.x, p.x), min(lo.y, p.z)); hi = P2(max(hi.x, p.x), max(hi.y, p.z)) }
+    let cells = 64, cw = max((hi.x - lo.x) / Double(cells), 1e-9), ch = max((hi.y - lo.y) / Double(cells), 1e-9)
+    var grid = [[Int]](repeating: [], count: cells * cells)
+    func cell(_ v: Double, _ o: Double, _ s: Double) -> Int { max(0, min(cells - 1, Int(((v - o) / s).rounded(.down)))) }
+    var t = 0
+    while t + 2 < scan.tri.count {
+        let a = S[Int(scan.tri[t])], b = S[Int(scan.tri[t + 1])], c = S[Int(scan.tri[t + 2])]
+        for gy in cell(min(a.z, b.z, c.z), lo.y, ch)...cell(max(a.z, b.z, c.z), lo.y, ch) {
+            for gx in cell(min(a.x, b.x, c.x), lo.x, cw)...cell(max(a.x, b.x, c.x), lo.x, cw) { grid[gy * cells + gx].append(t) }
+        }
+        t += 3
+    }
+    var offset = [Double](repeating: 0, count: n), weight = [Double](repeating: 0, count: n)
+    for v in 0..<n {
+        let x = Double(pos[v * 3]), y = Double(pos[v * 3 + 1]), z = Double(pos[v * 3 + 2])
+        guard Double(nrm[v * 3 + 1]) < -0.2, x >= lo.x, x <= hi.x, z >= lo.y, z <= hi.y else { continue }
+        var best: Double? = nil
+        for t in grid[cell(z, lo.y, ch) * cells + cell(x, lo.x, cw)] {
+            let a = S[Int(scan.tri[t])], b = S[Int(scan.tri[t + 1])], c = S[Int(scan.tri[t + 2])]
+            let d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z)
+            if abs(d) < 1e-14 { continue }
+            let w0 = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / d
+            let w1 = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / d, w2 = 1 - w0 - w1
+            if w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9 { continue }
+            let sy = w0 * a.y + w1 * b.y + w2 * c.y
+            if best == nil || abs(sy - y) < abs(best! - y) { best = sy }
+        }
+        if let sy = best, abs(sy - y) <= maxOffset { offset[v] = sy - y; weight[v] = 1 }
+    }
+    // the weights blurred over the mesh's rings: 1 inside the scan, fading to 0 at its edge
+    var nb = [[Int]](repeating: [], count: n)
+    t = 0
+    while t + 2 < tri.count {
+        let a = Int(tri[t]), b = Int(tri[t + 1]), c = Int(tri[t + 2])
+        nb[a] += [b, c]; nb[b] += [a, c]; nb[c] += [a, b]
+        t += 3
+    }
+    var fade = weight
+    for _ in 0..<4 {
+        var next = fade
+        for v in 0..<n where !nb[v].isEmpty { next[v] = min(fade[v], nb[v].reduce(0.0) { $0 + fade[$1] } / Double(nb[v].count)) }
+        fade = next
+    }
+    var out = pos
+    for v in 0..<n where weight[v] > 0 { out[v * 3 + 1] = Float(Double(pos[v * 3 + 1]) + offset[v] * fade[v]) }
+    return out
+}
+
+/// A part's texture coloured from the photo (story 9.9): the part baked from the photo where `mask` shows it, its
+/// strands' or iris's own light and dark kept (each texel's brightness against the texture's mean); with
+/// `keepOutside`, texels the photo does not reach stay as they are, otherwise they take the bake's mean colour.
+public func photoPart(_ original: RGBAImage, baked: (data: [UInt8], alpha: [Float]), keepOutside: Bool) -> RGBAImage? {
+    let n = original.w * original.h
+    guard baked.alpha.count == n else { return nil }
+    func lum(_ d: [UInt8], _ i: Int) -> Double { 0.2126 * Double(d[i * 4]) + 0.7152 * Double(d[i * 4 + 1]) + 0.0722 * Double(d[i * 4 + 2]) }
+    var sum = 0.0, count = 0.0, mean = [0.0, 0.0, 0.0], hits = 0.0
+    for i in 0..<n where original.data[i * 4 + 3] > 0 { sum += lum(original.data, i); count += 1 }
+    for i in 0..<n where baked.alpha[i] > 0.5 { for c in 0..<3 { mean[c] += Double(baked.data[i * 4 + c]) }; hits += 1 }
+    guard count > 0, hits >= 16 else { return nil } // the photo shows too little of it
+    let avg = sum / count
+    mean = mean.map { $0 / hits }
+    var out = original
+    for i in 0..<n where original.data[i * 4 + 3] > 0 {
+        let a = Double(baked.alpha[i])
+        if keepOutside && a <= 0 { continue }
+        let k = avg > 0 ? min(1.6, max(0.4, lum(original.data, i) / avg)) : 1
+        for c in 0..<3 {
+            let photo = a > 0 ? Double(baked.data[i * 4 + c]) : mean[c]
+            let col = keepOutside ? Double(original.data[i * 4 + c]) * (1 - a) + photo * a : photo * k
+            out.data[i * 4 + c] = jsClampU8(col)
+        }
+    }
+    return out
+}
+
+/// The iris circles of a photo as a mask (MediaPipe's iris points 468…477: each eye's centre then four rim points).
+public func irisMask(_ pts: [P2], _ w: Int, _ h: Int) -> [Float] {
+    var m = [Float](repeating: 0, count: w * h)
+    guard pts.count >= 478 else { return m }
+    for base in [468, 473] {
+        let c = pts[base]
+        let r = (1...4).map { jsHypot(pts[base + $0].x - c.x, pts[base + $0].y - c.y) }.reduce(0, +) / 4 * 0.9
+        guard r > 0.5 else { continue }
+        for y in max(0, Int(c.y - r))...min(h - 1, Int(c.y + r) + 1) {
+            for x in max(0, Int(c.x - r))...min(w - 1, Int(c.x + r) + 1) where jsHypot(Double(x) + 0.5 - c.x, Double(y) + 0.5 - c.y) <= r { m[y * w + x] = 1 }
+        }
+    }
+    return m
+}
+
+// MARK: keeping them
+
+private func put32(_ v: UInt32, _ d: inout [UInt8]) { for k in 0..<4 { d.append(UInt8(truncatingIfNeeded: v >> (8 * UInt32(k)))) } }
+private func get32(_ d: [UInt8], _ o: inout Int) -> UInt32? {
+    guard o + 4 <= d.count else { return nil }
+    var v: UInt32 = 0
+    for k in 0..<4 { v |= UInt32(d[o + k]) << (8 * UInt32(k)) }
+    o += 4
+    return v
+}
+
+/// The extras as bytes (little-endian): "BBX1", then for each kept one a tag (1 hair, 2 hair id, 3 eyes, 4 scan), its
+/// length and its bytes.
+public func packExtras(_ e: FaceExtras) -> [UInt8] {
+    var out: [UInt8] = Array("BBX1".utf8)
+    func section(_ tag: UInt8, _ body: [UInt8]) { out.append(tag); put32(UInt32(body.count), &out); out += body }
+    func image(_ i: RGBAImage) -> [UInt8] { var b: [UInt8] = []; put32(UInt32(i.w), &b); put32(UInt32(i.h), &b); return b + i.data }
+    if let h = e.hair { section(1, image(h)) }
+    if let id = e.hairId { section(2, Array(id.utf8)) }
+    if let i = e.eyes { section(3, image(i)) }
+    if let s = e.scan {
+        var b: [UInt8] = []
+        for list in [s.points, s.anchors] { put32(UInt32(list.count), &b); for f in list { put32(f.bitPattern, &b) } }
+        put32(UInt32(s.tri.count), &b); for v in s.tri { put32(v, &b) }
+        section(4, b)
+    }
+    return out
+}
+
+/// Bytes back to extras, or nil when they are not extras.
+public func unpackExtras(_ d: [UInt8]) -> FaceExtras? {
+    guard d.count >= 4, Array(d[0..<4]) == Array("BBX1".utf8) else { return nil }
+    var e = FaceExtras(), o = 4
+    while o < d.count {
+        let tag = d[o]; o += 1
+        guard let len = get32(d, &o), o + Int(len) <= d.count else { return nil }
+        let body = Array(d[o..<(o + Int(len))]); o += Int(len)
+        var p = 0
+        func image() -> RGBAImage? {
+            guard let w = get32(body, &p), let h = get32(body, &p), body.count - p == Int(w) * Int(h) * 4 else { return nil }
+            return RGBAImage(w: Int(w), h: Int(h), data: Array(body[p...]))
+        }
+        func floats() -> [Float]? {
+            guard let c = get32(body, &p) else { return nil }
+            var f: [Float] = []
+            for _ in 0..<c { guard let v = get32(body, &p) else { return nil }; f.append(Float(bitPattern: v)) }
+            return f
+        }
+        switch tag {
+        case 1: guard let i = image() else { return nil }; e.hair = i
+        case 2: e.hairId = String(decoding: body, as: UTF8.self)
+        case 3: guard let i = image() else { return nil }; e.eyes = i
+        case 4:
+            guard let pts = floats(), let anchors = floats(), let c = get32(body, &p) else { return nil }
+            var tri: [UInt32] = []
+            for _ in 0..<c { guard let v = get32(body, &p) else { return nil }; tri.append(v) }
+            e.scan = ScanSurface(points: pts, tri: tri, anchors: anchors)
+        default: continue // a later version's: skipped
+        }
+    }
+    return e
+}

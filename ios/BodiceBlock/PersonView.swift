@@ -113,7 +113,7 @@ struct PersonView: View {
     private func use(_ o: MatchOutcome, _ wear: Bool) {
         person.forget()
         if wear {
-            do { try person.keep(layer: o.layer, exact: o.exact) } catch { problem = "Your face could not be kept on this phone: \(error.localizedDescription)" }
+            do { try person.keep(layer: o.layer, exact: o.exact, extras: o.extras) } catch { problem = "Your face could not be kept on this phone: \(error.localizedDescription)" }
         }
         model.setLook(o.look)
         matching = false

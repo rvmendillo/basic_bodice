@@ -134,6 +134,16 @@ final class StageCoordinator: NSObject {
         }
     }
 
+    /// The skin's own material (Skin.metal); nil where custom materials cannot run, and the usual one is used.
+    static func skinMaterial(_ m: PersonMesh) async throws -> CustomMaterial? {
+        guard let device = MTLCreateSystemDefaultDevice(), let library = device.makeDefaultLibrary(),
+              let cg = m.texture.cgImage else { return nil }
+        var material = try CustomMaterial(surfaceShader: CustomMaterial.SurfaceShader(named: "skinSurface", in: library), lightingModel: .lit)
+        let texture = try await TextureResource(image: cg, options: .init(semantic: .color))
+        material.baseColor = .init(tint: UIColor(hex: m.tint), texture: .init(texture))
+        return material
+    }
+
     static func entity(_ m: PersonMesh) async throws -> ModelEntity {
         let n = m.positions.count / 3
         var d = MeshDescriptor(name: "person")
@@ -142,6 +152,7 @@ final class StageCoordinator: NSObject {
         d.textureCoordinates = MeshBuffers.TextureCoordinates((0..<n).map { SIMD2(m.uv[$0 * 2], m.uv[$0 * 2 + 1]) })
         d.primitives = .triangles(m.tri)
         let mesh = try MeshResource.generate(from: [d])
+        if m.skin, let skin = try? await skinMaterial(m) { return ModelEntity(mesh: mesh, materials: [skin]) }
         var material = PhysicallyBasedMaterial()
         if let cg = m.texture.cgImage {
             let texture = try await TextureResource(image: cg, options: .init(semantic: .color))

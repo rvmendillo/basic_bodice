@@ -8,6 +8,9 @@ import CryptoKit
 import Security
 import FaceKit
 
+/// A kept face: its texture, its 1:1 shape and, from story 9.9, the hair, eyes and scan made with it.
+typealias KeptFace = (layer: RGBAImage, exact: ExactFace, extras: FaceExtras?)
+
 enum FaceStore {
     static let info = Data("Basic Bodice Block face texture v1".utf8)
     static let record = "me" // the native app has one profile; the web keys its records by profile id the same way
@@ -15,6 +18,8 @@ enum FaceStore {
     static var dir: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("face", isDirectory: true) }
     static var textureURL: URL { dir.appendingPathComponent("\(record).bin") }
     static var shapeURL: URL { dir.appendingPathComponent("\(record)-shape.bin") }
+    /// The hair and eyes made from the photo and the scanned surface (story 9.9), when there are any.
+    static var extrasURL: URL { dir.appendingPathComponent("\(record)-extras.bin") }
 
     /// The AES-256-GCM key: HKDF-SHA256 over this device's key agreed with itself.
     static func key() throws -> SymmetricKey {
@@ -75,7 +80,7 @@ enum FaceStore {
     }
 
     /// Keep the face texture and its 1:1 shape, encrypted.
-    static func save(layer: RGBAImage, exact: ExactFace) throws {
+    static func save(layer: RGBAImage, exact: ExactFace, extras: FaceExtras? = nil) throws {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var folder = dir
         var values = URLResourceValues()
@@ -87,6 +92,11 @@ enum FaceStore {
         do {
             try seal(header + pixels, record).write(to: textureURL, options: [.atomic, .completeFileProtection])
             try seal(Data(packExact(exact)), "\(record):shape").write(to: shapeURL, options: [.atomic, .completeFileProtection])
+            try? FileManager.default.removeItem(at: extrasURL)
+            if let extras {
+                let packed = try (Data(packExtras(extras)) as NSData).compressed(using: .zlib) as Data
+                try seal(packed, "\(record):extras").write(to: extrasURL, options: [.atomic, .completeFileProtection])
+            }
         } catch {
             delete() // never a texture without its shape
             throw error
@@ -94,14 +104,17 @@ enum FaceStore {
     }
 
     /// The kept face texture and 1:1 shape, or nil: none kept, or they cannot be opened on this iPhone.
-    static func load() -> (layer: RGBAImage, exact: ExactFace)? {
+    static func load() -> KeptFace? {
         guard let t = try? Data(contentsOf: textureURL), let s = try? Data(contentsOf: shapeURL),
               let plain = try? open(t, record), plain.count > 8, let shape = try? open(s, "\(record):shape"),
               let exact = unpackExact([UInt8](shape)) else { return nil }
         let w = Int(plain.prefix(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian })
         let h = Int(plain.dropFirst(4).prefix(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian })
         guard let pixels = try? (Data(plain.dropFirst(8)) as NSData).decompressed(using: .zlib) as Data, pixels.count == w * h * 4 else { return nil }
-        return (RGBAImage(w: w, h: h, data: [UInt8](pixels)), exact)
+        // the extras are a bonus: unreadable ones are left out, the face stays
+        let extras = (try? Data(contentsOf: extrasURL)).flatMap { try? open($0, "\(record):extras") }
+            .flatMap { try? (Data($0) as NSData).decompressed(using: .zlib) as Data }.flatMap { unpackExtras([UInt8]($0)) }
+        return (RGBAImage(w: w, h: h, data: [UInt8](pixels)), exact, extras)
     }
 
     static var isKept: Bool { FileManager.default.fileExists(atPath: textureURL.path) }
@@ -110,5 +123,6 @@ enum FaceStore {
     static func delete() {
         try? FileManager.default.removeItem(at: textureURL)
         try? FileManager.default.removeItem(at: shapeURL)
+        try? FileManager.default.removeItem(at: extrasURL)
     }
 }

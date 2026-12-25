@@ -150,3 +150,7 @@ notes. If a tag is lost, tap **Remove** next to it and publish the file; for a f
 ## Reporting
 
 Report a security problem privately to the repository owner, not in a public issue.
+- **Hair, eyes and scan (native 1.5.0):**
+  - Kept with the face, sealed under the same key: the hair and eye textures made from the photo, and the scanned face surface (about 1,200 points, no image).
+  - Stored in `face/me-extras.bin`, AAD "me:extras", not backed up. Delete face removes the file.
+

@@ -104,7 +104,7 @@ extension FaceMatching {
         let depthM = measuredDepth(front, width: w, first468, eyes, metres: true)
         let ids468 = Array(files.faceIds.prefix(468)), allViews = views, sShown = Double(w) / Double(front.image.w)
         let skinFor: @Sendable (String) -> RGBAImage = { files.textures["skin-\($0)"] ?? RGBAImage(w: 1, h: 1, data: [255, 255, 255, 255]) }
-        let bakeOverride: @Sendable ([Float], Look) -> RGBAImage? = { pos, matched in
+        let bakeOverride: @Sendable ([Float], Look) -> (RGBAImage, ScanSurface?)? = { pos, matched in
             // the warped head lined up in 3D on the front view's measured face points
             var av: [V3] = [], scan: [V3] = []
             for (i, d) in depthM.enumerated() {
@@ -139,7 +139,12 @@ extension FaceMatching {
                                 toCamera: { p in unit3(camAv - p) }, shade: shade)
             }
             let baked = bakeViews(bakeViewsList, renderPositions(a, pos), renderPositions(a, nrm), a.renderUV, a.renderTri, 2048, 2048)
-            return faceLayer(baked: baked, skin: skinFor(matched.sex), skinColour: matched.skin)
+            // the scanned surface in the avatar's frame, for the denser head (story 9.9)
+            var points: [Float] = []
+            for v in front.frame.vertices { let q = toAvatar(SIMD3(Double(v.x), Double(v.y), Double(v.z))); points += [Float(q.x), Float(q.y), Float(q.z)] }
+            let anchors = ids468.flatMap { [pos[$0 * 3], pos[$0 * 3 + 1], pos[$0 * 3 + 2]] }
+            return (faceLayer(baked: baked, skin: skinFor(matched.sex), skinColour: matched.skin),
+                    ScanSurface(points: points, tri: front.frame.triangles, anchors: anchors))
         }
         guard let cg = front.image.cgImage else { throw MatchRefused(message: "The scan could not be read.") }
         let measured = depthPx.compactMap { $0 }.count

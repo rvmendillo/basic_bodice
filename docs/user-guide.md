@@ -423,3 +423,12 @@ To change the passphrase, re-seal the notes; see [deploy](deploy.md#class-notes-
 | The printed pattern is the wrong size | Print at 100% / Actual size and check the 1" test square. |
 | A new version is not showing | Tap **Reload** on the update message, or close and reopen the app. |
 | Class notes do not open | Check the passphrase. The first unlock needs internet. |
+
+**A more real head (1.5.0).** After Match my face:
+- the hair takes your photo's hair colours, on the hairstyle the match chose (another hairstyle shows its own colours);
+- the eyes take your iris colour from the photo;
+- the skin has a soft, lit-through look;
+- after a Face ID scan, the face also has the scan's fine shape between the face points.
+
+Delete face removes all of these.
+

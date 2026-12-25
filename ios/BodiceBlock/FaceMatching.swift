@@ -11,6 +11,8 @@ struct MatchOutcome: Sendable {
     let look: Look
     let exact: ExactFace
     let layer: RGBAImage
+    /// The hair and eyes from the photo and the scanned surface (story 9.9).
+    let extras: FaceExtras
     let verdict: String
     var numbers: [String]
     let checks: [FaceCheck]
@@ -45,7 +47,7 @@ enum FaceMatching {
     /// for the parity test); otherwise MediaPipe finds them.
     static func run(photo: SendableImage, files: PersonFiles, measurements: [String: Double], look: Look,
                     detector: FaceDetector = .shared, given: FoundFace? = nil, hairMask: HairMask? = nil,
-                    depthPx: [Double?]? = nil, bakeOverride: (@Sendable ([Float], Look) -> RGBAImage?)? = nil) async throws -> MatchOutcome {
+                    depthPx: [Double?]? = nil, bakeOverride: (@Sendable ([Float], Look) -> (RGBAImage, ScanSurface?)?)? = nil) async throws -> MatchOutcome {
         let full = photo.cg
         let (w, h) = shownSize(full.width, full.height)
         guard let px = RGBAImage(full, width: w, height: h) else { throw MatchRefused(message: "The photo could not be read.") }
@@ -87,19 +89,19 @@ enum FaceMatching {
             maths.hairNote,
             "Head turn: \(Int(jsRound(abs(r.pose.yaw))))°, tilt \(Int(jsRound(abs(r.pose.roll))))°",
         ]
-        return MatchOutcome(look: maths.look, exact: maths.exact, layer: maths.layer, verdict: r.verdict, numbers: numbers, checks: checks,
+        return MatchOutcome(look: maths.look, exact: maths.exact, layer: maths.layer, extras: maths.extras, verdict: r.verdict, numbers: numbers, checks: checks,
                             hints: (r.hints + [hintsNote]).joined(separator: " "), overlay: maths.overlay, points: pts, rawPoints: found.points,
                             matrix: found.matrix, fit: r, likeness: likeness, weights: maths.weights)
     }
 
     struct Maths: Sendable {
-        let fit: FitResult, look: Look, weights: [String: Double], exact: ExactFace, checks: [FaceCheck], layer: RGBAImage
+        let fit: FitResult, look: Look, weights: [String: Double], exact: ExactFace, checks: [FaceCheck], layer: RGBAImage, extras: FaceExtras
         let tris: [[Int]], render: RGBAImage, overlay: RGBAImage, hairNote: String
     }
 
     /// The maths of a match, off the main thread (js/facematch.js, in its order).
     static func fitAndWarp(files: PersonFiles, measurements: [String: Double], look: Look, px: RGBAImage, pts: [P2], found: FoundFace, hair: HairMask?, hi: RGBAImage? = nil,
-                           depthPx: [Double?]? = nil, bakeOverride: (@Sendable ([Float], Look) -> RGBAImage?)? = nil) throws -> Maths {
+                           depthPx: [Double?]? = nil, bakeOverride: (@Sendable ([Float], Look) -> (RGBAImage, ScanSurface?)?)? = nil) throws -> Maths {
         let a = files.avatar, ids = files.faceIds, w = px.w, h = px.h
         let base = morph(a, solveWeights(a, measurements, look.sex), sex: look.sex), P0 = frontOf(base, ids)
         let r = fitFace(points: pts, matrix: found.matrix, base: P0, deltas: faceDeltas(a, ids))
@@ -114,9 +116,11 @@ enum FaceMatching {
         fields["eyes"] = sampled.eyes.map { .string($0) } ?? .null
         if let c = sampled.hairColor { fields["hairColor"] = .string(c) }
         var hairNote = "Hairstyle: not found, kept as it is."
+        var hairAlpha: [Float]? = nil
         if let hair {
             var small = [UInt8](repeating: 0, count: w * h) // the mask is the photo's full size; the points and pixels here are the shown size
             for y in 0..<h { for x in 0..<w { small[y * w + x] = hair.mask[min(hair.h - 1, (y * hair.h) / h) * hair.w + min(hair.w - 1, (x * hair.w) / w)] } }
+            hairAlpha = small.map { $0 > 127 ? 1 : 0 }
             if let f = hairFeatures(small, w, h, pts) {
                 let pick = pickHair(f)
                 fields["hair"] = .string(pick.hair)
@@ -139,8 +143,10 @@ enum FaceMatching {
         let pos = files.body(measurements, matched, exact: exact)
         let tris = faceTriangles(pts)
         let layer: RGBAImage
+        var extras = FaceExtras()
         if let scanned = bakeOverride?(pos, matched) {
-            layer = scanned // the scan's views (story 9.8)
+            layer = scanned.0 // the scan's views (story 9.8)
+            extras.scan = scanned.1
         } else {
             let src = hi ?? px, size = hi == nil ? skin.w : 2048
             let srcPts = found.points.map { P2($0[0] * Double(src.w), $0[1] * Double(src.h)) }
@@ -149,10 +155,23 @@ enum FaceMatching {
             let baked = bake(src, soft, renderPositions(a, pos), renderPositions(a, normals(pos, a.indices)), a.renderUV, a.renderTri, { cam.apply(P2($0.x, -$0.z)) }, size, size)
             layer = faceLayer(baked: baked, skin: skin, skinColour: matched.skin)
         }
+        // the hair and the eyes from the photo (story 9.9), baked as the face is, onto their own textures
+        let camPx = similarity(frontOf(pos, ids), pts)
+        let projectPx: (V3) -> P2 = { camPx.apply(P2($0.x, -$0.z)) }
+        if let alpha = hairAlpha, !matched.hair.isEmpty, let hp = files.hair(matched.hair) {
+            let placed = placePart(hp.part, pos)
+            let baked = bake(px, feather(alpha, w, h, 2), placed, normals(placed, hp.part.tri), hp.part.uv, hp.part.tri, projectPx, hp.texture.w, hp.texture.h)
+            if let tex = photoPart(hp.texture, baked: baked, keepOutside: false) { extras.hair = tex; extras.hairId = matched.hair }
+        }
+        if let ep = files.parts["eyes"], let et = files.textures["eyes"] {
+            let placed = placePart(ep, pos)
+            let baked = bake(px, irisMask(pts, w, h), placed, normals(placed, ep.tri), ep.uv, ep.tri, projectPx, et.w, et.h)
+            extras.eyes = photoPart(et, baked: baked, keepOutside: true)
+        }
         // the person wearing it, front on, for the pixel check (no hair, as the web's check view)
         var bald = matched
         bald.hair = ""
-        let wearing = PersonScene.make(files, measurements: measurements, look: bald, face: (layer: layer, exact: exact), id: 0)
+        let wearing = PersonScene.make(files, measurements: measurements, look: bald, face: (layer, exact, nil), id: 0, skinShading: false)
         let meshes: [RenderMesh] = wearing.meshes.map { $0.renderMesh }
         let render = renderMeshes(meshes, camera: faceCamera(pos), w: 768, h: 768)
         // the photo's points (green) and the matched face put back on the photo (orange)
@@ -166,6 +185,6 @@ enum FaceMatching {
                 for y in y0..<(y0 + 2) where y >= 0 && y < h { for x in x0..<(x0 + 2) where x >= 0 && x < w { for c in 0..<3 { overlay.data[(y * w + x) * 4 + c] = colour[c] }; overlay.data[(y * w + x) * 4 + 3] = 255 } }
             }
         }
-        return Maths(fit: r, look: matched, weights: weights, exact: exact, checks: checks, layer: layer, tris: tris, render: render, overlay: overlay, hairNote: hairNote)
+        return Maths(fit: r, look: matched, weights: weights, exact: exact, checks: checks, layer: layer, extras: extras, tris: tris, render: render, overlay: overlay, hairNote: hairNote)
     }
 }

@@ -41,10 +41,12 @@ struct PersonMesh: Sendable {
     var texture: RGBAImage
     var tint = "#ffffffff"
     var cutout = false, twoSided = false
+    /// Skin: shaded as light through skin (story 9.9).
+    var skin = false
 
     var renderMesh: RenderMesh {
         var m = RenderMesh(positions: positions, normals: normals, uv: uv, tri: tri, texture: texture)
-        m.tint = tint; m.doubleSided = twoSided
+        m.tint = tint; m.doubleSided = twoSided; m.skin = skin
         if cutout { m.alphaTest = 0.3; m.blend = true }
         return m
     }
@@ -59,9 +61,9 @@ struct PersonScene: Sendable {
     let body: [Float]
 
     /// Head and shoulders: the body is cut below the shoulders until the garment drape comes to the native app.
-    static func make(_ files: PersonFiles, measurements: [String: Double], look: Look, face: (layer: RGBAImage, exact: ExactFace)?, id: Int) -> PersonScene {
+    static func make(_ files: PersonFiles, measurements: [String: Double], look: Look, face: KeptFace?, id: Int, skinShading: Bool = true) -> PersonScene {
         let a = files.avatar, pos = files.body(measurements, look, exact: face?.exact), nrm = normals(pos, a.indices)
-        let rp = renderPositions(a, pos), rn = renderPositions(a, nrm)
+        var rp = renderPositions(a, pos), rn = renderPositions(a, nrm), uv = a.renderUV
         let cut = (bodyInfo(a, look.sex).landmarks["nape"] ?? 0.45) - 0.07 // the neck and the shoulders' tops, above the chest
         var tri: [UInt32] = []
         var t = 0
@@ -71,20 +73,37 @@ struct PersonScene: Sendable {
             t += 3
         }
         let skinKey = "skin-\(look.sex)", skin = files.textures[skinKey] ?? RGBAImage(w: 1, h: 1, data: [255, 255, 255, 255])
-        var meshes = [PersonMesh(positions: rp, normals: rn, uv: a.renderUV, tri: tri,
-                                 texture: face.map { skinComposite(skin, tint: look.skin, face: $0.layer) } ?? skin,
-                                 tint: face == nil ? look.skin : "#ffffffff")]
+        // a scanned face (story 9.9): the head four times denser, its front moved onto the scanned surface
+        if let scan = face?.extras?.scan {
+            let fine = refineMesh(rp, rn, uv, tri)
+            let ids = files.faceIds.prefix(468).map { V3(Double(pos[$0 * 3]), Double(pos[$0 * 3 + 1]), Double(pos[$0 * 3 + 2])) }
+            let moved = displaceToScan(fine.positions, fine.normals, fine.tri, scan, anchorsNow: ids, maxOffset: 0.004)
+            rp = moved; rn = normals(moved, fine.tri); uv = fine.uv; tri = fine.tri
+        }
+        var skinMesh = PersonMesh(positions: rp, normals: rn, uv: uv, tri: tri,
+                                  texture: face.map { skinComposite(skin, tint: look.skin, face: $0.layer) } ?? skin,
+                                  tint: face == nil ? look.skin : "#ffffffff")
+        skinMesh.skin = skinShading
+        var meshes = [skinMesh]
         func part(_ name: String, _ texture: String, tint: String, cutout: Bool) {
             guard let p = files.parts[name], let tex = files.textures[texture] else { return }
             let placed = placePart(p, pos)
             meshes.append(PersonMesh(positions: placed, normals: normals(placed, p.tri), uv: p.uv, tri: p.tri, texture: tex, tint: tint, cutout: cutout, twoSided: cutout))
         }
-        part("eyes", "eyes", tint: eyeTint(look.eyes), cutout: false)
+        if let eyes = face?.extras?.eyes, let p = files.parts["eyes"] { // the eyes from the photo (story 9.9)
+            let placed = placePart(p, pos)
+            meshes.append(PersonMesh(positions: placed, normals: normals(placed, p.tri), uv: p.uv, tri: p.tri, texture: eyes))
+        } else {
+            part("eyes", "eyes", tint: eyeTint(look.eyes), cutout: false)
+        }
         part("eyebrows", "eyebrows", tint: look.hairColor, cutout: true)
         part("eyelashes", "eyelashes", tint: "#ffffffff", cutout: true)
         if let h = files.hair(look.hair) {
             let placed = placePart(h.part, pos)
-            meshes.append(PersonMesh(positions: placed, normals: normals(placed, h.part.tri), uv: h.part.uv, tri: h.part.tri, texture: h.texture, tint: look.hairColor, cutout: true, twoSided: true))
+            // the hair coloured from the photo (story 9.9), while it is the hairstyle it was made for
+            let photo = face?.extras.flatMap { $0.hairId == look.hair ? $0.hair : nil }
+            meshes.append(PersonMesh(positions: placed, normals: normals(placed, h.part.tri), uv: h.part.uv, tri: h.part.tri, texture: photo ?? h.texture,
+                                     tint: photo == nil ? look.hairColor : "#ffffffff", cutout: true, twoSided: true))
         }
         var lo = SIMD3<Double>(repeating: .infinity), hi = SIMD3<Double>(repeating: -.infinity)
         var i = 0
@@ -115,7 +134,7 @@ struct PersonScene: Sendable {
 final class PersonModel {
     private(set) var files: PersonFiles?
     private(set) var loadError: String?
-    private(set) var face: (layer: RGBAImage, exact: ExactFace)?
+    private(set) var face: KeptFace?
     private(set) var version = 0
     @ObservationIgnored private var loading = false
 
@@ -133,9 +152,9 @@ final class PersonModel {
     }
 
     /// Wear this face (kept encrypted on this iPhone).
-    func keep(layer: RGBAImage, exact: ExactFace) throws {
-        try FaceStore.save(layer: layer, exact: exact)
-        face = (layer, exact); version += 1
+    func keep(layer: RGBAImage, exact: ExactFace, extras: FaceExtras? = nil) throws {
+        try FaceStore.save(layer: layer, exact: exact, extras: extras)
+        face = (layer, exact, extras); version += 1
     }
 
     /// Delete face: the model's face is back.

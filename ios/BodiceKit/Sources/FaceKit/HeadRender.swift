@@ -15,6 +15,8 @@ public struct RenderMesh: Sendable {
     public var tintLinear: V3? = nil
     /// Draw both sides (hair, brows, lashes); alpha test and blending for the transparent ones.
     public var doubleSided = false, alphaTest: Double? = nil, blend = false
+    /// Skin (story 9.9): light reaches a little past the shadow line, more in red than in blue, as through skin.
+    public var skin = false
     public init(positions: [Float], normals: [Float], uv: [Float], tri: [UInt32], texture: RGBAImage) {
         self.positions = positions; self.normals = normals; self.uv = uv; self.tri = tri; self.texture = texture
     }
@@ -64,6 +66,14 @@ struct Lights {
         let w = 0.5 * n.y + 0.5
         let hemiC = (ground + (V3(1, 1, 1) - ground) * w) * hemi
         return hemiC + V3(repeating: keyI * max(0, dot3(n, key)) + rimI * max(0, dot3(n, rim)))
+    }
+    /// Wrapped diffuse for skin, per channel (red wraps furthest), the same energy where the light faces it fully.
+    static let wrap = V3(0.45, 0.25, 0.18)
+    func skin(_ n: V3) -> V3 {
+        let w = 0.5 * n.y + 0.5
+        let hemiC = (ground + (V3(1, 1, 1) - ground) * w) * hemi
+        func wrapped(_ d: Double) -> V3 { V3(max(0, (d + Self.wrap.x) / (1 + Self.wrap.x)), max(0, (d + Self.wrap.y) / (1 + Self.wrap.y)), max(0, (d + Self.wrap.z) / (1 + Self.wrap.z))) }
+        return hemiC + wrapped(dot3(n, key)) * keyI + wrapped(dot3(n, rim)) * rimI
     }
 }
 
@@ -122,7 +132,7 @@ public func renderMeshes(_ meshes: [RenderMesh], camera: Camera, w: Int, h: Int)
                 if !frontFacing { nrm = -nrm }
                 let (albedo, alpha) = texel(u, vv)
                 if let test = mesh.alphaTest, alpha < test { return }
-                let lit = aces(albedo * tint * lights.irradiance(nrm) / Double.pi)
+                let lit = aces(albedo * tint * (mesh.skin ? lights.skin(nrm) : lights.irradiance(nrm)) / Double.pi)
                 let srgb = V3(linearToSrgb(lit.x), linearToSrgb(lit.y), linearToSrgb(lit.z)) * 255
                 if mesh.blend {
                     let prev = V3(Double(out.data[o * 4]), Double(out.data[o * 4 + 1]), Double(out.data[o * 4 + 2])), pa0 = Double(out.data[o * 4 + 3]) / 255
