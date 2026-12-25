@@ -13,12 +13,13 @@ struct PersonView: View {
     @State private var matching = false
     @State private var picker = false
     @State private var problem: String?
+    @State private var expression = "neutral"
 
     @State private var builds = 0
 
     /// What the person depends on: rebuilt when any of it changes.
-    struct SceneKey: Equatable { let version: Int; let look: Look; let measurements: [String: Double] }
-    private var sceneKey: SceneKey { SceneKey(version: person.version, look: model.look, measurements: model.bodyMeasurements) }
+    struct SceneKey: Equatable { let version: Int; let look: Look; let measurements: [String: Double]; let expression: String }
+    private var sceneKey: SceneKey { SceneKey(version: person.version, look: model.look, measurements: model.bodyMeasurements, expression: expression) }
 
     var body: some View {
         GeometryReader { geo in
@@ -38,6 +39,10 @@ struct PersonView: View {
                             Text("Front").tag("front"); Text("Side").tag("side"); Text("Back").tag("back"); Text("Face").tag("face")
                         }
                         .pickerStyle(.segmented).accessibilityIdentifier("turn-to")
+                        Picker("Expression", selection: $expression) {
+                            ForEach(EXPRESSIONS, id: \.id) { Text($0.name).tag($0.id) }
+                        }
+                        .pickerStyle(.segmented).accessibilityIdentifier("expression")
                         LookView(onPhoto: start, onPicked: read, onScan: startScan)
                         Text("The body is shaped to your bust, waist, hip and back waist length. Drag to turn, pinch to zoom. Head and shoulders: the garment on the person comes in a later version.")
                             .font(.footnote).foregroundStyle(.secondary)
@@ -69,8 +74,8 @@ struct PersonView: View {
     private func rebuild() async {
         guard let files = person.files else { return }
         builds += 1
-        let measurements = model.bodyMeasurements, look = model.look, face = person.face, id = builds
-        let made = await Task.detached(priority: .userInitiated) { PersonScene.make(files, measurements: measurements, look: look, face: face, id: id) }.value
+        let measurements = model.bodyMeasurements, look = model.look, face = person.face, id = builds, shown = expression
+        let made = await Task.detached(priority: .userInitiated) { PersonScene.make(files, measurements: measurements, look: look, face: face, id: id, expression: shown) }.value
         if id == builds { scene = made } // a newer change was made meanwhile: its scene comes next
     }
 

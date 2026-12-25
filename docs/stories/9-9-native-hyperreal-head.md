@@ -8,7 +8,7 @@ As someone matching my face in the native app, I want the rest of my head to loo
 Decisions:
 - The user asked "is that already hyperrealistic". The answer: the face shape and pixels are theirs; the hair, eyes, mesh detail and lighting are not yet.
 - Then the user asked: "do it first and implement all features".
-- Expressions stay out: the avatar has no expression shapes to drive. A later story can add them.
+- Expressions are made from the avatar's own face changes (it has no expression shapes); the user asked to continue implementing them.
 
 ## Acceptance Criteria
 1. **A denser head from the scan.**
@@ -30,8 +30,12 @@ Decisions:
    - Delete face removes them.
    - A face kept before 1.5.0 still loads.
 
+6. **Expressions.**
+   - 3D has an Expression picker: Neutral, Smile, Surprised, Frown.
+   - Each adds face changes on top of the face's own (within −1…1), for showing only; the look keeps its values.
+
 ## Tasks
-- [x] FaceKit: `refineMesh`, `displaceToScan`, `photoPart`, `irisMask`, `packExtras`/`unpackExtras`, skin lighting in `renderMeshes` (Linux: 28 tests green).
+- [x] FaceKit: `refineMesh`, `displaceToScan`, `photoPart`, `irisMask`, `packExtras`/`unpackExtras`, skin lighting in `renderMeshes` (Linux: 29 tests green), `EXPRESSIONS`/`withExpression`.
 - [x] App: extras in the match and the store, the scene, Skin.metal; store test extended.
 - [ ] CI green; native 1.5.0 (6); docs.
 - [ ] On the user's iPhone: a scan shows the finer face; the hair and eyes take the photo's colours; the skin looks soft.

@@ -432,3 +432,5 @@ To change the passphrase, re-seal the notes; see [deploy](deploy.md#class-notes-
 
 Delete face removes all of these.
 
+**Expressions (1.5.0):** 3D › **Expression** shows the person Neutral, smiling, surprised or frowning. This is for viewing only; the look you keep doesn't change.
+

@@ -211,3 +211,22 @@ public func unpackExtras(_ d: [UInt8]) -> FaceExtras? {
     }
     return e
 }
+
+// MARK: expressions
+
+/// Expressions (story 9.9) made from the avatar's own face changes, added on top of the face's own and kept within
+/// −1…1. They are shown only: the look keeps the face's own values.
+public let EXPRESSIONS: [(id: String, name: String, weights: [String: Double])] = [
+    ("neutral", "Neutral", [:]),
+    ("smile", "Smile", ["mouth-angles-up": 0.9, "mouth-scale-horiz-incr": 0.35, "chin-height-incr": -0.1, "eye-scale-incr": -0.15]),
+    ("surprised", "Surprised", ["eyebrows-trans-up": 0.9, "eye-scale-incr": 0.4, "mouth-trans-up": -0.2, "mouth-scale-horiz-incr": -0.3]),
+    ("frown", "Frown", ["mouth-angles-up": -0.8, "eyebrows-trans-up": -0.5, "eyebrows-trans-forward": 0.3]),
+]
+
+/// The face's changes with an expression added.
+public func withExpression(_ face: [String: Double], _ id: String) -> [String: Double] {
+    guard let e = EXPRESSIONS.first(where: { $0.id == id }) else { return face }
+    var out = face
+    for (k, v) in e.weights { out[k] = min(1, max(-1, (out[k] ?? 0) + v)) }
+    return out
+}

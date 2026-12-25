@@ -7,6 +7,7 @@ All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) 
 - **Skin lit as skin:** the skin has its own material, with a soft sheen and a little warm light coming back out of it.
 - **Your hair and eyes:** the hairstyle's texture takes your hair's colours from the photo, keeping its strands, and the irises take your eyes' colours.
 - They are sealed on the phone with your face and removed by Delete face.
+- **Expressions:** show the person Neutral, smiling, surprised or frowning (3D › Expression).
 
 ## Native 1.4.0 (23 Dec)
 - **Scan with the Face ID camera:** on an iPhone with Face ID, Match my face can scan your face. You look at the camera, then turn your head slowly to each side.

@@ -27,3 +27,10 @@ The native app SHALL seal the hair and eye textures and the scanned surface on t
 #### Scenario: Delete face
 - **WHEN** the user deletes their face
 - **THEN** the face, its 1:1 shape and its extras SHALL all be removed
+
+### Requirement: Expressions
+The native app SHALL let the user show the person with an expression (Neutral, Smile, Surprised, Frown) made from the avatar's face changes, added on top of the face's own within −1 to 1, without changing the kept look.
+
+#### Scenario: A smile shown
+- **WHEN** the user picks Smile
+- **THEN** the person SHALL be shown smiling, and the look's own face values SHALL be unchanged

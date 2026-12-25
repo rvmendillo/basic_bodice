@@ -90,3 +90,15 @@ final class DetailTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(Int(b.data[o]) - Int(a.data[o]), Int(b.data[o + 2]) - Int(a.data[o + 2]), "red most")
     }
 }
+
+final class ExpressionTests: XCTestCase {
+    func testExpressionsAddToTheFaceWithinItsRange() {
+        let names = Set(sharedAvatar.face.map(\.name))
+        for e in EXPRESSIONS { for k in e.weights.keys { XCTAssertTrue(names.contains(k), "\(e.id): \(k) is one of the avatar's face changes") } }
+        XCTAssertEqual(withExpression(["nose-hump-incr": 0.2], "neutral"), ["nose-hump-incr": 0.2])
+        let s = withExpression(["mouth-angles-up": 0.5], "smile")
+        XCTAssertEqual(s["mouth-angles-up"], 1, "kept within 1")
+        XCTAssertEqual(s["mouth-scale-horiz-incr"], 0.35)
+        XCTAssertEqual(withExpression(["a": 1], "unknown"), ["a": 1])
+    }
+}

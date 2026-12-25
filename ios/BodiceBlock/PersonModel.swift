@@ -61,7 +61,9 @@ struct PersonScene: Sendable {
     let body: [Float]
 
     /// Head and shoulders: the body is cut below the shoulders until the garment drape comes to the native app.
-    static func make(_ files: PersonFiles, measurements: [String: Double], look: Look, face: KeptFace?, id: Int, skinShading: Bool = true) -> PersonScene {
+    static func make(_ files: PersonFiles, measurements: [String: Double], look: Look, face: KeptFace?, id: Int, skinShading: Bool = true, expression: String = "neutral") -> PersonScene {
+        var look = look
+        look.face = withExpression(look.face, expression) // shown only (story 9.9): the look keeps its own values
         let a = files.avatar, pos = files.body(measurements, look, exact: face?.exact), nrm = normals(pos, a.indices)
         var rp = renderPositions(a, pos), rn = renderPositions(a, nrm), uv = a.renderUV
         let cut = (bodyInfo(a, look.sex).landmarks["nape"] ?? 0.45) - 0.07 // the neck and the shoulders' tops, above the chest
