@@ -7,6 +7,10 @@ With a matched face worn, the native app SHALL offer Back to my matched face, wh
 - **WHEN** a slider is moved with a matched face worn, and Back to my matched face is tapped
 - **THEN** every slider SHALL have its matched value
 
+#### Scenario: A drag that ends without word
+- **WHEN** iOS ends a slider's drag without telling the app
+- **THEN** the person SHALL still take the slider's value once it rests
+
 #### Scenario: A face from an older version
 - **WHEN** a face kept by native 1.4.0 or older is worn
 - **THEN** it SHALL open, and the button SHALL be Reset the face, which SHALL put every slider to zero

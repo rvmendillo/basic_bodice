@@ -105,7 +105,7 @@ struct CameraPicker: UIViewControllerRepresentable {
 }
 
 /// Customize › Face (story 9.8): each of the 30 face changes from −1 to 1, by part of the face, as Create-a-Sim's
-/// sliders. A slider shows its value while dragged and changes the person when let go.
+/// sliders. A slider shows its value while dragged and changes the person when let go, or once it rests.
 struct FaceSliders: View {
     @Environment(DraftModel.self) private var model
     @Environment(PersonModel.self) private var person
@@ -144,9 +144,14 @@ struct FaceSliders: View {
                     }
                 }
                 // a matched face goes back to its own values: its 1:1 shape was measured on top of them
-                Button(person.matched != nil ? "Back to my matched face" : "Reset the face") { var l = model.look; l.face = person.matched ?? [:]; model.setLook(l) }
+                Button(person.matched != nil ? "Back to my matched face" : "Reset the face") { dragging = [:]; var l = model.look; l.face = person.matched ?? [:]; model.setLook(l) }
                     .buttonStyle(.bordered).accessibilityIdentifier("face-reset")
             }
+        }
+        // iOS can end a drag without saying so, or move the slider once more after saying so: what is left is kept too
+        .task(id: dragging) {
+            try? await Task.sleep(for: .milliseconds(800))
+            if !Task.isCancelled { for name in Array(dragging.keys) { commit(name) } }
         }
     }
 

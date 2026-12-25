@@ -15,7 +15,7 @@ Decisions:
 2. **An older face still opens.** A face kept by native 1.4.0 or older opens as before. It has no kept values, so its button stays **Reset the face**.
 3. **What a view cannot see.** In a scan, a part of the face hidden from a view (the far cheek behind the nose) takes no colour from it.
 4. **Side views land on the face points.** Each view is moved, smoothly, so its own face points land where the avatar has them. The line-up limit is 1 cm: a camera this near shows a face in perspective, which alone puts it 3 to 5 mm off.
-5. **Quicker.** A change that does not touch the skin or the face does not lay the 2048-pixel face again. Keeping a face compresses it with LZ4.
+5. **Quicker.** A change that does not touch the skin or the face does not lay the 2048-pixel face again. Keeping a face compresses it with LZ4. A slider and the person always agree: a value left when iOS ends a drag without saying so is kept once the slider rests, and Back to my matched face lets go of it.
 6. **A chosen photo is always answered** (the user, 24 Dec: "upload photo not working"). The photo is chosen on the Match my face sheet, so nothing has to open while the photos are closing. A photo that cannot be opened says why. A scan opens the sheet only once its camera has closed.
 7. **Tests** for each of 1 to 6; CI `ios` green.
 

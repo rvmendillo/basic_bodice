@@ -94,28 +94,25 @@ final class ScreenshotTests: XCTestCase {
         if let group = faceGroup() {
             group.tap()
             let slider = app.sliders["face-slider-nose-trans-forward"]
-            tries = 0
-            while !slider.isHittable && tries < 20 { scrollControls(app, down: true); tries += 1 }
-            XCTAssertTrue(slider.isHittable, "the face sliders")
+            XCTAssertTrue(reach(app, slider), "the face sliders")
             let before = stage.screenshot().pngRepresentation, was = slider.value as? String
             slider.adjust(toNormalizedSliderPosition: 0.95)
-            sleep(8)
+            XCTAssertNotEqual(slider.value as? String, was, "the slider moved")
+            tries = 0
+            while stage.screenshot().pngRepresentation == before && tries < 20 { sleep(2); tries += 1 }
             XCTAssertNotEqual(stage.screenshot().pngRepresentation, before, "the slider moved the person")
             shot(app, "3d-face-slider-portrait")
             // the matched face comes back (story 9.9)
             let back = app.buttons["face-reset"]
-            tries = 0
-            while !back.isHittable && tries < 20 { scrollControls(app, down: true); tries += 1 }
+            XCTAssertTrue(reach(app, back), "the button under the sliders")
             XCTAssertEqual(back.label, "Back to my matched face")
             back.tap()
-            tries = 0
-            while !slider.isHittable && tries < 20 { scrollControls(app, down: false); tries += 1 }
+            XCTAssertTrue(reach(app, slider), "the face sliders again")
             XCTAssertEqual(slider.value as? String, was, "the matched value is back")
         } else {
             XCTFail("Customize › Face")
         }
-        tries = 0
-        while !turnTo.buttons["Front"].isHittable && tries < 30 { scrollControls(app, down: false); tries += 1 }
+        XCTAssertTrue(reach(app, turnTo.buttons["Front"]), "Turn to")
         turnTo.buttons["Front"].tap()
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(6)
@@ -135,21 +132,47 @@ final class ScreenshotTests: XCTestCase {
         let match = app.buttons["face-pick"]
         XCTAssertTrue(match.waitForExistence(timeout: 30), "Match my face from a photo")
         sleep(20) // the person is loading
-        var tries = 0
-        while !match.isHittable && tries < 20 { scrollControls(app, down: true); tries += 1 }
+        XCTAssertTrue(reach(app, match), "Match my face can be tapped")
         match.tap()
         let choose = app.buttons["face-choose"], status = app.staticTexts["face-status"]
         XCTAssertTrue(choose.waitForExistence(timeout: 10), "the sheet")
         shot(app, "face-choose-portrait")
         for round in 1...2 { // again on the same sheet, as Try another photo does
             choose.tap()
-            let photo = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info' OR label BEGINSWITH 'Photo'")).firstMatch
-            XCTAssertTrue(photo.waitForExistence(timeout: 60), "the iPhone's photos, round \(round)")
-            photo.tap()
+            // a photo is named by its kind and day ("Photo, 30 March 2018, …"); the sheet's own buttons have an icon named Photo
+            let photos = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info' OR label BEGINSWITH 'Photo, '"))
+            _ = photos.firstMatch.waitForExistence(timeout: 60)
+            if let photo = photos.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+                photo.tap()
+            } else { // the photos are another app's screen, and may not be named here: the first is at the top left
+                print("photos, round \(round): no photo by name\n\(app.debugDescription)")
+                shotScreen("face-photos-portrait")
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: 0.45)).tap()
+            }
             let answered = NSPredicate(format: "label BEGINSWITH 'No face found'")
             XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: answered, object: status)], timeout: 180), .completed, "round \(round): \(status.label)")
         }
         shot(app, "face-chosen-portrait")
+    }
+
+    /// Scroll the 3D tab's controls until `e` can be tapped, back up too when a scroll went past it. The last scrolls are slow
+    /// and as long as the way left, so they stop where they should.
+    @MainActor
+    private func reach(_ app: XCUIApplication, _ e: XCUIElement) -> Bool {
+        var last: CGFloat?, still = 0
+        for _ in 0..<30 {
+            guard e.exists else { scrollControls(app, down: true); continue }
+            let y = e.frame.midY / app.frame.height
+            if e.isHittable && y > 0.56 && y < 0.84 { return true }
+            still = last.map { abs(y - $0) < 0.005 } == true ? still + 1 : 0
+            if still == 2 { break } // the end of the controls
+            last = y
+            if abs(y - 0.7) > 0.5 { scrollControls(app, down: y > 0.7); continue }
+            let by = min(max(y - 0.7, -0.2), 0.2)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.72 + by / 2))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.72 - by / 2)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        return e.isHittable
     }
 
     /// Scroll the 3D tab's controls (its lower half in portrait), without turning the person above them.

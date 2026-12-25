@@ -5,7 +5,7 @@ All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) 
 ## Native 1.4.1 (24 Dec)
 - **Back to my matched face:** Customize › Face puts your matched face back after you move its sliders. Before, Reset left neither your face nor the model's.
 - **A better scan from the side:** a side view no longer gives colour to what it cannot see, such as the far cheek behind the nose, and each view is moved onto its own face points. Good scans are no longer turned down for being a little off.
-- **Quicker sliders** with a matched face worn.
+- **Quicker sliders** with a matched face worn, and a slider never keeps a value the person does not show.
 - **Choosing a photo in Match my face works again:** the photo is chosen on the Match my face sheet itself, and a photo that cannot be opened says why. Before, the sheet could fail to open while the photos were closing, and a photo that did not load said nothing.
 
 ## Native 1.4.0 (23 Dec)

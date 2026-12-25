@@ -85,6 +85,8 @@ Two passes, both inline and in turn (no subagents): `bmad-review` (adversarial, 
 - [x] [Review][Patch] low: no test would fail if the kept skin ignored a change of skin colour; one now does [ios/BodiceBlockTests/FaceMatchTests.swift]
 - [x] [Review][Patch] low: nothing checked the button on a matched face; the screen test now moves a slider, taps Back to my matched face and looks at the slider [ios/BodiceBlockUITests/ScreenshotTests.swift]
 - [x] [User][Patch] high: "upload photo not working". The sheet was asked to open while the photos were still closing, which iOS may drop, and a photo that failed to load was ignored in silence; no test opened the photos. The photo is now chosen on the sheet, each failure is shown, and a UI test chooses two real photos [ios/BodiceBlock/{FaceMatchView,LookView,PersonView}.swift, ios/BodiceBlockUITests/ScreenshotTests.swift]
+- [x] [CI][Patch] medium: a slider could keep a value the person did not have, and Back to my matched face left it (runs 51583525785 and 51583517230: 0.183 and 0.147 in place of 0.004). A value left over is now kept once the slider rests, and the button lets go of it [ios/BodiceBlock/LookView.swift]
+- [x] [CI][Patch] low: the screen test of the photos tapped the icon of the app's own button, named Photo; and the test of the sliders could scroll past the slider and never come back. Both look for the right place now [ios/BodiceBlockUITests/ScreenshotTests.swift]
 - [x] [Review][Defer] The side views with a real camera: the story's device checklist — deferred: needs a Face ID iPhone
 
 Rejected:
