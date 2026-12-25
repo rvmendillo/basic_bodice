@@ -38,7 +38,7 @@ struct PersonView: View {
                             Text("Front").tag("front"); Text("Side").tag("side"); Text("Back").tag("back"); Text("Face").tag("face")
                         }
                         .pickerStyle(.segmented).accessibilityIdentifier("turn-to")
-                        LookView(onPhoto: start, onScan: startScan)
+                        LookView(onPhoto: start, onPicked: read, onScan: startScan)
                         Text("The body is shaped to your bust, waist, hip and back waist length. Drag to turn, pinch to zoom. Head and shoulders: the garment on the person comes in a later version.")
                             .font(.footnote).foregroundStyle(.secondary)
                         Text("3D person: Anny (NAVER LABS Europe, Apache-2.0); eyes, brows, lashes, hair and skins from MakeHuman (CC0); face points by MediaPipe (Google, Apache-2.0).")
@@ -59,7 +59,7 @@ struct PersonView: View {
         }
         .photosPicker(isPresented: $picker, selection: Binding(get: { nil }, set: { item in
             guard let item else { return }
-            Task { if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { start(image) } }
+            read(item)
         }), matching: .images)
         #if DEBUG
         .task { await uiTestFace() }
@@ -74,8 +74,29 @@ struct PersonView: View {
         if id == builds { scene = made } // a newer change was made meanwhile: its scene comes next
     }
 
+    /// A library photo: the sheet opens at once and says if the photo cannot be read (an iCloud photo not on the
+    /// phone, a format iOS cannot open), instead of nothing happening.
+    private func read(_ item: PhotosPickerItem) {
+        problem = nil
+        session.status = "Reading your photo…"
+        matching = true
+        Task {
+            do {
+                guard let data = try await item.loadTransferable(type: Data.self) else { throw CocoaError(.fileReadNoSuchFile) }
+                guard let image = UIImage(data: data) else { throw CocoaError(.fileReadCorruptFile) }
+                start(image)
+            } catch {
+                session.status = "This photo could not be read (\(error.localizedDescription)). Try another photo, or save it to this iPhone first."
+            }
+        }
+    }
+
     private func start(_ image: UIImage) {
-        guard let files = person.files else { problem = person.loadError ?? "The 3D person is still loading: try again in a moment."; return }
+        guard let files = person.files else {
+            let why = person.loadError ?? "The 3D person is still loading: try again in a moment."
+            problem = why; session.status = why
+            return
+        }
         matching = true
         let measurements = model.bodyMeasurements, look = model.look
         Task { await session.match(image, files: files, measurements: measurements, look: look) }

@@ -9,6 +9,8 @@ struct LookView: View {
     @Environment(PersonModel.self) private var person
     /// A photo to match (from the library or the camera).
     let onPhoto: (UIImage) -> Void
+    /// A photo picked from the library: read by the match sheet, which says what went wrong.
+    var onPicked: (PhotosPickerItem) -> Void = { _ in }
     /// A TrueDepth scan to match (story 9.8).
     var onScan: ([ScanFrame]) -> Void = { _ in }
     @State private var scanning = false
@@ -71,7 +73,7 @@ struct LookView: View {
         .onChange(of: picked) { _, item in
             guard let item else { return }
             picked = nil
-            Task { if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { onPhoto(image) } }
+            onPicked(item)
         }
         .sheet(isPresented: $camera) { CameraPicker { image in camera = false; if let image { onPhoto(image) } }.ignoresSafeArea() }
         .fullScreenCover(isPresented: $scanning) { FaceScanView { frames in scanning = false; if !frames.isEmpty { onScan(frames) } } }
