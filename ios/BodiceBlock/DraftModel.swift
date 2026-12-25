@@ -1,5 +1,6 @@
 // The app's state: the measurement fields as typed, the chosen style (a block, or a style of the library), the options,
 // and the drafted block or style (or the engine's error).
+import Foundation
 import Observation
 import BodiceKit
 import FaceKit
