@@ -6,4 +6,4 @@
 - [x] T004 Style picker sheet; profile and share link field; 3D note
 - [x] T005 Label placement: a third ring
 - [x] T006 Skirts II (1.28)
-- [ ] T007 Bodice, blazer, sleeves, collars (1.29)
+- [x] T007 Bodice, blazer, sleeves, collars (1.29)
