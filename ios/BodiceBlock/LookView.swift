@@ -1,20 +1,19 @@
 // Customize the 3D person (story 9.7), as the web's look panel: body, hairstyle, and the colours of skin, hair and
-// eyes (sRGB with alpha); Match my face from a photo or the camera; Delete face.
+// eyes (sRGB with alpha); Match my face; Delete face.
 import SwiftUI
-import PhotosUI
 import FaceKit
 
 struct LookView: View {
     @Environment(DraftModel.self) private var model
     @Environment(PersonModel.self) private var person
-    /// A photo to match (from the library or the camera).
-    let onPhoto: (UIImage) -> Void
+    /// Open Match my face, which chooses the photo.
+    let onMatch: () -> Void
     /// A TrueDepth scan to match (story 9.8).
     var onScan: ([ScanFrame]) -> Void = { _ in }
     @State private var scanning = false
     @State private var target = "skin"
-    @State private var picked: PhotosPickerItem?
-    @State private var camera = false
+    /// The scan just made: matched once the camera has closed.
+    @State private var scanned: [ScanFrame] = []
 
     private var look: Look { model.look }
     private func set(_ change: (inout Look) -> Void) { var l = model.look; change(&l); model.setLook(l) }
@@ -48,13 +47,8 @@ struct LookView: View {
                         .accessibilityLabel(hex)
                 }
             }
-            HStack {
-                PhotosPicker(selection: $picked, matching: .images) { Label("Match my face from a photo", systemImage: "face.smiling") }
-                    .buttonStyle(.borderedProminent).accessibilityIdentifier("face-pick")
-                if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button { camera = true } label: { Label("Camera", systemImage: "camera") }.buttonStyle(.bordered)
-                }
-            }
+            Button(action: onMatch) { Label("Match my face from a photo", systemImage: "face.smiling") }
+                .buttonStyle(.borderedProminent).accessibilityIdentifier("face-pick")
             if FaceScanner.isSupported {
                 Button { scanning = true } label: { Label("Scan with the Face ID camera", systemImage: "faceid") }
                     .buttonStyle(.borderedProminent).accessibilityIdentifier("face-scan")
@@ -68,13 +62,10 @@ struct LookView: View {
             Text("The photo stays on this phone: it is read here, never uploaded or saved, and let go once matched. Kept: the face shape, hairstyle and colours, and, if you choose, the face made from it, encrypted on this phone only (Delete face removes it).")
                 .font(.footnote).foregroundStyle(.secondary)
         }
-        .onChange(of: picked) { _, item in
-            guard let item else { return }
-            picked = nil
-            Task { if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { onPhoto(image) } }
+        // matched once the camera has closed: a sheet asked for while another is closing may never open
+        .fullScreenCover(isPresented: $scanning, onDismiss: { let frames = scanned; scanned = []; if !frames.isEmpty { onScan(frames) } }) {
+            FaceScanView { frames in scanned = frames; scanning = false }
         }
-        .sheet(isPresented: $camera) { CameraPicker { image in camera = false; if let image { onPhoto(image) } }.ignoresSafeArea() }
-        .fullScreenCover(isPresented: $scanning) { FaceScanView { frames in scanning = false; if !frames.isEmpty { onScan(frames) } } }
     }
 
     private func row(_ label: String, @ViewBuilder _ content: () -> some View) -> some View {
@@ -114,7 +105,7 @@ struct CameraPicker: UIViewControllerRepresentable {
 }
 
 /// Customize › Face (story 9.8): each of the 30 face changes from −1 to 1, by part of the face, as Create-a-Sim's
-/// sliders. A slider shows its value while dragged and changes the person when let go.
+/// sliders. A slider shows its value while dragged and changes the person when let go, or once it rests.
 struct FaceSliders: View {
     @Environment(DraftModel.self) private var model
     @Environment(PersonModel.self) private var person
@@ -138,7 +129,7 @@ struct FaceSliders: View {
         DisclosureGroup("Face", isExpanded: $open) {
             VStack(alignment: .leading, spacing: 6) {
                 if person.face != nil {
-                    Text("Moving a slider changes your matched face from its 1:1 shape. Match my face again for 1:1.").font(.footnote).foregroundStyle(.secondary)
+                    Text(person.matched != nil ? "Moving a slider changes your matched face from its 1:1 shape. Back to my matched face brings it back." : "Moving a slider changes your matched face from its 1:1 shape. Match my face again for 1:1.").font(.footnote).foregroundStyle(.secondary)
                 }
                 let names = person.files?.avatar.face.map(\.name) ?? []
                 ForEach(Self.groups, id: \.title) { group in
@@ -152,11 +143,16 @@ struct FaceSliders: View {
                         }
                     }
                 }
-                Button("Reset the face") { var l = model.look; l.face = [:]; model.setLook(l) }
+                // a matched face goes back to its own values: its 1:1 shape was measured on top of them
+                Button(person.matched != nil ? "Back to my matched face" : "Reset the face") { dragging = [:]; var l = model.look; l.face = person.matched ?? [:]; model.setLook(l) }
                     .buttonStyle(.bordered).accessibilityIdentifier("face-reset")
             }
         }
-        .accessibilityIdentifier("face-sliders")
+        // iOS can end a drag without saying so, or move the slider once more after saying so: what is left is kept too
+        .task(id: dragging) {
+            try? await Task.sleep(for: .milliseconds(800))
+            if !Task.isCancelled { for name in Array(dragging.keys) { commit(name) } }
+        }
     }
 
     private func value(_ name: String) -> Binding<Double> {

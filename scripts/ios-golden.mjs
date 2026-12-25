@@ -9,6 +9,7 @@ import { computeSkirt } from '../js/skirt.js';
 import { pieceOutlines, offsetOutline } from '../js/draw.js';
 import { toDXF } from '../js/dxf.js';
 import { draftStyle, STYLES } from '../js/styles/draft.js';
+import { cleanName, uniqueName, cleanClient, daysTo, clientOrder, encodeShare, decodeShare, STYLE_KEYS } from '../js/profiles.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const GOLDEN_DIR = join(ROOT, 'ios/BodiceKit/Tests/BodiceKitTests/Golden');
@@ -136,9 +137,28 @@ export function stylesGolden(ids = NATIVE_STYLES) {
 }
 
 /** All golden files: name -> JSON text. */
+/** The dressmaker's clients (js/profiles.js): names, fittings, the list's order and the share links. */
+export function clientsGolden() {
+  const today = '2026-12-24';
+  const people = [['Mia', ''], ['ana', '2026-12-26'], ['Bea', '2026-12-24'], ['Zoe', '2026-12-01'], ['Carl', ''], ['Dan', '2027-01-02'], ['Bella', '']];
+  const share = (p) => { const q = encodeShare(p); return { in: p, query: q, out: decodeShare(q).profile }; };
+  const base = { name: 'Ana & Bea (½ size) ñ+%', m: { ...SIZES[8] }, den: 8, removeSecondDart: true, garment: 'bodice', style: '', curves: {} };
+  const bad = encodeShare(base).replace(/&bust=[^&]*/, '&bust=355').replace(/&hip=[^&]*/, '');
+  return {
+    names: ['  Ana  ', 'a\u0007b\n c', '', 'x'.repeat(60), `${'y'.repeat(39)} z`].map((s) => [s, cleanName(s)]),
+    unique: [['Ana', ['ana', 'Ana (2)']], ['New', ['Ana']], ['x'.repeat(40), ['x'.repeat(40)]]].map(([n, l]) => [n, l, uniqueName(n, l.map((name) => ({ name })))]),
+    clients: ['2026-12-24', '2026-1-2', 'soon', ''].map((fitting) => [fitting, cleanClient({ fitting, notes: 'n'.repeat(1200) }).fitting]),
+    days: ['2026-12-26', '2026-12-24', '2026-12-01', '2028-03-01', '2024-02-29', ''].map((d) => [d, daysTo(d, today)]),
+    today, order: { people, names: clientOrder(people.map(([name, fitting]) => ({ name, client: { fitting } })), today).map((p) => p.name) },
+    styleKeys: STYLE_KEYS,
+    share: [share(base), share({ ...base, name: 'Skirt', m: { ...SIZES[12], floorLength: 40.5, cuff: 9 }, den: 16, removeSecondDart: false, garment: 'skirt', style: 'skirt-a-line-1', curves: { armBack: 1.5, hip: 0.6, neck: 5 } })],
+    refused: { query: bad, error: decodeShare(bad).error },
+  };
+}
+
 export function goldenFiles() {
   const j = (v) => JSON.stringify(v, null, 1) + '\n';
-  return { 'bodice.json': j(bodiceGolden()), 'skirt.json': j(skirtGolden()), 'errors.json': j(errorGolden()), 'fractions.json': j(fractionsGolden()), 'styles.json': j(stylesGolden()) };
+  return { 'bodice.json': j(bodiceGolden()), 'skirt.json': j(skirtGolden()), 'errors.json': j(errorGolden()), 'fractions.json': j(fractionsGolden()), 'styles.json': j(stylesGolden()), 'clients.json': j(clientsGolden()) };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

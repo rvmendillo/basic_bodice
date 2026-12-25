@@ -1,0 +1,274 @@
+{
+ "names": [
+  [
+   "  Ana  ",
+   "Ana"
+  ],
+  [
+   "a\u0007b\n c",
+   "a b c"
+  ],
+  [
+   "",
+   "Untitled"
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  ],
+  [
+   "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy z",
+   "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+  ]
+ ],
+ "unique": [
+  [
+   "Ana",
+   [
+    "ana",
+    "Ana (2)"
+   ],
+   "Ana (3)"
+  ],
+  [
+   "New",
+   [
+    "Ana"
+   ],
+   "New"
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   [
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ],
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx (2)"
+  ]
+ ],
+ "clients": [
+  [
+   "2026-12-24",
+   "2026-12-24"
+  ],
+  [
+   "2026-1-2",
+   ""
+  ],
+  [
+   "soon",
+   ""
+  ],
+  [
+   "",
+   ""
+  ]
+ ],
+ "days": [
+  [
+   "2026-12-26",
+   2
+  ],
+  [
+   "2026-12-24",
+   0
+  ],
+  [
+   "2026-12-01",
+   -23
+  ],
+  [
+   "2028-03-01",
+   433
+  ],
+  [
+   "2024-02-29",
+   -1029
+  ],
+  [
+   "",
+   null
+  ]
+ ],
+ "today": "2026-12-24",
+ "order": {
+  "people": [
+   [
+    "Mia",
+    ""
+   ],
+   [
+    "ana",
+    "2026-12-26"
+   ],
+   [
+    "Bea",
+    "2026-12-24"
+   ],
+   [
+    "Zoe",
+    "2026-12-01"
+   ],
+   [
+    "Carl",
+    ""
+   ],
+   [
+    "Dan",
+    "2027-01-02"
+   ],
+   [
+    "Bella",
+    ""
+   ]
+  ],
+  "names": [
+   "Bea",
+   "ana",
+   "Dan",
+   "Bella",
+   "Carl",
+   "Mia",
+   "Zoe"
+  ]
+ },
+ "styleKeys": [
+  "godetStart",
+  "floorLength",
+  "ballGore",
+  "serpentinaGore",
+  "riser",
+  "mermaidSpread",
+  "peplumLength",
+  "kneeLevel",
+  "kneeRound",
+  "blazerLength",
+  "sleeveLength",
+  "cuff",
+  "buttonLevel",
+  "lapelWidth"
+ ],
+ "share": [
+  {
+   "in": {
+    "name": "Ana & Bea (½ size) ñ+%",
+    "m": {
+     "bust": 35.5,
+     "waist": 28,
+     "hip": 37.5,
+     "frontWaistLength": 13,
+     "backWaistLength": 14.25,
+     "neckline": 15.5,
+     "bustPoint": 9.5,
+     "bustDistance": 7,
+     "shoulderLength": 4.75,
+     "frontChest": 13,
+     "backChest": 14,
+     "waistHipLevel": 8.5,
+     "skirtLength": 22
+    },
+    "den": 8,
+    "removeSecondDart": true,
+    "garment": "bodice",
+    "style": "",
+    "curves": {}
+   },
+   "query": "share=1&name=Ana+%26+Bea+%28%C2%BD+size%29+%C3%B1%2B%25&bust=35.5&waist=28&hip=37.5&frontWaistLength=13&backWaistLength=14.25&neckline=15.5&bustPoint=9.5&bustDistance=7&shoulderLength=4.75&frontChest=13&backChest=14&waistHipLevel=8.5&skirtLength=22&den=8&dart=1",
+   "out": {
+    "name": "Ana & Bea (½ size) ñ+%",
+    "m": {
+     "bust": 35.5,
+     "waist": 28,
+     "hip": 37.5,
+     "frontWaistLength": 13,
+     "backWaistLength": 14.25,
+     "neckline": 15.5,
+     "bustPoint": 9.5,
+     "bustDistance": 7,
+     "shoulderLength": 4.75,
+     "frontChest": 13,
+     "backChest": 14,
+     "waistHipLevel": 8.5,
+     "skirtLength": 22
+    },
+    "den": 8,
+    "removeSecondDart": true,
+    "garment": "bodice",
+    "style": "",
+    "curves": {
+     "armBack": 1.25,
+     "armFront": 1,
+     "armTension": 0.3333333333333333,
+     "neck": 0.552,
+     "hip": 0.45
+    }
+   }
+  },
+  {
+   "in": {
+    "name": "Skirt",
+    "m": {
+     "bust": 39.375,
+     "waist": 31.75,
+     "hip": 41.125,
+     "frontWaistLength": 13.625,
+     "backWaistLength": 14.875,
+     "neckline": 16.25,
+     "bustPoint": 10.125,
+     "bustDistance": 7.5,
+     "shoulderLength": 5,
+     "frontChest": 14,
+     "backChest": 15,
+     "waistHipLevel": 8.75,
+     "skirtLength": 23,
+     "floorLength": 40.5,
+     "cuff": 9
+    },
+    "den": 16,
+    "removeSecondDart": false,
+    "garment": "skirt",
+    "style": "skirt-a-line-1",
+    "curves": {
+     "armBack": 1.5,
+     "hip": 0.6,
+     "neck": 5
+    }
+   },
+   "query": "share=1&name=Skirt&bust=39.375&waist=31.75&hip=41.125&frontWaistLength=13.625&backWaistLength=14.875&neckline=16.25&bustPoint=10.125&bustDistance=7.5&shoulderLength=5&frontChest=14&backChest=15&waistHipLevel=8.75&skirtLength=23&den=16&dart=0&g=skirt&s=skirt-a-line-1&floorLength=40.5&cuff=9&c_armBack=1.5&c_hip=0.6",
+   "out": {
+    "name": "Skirt",
+    "m": {
+     "bust": 39.375,
+     "waist": 31.75,
+     "hip": 41.125,
+     "frontWaistLength": 13.625,
+     "backWaistLength": 14.875,
+     "neckline": 16.25,
+     "bustPoint": 10.125,
+     "bustDistance": 7.5,
+     "shoulderLength": 5,
+     "frontChest": 14,
+     "backChest": 15,
+     "waistHipLevel": 8.75,
+     "skirtLength": 23,
+     "floorLength": 40.5,
+     "cuff": 9
+    },
+    "den": 16,
+    "removeSecondDart": false,
+    "garment": "skirt",
+    "style": "skirt-a-line-1",
+    "curves": {
+     "armBack": 1.5,
+     "armFront": 1,
+     "armTension": 0.3333333333333333,
+     "neck": 0.552,
+     "hip": 0.6
+    }
+   }
+  }
+ ],
+ "refused": {
+  "query": "share=1&name=Ana+%26+Bea+%28%C2%BD+size%29+%C3%B1%2B%25&bust=355&waist=28&frontWaistLength=13&backWaistLength=14.25&neckline=15.5&bustPoint=9.5&bustDistance=7&shoulderLength=4.75&frontChest=13&backChest=14&waistHipLevel=8.5&skirtLength=22&den=8&dart=1",
+  "error": "This share link is incomplete or damaged (Bust, Hip (H2))."
+ }
+}

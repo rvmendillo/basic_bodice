@@ -91,6 +91,63 @@ final class ViewsTests: XCTestCase {
         XCTAssertEqual(shIrradiance([], V3(1, 0, 0)), V3(1, 1, 1), "no estimate: no change")
     }
 
+    /// What a nearer part of the mesh hides takes nothing from the view (the far cheek behind the nose).
+    func testWhatIsHiddenFromAViewTakesNothingFromIt() {
+        // two squares facing the camera, the second 5 cm behind the first and exactly covered by it
+        let pos: [Float] = [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0.05, 0, 1, 0.05, 0, 1, 0.05, 1, 0, 0.05, 1]
+        let norm = [Float]((0..<8).flatMap { _ in [Float(0), -1, 0] })
+        let uv: [Float] = [0, 0, 0.5, 0, 0.5, 1, 0, 1, 0.5, 0, 1, 0, 1, 1, 0.5, 1], tri: [UInt32] = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]
+        let grey = RGBAImage(w: 40, h: 40, data: [UInt8](repeating: 200, count: 6400))
+        func baked(_ depth: Bool) -> [Float] {
+            let v = BakeView(image: grey, alpha: [Float](repeating: 1, count: 1600), project: { P2(0.5 + $0.x * 39, 0.5 + (1 - $0.z) * 39) }, toCamera: { _ in V3(0, -1, 0) },
+                             distance: depth ? { $0.y + 1 } : nil)
+            return bakeViews([v], pos, norm, uv, tri, 40, 40).alpha
+        }
+        let seen = baked(true), all = baked(false), front = 20 * 40 + 10, behind = 20 * 40 + 30
+        XCTAssertEqual(seen[front], 1); XCTAssertEqual(all[front], 1)
+        XCTAssertEqual(all[behind], 1, "without the distance, the hidden square takes the view's colour")
+        XCTAssertEqual(seen[behind], 0, "hidden: nothing taken")
+    }
+
+    /// A projection a little off lands each face point where the view has it, and leaves the rest of the picture alone.
+    func testAViewIsSnappedToItsOwnFacePoints() {
+        var from: [P2] = [], to: [P2] = []
+        for y in 0..<15 { for x in 0..<15 {
+            let p = P2(200 + Double(x) * 20, 200 + Double(y) * 20)
+            from.append(p); to.append(p + P2(6 * sin(p.y / 90), 4 * cos(p.x / 110)))
+        } }
+        let snap = PointSnap(from: from, to: to, reach: 15)
+        for (p, q) in zip(from, to) { let r = snap.apply(p); XCTAssertEqual(r.x, q.x, accuracy: 0.5); XCTAssertEqual(r.y, q.y, accuracy: 0.5) }
+        XCTAssertEqual(snap.apply(P2(900, 900)), P2(900, 900), "far from the face: not moved")
+        XCTAssertEqual(PointSnap(from: from, to: from, reach: 15).apply(P2(333, 251)), P2(333, 251), "already right: not moved")
+        XCTAssertEqual(PointSnap(from: [], to: [], reach: 15).apply(P2(3, 4)), P2(3, 4))
+    }
+
+    /// The scan's guide (story 9.8): a turn of the head is a yaw however the phone is held, and never a nod.
+    func testATurnOfTheHeadIsTheSameInPortraitAndLandscape() {
+        func about(_ axis: Int, _ deg: Double) -> [V3] { // a rotation's columns
+            let c = cos(deg * .pi / 180), s = sin(deg * .pi / 180)
+            switch axis {
+            case 0: return [V3(1, 0, 0), V3(0, c, s), V3(0, -s, c)]
+            case 1: return [V3(c, 0, -s), V3(0, 1, 0), V3(s, 0, c)]
+            default: return [V3(c, s, 0), V3(-s, c, 0), V3(0, 0, 1)]
+            }
+        }
+        func times(_ m: [V3], _ v: V3) -> V3 { m[0] * v.x + m[1] * v.y + m[2] * v.z }
+        func back(_ m: [V3], _ v: V3) -> V3 { V3((m[0] * v).sum(), (m[1] * v).sum(), (m[2] * v).sum()) }
+        for held in [0.0, 90, 180, 270] { // the phone, rolled about its camera's axis
+            let phone = about(2, held)
+            for turn in [-30.0, -5, 0, 25] {
+                let t = headTurn(cameraAxis: back(about(1, turn), times(phone, V3(0, 0, 1))))
+                XCTAssertEqual(t.yaw, -turn, accuracy: 1e-9, "held at \(held)°, turned \(turn)°")
+                XCTAssertEqual(t.pitch, 0, accuracy: 1e-9)
+                let nod = headTurn(cameraAxis: back(about(0, turn), times(phone, V3(0, 0, 1))))
+                XCTAssertEqual(nod.pitch, turn, accuracy: 1e-9, "held at \(held)°, nodded \(turn)°")
+                XCTAssertEqual(nod.yaw, 0, accuracy: 1e-9)
+            }
+        }
+    }
+
     func testASharperBakeKeepsMoreOfThePhoto() {
         // a fine checker photo, and the same at half size: baked into 256 and 128 textures over the same face points
         let w = 480, h = 600

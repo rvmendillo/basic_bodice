@@ -42,6 +42,52 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    /// Clients and Advanced (story 9.10): a new client, a fitting set for today, the first client still there, and the
+    /// curves and the measurement table; in both orientations.
+    @MainActor func testClientsAndAdvanced() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launch()
+        func tap(_ e: XCUIElement, _ what: String) { XCTAssertTrue(e.waitForExistence(timeout: 20), what); e.tap() }
+        func find(_ e: XCUIElement, _ what: String) { // scrolled to
+            var tries = 0
+            while !e.isHittable && tries < 12 { app.swipeUp(); tries += 1 }
+            XCTAssertTrue(e.isHittable, what)
+        }
+        tap(app.tabBars.buttons["Measure"], "the Measure tab")
+        tap(app.buttons["clients-row"], "All clients")
+        let before = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'client-New profile'")).count
+        find(app.buttons["client-new"], "New client"); app.buttons["client-new"].tap()
+        tap(app.buttons["clients-row"], "All clients again")
+        let mine = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'client-New profile'"))
+        XCTAssertTrue(mine.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertEqual(mine.count, before + 1, "the new client is in the list")
+        tap(app.buttons["Fitting and notes"].firstMatch, "Fitting and notes")
+        let set = app.switches["A fitting is set"]
+        XCTAssertTrue(set.waitForExistence(timeout: 20), "A fitting is set")
+        if set.value as? String != "1" { (set.switches.firstMatch.exists ? set.switches.firstMatch : set).tap() } // a retry finds it on
+        XCTAssertEqual(set.value as? String, "1", "the fitting is on")
+        shot(app, "client-fitting-portrait")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Fitting today'")).firstMatch.waitForExistence(timeout: 20)
+            || app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fitting today'")).firstMatch.exists, "the fitting in the list")
+        for (o, name) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeLeft, "landscape")] {
+            XCUIDevice.shared.orientation = o
+            sleep(1)
+            checkLayout(app, landscape: o != .portrait, "clients \(name)")
+            shot(app, "clients-\(name)")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        app.navigationBars.buttons.firstMatch.tap()
+        find(app.buttons["advanced-row"], "Advanced"); app.buttons["advanced-row"].tap()
+        for (o, name) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeLeft, "landscape")] {
+            XCUIDevice.shared.orientation = o
+            XCTAssertTrue(app.textFields["curve-hip"].waitForExistence(timeout: 20), "the curves")
+            shot(app, "advanced-\(name)")
+        }
+        XCUIDevice.shared.orientation = .portrait
+    }
+
     /// The 3D tab and Match my face (story 9.7): the face rendered from the avatar by the web's own code (CI's
     /// WEB_FACE_DIR) is matched by the app itself (its DEBUG-only UITEST_FACE hook), then used.
     @MainActor func testPersonAndFaceMatch() throws {
@@ -78,30 +124,102 @@ final class ScreenshotTests: XCTestCase {
             let segment = app.segmentedControls["turn-to"].buttons[side]
             if segment.waitForExistence(timeout: 10) { segment.tap(); sleep(3); shot(app, "3d-\(side.lowercased())-portrait") }
         }
-        // Customize › Face (story 9.8): a slider moves the person
-        let faceGroup = app.buttons["Face"]
+        // Customize › Face (story 9.8): a slider moves the person, seen from the side (the nose, forward). "Face" is also a
+        // part of the turn-to control, so the group is the button of that name outside it.
+        let turnTo = app.segmentedControls["turn-to"]
+        turnTo.buttons["Side"].tap()
+        sleep(3)
+        let stage = app.descendants(matching: .any)["person-stage"].firstMatch
+        XCTAssertTrue(stage.exists, "the person")
+        func faceGroup() -> XCUIElement? {
+            let picker = turnTo.exists ? turnTo.frame : .zero
+            return app.buttons.matching(NSPredicate(format: "label == %@", "Face")).allElementsBoundByIndex.first { !picker.intersects($0.frame) && $0.isHittable }
+        }
         tries = 0
-        while !faceGroup.isHittable && tries < 10 { app.swipeUp(); tries += 1 }
-        if faceGroup.isHittable {
-            faceGroup.tap()
+        while faceGroup() == nil && tries < 10 { scrollControls(app, down: true); tries += 1 }
+        if let group = faceGroup() {
+            group.tap()
             let slider = app.sliders["face-slider-nose-trans-forward"]
-            tries = 0
-            while !slider.isHittable && tries < 10 { app.swipeUp(); tries += 1 }
-            XCTAssertTrue(slider.isHittable, "the face sliders")
+            XCTAssertTrue(reach(app, slider), "the face sliders")
+            let before = stage.screenshot().pngRepresentation, was = slider.value as? String
             slider.adjust(toNormalizedSliderPosition: 0.95)
-            sleep(8)
+            XCTAssertNotEqual(slider.value as? String, was, "the slider moved")
+            tries = 0
+            while stage.screenshot().pngRepresentation == before && tries < 20 { sleep(2); tries += 1 }
+            XCTAssertNotEqual(stage.screenshot().pngRepresentation, before, "the slider moved the person")
             shot(app, "3d-face-slider-portrait")
+            // the matched face comes back (story 9.9)
+            let back = app.buttons["face-reset"]
+            XCTAssertTrue(reach(app, back), "the button under the sliders")
+            XCTAssertEqual(back.label, "Back to my matched face")
+            back.tap()
+            XCTAssertTrue(reach(app, slider), "the face sliders again")
+            XCTAssertEqual(slider.value as? String, was, "the matched value is back")
         } else {
             XCTFail("Customize › Face")
         }
+        XCTAssertTrue(reach(app, turnTo.buttons["Front"]), "Turn to")
+        turnTo.buttons["Front"].tap()
         XCUIDevice.shared.orientation = .landscapeLeft
-        sleep(4)
-        app.segmentedControls["turn-to"].buttons["Front"].tap()
-        sleep(3)
+        sleep(6)
         checkLayout(app, landscape: true, "3D landscape")
         shot(app, "3d-face-landscape")
         shotScreen("3d-face-landscape-screen")
         XCUIDevice.shared.orientation = .portrait
+    }
+
+    /// Match my face with a photo chosen from the iPhone's own photos (the simulator's, which show no face): the photo is
+    /// read and answered on the sheet. The other test hands its photo in, so it never opens the photos.
+    @MainActor func testChoosingAPhoto() throws {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launch()
+        app.tabBars.buttons["3D"].tap()
+        let match = app.buttons["face-pick"]
+        XCTAssertTrue(match.waitForExistence(timeout: 30), "Match my face from a photo")
+        sleep(20) // the person is loading
+        XCTAssertTrue(reach(app, match), "Match my face can be tapped")
+        match.tap()
+        let choose = app.buttons["face-choose"], status = app.staticTexts["face-status"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 10), "the sheet")
+        shot(app, "face-choose-portrait")
+        for round in 1...2 { // again on the same sheet, as Try another photo does
+            choose.tap()
+            // the photos are another app's screen: each is there, with its place, but never "hittable", so it is tapped by its place
+            let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
+            XCTAssertTrue(photo.waitForExistence(timeout: 60), "the iPhone's photos, round \(round)")
+            photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let answered = NSPredicate(format: "label BEGINSWITH 'No face found'")
+            XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: answered, object: status)], timeout: 180), .completed, "round \(round): \(status.label)")
+        }
+        shot(app, "face-chosen-portrait")
+    }
+
+    /// Scroll the 3D tab's controls until `e` can be tapped, back up too when a scroll went past it. The last scrolls are slow
+    /// and as long as the way left, so they stop where they should.
+    @MainActor
+    private func reach(_ app: XCUIApplication, _ e: XCUIElement) -> Bool {
+        var last: CGFloat?, still = 0
+        for _ in 0..<30 {
+            guard e.exists else { scrollControls(app, down: true); continue }
+            let y = e.frame.midY / app.frame.height
+            if e.isHittable && y > 0.56 && y < 0.84 { return true }
+            still = last.map { abs(y - $0) < 0.005 } == true ? still + 1 : 0
+            if still == 2 { break } // the end of the controls
+            last = y
+            if abs(y - 0.7) > 0.5 { scrollControls(app, down: y > 0.7); continue }
+            let by = min(max(y - 0.7, -0.2), 0.2)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.72 + by / 2))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.72 - by / 2)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        return e.isHittable
+    }
+
+    /// Scroll the 3D tab's controls (its lower half in portrait), without turning the person above them.
+    @MainActor
+    private func scrollControls(_ app: XCUIApplication, down: Bool) {
+        let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.84)), high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.62))
+        (down ? low : high).press(forDuration: 0.05, thenDragTo: down ? high : low)
     }
 
     /// Measure › Style, then the style's row (scrolled to), which drafts it and goes back.

@@ -4,9 +4,9 @@ name: ios
 
 on:
   push:
-    paths: ['ios/**', 'js/calc.js', 'js/skirt.js', 'js/draw.js', 'js/dxf.js', 'js/vault.js', 'js/faceid.js', 'js/styles/**', 'js/avatar.js', 'js/look.js', 'js/facefit.js', 'js/facetex.js', 'js/facematch.js', 'js/faceworker.js', 'js/view3d.js', 'assets/**', 'vendor/mediapipe/**', 'scripts/ios-golden.mjs', 'scripts/ios-vault-golden.mjs', 'scripts/ios-face-*.mjs', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'js/calc.js', 'js/skirt.js', 'js/draw.js', 'js/dxf.js', 'js/profiles.js', 'js/vault.js', 'js/faceid.js', 'js/styles/**', 'js/avatar.js', 'js/look.js', 'js/facefit.js', 'js/facetex.js', 'js/facematch.js', 'js/faceworker.js', 'js/view3d.js', 'assets/**', 'vendor/mediapipe/**', 'scripts/ios-golden.mjs', 'scripts/ios-vault-golden.mjs', 'scripts/ios-face-*.mjs', '.github/workflows/ios.yml']
   pull_request:
-    paths: ['ios/**', 'js/calc.js', 'js/skirt.js', 'js/draw.js', 'js/dxf.js', 'js/vault.js', 'js/faceid.js', 'js/styles/**', 'js/avatar.js', 'js/look.js', 'js/facefit.js', 'js/facetex.js', 'js/facematch.js', 'js/faceworker.js', 'js/view3d.js', 'assets/**', 'vendor/mediapipe/**', 'scripts/ios-golden.mjs', 'scripts/ios-vault-golden.mjs', 'scripts/ios-face-*.mjs', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'js/calc.js', 'js/skirt.js', 'js/draw.js', 'js/dxf.js', 'js/profiles.js', 'js/vault.js', 'js/faceid.js', 'js/styles/**', 'js/avatar.js', 'js/look.js', 'js/facefit.js', 'js/facetex.js', 'js/facematch.js', 'js/faceworker.js', 'js/view3d.js', 'assets/**', 'vendor/mediapipe/**', 'scripts/ios-golden.mjs', 'scripts/ios-vault-golden.mjs', 'scripts/ios-face-*.mjs', '.github/workflows/ios.yml']
   workflow_dispatch:
 
 permissions:
@@ -109,10 +109,12 @@ jobs:
           xcrun simctl boot "$udid" || true          # booted before the tests: a cold boot can outlast the app launch timeout
           xcrun simctl bootstatus "$udid" -b
           # one test per style; a stuck simulator (seen on these runners) times out in minutes and the test is retried
+          # Compiled as the released app is (optimised, whole module; still Debug, for the tests' own hook and @testable):
+          # without it the face match's 2048-pixel bake outlasts the face match test on these runners (run 51484892032)
           xcodebuild -project BodiceBlock.xcodeproj -scheme BodiceBlock -destination "id=$udid" \
             -resultBundlePath "$RUNNER_TEMP/ui.xcresult" -retry-tests-on-failure -test-iterations 3 \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 900 \
-            CODE_SIGNING_ALLOWED=NO test
+            SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule CODE_SIGNING_ALLOWED=NO test
           mkdir -p "$RUNNER_TEMP/shots"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ui.xcresult" --output-path "$RUNNER_TEMP/shots"
           ls "$RUNNER_TEMP/shots" | head -60

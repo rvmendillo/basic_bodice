@@ -70,15 +70,55 @@ func largestEigenvector(_ m: [[Double]]) -> [Double] {
 
 /// One view of the face for `bakeViews`: its image, its feathered face mask (per image pixel), where an avatar point
 /// falls in it (pixels), the way from an avatar point to its camera (unit, avatar frame), and, to even the light out,
-/// the relative shading at an avatar-frame normal (1 = the face's average; the texel is divided by it).
+/// the relative shading at an avatar-frame normal (1 = the face's average; the texel is divided by it). With `distance`
+/// (from the camera to an avatar point, metres), what the mesh hides from this view takes nothing from it: the far cheek
+/// behind the nose.
 public struct BakeView {
     public var image: RGBAImage
     public var alpha: [Float]
     public var project: (V3) -> P2
     public var toCamera: (V3) -> V3
     public var shade: ((V3) -> V3)?
-    public init(image: RGBAImage, alpha: [Float], project: @escaping (V3) -> P2, toCamera: @escaping (V3) -> V3, shade: ((V3) -> V3)? = nil) {
-        self.image = image; self.alpha = alpha; self.project = project; self.toCamera = toCamera; self.shade = shade
+    public var distance: ((V3) -> Double)?
+    public init(image: RGBAImage, alpha: [Float], project: @escaping (V3) -> P2, toCamera: @escaping (V3) -> V3, shade: ((V3) -> V3)? = nil, distance: ((V3) -> Double)? = nil) {
+        self.image = image; self.alpha = alpha; self.project = project; self.toCamera = toCamera; self.shade = shade; self.distance = distance
+    }
+}
+
+/// How far behind the nearest surface a point may lie and still be seen (metres): under the depth of a nose's side, over
+/// the steps of the depth buffer.
+let HIDDEN_BEHIND = 0.006
+
+/// Moves of an image's points: `from` onto `to` (pixels), smoothly in between and fading out past them (`reach` pixels), so
+/// a projection that is nearly right lands each face point where the view has it.
+public struct PointSnap: Sendable {
+    let from: [P2], reach: Double
+    let passes: [[P2]]
+    public init(from: [P2], to: [P2], reach: Double, rounds: Int = 6) {
+        let r = max(reach, 1e-9)
+        self.from = from; self.reach = r
+        var left = zip(from, to).map { $1 - $0 }, all: [[P2]] = []
+        for _ in 0..<rounds { // what one smooth pass leaves over, the next takes
+            let moved = from.map { PointSnap.blend($0, from, left, r) }
+            all.append(left)
+            left = zip(left, moved).map { $0 - $1 }
+        }
+        passes = all
+    }
+    static func blend(_ p: P2, _ at: [P2], _ move: [P2], _ reach: Double) -> P2 {
+        var sum = P2(0, 0), weight = 0.0
+        for i in 0..<at.count {
+            let d = p - at[i], q = (d.x * d.x + d.y * d.y) / (2 * reach * reach)
+            if q > 12 { continue }
+            let w = exp(-q)
+            sum += move[i] * w; weight += w
+        }
+        return sum / max(weight, 0.05)
+    }
+    public func apply(_ p: P2) -> P2 {
+        var out = p
+        for move in passes { out += PointSnap.blend(p, from, move, reach) }
+        return out
     }
 }
 
@@ -101,6 +141,24 @@ public func bakeViews(_ views: [BakeView], _ pos: [Float], _ norm: [Float], _ uv
             P.append(view.project(p)); N.append(nv)
             F.append(min(1, max(0, (dot3(nv, view.toCamera(p)) - 0.35) / 0.35)))
         }
+        // the nearest surface at each cell of the view (half its pixels or fewer), when hidden places are to be left out
+        var D = [Double](), near = [Double]()
+        let cell = max(1, Double(max(src.w, src.h)) / 720), nw = Int(sw / cell) + 1, nh = Int(sh / cell) + 1
+        if let distance = view.distance {
+            D.reserveCapacity(n)
+            for v in 0..<n { D.append(distance(V3(Double(pos[v * 3]), Double(pos[v * 3 + 1]), Double(pos[v * 3 + 2])))) }
+            near = [Double](repeating: .infinity, count: nw * nh)
+            let Q = P.map { $0 / cell }
+            var t = 0
+            while t + 2 < tri.count {
+                let i = Int(tri[t]), j = Int(tri[t + 1]), k = Int(tri[t + 2])
+                t += 3
+                raster(Q[i], Q[j], Q[k], nw, nh) { x, y, a, b, c in
+                    let d = a * D[i] + b * D[j] + c * D[k]
+                    if d < near[y * nw + x] { near[y * nw + x] = d }
+                }
+            }
+        }
         func inPhoto(_ p: P2) -> Bool { p.x >= 0 && p.y >= 0 && p.x < sw && p.y < sh }
         func aAt(_ x: Double, _ y: Double) -> Double { inPhoto(P2(x, y)) ? Double(view.alpha[Int(y.rounded(.down)) * src.w + Int(x.rounded(.down))]) : 0 }
         var t = 0
@@ -112,6 +170,10 @@ public func bakeViews(_ views: [BakeView], _ pos: [Float], _ norm: [Float], _ uv
                 let sx = a * P[i].x + b * P[j].x + c * P[k].x, sy = a * P[i].y + b * P[j].y + c * P[k].y
                 let w = aAt(sx, sy) * (a * F[i] + b * F[j] + c * F[k]), o = y * W + x
                 if w <= Double(alpha[o]) { return }
+                if !near.isEmpty { // w > 0: the point is in the photo
+                    let d = a * D[i] + b * D[j] + c * D[k]
+                    if d > near[Int(sy / cell) * nw + Int(sx / cell)] + HIDDEN_BEHIND { return }
+                }
                 var rgb = (0..<3).map { sampleChannel(src.data, src.w, src.h, sx, sy, $0) }
                 if let shade = view.shade {
                     let s = shade(unit(N[i] * a + N[j] * b + N[k] * c))
@@ -127,6 +189,14 @@ public func bakeViews(_ views: [BakeView], _ pos: [Float], _ norm: [Float], _ uv
         }
     }
     return (data, alpha)
+}
+
+/// How far a face is turned (yaw, to its sides) and nodded (pitch) from a camera, in degrees, from the camera's own axis
+/// (the way out of its lens's front, back towards the viewer: ARKit's camera z) seen in the face's space (x to a side,
+/// y up, z out of the face). The phone rolls about that axis, so portrait and landscape give the same angles.
+public func headTurn(cameraAxis v: V3) -> (yaw: Double, pitch: Double) {
+    let u = unit(v)
+    return (atan2(u.x, u.z) * 180 / .pi, asin(max(-1, min(1, u.y))) * 180 / .pi)
 }
 
 /// Irradiance at a unit normal from spherical-harmonic light (ARKit's estimate: 27 floats, nine for red, then green,
