@@ -82,16 +82,30 @@ struct PersonView: View {
     /// A library photo: the sheet opens at once and says if the photo cannot be read (an iCloud photo not on the
     /// phone, a format iOS cannot open), instead of nothing happening.
     private func read(_ item: PhotosPickerItem) {
+        read { try await item.loadTransferable(type: Data.self) }
+    }
+
+    /// The photo's bytes loaded, then matched; any failure is said in the sheet. The sheet opens once the photo
+    /// picker has gone (a sheet asked for while another closes can be dropped), and a sheet closed meanwhile stays
+    /// closed.
+    private func read(_ load: @escaping @MainActor () async throws -> Data?) {
         problem = nil
+        if session.busy { session.status = "A match is already running: wait for it, or close this and try again."; matching = true; return }
+        let mine = session.generation
         session.status = "Reading your photo…"
-        matching = true
         Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            guard session.generation == mine else { return }
+            matching = true
             do {
-                guard let data = try await item.loadTransferable(type: Data.self) else { throw CocoaError(.fileReadNoSuchFile) }
+                guard let data = try await load() else { throw CocoaError(.fileReadNoSuchFile) }
                 guard let image = UIImage(data: data) else { throw CocoaError(.fileReadCorruptFile) }
+                guard session.generation == mine else { return }
                 start(image)
             } catch {
-                session.status = "This photo could not be read (\(error.localizedDescription)). Try another photo, or save it to this iPhone first."
+                if session.generation == mine {
+                    session.status = "This photo could not be read (\(error.localizedDescription)). Try another photo, or save it to this iPhone first."
+                }
             }
         }
     }
@@ -99,7 +113,7 @@ struct PersonView: View {
     private func start(_ image: UIImage) {
         guard let files = person.files else {
             let why = person.loadError ?? "The 3D person is still loading: try again in a moment."
-            problem = why; session.status = why
+            problem = why; session.status = why; matching = true
             return
         }
         matching = true
@@ -108,7 +122,11 @@ struct PersonView: View {
     }
 
     private func startScan(_ frames: [ScanFrame]) {
-        guard let files = person.files else { problem = person.loadError ?? "The 3D person is still loading: try again in a moment."; return }
+        guard let files = person.files else {
+            let why = person.loadError ?? "The 3D person is still loading: try again in a moment."
+            problem = why; session.status = why; matching = true
+            return
+        }
         matching = true
         let measurements = model.bodyMeasurements, look = model.look
         Task { await session.matchScan(frames, files: files, measurements: measurements, look: look) }
@@ -128,6 +146,11 @@ struct PersonView: View {
     #if DEBUG
     /// UI tests: match the face rendered from the avatar at UITEST_FACE (CI makes it with the web's own code).
     private func uiTestFace() async {
+        if ProcessInfo.processInfo.environment["UITEST_BAD_PHOTO"] != nil { // the library path with a photo that cannot be read
+            while person.files == nil && person.loadError == nil { try? await Task.sleep(for: .milliseconds(200)) }
+            read { Data([0, 1, 2, 3]) }
+            return
+        }
         guard let path = ProcessInfo.processInfo.environment["UITEST_FACE"], let image = UIImage(contentsOfFile: path) else { return }
         while person.files == nil && person.loadError == nil { try? await Task.sleep(for: .milliseconds(200)) }
         start(image)

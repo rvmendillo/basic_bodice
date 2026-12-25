@@ -69,7 +69,7 @@ enum FaceMatching {
         // the face texture comes from the photo at up to 2048 pixels (story 9.8: sharper than the web's 720-pixel copy)
         let k2 = min(1, 2048 / Double(max(full.width, full.height)))
         // a scan bakes from its own views: no 2048 copy of the front view
-        let hi = bakeOverride != nil ? nil : RGBAImage(full, width: Int(jsRound(Double(full.width) * k2)), height: Int(jsRound(Double(full.height) * k2)))
+        let hi = RGBAImage(full, width: Int(jsRound(Double(full.width) * k2)), height: Int(jsRound(Double(full.height) * k2)))
         let maths = try await Task.detached(priority: .userInitiated) { () -> Maths in
             try fitAndWarp(files: files, measurements: measurements, look: look, px: px, pts: pts, found: found, hair: hair, hi: hi, depthPx: depthPx, bakeOverride: bakeOverride)
         }.value
@@ -120,8 +120,8 @@ enum FaceMatching {
         if let hair {
             var small = [UInt8](repeating: 0, count: w * h) // the mask is the photo's full size; the points and pixels here are the shown size
             for y in 0..<h { for x in 0..<w { small[y * w + x] = hair.mask[min(hair.h - 1, (y * hair.h) / h) * hair.w + min(hair.w - 1, (x * hair.w) / w)] } }
-            hairAlpha = small.map { $0 > 127 ? 1 : 0 }
             if let f = hairFeatures(small, w, h, pts) {
+                hairAlpha = small.map { $0 > 127 ? 1 : 0 } // only for a hairstyle the photo showed
                 let pick = pickHair(f)
                 fields["hair"] = .string(pick.hair)
                 if let col = hairColour(px.data, small) { fields["hairColor"] = .string(col) }
@@ -167,7 +167,9 @@ enum FaceMatching {
             let placed = placePart(ep, pos)
             let baked = bake(px, irisMask(pts, w, h), placed, normals(placed, ep.tri), ep.uv, ep.tri, projectPx, et.w, et.h)
             extras.eyes = photoPart(et, baked: baked, keepOutside: true)
+            extras.eyesFor = matched.eyes
         }
+        extras.face = matched.face // what Reset the face goes back to
         // the person wearing it, front on, for the pixel check (no hair, as the web's check view)
         var bald = matched
         bald.hair = ""

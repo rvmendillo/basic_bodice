@@ -10,7 +10,7 @@ struct LookView: View {
     /// A photo to match (from the library or the camera).
     let onPhoto: (UIImage) -> Void
     /// A photo picked from the library: read by the match sheet, which says what went wrong.
-    var onPicked: (PhotosPickerItem) -> Void = { _ in }
+    let onPicked: (PhotosPickerItem) -> Void
     /// A TrueDepth scan to match (story 9.8).
     var onScan: ([ScanFrame]) -> Void = { _ in }
     @State private var scanning = false
@@ -67,7 +67,7 @@ struct LookView: View {
                 Button("Delete face", role: .destructive) { person.forget() }.accessibilityIdentifier("face-delete")
             }
             FaceSliders()
-            Text("The photo stays on this phone: it is read here, never uploaded or saved, and let go once matched. Kept: the face shape, hairstyle and colours, and, if you choose, the face made from it, encrypted on this phone only (Delete face removes it).")
+            Text("The photo stays on this phone: it is read here, never uploaded or saved, and let go once matched. Kept: the face shape, hairstyle and colours, and, if you choose, the face made from it, with the hair and eyes from the photo and, after a scan, the scanned face shape (about 1,200 points, no picture), encrypted on this phone only (Delete face removes them).")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .onChange(of: picked) { _, item in
@@ -155,7 +155,7 @@ struct FaceSliders: View {
                         }
                     }
                 }
-                Button("Reset the face") { dragging = [:]; var l = model.look; l.face = [:]; model.setLook(l) }
+                Button("Reset the face") { dragging = [:]; var l = model.look; l.face = person.face?.extras?.face ?? [:]; model.setLook(l) } // back to the match, or to none
                     .buttonStyle(.bordered).accessibilityIdentifier("face-reset")
             }
         }

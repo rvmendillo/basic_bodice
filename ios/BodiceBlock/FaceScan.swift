@@ -7,6 +7,7 @@ import UIKit
 import ARKit
 import RealityKit
 import CoreImage
+import AVFoundation
 import simd
 import BodiceKit
 import FaceKit
@@ -171,6 +172,10 @@ final class FaceScanner {
 
     func start(_ view: ARView) {
         self.view = view
+        if AVCaptureDevice.authorizationStatus(for: .video) == .denied || AVCaptureDevice.authorizationStatus(for: .video) == .restricted {
+            message = "Camera access is off for this app: turn it on in Settings › Apps, this app, Camera, then scan again."
+            return
+        }
         let config = ARFaceTrackingConfiguration()
         config.isLightEstimationEnabled = true
         view.session.run(config, options: [.resetTracking, .removeExistingAnchors])

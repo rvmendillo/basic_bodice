@@ -63,6 +63,7 @@ struct PersonScene: Sendable {
     /// Head and shoulders: the body is cut below the shoulders until the garment drape comes to the native app.
     static func make(_ files: PersonFiles, measurements: [String: Double], look: Look, face: KeptFace?, id: Int, skinShading: Bool = true, expression: String = "neutral") -> PersonScene {
         var look = look
+        let neutral = look
         look.face = withExpression(look.face, expression) // shown only (story 9.9): the look keeps its own values
         let a = files.avatar, pos = files.body(measurements, look, exact: face?.exact), nrm = normals(pos, a.indices)
         var rp = renderPositions(a, pos), rn = renderPositions(a, nrm), uv = a.renderUV
@@ -76,11 +77,23 @@ struct PersonScene: Sendable {
         }
         let skinKey = "skin-\(look.sex)", skin = files.textures[skinKey] ?? RGBAImage(w: 1, h: 1, data: [255, 255, 255, 255])
         // a scanned face (story 9.9): the head four times denser, its front moved onto the scanned surface
+        // only the head above the neck is refined; the scan is lined up on the face without the expression, so a
+        // smile is not pulled back to the scanned (neutral) face
         if let scan = face?.extras?.scan {
-            let fine = refineMesh(rp, rn, uv, tri)
-            let ids = files.faceIds.prefix(468).map { V3(Double(pos[$0 * 3]), Double(pos[$0 * 3 + 1]), Double(pos[$0 * 3 + 2])) }
-            let moved = displaceToScan(fine.positions, fine.normals, fine.tri, scan, anchorsNow: ids, maxOffset: 0.004)
-            rp = moved; rn = normals(moved, fine.tri); uv = fine.uv; tri = fine.tri
+            let headZ = cut + 0.07
+            var head: [UInt32] = [], rest: [UInt32] = []
+            var t = 0
+            while t + 2 < tri.count {
+                let k = [tri[t], tri[t + 1], tri[t + 2]]
+                if k.allSatisfy({ Double(rp[Int($0) * 3 + 2]) >= headZ }) { head += k } else { rest += k }
+                t += 3
+            }
+            let fine = refineMesh(rp, rn, uv, head)
+            let base = expression == "neutral" ? pos : files.body(measurements, neutral, exact: face?.exact)
+            let ids = files.faceIds.prefix(468).map { V3(Double(base[$0 * 3]), Double(base[$0 * 3 + 1]), Double(base[$0 * 3 + 2])) }
+            let moved = expression == "neutral" ? displaceToScan(fine.positions, fine.normals, fine.tri, scan, anchorsNow: ids, maxOffset: 0.004) : fine.positions
+            tri = rest + fine.tri
+            rp = moved; rn = normals(moved, tri); uv = fine.uv
         }
         var skinMesh = PersonMesh(positions: rp, normals: rn, uv: uv, tri: tri,
                                   texture: face.map { skinComposite(skin, tint: look.skin, face: $0.layer) } ?? skin,
@@ -92,7 +105,8 @@ struct PersonScene: Sendable {
             let placed = placePart(p, pos)
             meshes.append(PersonMesh(positions: placed, normals: normals(placed, p.tri), uv: p.uv, tri: p.tri, texture: tex, tint: tint, cutout: cutout, twoSided: cutout))
         }
-        if let eyes = face?.extras?.eyes, let p = files.parts["eyes"] { // the eyes from the photo (story 9.9)
+        if let eyes = face?.extras?.eyes, face?.extras?.eyesFor == nil || face?.extras?.eyesFor == look.eyes, let p = files.parts["eyes"] {
+            // the eyes from the photo (story 9.9), while the look keeps the eye colour the match chose
             let placed = placePart(p, pos)
             meshes.append(PersonMesh(positions: placed, normals: normals(placed, p.tri), uv: p.uv, tri: p.tri, texture: eyes))
         } else {

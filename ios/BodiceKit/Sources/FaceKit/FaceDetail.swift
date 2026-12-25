@@ -14,8 +14,12 @@ public struct ScanSurface: Sendable, Equatable {
 /// hair's for one hairstyle) and the scanned surface.
 public struct FaceExtras: Sendable, Equatable {
     public var hair: RGBAImage?, hairId: String?, eyes: RGBAImage?, scan: ScanSurface?
-    public init(hair: RGBAImage? = nil, hairId: String? = nil, eyes: RGBAImage? = nil, scan: ScanSurface? = nil) {
-        self.hair = hair; self.hairId = hairId; self.eyes = eyes; self.scan = scan
+    /// The eye colour the match chose (the photo's eyes are worn while the look keeps it) and the matched face's
+    /// own changes (what Reset the face goes back to).
+    public var eyesFor: String?, face: [String: Double]?
+    public init(hair: RGBAImage? = nil, hairId: String? = nil, eyes: RGBAImage? = nil, scan: ScanSurface? = nil,
+                eyesFor: String? = nil, face: [String: Double]? = nil) {
+        self.hair = hair; self.hairId = hairId; self.eyes = eyes; self.scan = scan; self.eyesFor = eyesFor; self.face = face
     }
 }
 
@@ -54,7 +58,8 @@ public func refineMesh(_ pos: [Float], _ nrm: [Float], _ uv: [Float], _ tri: [UI
 public func displaceToScan(_ pos: [Float], _ nrm: [Float], _ tri: [UInt32], _ scan: ScanSurface, anchorsNow: [V3], maxOffset: Double) -> [Float] {
     let n = pos.count / 3
     let stored = stride(from: 0, to: scan.anchors.count - 2, by: 3).map { V3(Double(scan.anchors[$0]), Double(scan.anchors[$0 + 1]), Double(scan.anchors[$0 + 2])) }
-    guard stored.count == anchorsNow.count, stored.count >= 3, scan.tri.count >= 3 else { return pos }
+    guard stored.count == anchorsNow.count, stored.count >= 3, scan.tri.count >= 3, scan.points.count >= 9,
+          scan.points.count % 3 == 0, scan.tri.allSatisfy({ Int($0) < scan.points.count / 3 }) else { return pos }
     let T = similarity3(stored, anchorsNow)
     let S = stride(from: 0, to: scan.points.count - 2, by: 3).map { T.apply(V3(Double(scan.points[$0]), Double(scan.points[$0 + 1]), Double(scan.points[$0 + 2]))) }
     // the scan's triangles binned on a grid over X and Z
@@ -142,8 +147,10 @@ public func irisMask(_ pts: [P2], _ w: Int, _ h: Int) -> [Float] {
         let c = pts[base]
         let r = (1...4).map { jsHypot(pts[base + $0].x - c.x, pts[base + $0].y - c.y) }.reduce(0, +) / 4 * 0.9
         guard r > 0.5 else { continue }
-        for y in max(0, Int(c.y - r))...min(h - 1, Int(c.y + r) + 1) {
-            for x in max(0, Int(c.x - r))...min(w - 1, Int(c.x + r) + 1) where jsHypot(Double(x) + 0.5 - c.x, Double(y) + 0.5 - c.y) <= r { m[y * w + x] = 1 }
+        let xa = max(0, Int(c.x - r)), xb = min(w - 1, Int(c.x + r) + 1), ya = max(0, Int(c.y - r)), yb = min(h - 1, Int(c.y + r) + 1)
+        guard xa <= xb, ya <= yb else { continue } // an iris off the photo
+        for y in ya...yb {
+            for x in xa...xb where jsHypot(Double(x) + 0.5 - c.x, Double(y) + 0.5 - c.y) <= r { m[y * w + x] = 1 }
         }
     }
     return m
@@ -169,6 +176,8 @@ public func packExtras(_ e: FaceExtras) -> [UInt8] {
     if let h = e.hair { section(1, image(h)) }
     if let id = e.hairId { section(2, Array(id.utf8)) }
     if let i = e.eyes { section(3, image(i)) }
+    if let c = e.eyesFor { section(5, Array(c.utf8)) }
+    if let f = e.face { section(6, Array(f.keys.sorted().map { "\($0)=\(f[$0]!)" }.joined(separator: ";").utf8)) }
     if let s = e.scan {
         var b: [UInt8] = []
         for list in [s.points, s.anchors] { put32(UInt32(list.count), &b); for f in list { put32(f.bitPattern, &b) } }
@@ -205,7 +214,17 @@ public func unpackExtras(_ d: [UInt8]) -> FaceExtras? {
             guard let pts = floats(), let anchors = floats(), let c = get32(body, &p) else { return nil }
             var tri: [UInt32] = []
             for _ in 0..<c { guard let v = get32(body, &p) else { return nil }; tri.append(v) }
+            guard pts.count % 3 == 0, anchors.count % 3 == 0, tri.count % 3 == 0, tri.allSatisfy({ Int($0) < pts.count / 3 }) else { return nil }
             e.scan = ScanSurface(points: pts, tri: tri, anchors: anchors)
+        case 5: e.eyesFor = String(decoding: body, as: UTF8.self)
+        case 6:
+            var f: [String: Double] = [:]
+            for pair in String(decoding: body, as: UTF8.self).split(separator: ";") {
+                let kv = pair.split(separator: "=", maxSplits: 1)
+                guard kv.count == 2, let v = Double(kv[1]) else { return nil }
+                f[String(kv[0])] = v
+            }
+            e.face = f
         default: continue // a later version's: skipped
         }
     }

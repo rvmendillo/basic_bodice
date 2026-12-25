@@ -7,6 +7,7 @@ All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) 
 - **Skin lit as skin:** the skin has its own material, with a soft sheen and a little warm light coming back out of it.
 - **Your hair and eyes:** the hairstyle's texture takes your hair's colours from the photo, keeping its strands, and the irises take your eyes' colours.
 - They are sealed on the phone with your face and removed by Delete face.
+- **Same branding as the web app:** the app icon from the web's logo, the web's blue as the accent colour (light and dark), and the brand card (logo, name, tagline) on Measure, in native SwiftUI with an asset catalog.
 - **Expressions:** show the person Neutral, smiling, surprised or frowning (3D › Expression).
 
 ## Native 1.4.0 (23 Dec)

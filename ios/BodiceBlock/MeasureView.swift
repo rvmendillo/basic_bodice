@@ -9,6 +9,17 @@ struct MeasureView: View {
     var body: some View {
         @Bindable var model = model
         Form {
+            // the web's brand card (index.html .brand-card), in SwiftUI: the logo, the name and the tagline
+            Section {
+                HStack(spacing: 12) {
+                    Image("Logo").resizable().frame(width: 44, height: 44).clipShape(.rect(cornerRadius: 10)).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Basic Bodice Block").font(.headline)
+                        Text("Draft your bodice block, step by step.").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityElement(children: .combine).accessibilityIdentifier("brand-card")
+            }
             Section("Profile") {
                 TextField("Name", text: $model.profileName)
                 NavigationLink { StylesView() } label: {

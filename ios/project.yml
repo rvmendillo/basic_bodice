@@ -1,6 +1,7 @@
 # XcodeGen project for the native app (story 9.1). Generate with: cd ios && scripts/mediapipe.sh && xcodegen generate
 name: BodiceBlock
 options:
+  preGenCommand: scripts/brand.sh # the app icon from icons/ (images live only there)
   bundleIdPrefix: app.basicbodice
   deploymentTarget:
     iOS: "26.0"
@@ -51,7 +52,7 @@ targets:
         CFBundleShortVersionString: "1.5.0"
         CFBundleVersion: "6"
         NSFaceIDUsageDescription: Face ID opens the class notes with this app's own key, kept on this iPhone only.
-        NSCameraUsageDescription: Match my face can take a photo of your face, or scan it with the Face ID camera. It is used on this iPhone only, never uploaded or saved, and let go once matched.
+        NSCameraUsageDescription: Match my face can take a photo of your face, or scan it with the Face ID camera. It is used on this iPhone only and never uploaded. The photo and the scan frames are let go once matched; if you keep your face, the face texture, hair and eye colours and the scanned face shape are kept encrypted on this iPhone until you delete them.
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         ITSAppUsesNonExemptEncryption: false
@@ -77,6 +78,8 @@ targets:
         # first face match ends in "unrecognized selector"), and its calculators register themselves from its graph
         # library, loaded whole. A setting for one SDK replaces the plain one, so each carries -ObjC.
         OTHER_LDFLAGS: $(inherited) -ObjC
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         OTHER_LDFLAGS[sdk=iphonesimulator*]: $(inherited) -ObjC -force_load "$(SRCROOT)/Vendor/graph_libraries/libMediaPipeTasksCommon_simulator_graph.a"
         OTHER_LDFLAGS[sdk=iphoneos*]: $(inherited) -ObjC -force_load "$(SRCROOT)/Vendor/graph_libraries/libMediaPipeTasksCommon_device_graph.a"
   # The face match in the simulator (story 9.7): MediaPipe's points on the web's rendered test face against the web's,

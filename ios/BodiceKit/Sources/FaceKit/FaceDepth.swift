@@ -57,6 +57,7 @@ public func headDepth(positions P: [Float], indices: [UInt32], pts: [P2], eyes: 
 /// cell; a depth far behind the middle of the face (the inside of the head, seen through the mouth) is dropped.
 public func depthAtPoints(X: [Double], Y: [Double], Z: [Double], indices I: [UInt32], skip: (Int) -> Bool = { _ in false },
                           pts: [P2], eyes: [P2], cells: Int = 256) -> (depth: [Double?], coverage: Double, noseOff: Double) {
+    guard !pts.isEmpty, eyes.count >= 2 else { return (pts.map { _ in nil }, 0, .infinity) }
     var x0 = Double.infinity, y0 = Double.infinity, x1 = -Double.infinity, y1 = -Double.infinity
     for p in pts { x0 = min(x0, p.x); y0 = min(y0, p.y); x1 = max(x1, p.x); y1 = max(y1, p.y) }
     let width = max(x1 - x0, 1), pad = 0.1 * max(x1 - x0, y1 - y0, 1), step = max(x1 - x0 + 2 * pad, y1 - y0 + 2 * pad) / Double(cells)

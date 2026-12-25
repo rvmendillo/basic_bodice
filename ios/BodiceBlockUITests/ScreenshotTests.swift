@@ -150,4 +150,19 @@ final class ScreenshotTests: XCTestCase {
         a.lifetime = .keepAlways
         add(a)
     }
+
+    /// The reported bug: a library photo that did nothing. A photo that cannot be read now opens the sheet and says so.
+    func testALibraryPhotoThatCannotBeReadSaysSo() {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST_BAD_PHOTO"] = "1"
+        app.launch()
+        let tab = app.tabBars.buttons["3D"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 30), "the 3D tab")
+        tab.tap()
+        let status = app.staticTexts["face-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 120), "the match sheet opened")
+        let deadline = Date().addingTimeInterval(60)
+        while !status.label.contains("could not be read") && Date() < deadline { sleep(1) }
+        XCTAssertTrue(status.label.contains("could not be read"), "it says why: \(status.label)")
+    }
 }

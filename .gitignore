@@ -18,3 +18,4 @@ ios/BodiceBlock/Info.plist
 ios/Vendor/
 ios/BodiceBlockTests/Fixtures/
 ipa/
+ios/BodiceBlock/Assets.xcassets/AppIcon.appiconset/icon-1024.png

@@ -71,6 +71,15 @@ final class DetailTests: XCTestCase {
         XCTAssertEqual(unpackExtras(packExtras(e)), e)
         XCTAssertEqual(unpackExtras(packExtras(FaceExtras())), FaceExtras())
         XCTAssertNil(unpackExtras([1, 2, 3]))
+        let more = FaceExtras(eyesFor: "#6b4f3aff", face: ["nose-hump-incr": 0.25, "chin-bones-incr": -0.5])
+        XCTAssertEqual(unpackExtras(packExtras(more)), more)
+        let broken = FaceExtras(scan: ScanSurface(points: [0, 0, 0], tri: [0, 1, 2], anchors: []))
+        XCTAssertNil(unpackExtras(packExtras(broken)), "a scan pointing past its points: refused")
+        XCTAssertEqual(displaceToScan([0, 0, 0], [0, -1, 0], [0, 0, 0], broken.scan!, anchorsNow: [], maxOffset: 1), [0, 0, 0], "and never used")
+        var offPhoto = [P2](repeating: P2(-50, -50), count: 478)
+        for k in 473...477 { offPhoto[k] = P2(500 + Double(k - 473), 500) }
+        for k in 468...472 { offPhoto[k] = P2(-50 + Double(k - 468), -50) }
+        XCTAssertEqual(irisMask(offPhoto, 40, 20).reduce(0, +), 0, "irises off the photo: no crash, no mask")
         var cut = packExtras(e); cut.removeLast(3)
         XCTAssertNil(unpackExtras(cut), "cut short: refused")
     }

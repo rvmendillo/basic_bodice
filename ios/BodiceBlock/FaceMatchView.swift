@@ -12,7 +12,7 @@ final class FaceSession {
     var wear = true
     private(set) var outcome: MatchOutcome?
     /// Counts the sheet's closings: a match still running when it closed is dropped, never kept.
-    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private(set) var generation = 0
 
     func match(_ image: UIImage, files: PersonFiles, measurements: [String: Double], look: Look) async {
         guard !busy else { return } // one photo at a time
