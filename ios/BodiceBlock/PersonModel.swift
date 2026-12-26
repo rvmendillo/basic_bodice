@@ -52,6 +52,8 @@ struct PersonMesh: Sendable {
     var cutout = false, twoSided = false
     /// Skin: shaded as light through skin (story 9.9).
     var skin = false
+    /// Unlit: the texture's own colours, as in the photo (story 10.9's photo view).
+    var unlit = false
     /// The body vertex each of its vertices moves with, for the live face shapes (story 10.5); nil: it does not follow.
     var follows: [Int32]? = nil
 
@@ -77,7 +79,7 @@ struct PersonScene: Sendable {
     /// `shapes`: the face's ARKit shape weights (an expression, the face controls); `refine`: a scanned face's denser
     /// head (off while the face is copied live, so every vertex follows the shapes).
     static func make(_ files: PersonFiles, measurements: [String: Double], look: Look, face: KeptFace?, id: Int, skinShading: Bool = true,
-                     shapes: [String: Double] = [:], refine: Bool = true) -> PersonScene {
+                     shapes: [String: Double] = [:], refine: Bool = true, photo: Bool = false) -> PersonScene {
         let a = files.avatar, neutralPos = files.body(measurements, look, exact: face?.exact)
         let pos = withShapes(neutralPos, files.shapes, shapes), nrm = normals(pos, a.indices)
         var rp = renderPositions(a, pos), rn = renderPositions(a, nrm), uv = a.renderUV
@@ -114,7 +116,8 @@ struct PersonScene: Sendable {
         var skinMesh = PersonMesh(positions: rp, normals: rn, uv: uv, tri: tri,
                                   texture: face.map { skinComposite(skin, tint: look.skin, face: $0.layer) } ?? skin,
                                   tint: face == nil ? look.skin : "#ffffffff")
-        skinMesh.skin = skinShading
+        skinMesh.skin = skinShading && !photo
+        skinMesh.unlit = photo // as in the photo: its own light and colour
         if !refined { skinMesh.follows = a.renderMap }
         var meshes = [skinMesh]
         func part(_ name: String, _ texture: String, tint: String, cutout: Bool) {

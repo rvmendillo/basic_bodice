@@ -188,6 +188,11 @@ final class StageCoordinator: NSObject {
         d.primitives = .triangles(m.tri)
         let mesh = try MeshResource.generate(from: [d])
         if m.skin, let skin = try? await skinMaterial(m) { return ModelEntity(mesh: mesh, materials: [skin]) }
+        if m.unlit, let cg = m.texture.cgImage { // the photo view (story 10.9): the face's own colours, unlit
+            var unlit = UnlitMaterial()
+            unlit.color = .init(tint: UIColor(hex: m.tint), texture: .init(try await TextureResource(image: cg, options: .init(semantic: .color))))
+            return ModelEntity(mesh: mesh, materials: [unlit])
+        }
         var material = PhysicallyBasedMaterial()
         if let cg = m.texture.cgImage {
             let texture = try await TextureResource(image: cg, options: .init(semantic: .color))

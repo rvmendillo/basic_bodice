@@ -24,8 +24,8 @@ struct PersonView: View {
     private var photoExpression: [String: Double]? { person.face?.extras?.expression }
 
     /// What the person depends on: rebuilt when any of it changes.
-    struct SceneKey: Equatable { let version: Int; let look: Look; let measurements: [String: Double]; let shapes: [String: Double]; let live: Bool }
-    private var sceneKey: SceneKey { SceneKey(version: person.version, look: model.look, measurements: model.bodyMeasurements, shapes: shapes, live: liveFace.on) }
+    struct SceneKey: Equatable { let version: Int; let look: Look; let measurements: [String: Double]; let shapes: [String: Double]; let live: Bool; let photo: Bool }
+    private var sceneKey: SceneKey { SceneKey(version: person.version, look: model.look, measurements: model.bodyMeasurements, shapes: shapes, live: liveFace.on, photo: expression == "photo") }
 
     var body: some View {
         GeometryReader { geo in
@@ -100,8 +100,8 @@ struct PersonView: View {
     private func rebuild() async {
         guard let files = person.files else { return }
         builds += 1
-        let measurements = model.bodyMeasurements, look = model.look, face = person.face, id = builds, shown = shapes, refine = !liveFace.on
-        let made = await Task.detached(priority: .userInitiated) { PersonScene.make(files, measurements: measurements, look: look, face: face, id: id, shapes: shown, refine: refine) }.value
+        let measurements = model.bodyMeasurements, look = model.look, face = person.face, id = builds, shown = shapes, refine = !liveFace.on, photo = expression == "photo"
+        let made = await Task.detached(priority: .userInitiated) { PersonScene.make(files, measurements: measurements, look: look, face: face, id: id, shapes: shown, refine: refine, photo: photo) }.value
         if id == builds { scene = made } // a newer change was made meanwhile: its scene comes next
     }
 
