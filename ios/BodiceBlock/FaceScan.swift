@@ -272,7 +272,8 @@ final class FaceScanner: NSObject, @preconcurrency ARSessionDelegate {
         var out = [UInt8](repeating: 0, count: w * h * 4)
         var range = vImage_YpCbCrPixelRange(Yp_bias: 0, CbCr_bias: 128, YpRangeMax: 255, CbCrRangeMax: 255, YpMax: 255, YpMin: 0, CbCrMax: 255, CbCrMin: 0)
         var info = vImage_YpCbCrToARGB()
-        guard vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &range, &info, kvImage420Yp8_CbCr8, kvImageARGB8888, vImage_Flags(kvImageNoFlags)) == kvImageNoError else { return nil }
+        var bt601 = vImage_YpCbCrToARGBMatrix(Yp: 1, Cr_R: 1.402, Cr_G: -0.7141363, Cb_G: -0.3441363, Cb_B: 1.772) // ITU-R BT.601
+        guard vImageConvert_YpCbCrToARGB_GenerateConversion(&bt601, &range, &info, kvImage420Yp8_CbCr8, kvImageARGB8888, vImage_Flags(kvImageNoFlags)) == kvImageNoError else { return nil }
         let ok = out.withUnsafeMutableBytes { raw -> Bool in
             var dst = vImage_Buffer(data: raw.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)
             let map: [UInt8] = [1, 2, 3, 0] // ARGB in memory as RGBA
