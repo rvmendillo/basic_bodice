@@ -54,3 +54,8 @@ Success signal: each new style drafts at the notes' standard size, and the tests
 - `npx playwright test --trace off`
 - `openspec validate add-pattern-families`
 - iOS CI
+
+## Follow-up (user, mid-build)
+- [ ] After all features: a UI/UX, performance and app-size pass (picker grouping for the new families, load budgets, shell size), then the thorough BMAD review.
+- [ ] 10.8f Swift ports of the pants, bustier, stretch, kids and variation modules; until then `WEB_ONLY_FAMILIES` keeps them out of the native golden.
+- [ ] 10.8e 3D drape for pants, bodysuits and kids' pieces (`no3d` until then).

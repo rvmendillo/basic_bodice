@@ -136,6 +136,8 @@ public func fitFace(points: [P2], matrix: [Double]?, base: [P2], deltas: [[P2]],
         var tr = 0.0
         for i in 0..<K { tr += A[i][i] }
         let scale = or(tr / Double(K), 1) // λ relative to the targets' own size
+        // expression shapes held back harder (3 λ): a neutral face keeps a neutral expression (story 10.9)
+        if let e = expressionFrom { for k in min(K, e)..<K { A[k][k] += 2 * lambda * scale } }
         // face changes may go either way; expression shapes (from `expressionFrom` on) only 0…1, as ARKit's
         w = solve(A, b, lambda * scale).enumerated().map { k, v in k >= (expressionFrom ?? K) ? jsClamp(v, 0, 1) : jsClamp(v, -1, 1) }
         a = alignTo(model())

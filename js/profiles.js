@@ -56,7 +56,11 @@ export function uniqueName(name, profiles) {
 }
 
 /** Measures a style adds (js/styles fields), kept with the profile when set. */
-export const STYLE_KEYS = Object.freeze(['godetStart', 'floorLength', 'ballGore', 'serpentinaGore', 'riser', 'mermaidSpread', 'peplumLength', 'kneeLevel', 'kneeRound', 'blazerLength', 'sleeveLength', 'cuff', 'buttonLevel', 'lapelWidth']);
+export const STYLE_KEYS = Object.freeze(['godetStart', 'floorLength', 'ballGore', 'serpentinaGore', 'riser', 'mermaidSpread', 'peplumLength', 'kneeLevel', 'kneeRound', 'blazerLength', 'sleeveLength', 'cuff', 'buttonLevel', 'lapelWidth',
+  // story 10.8: pants, stretch and children's styles (the children's in cm)
+  'waistKnee', 'waistHem', 'kneeCirc', 'hemCirc', 'firstHip', 'armhole', 'aahd', 'crotchLength', 'kWaist', 'kHip', 'kWaistHip', 'kLength', 'kFloor',
+  'jBust', 'jWaist', 'jHip', 'jWaistHip', 'jFwl', 'jBwl', 'jBustDistance', 'jShoulder', 'jNeckline', 'jFrontChest', 'jBackChest',
+  'pWaist', 'pHip', 'pRiser', 'pWaistHip', 'pWaistKnee', 'pWaistHem', 'pKnee', 'pHem', 'pEase', 'sArmhole', 'sPahd', 'sLength', 'sCuff', 'sDrop']);
 /** A style id as stored (checked against the library when drafting): letters, digits and dashes, or ''. */
 export const cleanStyle = (s) => (typeof s === 'string' && /^[a-z0-9-]{1,40}$/.test(s) ? s : '');
 /** A client's fitting date (YYYY-MM-DD, or '') and notes (up to 1000 characters). */

@@ -19,7 +19,7 @@ const M = { ...DEFAULTS }, P = O.P;
 const near = (a, b, e = 1 / 16) => Math.abs(a - b) <= e;
 const SMALL = { ...M, bust: 30, waist: 23, hip: 32, frontWaistLength: 12, backWaistLength: 13.5, neckline: 13.5, bustPoint: 8.5, bustDistance: 6.5, shoulderLength: 4.25, frontChest: 11.5, backChest: 12.5, waistHipLevel: 7.5 };
 const BIG = { ...M, bust: 48, waist: 42, hip: 52, frontWaistLength: 15.5, backWaistLength: 16, neckline: 18, bustPoint: 11.5, bustDistance: 9, shoulderLength: 5.25, frontChest: 16, backChest: 17, waistHipLevel: 9, blazerLength: 30 };
-const NEW = STYLES.filter((s) => ['bodice', 'blazer', 'sleeve', 'collar'].includes(s.family) && !s.block);
+const NEW = STYLES.filter((s) => ['bodice', 'blazer', 'sleeve', 'collar'].includes(s.family) && !s.block && s.fromNotes !== false); // the 1.29 styles (the variations: tests/variations.test.mjs)
 
 test('every new style drafts at Size 8 and at small and large sizes, passes every geometry check with and without allowances, and exports', () => {
   assert.equal(NEW.length, 17);
@@ -43,9 +43,11 @@ test('every new style drafts at Size 8 and at small and large sizes, passes ever
 });
 
 test('the picker families and the style fields', () => {
-  assert.deepEqual(FAMILIES.map(([, n]) => n), ['Bodice', 'Skirt', 'Blazer', 'Sleeve', 'Collar']);
+  assert.deepEqual(FAMILIES.map(([, n]) => n), ['Bodice', 'Skirt', 'Blazer', 'Sleeve', 'Collar', 'Pants', 'Bustier', 'Stretch', 'Kids', 'Neckline']);
   assert.equal(garmentOf('skirt'), 'skirt');
-  for (const f of ['bodice', 'blazer', 'sleeve', 'collar']) assert.equal(garmentOf(f), 'bodice');
+  for (const f of ['bodice', 'blazer', 'sleeve', 'collar', 'bustier', 'stretch', 'kids', 'neckline']) assert.equal(garmentOf(f), 'bodice');
+  assert.equal(garmentOf('pants'), 'skirt');
+  for (const s of STYLES) for (const [k] of styleFields(s.id)) assert.ok(STYLE_KEYS.includes(k), `${k} is kept with the profile`);
   for (const s of NEW) for (const [k] of styleFields(s.id)) assert.ok(STYLE_KEYS.includes(k), `${k} is kept with the profile`);
   assert.deepEqual(styleFields('blazer-basic'), [['blazerLength', 'Blazer length (side of neck to knuckle)', BLAZER_LENGTH]]);
 });

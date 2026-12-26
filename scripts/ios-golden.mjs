@@ -105,7 +105,9 @@ export function fractionsGolden() {
 }
 
 /** The styles in the native app so far (story 9.6, in slices); each at sizes 8 and 16, without and with seam allowance. */
-export const NATIVE_STYLES = STYLES.filter((s) => !s.block).map((s) => s.id); // every style of the web: the native app has them all (9.6c)
+// every style of the web: the native app has them all (9.6c), except story 10.8's families until their Swift port lands (10.8f)
+export const WEB_ONLY_FAMILIES = Object.freeze(['pants', 'bustier', 'stretch', 'kids', 'neckline']);
+export const NATIVE_STYLES = STYLES.filter((s) => !s.block && !WEB_ONLY_FAMILIES.includes(s.family) && s.fromNotes !== false).map((s) => s.id);
 /** A style's own measurements, and one it cannot draft (the error the native app must show too). */
 const STYLE_EXTRAS = [['skirt-godet', { godetStart: 10 }], ['skirt-godet', { godetStart: 30 }], ['skirt-ball', { floorLength: 38, ballGore: 8 }],
   ['skirt-serpentina', { serpentinaGore: 4 }], ['skirt-mermaid', { mermaidSpread: 3 }], ['skirt-culottes', { riser: 11 }], ['skirt-culottes', { riser: 25 }],

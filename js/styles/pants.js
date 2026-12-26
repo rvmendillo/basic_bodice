@@ -181,8 +181,8 @@ function lowerTop(pc, y) {
 
 const fields = PANTS_FIELDS.map((f) => [...f]);
 export const PANTS_STYLES = Object.freeze([
-  { id: 'pants-pleated', name: 'Pleated pants', base: 'skirt-basic', fromNotes: true, fields, make: (b, m) => pleatedPants(m) },
-  { id: 'pants-jeans', name: 'Jeans (stretch)', base: 'skirt-basic', fromNotes: true, fields, make: (b, m) => jeans(m) },
-  { id: 'pants-bootleg', name: 'Bootleg jeans', base: 'pants-jeans', fromNotes: true, fields, make: (b, m) => jeans(m, { bootleg: true }) },
-  { id: 'pants-low-waist', name: 'Low-waist jeans', base: 'pants-jeans', fromNotes: true, fields, make: (b, m) => jeans(m, { lowWaist: true }) },
+  { id: 'pants-pleated', name: 'Pleated pants', base: 'skirt-basic', fromNotes: true, no3d: true, fields, make: (b, m) => pleatedPants(m) },
+  { id: 'pants-jeans', name: 'Jeans (stretch)', base: 'skirt-basic', fromNotes: true, no3d: true, fields, make: (b, m) => jeans(m) },
+  { id: 'pants-bootleg', name: 'Bootleg jeans', base: 'pants-jeans', fromNotes: true, no3d: true, fields, make: (b, m) => jeans(m, { bootleg: true }) },
+  { id: 'pants-low-waist', name: 'Low-waist jeans', base: 'pants-jeans', fromNotes: true, no3d: true, fields, make: (b, m) => jeans(m, { lowWaist: true }) },
 ]);

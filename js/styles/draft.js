@@ -14,6 +14,7 @@ import { PANTS_STYLES } from './pants.js';
 import { BUSTIER_STYLES } from './bustier.js';
 import { STRETCH_STYLES } from './stretch.js';
 import { KIDS_STYLES } from './kids.js';
+import { VARIATION_STYLES } from './variations.js';
 import { styleMeasures } from './skirts.js';
 import { shift, bounds } from './ops.js';
 
@@ -30,6 +31,7 @@ export const STYLES = Object.freeze([
   ...BUSTIER_STYLES.map((s) => ({ ...s, family: 'bustier' })),
   ...STRETCH_STYLES.map((s) => ({ ...s, family: 'stretch' })),
   ...KIDS_STYLES.map((s) => ({ ...s, family: 'kids' })),
+  ...VARIATION_STYLES, // not from the class notes (fromNotes: false)
 ]);
 export const styleById = (id) => STYLES.find((s) => s.id === id) ?? null;
 const PIECE_GAP = 2;

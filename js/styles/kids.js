@@ -92,13 +92,17 @@ function circle(group, m, kind, name = 'Circle skirt') {
   const g = KID_SIZES[group], W = kv(m, 'kWaist', g.waist), L = kv(m, 'kLength', g.length), r = circleRadius(kind, W), R = r + L;
   const sweep = kind === 'quarter' ? Math.PI / 2 : Math.PI / 2; // drafted as a quarter: ¼ whole, ½ cut 2, full cut 4 (on folds)
   const inner = arc(P(0, 0), IN(r), -sweep, 0), outer = arc(P(0, 0), IN(R), 0, -sweep);
-  const pc = pieceOf(name, [['waist', [...inner].reverse()], ['side', [P(IN(r), 0), P(IN(R), 0)]], ['hem', outer], ['side', [P(0, -IN(R)), P(0, -IN(r))]]], kind === 'quarter' ? 'Cut 1' : kind === 'half' ? 'Cut 2' : 'Cut 4', FRONT);
+  const pc = pieceOf(name, [['waist', inner], ['side', [P(IN(r), 0), P(IN(R), 0)]], ['hem', outer], ['side', [P(0, -IN(R)), P(0, -IN(r))]]], kind === 'quarter' ? 'Cut 1' : kind === 'half' ? 'Cut 2' : 'Cut 4', FRONT);
   return { pieces: [pc], steps: [step('K8', name, `Waist radius ${kind === 'quarter' ? 'waist × 2 ÷ 3.14' : kind === 'half' ? 'waist ÷ 3.14' : '½ waist ÷ 3.14'} = ${cmF(r)}; the skirt length ${cmF(L)} beyond it.`)], allowances: KIDS_ALLOWANCES, r };
 }
 function bubble(group, m) {
   const self = circle(group, m, 'half', 'Bubble skirt (self)'), lining = circle(group, m, 'quarter', 'Bubble skirt (lining)');
   return { pieces: [...self.pieces, ...lining.pieces], steps: [step('K9', 'Bubble skirt with gathers', 'Self fabric: 2 cuts of a ½ circle skirt; lining: 1 cut of a ¼ circle skirt, the same length. Gather the self waist to the exact waist; gather the self hem to the lining hem\'s length.')], allowances: KIDS_ALLOWANCES };
 }
+
+/** The side seam from the USL down through the bust mark (when the USL is above it: an enlarged fit lowers the
+ * underarm past the bust line), in to the waist and out to the hip. */
+const sideSeam = (usl, bust, waist, hip) => (bust.y < usl.y - 0.5 ? [usl, ...curve(bust, waist, hip)] : curve(usl, waist, hip));
 
 /** The junior girls' bodice block (Size 10), in cm: front and back from the hip up, as the notes' 25 steps. */
 export const JUNIOR_BODICE = Object.freeze({ bust: 70, waist: 58, hip: 76, waistHip: 17, fwl: 30, bwl: 34, bustDistance: 16, shoulder: 10.9, neckline: 31.7, frontChest: 27, backChest: 28 });
@@ -116,7 +120,7 @@ export function juniorBodice(m, fit = null) {
   const front = pieceOf('Junior bodice front', [
     ['fold', [P(0, -v.waistHip), cfNeck]], ['neck', curve(cfNeck, P(fNeck.x * 0.6, cfNeck.y + fnh * 0.45), fNeck)],
     ['shoulder', [fNeck, fTip]], ['armhole', curve(fTip, fChest, P((fChest.x + fUSL.x) / 2 + 0.3, usl + 1.2), fUSL)],
-    ['side', [fUSL, P(fBust, bustY), ...curve(P(fBust, bustY), fWaistP, fHipP).slice(1)]], ['hem', [fHipP, P(0, -v.waistHip)]],
+    ['side', sideSeam(fUSL, P(fBust, bustY), fWaistP, fHipP)], ['hem', [fHipP, P(0, -v.waistHip)]],
   ], 'Cut 1 on fold', FRONT);
   front.darts = [{ l: P(v.bustDistance / 2 - 1.25, 0), apex: P(v.bustDistance / 2, bustY - 2), r: P(v.bustDistance / 2 + 1.25, 0) }];
   // BACK (NCB 1 in from CB at the waist)
@@ -126,7 +130,7 @@ export function juniorBodice(m, fit = null) {
   const back = pieceOf('Junior bodice back', [
     ['cb', [P(0, -v.waistHip), P(1, 0), P(0, chestY), cbNeck]], ['neck', curve(cbNeck, P(bNeck.x * 0.6, cbNeck.y + bnh * 0.2), bNeck)],
     ['shoulder', [bNeck, bTip]], ['armhole', curve(bTip, bChest, P((bChest.x + bUSL.x) / 2 + 0.3, usl + 1.2), bUSL)],
-    ['side', [bUSL, P(bBust, bustY), ...curve(P(bBust, bustY), bWaistP, bHipP).slice(1)]], ['hem', [bHipP, P(0, -v.waistHip)]],
+    ['side', sideSeam(bUSL, P(bBust, bustY), bWaistP, bHipP)], ['hem', [bHipP, P(0, -v.waistHip)]],
   ], 'Cut 2', BACK);
   const dX = (1 + bWaist + 1) / 2;
   back.darts = [{ l: P(dX - 1.25, 0), apex: P(dX, 10), r: P(dX + 1.25, 0) }];
@@ -211,20 +215,20 @@ export function kidSleeve(m) {
 const G = (g) => skirtFields(g);
 const enlarge = (fit) => (c, m) => juniorBodice(m, fit);
 export const KIDS_STYLES = Object.freeze([
-  { id: 'kids-skirt-toddler', name: 'Skirt block: toddler (2–4)', base: 'skirt-basic', fromNotes: true, units: 'cm', fields: G('toddler'), make: (c, m) => kidSkirt('toddler', m) },
-  { id: 'kids-skirt-children', name: 'Skirt block: children (5–9)', base: 'skirt-basic', fromNotes: true, units: 'cm', fields: G('children'), make: (c, m) => kidSkirt('children', m) },
-  { id: 'kids-skirt-junior', name: 'Skirt block: junior girls (10–18)', base: 'skirt-basic', fromNotes: true, units: 'cm', fields: G('junior'), make: (c, m) => kidSkirt('junior', m) },
-  { id: 'kids-skirt-toddler-graded', name: 'Skirt block: toddler, graded up', base: 'kids-skirt-toddler', fromNotes: true, units: 'cm', fields: G('toddler'), make: (c, m) => gradedSkirt('toddler', m) },
-  { id: 'kids-skirt-junior-graded', name: 'Skirt block: junior girls, graded up', base: 'kids-skirt-junior', fromNotes: true, units: 'cm', fields: G('junior'), make: (c, m) => gradedSkirt('junior', m) },
-  { id: 'kids-skirt-gathered', name: 'Gathered skirt (children)', base: 'kids-skirt-children', fromNotes: true, units: 'cm', fields: G('children'), make: (c, m) => gathered('children', m) },
-  { id: 'kids-skirt-prairie', name: 'Prairie skirt (children)', base: 'kids-skirt-children', fromNotes: true, units: 'cm', fields: [...G('children'), ['kFloor', 'Floor length (cm)', 60]], make: (c, m) => prairie('children', m) },
-  { id: 'kids-skirt-circle-quarter', name: '¼ circle skirt (children)', base: 'kids-skirt-children', fromNotes: true, units: 'cm', fields: G('children'), make: (c, m) => circle('children', m, 'quarter') },
-  { id: 'kids-skirt-circle-half', name: '½ circle skirt (children)', base: 'kids-skirt-children', fromNotes: true, units: 'cm', fields: G('children'), make: (c, m) => circle('children', m, 'half') },
-  { id: 'kids-skirt-circle-full', name: 'Full circle skirt (children)', base: 'kids-skirt-children', fromNotes: true, units: 'cm', fields: G('children'), make: (c, m) => circle('children', m, 'full') },
-  { id: 'kids-skirt-bubble', name: 'Bubble skirt with gathers (children)', base: 'kids-skirt-children', fromNotes: true, units: 'cm', fields: G('children'), make: (c, m) => bubble('children', m) },
-  { id: 'kids-bodice-junior', name: 'Bodice block: junior girls (Size 10)', base: 'bodice-basic', fromNotes: true, units: 'cm', fields: Object.entries(JUNIOR_BODICE).map(([k, d]) => [`j${k[0].toUpperCase()}${k.slice(1)}`, `${k} (cm)`, d]), make: (c, m) => juniorBodice(m) },
-  { id: 'kids-bodice-junior-loose', name: 'Junior bodice: loose fit', base: 'kids-bodice-junior', fromNotes: true, units: 'cm', make: enlarge('loose') },
-  { id: 'kids-bodice-junior-jacket', name: 'Junior bodice: jacket/coat fit', base: 'kids-bodice-junior', fromNotes: true, units: 'cm', make: enlarge('jacket') },
-  { id: 'kids-pants', name: 'Pants block: Size 2', base: 'skirt-basic', fromNotes: true, units: 'cm', fields: Object.entries(KID_PANTS).map(([k, d]) => [`p${k[0].toUpperCase()}${k.slice(1)}`, `${k} (cm)`, d]), make: (c, m) => kidPants(m) },
-  { id: 'kids-sleeve', name: 'Sleeve block: all sizes', base: 'kids-bodice-junior', fromNotes: true, units: 'cm', fields: [['sArmhole', 'Total armhole (cm)', 37.6], ['sPahd', 'Pattern armhole depth (cm)', 16.1], ['sLength', 'Sleeve length (cm)', 48.5], ['sCuff', 'Cuff (cm)', 15], ['sDrop', 'Crown halfway drop (cm)', 1]], make: (c, m) => kidSleeve(m) },
+  { id: 'kids-skirt-toddler', name: 'Skirt block: toddler (2–4)', base: 'skirt-basic', fromNotes: true, no3d: true, units: 'cm', fields: G('toddler'), make: (c, m) => kidSkirt('toddler', m) },
+  { id: 'kids-skirt-children', name: 'Skirt block: children (5–9)', base: 'skirt-basic', fromNotes: true, no3d: true, units: 'cm', fields: G('children'), make: (c, m) => kidSkirt('children', m) },
+  { id: 'kids-skirt-junior', name: 'Skirt block: junior girls (10–18)', base: 'skirt-basic', fromNotes: true, no3d: true, units: 'cm', fields: G('junior'), make: (c, m) => kidSkirt('junior', m) },
+  { id: 'kids-skirt-toddler-graded', name: 'Skirt block: toddler, graded up', base: 'kids-skirt-toddler', fromNotes: true, no3d: true, units: 'cm', fields: G('toddler'), make: (c, m) => gradedSkirt('toddler', m) },
+  { id: 'kids-skirt-junior-graded', name: 'Skirt block: junior girls, graded up', base: 'kids-skirt-junior', fromNotes: true, no3d: true, units: 'cm', fields: G('junior'), make: (c, m) => gradedSkirt('junior', m) },
+  { id: 'kids-skirt-gathered', name: 'Gathered skirt (children)', base: 'kids-skirt-children', fromNotes: true, no3d: true, units: 'cm', fields: G('children'), make: (c, m) => gathered('children', m) },
+  { id: 'kids-skirt-prairie', name: 'Prairie skirt (children)', base: 'kids-skirt-children', fromNotes: true, no3d: true, units: 'cm', fields: [...G('children'), ['kFloor', 'Floor length (cm)', 60]], make: (c, m) => prairie('children', m) },
+  { id: 'kids-skirt-circle-quarter', name: '¼ circle skirt (children)', base: 'kids-skirt-children', fromNotes: true, no3d: true, units: 'cm', fields: G('children'), make: (c, m) => circle('children', m, 'quarter') },
+  { id: 'kids-skirt-circle-half', name: '½ circle skirt (children)', base: 'kids-skirt-children', fromNotes: true, no3d: true, units: 'cm', fields: G('children'), make: (c, m) => circle('children', m, 'half') },
+  { id: 'kids-skirt-circle-full', name: 'Full circle skirt (children)', base: 'kids-skirt-children', fromNotes: true, no3d: true, units: 'cm', fields: G('children'), make: (c, m) => circle('children', m, 'full') },
+  { id: 'kids-skirt-bubble', name: 'Bubble skirt with gathers (children)', base: 'kids-skirt-children', fromNotes: true, no3d: true, units: 'cm', fields: G('children'), make: (c, m) => bubble('children', m) },
+  { id: 'kids-bodice-junior', name: 'Bodice block: junior girls (Size 10)', base: 'bodice-basic', fromNotes: true, no3d: true, units: 'cm', fields: Object.entries(JUNIOR_BODICE).map(([k, d]) => [`j${k[0].toUpperCase()}${k.slice(1)}`, `${k} (cm)`, d]), make: (c, m) => juniorBodice(m) },
+  { id: 'kids-bodice-junior-loose', name: 'Junior bodice: loose fit', base: 'kids-bodice-junior', fromNotes: true, no3d: true, units: 'cm', make: enlarge('loose') },
+  { id: 'kids-bodice-junior-jacket', name: 'Junior bodice: jacket/coat fit', base: 'kids-bodice-junior', fromNotes: true, no3d: true, units: 'cm', make: enlarge('jacket') },
+  { id: 'kids-pants', name: 'Pants block: Size 2', base: 'skirt-basic', fromNotes: true, no3d: true, units: 'cm', fields: Object.entries(KID_PANTS).map(([k, d]) => [`p${k[0].toUpperCase()}${k.slice(1)}`, `${k} (cm)`, d]), make: (c, m) => kidPants(m) },
+  { id: 'kids-sleeve', name: 'Sleeve block: all sizes', base: 'kids-bodice-junior', fromNotes: true, no3d: true, units: 'cm', fields: [['sArmhole', 'Total armhole (cm)', 37.6], ['sPahd', 'Pattern armhole depth (cm)', 16.1], ['sLength', 'Sleeve length (cm)', 48.5], ['sCuff', 'Cuff (cm)', 15], ['sDrop', 'Crown halfway drop (cm)', 1]], make: (c, m) => kidSleeve(m) },
 ]);

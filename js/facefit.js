@@ -82,6 +82,8 @@ export function fitFace(photo, base, deltas, { lambda = 0.02, rounds = 3, expres
     }
     for (let k = 0; k < K; k++) for (let j = 0; j < k; j++) A[k][j] = A[j][k];
     const scale = A.reduce((s, row, i) => s + row[i], 0) / K || 1; // λ relative to the targets' own size
+    // expression shapes held back harder (3 λ): a neutral face keeps a neutral expression (story 10.9)
+    for (let k = Math.min(K, expressionFrom); k < K; k++) A[k][k] += 2 * lambda * scale;
     // face changes may go either way; expression shapes (from `expressionFrom` on, story 10.9) only 0..1, as ARKit's
     w = solve(A, b, lambda * scale).map((x, k) => (k >= expressionFrom ? Math.max(0, Math.min(1, x)) : Math.max(-1, Math.min(1, x))));
     a = alignTo(model());

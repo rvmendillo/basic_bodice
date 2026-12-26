@@ -112,7 +112,7 @@ enum FaceMatching {
         for (i, t) in a.face.enumerated() { weights[t.name] = jsRound(r.weights[i] * 1000) / 1000 }
         for (j, t) in exprShapes.enumerated() {
             let v = jsRound(r.weights[a.face.count + j] * 1000) / 1000
-            if v > 0.02 { expression[t.name] = v }
+            if v > 0.1 { expression[t.name] = v } // a neutral face fits small noise: only a clear expression counts
         }
         let sampled = sampleLook(px.data, w, h, pts)
         var fields: [String: JSONValue] = [

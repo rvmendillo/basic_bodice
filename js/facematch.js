@@ -109,7 +109,7 @@ async function matchFaceNow(file) {
     // expression shapes, not into the face changes or the 1:1 warp
     const exprShapes = (shapes ?? []).filter((t) => F.EXPRESSION_FIT.some((p) => t.name.startsWith(p))), K = faceDeltas.size;
     const r = F.fitFace({ points: pts, matrix: res.faces[0].matrix }, P0, [...faceDeltas.values(), ...F.targetDeltas(exprShapes, faceIds)], { expressionFrom: K });
-    const expression = Object.fromEntries(exprShapes.map((t, j) => [t.name, Math.round(r.weights[K + j] * 1000) / 1000]).filter(([, v]) => v > 0.02));
+    const expression = Object.fromEntries(exprShapes.map((t, j) => [t.name, Math.round(r.weights[K + j] * 1000) / 1000]).filter(([, v]) => v > 0.1)); // a neutral face fits small noise: only a clear expression counts
     faceMatch = { face: Object.fromEntries([...faceDeltas.keys()].map((n, i) => [n, Math.round(r.weights[i] * 1000) / 1000])), ...F.sampleLook(px, w, h, pts) };
     // hair: the mask is the photo's full size; the points and pixels here are the shown size
     let hairNote = 'Hairstyle: not found, kept as it is.';

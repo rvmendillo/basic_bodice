@@ -24,6 +24,6 @@ test('band keeps what lies between the lines, the new edges as neck and hem', ()
 test('the bustier styles draft, with cups for III', () => {
   const a = draftStyle('bustier-contour', DEFAULTS, { seam: true }), b = draftStyle('bustier-cup', DEFAULTS, {});
   assert.equal(a.pieces.length, 4);
-  assert.ok(b.pieces.some((p) => /upper cup/.test(p.name)) && b.pieces.some((p) => /lower cup/.test(p.name)));
+  assert.ok(b.pieces.some((p) => /Upper cup/.test(p.name)) && b.pieces.some((p) => /Lower cup/.test(p.name)));
   assert.ok(a.steps.some((s) => /cotton invisible zipper/.test(s.text)));
 });

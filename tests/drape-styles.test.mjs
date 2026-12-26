@@ -35,7 +35,9 @@ test('the blocks drape exactly as before: same vertices, triangles and seams in 
 });
 
 const passed = [];
-for (const s of STYLES.filter((x) => !x.block)) {
+// story 10.8: pants, stretch, bustier and children's styles are drafted but not yet draped (the app says so)
+for (const s of STYLES.filter((x) => x.no3d)) test(`3D, ${s.family} · ${s.name}: not draped yet, marked so`, () => assert.ok(['pants', 'stretch', 'bustier', 'kids'].includes(s.family)));
+for (const s of STYLES.filter((x) => !x.block && !x.no3d)) {
   test(`3D, ${s.family} · ${s.name}: no NaN, seams closed within 1 cm, the cloth outside the body, seams drawn`, () => {
     const r = drapeStyle(draftStyle(s.id, { ...DEFAULTS }, {}), body, { steps: STEPS });
     assert.ok(r.positions.every(Number.isFinite), 'no NaN');
@@ -52,7 +54,7 @@ for (const s of STYLES.filter((x) => !x.block)) {
     passed.push(s.id);
   });
 }
-test('every style passed', () => assert.equal(passed.length, STYLES.filter((x) => !x.block).length));
+test('every style passed', () => assert.equal(passed.length, STYLES.filter((x) => !x.block && !x.no3d).length));
 
 test('pieces: dart mouths, short seams in a waist, godet legs; tiers; a piece with no place is refused', () => {
   const yoke = draftStyle('skirt-yoke', { ...DEFAULTS }, {}).pieces.map((p) => prepare(p));

@@ -613,6 +613,8 @@ function needStyles(retry = false) {
   return styleLoad;
 }
 /** Draft a style with the loaded code; throws "Loading" (and starts the load) or the offline message until then. */
+/** Where a style comes from: the class notes, standard practice where the notes leave it open, or not from the notes at all. */
+const provenance = (s) => (s.fromNotes === true ? 'From the class notes' : s.fromNotes === false ? 'Not from class notes' : 'Standard practice');
 function draftStyle(id, m, o) {
   if (!styleLib) { needStyles(); throw new Error(styleFailed ? STYLE_OFFLINE : STYLE_LOADING); }
   return styleLib.draftStyle(id, m, o);
@@ -651,7 +653,7 @@ function renderStyles() {
     b.setAttribute('aria-pressed', String(s.id === current));
     b.innerHTML = `<span class="style-thumb">${styleThumb(s.id)}</span><span class="style-name"></span><span class="style-from"></span>`;
     b.querySelector('.style-name').textContent = s.name;
-    b.querySelector('.style-from').textContent = s.fromNotes === true ? 'From the class notes' : 'Standard practice';
+    b.querySelector('.style-from').textContent = provenance(s);
     return b;
   }));
   $('#style-empty').hidden = list.length > 0;
@@ -1395,7 +1397,7 @@ function renderLookbook() {
   pressOnly('#lb-family', lbFamily);
   const now = state.style || (state.garment === 'skirt' ? 'skirt-basic' : 'bodice-basic');
   $('#lookbook').replaceChildren(...STYLES.filter((s) => s.family === lbFamily).map((s) => {
-    const pick = elem('button', [elem('span', [], 'style-thumb'), elem('span', [txt(s.name)], 'style-name'), elem('span', [txt(s.fromNotes === true ? 'From the class notes' : 'Standard practice')], 'style-from')], 'look-pick');
+    const pick = elem('button', [elem('span', [], 'style-thumb'), elem('span', [txt(s.name)], 'style-name'), elem('span', [txt(provenance(s))], 'style-from')], 'look-pick');
     pick.querySelector('.style-thumb').innerHTML = styleThumb(s.id); // our own drawing of the style
     pick.dataset.id = s.id; pick.type = 'button';
     const box = elem('input', []); box.type = 'checkbox'; box.dataset.id = s.id; box.checked = compared.includes(s.id); box.setAttribute('aria-label', `Compare ${s.name}`); // each its own name for screen readers

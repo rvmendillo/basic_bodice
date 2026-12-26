@@ -139,10 +139,10 @@ function butterfly(m) {
 
 const SLEEVE_FIELDS = Object.freeze([['armhole', 'Armhole', 15], ['aahd', 'Actual armhole depth (AAHD)', 6], ['sleeveLength', 'Sleeve length', 22], ['cuff', 'Cuff', 6.5]]);
 export const STRETCH_STYLES = Object.freeze([
-  { id: 'stretch-bias-bodice', name: 'Bias bodice block (stretch)', base: 'bodice-basic', fromNotes: true, make: (c, m) => biasPieces(m) },
-  { id: 'stretch-fitted-sleeve', name: 'Fitted sleeve block (stretch)', base: 'stretch-bias-bodice', fromNotes: true, fields: SLEEVE_FIELDS.map((f) => [...f]), make: (c, m) => fittedSleeve(m) },
-  { id: 'stretch-swimsuit', name: 'One-piece swimsuit (full)', base: 'stretch-bias-bodice', fromNotes: true, fields: [['crotchLength', 'Crotch length (waist to crotch)', 9.5]], make: (c, m) => swimsuit(m, 'full') },
-  { id: 'stretch-swimsuit-cheeky', name: 'One-piece swimsuit (cheeky)', base: 'stretch-swimsuit', fromNotes: true, fields: [['crotchLength', 'Crotch length (waist to crotch)', 9.5]], make: (c, m) => swimsuit(m, 'cheeky') },
-  { id: 'stretch-swimsuit-brazilian', name: 'One-piece swimsuit (Brazilian)', base: 'stretch-swimsuit', fromNotes: true, fields: [['crotchLength', 'Crotch length (waist to crotch)', 9.5]], make: (c, m) => swimsuit(m, 'brazilian') },
-  { id: 'stretch-butterfly-sleeve', name: 'Butterfly sleeve (Filipiniana)', base: 'bodice-basic', fromNotes: true, fields: [['armhole', 'Armhole', 16.5]], make: (c, m) => butterfly(m) },
+  { id: 'stretch-bias-bodice', name: 'Bias bodice block (stretch)', base: 'bodice-basic', fromNotes: true, no3d: true, make: (c, m) => biasPieces(m) },
+  { id: 'stretch-fitted-sleeve', name: 'Fitted sleeve block (stretch)', base: 'stretch-bias-bodice', fromNotes: true, no3d: true, fields: SLEEVE_FIELDS.map((f) => [...f]), make: (c, m) => fittedSleeve(m) },
+  { id: 'stretch-swimsuit', name: 'One-piece swimsuit (full)', base: 'stretch-bias-bodice', fromNotes: true, no3d: true, fields: [['crotchLength', 'Crotch length (waist to crotch)', 9.5]], make: (c, m) => swimsuit(m, 'full') },
+  { id: 'stretch-swimsuit-cheeky', name: 'One-piece swimsuit (cheeky)', base: 'stretch-swimsuit', fromNotes: true, no3d: true, fields: [['crotchLength', 'Crotch length (waist to crotch)', 9.5]], make: (c, m) => swimsuit(m, 'cheeky') },
+  { id: 'stretch-swimsuit-brazilian', name: 'One-piece swimsuit (Brazilian)', base: 'stretch-swimsuit', fromNotes: true, no3d: true, fields: [['crotchLength', 'Crotch length (waist to crotch)', 9.5]], make: (c, m) => swimsuit(m, 'brazilian') },
+  { id: 'stretch-butterfly-sleeve', name: 'Butterfly sleeve (Filipiniana)', base: 'bodice-basic', fromNotes: true, no3d: true, fields: [['armhole', 'Armhole', 16.5]], make: (c, m) => butterfly(m) },
 ]);

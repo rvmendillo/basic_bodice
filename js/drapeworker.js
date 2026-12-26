@@ -32,6 +32,7 @@ self.onmessage = async ({ data }) => {
     const weights = solveWeights(avatar, data.m, sex), pos = morph(avatar, weights, { sex, face: data.face ?? {}, exact: data.exact ?? null });
     const body = { positions: pos, indices: avatar.indices, arm: avatar.arm, landmarks: bodyInfo(avatar, sex).landmarks };
     let garment;
+    if (styled && st.no3d) { self.postMessage({ styleError: 'pants, stretch, bustier and children\'s pieces are drafted and exported, but not yet draped (story 10.8e).' }); return; }
     if (styled) {
       try {
         garment = drapeStyle(await draftStyle(st.id, data.m, data.opts), body, data.steps ? { steps: Math.min(220, Math.max(1, Math.round(data.steps))) } : {});
