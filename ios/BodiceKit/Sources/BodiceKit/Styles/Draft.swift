@@ -99,6 +99,12 @@ public enum Styles {
         StyleInfo(id: "pants-low-waist", family: "pants", name: "Low-waist jeans", fromNotes: "notes", base: "pants-jeans", fields: Pants.FIELDS),
         StyleInfo(id: "bustier-contour", family: "bustier", name: "Bustier I: contour fit", fromNotes: "notes", base: "bodice-princess-shoulder"),
         StyleInfo(id: "bustier-cup", family: "bustier", name: "Bustier III: with cup", fromNotes: "notes", base: "bustier-contour"),
+        StyleInfo(id: "stretch-bias-bodice", family: "stretch", name: "Bias bodice block (stretch)", fromNotes: "notes", base: "bodice-basic"),
+        StyleInfo(id: "stretch-fitted-sleeve", family: "stretch", name: "Fitted sleeve block (stretch)", fromNotes: "notes", base: "stretch-bias-bodice", fields: Stretch.SLEEVE_FIELDS),
+        StyleInfo(id: "stretch-swimsuit", family: "stretch", name: "One-piece swimsuit (full)", fromNotes: "notes", base: "stretch-bias-bodice", fields: Stretch.CROTCH),
+        StyleInfo(id: "stretch-swimsuit-cheeky", family: "stretch", name: "One-piece swimsuit (cheeky)", fromNotes: "notes", base: "stretch-swimsuit", fields: Stretch.CROTCH),
+        StyleInfo(id: "stretch-swimsuit-brazilian", family: "stretch", name: "One-piece swimsuit (Brazilian)", fromNotes: "notes", base: "stretch-swimsuit", fields: Stretch.CROTCH),
+        StyleInfo(id: "stretch-butterfly-sleeve", family: "stretch", name: "Butterfly sleeve (Filipiniana)", fromNotes: "notes", base: "bodice-basic", fields: [StyleField(key: "armhole", label: "Armhole", value: 16.5)]),
     ]
     static let FLOOR = StyleField(key: "floorLength", label: "Floor length (waist to floor)", value: 40)
     static let KNEE = [StyleField(key: "kneeLevel", label: "Knee level (waist to knee)", value: 22), StyleField(key: "kneeRound", label: "Knee round", value: 15)]
@@ -130,6 +136,7 @@ public enum Styles {
         case "sleeve": return try Sleeves.make(s.id, c, m)
         case "collar": return try Collars.make(s.id, c, m)
         case "bustier": return try Bustier.make(s.id, c, m)
+        case "stretch": return try Stretch.make(s.id, m)
         default: return nil
         }
     }
