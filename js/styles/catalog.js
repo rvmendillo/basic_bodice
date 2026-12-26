@@ -55,4 +55,10 @@ export const CATALOG = Object.freeze([
   { id: "pants-low-waist", name: "Low-waist jeans", base: "pants-jeans", fromNotes: true, fields: [["riser","Riser (seated, waist to chair)",10],["waistKnee","Waist to knee",22],["waistHem","Waist to hem",40],["kneeCirc","Knee circumference",14.5],["hemCirc","Hem circumference (pleated pants)",16],["firstHip","1st hip level below waist",3.5]], family: "pants" },
   { id: "bustier-contour", name: "Bustier I: contour fit", base: "bodice-princess-shoulder", fromNotes: true, family: "bustier" },
   { id: "bustier-cup", name: "Bustier III: with cup", base: "bustier-contour", fromNotes: true, family: "bustier" },
+  { id: "stretch-bias-bodice", name: "Bias bodice block (stretch)", base: "bodice-basic", fromNotes: true, family: "stretch" },
+  { id: "stretch-fitted-sleeve", name: "Fitted sleeve block (stretch)", base: "stretch-bias-bodice", fromNotes: true, fields: [["armhole","Armhole",15],["aahd","Actual armhole depth (AAHD)",6],["sleeveLength","Sleeve length",22],["cuff","Cuff",6.5]], family: "stretch" },
+  { id: "stretch-swimsuit", name: "One-piece swimsuit (full)", base: "stretch-bias-bodice", fromNotes: true, fields: [["crotchLength","Crotch length (waist to crotch)",9.5]], family: "stretch" },
+  { id: "stretch-swimsuit-cheeky", name: "One-piece swimsuit (cheeky)", base: "stretch-swimsuit", fromNotes: true, fields: [["crotchLength","Crotch length (waist to crotch)",9.5]], family: "stretch" },
+  { id: "stretch-swimsuit-brazilian", name: "One-piece swimsuit (Brazilian)", base: "stretch-swimsuit", fromNotes: true, fields: [["crotchLength","Crotch length (waist to crotch)",9.5]], family: "stretch" },
+  { id: "stretch-butterfly-sleeve", name: "Butterfly sleeve (Filipiniana)", base: "bodice-basic", fromNotes: true, fields: [["armhole","Armhole",16.5]], family: "stretch" },
 ]);
