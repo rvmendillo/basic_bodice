@@ -13,6 +13,7 @@ import { SKIRT_STYLES_2 } from './skirts2.js';
 import { PANTS_STYLES } from './pants.js';
 import { BUSTIER_STYLES } from './bustier.js';
 import { STRETCH_STYLES } from './stretch.js';
+import { KIDS_STYLES } from './kids.js';
 import { styleMeasures } from './skirts.js';
 import { shift, bounds } from './ops.js';
 
@@ -28,6 +29,7 @@ export const STYLES = Object.freeze([
   ...PANTS_STYLES.map((s) => ({ ...s, family: 'pants' })),
   ...BUSTIER_STYLES.map((s) => ({ ...s, family: 'bustier' })),
   ...STRETCH_STYLES.map((s) => ({ ...s, family: 'stretch' })),
+  ...KIDS_STYLES.map((s) => ({ ...s, family: 'kids' })),
 ]);
 export const styleById = (id) => STYLES.find((s) => s.id === id) ?? null;
 const PIECE_GAP = 2;
