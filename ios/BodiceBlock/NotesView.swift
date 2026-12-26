@@ -45,6 +45,12 @@ struct NotesView: View {
         if let code = store.code {
             Section {
                 Text(code).font(.footnote.monospaced()).textSelection(.enabled).lineLimit(4)
+                Text("Safety code \(Vault.safetyCode(code)): the approving device must show the same code.")
+                    .font(.subheadline.weight(.semibold)).accessibilityIdentifier("request-safety")
+                if let exp = Vault.requestExpiry(code), exp < Date() {
+                    Text("This request has expired (requests last 7 days).").foregroundStyle(.red)
+                    Button("Make a new request") { store.newRequest() }
+                }
                 ShareLink(item: code) { Label("Share the request code", systemImage: "square.and.arrow.up") }
                 Button { UIPasteboard.general.string = code } label: { Label("Copy", systemImage: "doc.on.doc") }
             } header: { Text("Request code") } footer: {

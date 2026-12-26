@@ -42,6 +42,9 @@ import NotesKit
         }
     }
 
+    /// Make a new request (the old one expired, after 7 days): back to the registration form.
+    func newRequest() { phase = .new }
+
     /// Drop the opened notes (the app went to the background, or Close was tapped).
     func close() {
         items = []

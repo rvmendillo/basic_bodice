@@ -4,6 +4,7 @@ All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) 
 
 ## 1.45.0 (26 Dec)
 - **Approve with a QR code:** a new device's registration shows a QR code and an approve link. Scan it, or open the link, on a device that is already approved: the request is filled in there, with who it is from. Unlock the notes, tap Approve the device, then Publish.
+- **Safety code and expiry for requests:** a request shows a 6-digit safety code, and the approving device shows the code worked out from what it received. Approve only when they match. Requests can be approved for 7 days, in the web app and in the native app.
 - **New devices skip the authenticator code by default:** "Also need the authenticator code" starts off. Approved devices keep their setting.
 - **The lock screen first:** the page draws the lock screen itself, so nothing of the app shows before it.
 - **Scores:**

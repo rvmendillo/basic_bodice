@@ -190,6 +190,21 @@ All of it uses the platform's own audited crypto: WebCrypto on the web, CryptoKi
 - An approval made with "PIN optional" also has a wrap without the PIN (`alt`), by design: Face ID alone opens it.
 - The vault (v3) and app-lock wraps carry no additional data. Each wraps the same key, so swapping one for another gains nothing.
 
+## Registration requests (1.45.0, story 10.3)
+An outside review scored the request token 62/100. It found:
+- no integrity check;
+- no expiry;
+- readable name, owner and place;
+- mixed Base64 forms.
+
+| Point | Now |
+|---|---|
+| Integrity and authenticity | **Safety code.** Both sides work out 6 digits from SHA-256 of the whole request: the new device shows them, and so does the approving device, from the request it received. A changed key or name gives other digits. Approve only when they match. A signature would not help: someone who swaps the request signs it with their own key. The QR code, scanned from the new device's screen, is itself the out-of-band channel. |
+| Replay and expiry | `ts` and `exp` (7 days). An expired request is refused, and so is one dated more than 30 days ahead. Older apps' requests expire 7 days after their date. Approving the same request twice only updates the same entry. |
+| Metadata | The name, owner and place stay readable: the approver must see whom they are approving, and nothing is shared beforehand to encrypt them with. The request goes by QR code or a private message. The device ID is meant to stay the same, so a device keeps one approval. |
+| Base64 forms | Kept for compatibility. `x` and `y` are base64url (JWK). `id` and `dev` are standard Base64, as the users file stores them, and both are read strictly with exact patterns. |
+| Key | P-256, checked on import (WebCrypto and CryptoKit reject points off the curve). No private material is in the request. |
+
 ## Approve link and QR code (1.45.0)
 - A registration shows its request as a QR code and an approve link (`#approve=` followed by the request).
 - The request holds only the new device's public key, name and owner: no secret.

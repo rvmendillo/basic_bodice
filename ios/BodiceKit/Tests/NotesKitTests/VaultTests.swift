@@ -61,6 +61,8 @@ final class VaultTests: XCTestCase {
         XCTAssertThrowsError(try UsersFile(Data("{\"v\":3}".utf8))) { XCTAssertEqual($0 as? NotesError, .damaged) }
     }
 
+    static let webSafety = "132 200" // js/faceid.js requestSafetyCode("BBREQ1.made-up")
+
     func testTheRequestCodeIsTheWebAppsFormat() throws {
         let key = P256.KeyAgreement.PrivateKey()
         let day = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-22T12:00:00Z"))
@@ -73,8 +75,16 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(body["at"] as? String, "2026-12-22")
         XCTAssertEqual(body["dev"] as? String, "bWFkZS11cC1kZXZpY2UtMQ==")
         XCTAssertEqual(body["place"] as? String, "iOS app")
+        XCTAssertEqual(body["exp"] as? Int, Int(day.timeIntervalSince1970) + 7 * 24 * 3600, "approvable for 7 days")
+        XCTAssertEqual(Vault.requestExpiry(code), day.addingTimeInterval(7 * 24 * 3600))
+        XCTAssertNil(Vault.requestExpiry("hello"))
+        let sas = Vault.safetyCode(code)
+        XCTAssertTrue(sas.count == 7 && Array(sas)[3] == " " && sas.filter(\.isNumber).count == 6, sas)
+        XCTAssertEqual(Vault.safetyCode(" \(code)\n"), Vault.safetyCode(code))
         let x = try XCTUnwrap(body["x"] as? String), y = try XCTUnwrap(body["y"] as? String)
         XCTAssertEqual(x.count, 43); XCTAssertEqual(y.count, 43)
+        // the web app's own code for a made-up request (tests/nativenotes.test.mjs checks the same value)
+        XCTAssertEqual(Vault.safetyCode("BBREQ1.made-up"), Self.webSafety)
         XCTAssertEqual(try Data([0x04]) + XCTUnwrap(Base64.decodeURL(x)) + XCTUnwrap(Base64.decodeURL(y)), key.publicKey.x963Representation)
     }
 }

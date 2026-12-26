@@ -55,11 +55,16 @@ test('another key opens nothing; a tampered part is refused', async () => {
 test('approved again (a new key on the same iPhone), its entry is updated in place; the web never uses it for Face ID', async () => {
   useDeviceStore(memory());
   const pair = await crypto.subtle.exportKey('jwk', (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])).publicKey);
-  const again = `BBREQ1.${Buffer.from(JSON.stringify({ v: 1, id: app.id, name: 'Made-up iPhone app', owner: 'Tester', x: pair.x, y: pair.y, at: '2026-12-23', dev: app.dev, place: 'iOS app' })).toString('base64url')}`;
+  const again = `BBREQ1.${Buffer.from(JSON.stringify({ v: 1, id: app.id, name: 'Made-up iPhone app', owner: 'Tester', x: pair.x, y: pair.y, at: new Date().toISOString().slice(0, 10), dev: app.dev, place: 'iOS app' })).toString('base64url')}`;
   const master = await openAsTheApp(appEntry());
   const entry = await approveRequest(again, master, users);
   assert.equal(entry.replaces, appEntry().id, 'the same app (its device id): updated, not added');
   assert.equal(entry.place, 'iOS app');
   assert.deepEqual((await usableHere(users)).map((r) => r.name), [], 'on a web device the app\'s entry is not offered for Face ID');
   useDeviceStore(null);
+});
+
+test('safety code: the web app and the native app work out the same code (ios VaultTests.webSafety)', async () => {
+  const { requestSafetyCode } = await import('../js/faceid.js');
+  assert.equal(await requestSafetyCode('BBREQ1.made-up'), '132 200');
 });

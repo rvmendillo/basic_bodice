@@ -51,8 +51,8 @@ test('registration: a request is read strictly; the approved entry opens only wi
   const url64 = (s) => Buffer.from(s).toString('base64url');
   const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
   const { x, y } = await crypto.subtle.exportKey('jwk', pair.publicKey);
-  const code = REQUEST_PREFIX + url64(JSON.stringify({ v: 1, id: 'aWQx', name: '  Bea iPhone  ', owner: 'Bea', x, y, at: '2026-12-15T10:00' }));
-  assert.deepEqual(readRequest(code), { id: 'aWQx', name: 'Bea iPhone', owner: 'Bea', x, y, at: '2026-12-15' });
+  const code = REQUEST_PREFIX + url64(JSON.stringify({ v: 1, id: 'aWQx', name: '  Bea iPhone  ', owner: 'Bea', x, y, at: `${new Date().toISOString().slice(0, 10)}T10:00` }));
+  assert.deepEqual(readRequest(code), { id: 'aWQx', name: 'Bea iPhone', owner: 'Bea', x, y, at: new Date().toISOString().slice(0, 10) });
   assert.equal(readRequest(REQUEST_PREFIX + url64(JSON.stringify({ v: 1, id: 'a', x, y }))).name, 'Device');
   for (const bad of ['', 'hello', REQUEST_PREFIX + 'notjson', REQUEST_PREFIX + url64(JSON.stringify({ v: 2, id: 'a', x, y })), REQUEST_PREFIX + url64(JSON.stringify({ v: 1, id: 'a', x: 'short', y }))]) {
     assert.throws(() => readRequest(bad), /not a registration request/, bad.slice(0, 20));
@@ -80,4 +80,21 @@ test('wrapFields: a new wrap with or without a PIN (and an optional-PIN alt); sh
   assert.deepEqual(await unwrapKey(secret, withPin, await pinSecret('246813', withPin.pin)), key);
   assert.deepEqual(await unwrapKey(secret, withPin.alt), key, 'optional: opens without the PIN too');
   await assert.rejects(wrapFields(secret, key, { pin: '12' }), /at least 6 characters/);
+});
+
+test('requests expire after 7 days, and their safety code changes if anything in them does (story 10.3)', async () => {
+  const { readRequest, requestSafetyCode, REQUEST_PREFIX, REQUEST_LIFE } = await import('../js/faceid.js');
+  const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const { x, y } = await crypto.subtle.exportKey('jwk', pair.publicKey);
+  const enc = (o) => REQUEST_PREFIX + Buffer.from(JSON.stringify({ v: 1, id: 'aWQx', name: 'Made-up', x, y, ...o })).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  assert.equal(REQUEST_LIFE, 7 * 24 * 3600);
+  assert.equal(readRequest(enc({ exp: now + 60 })).name, 'Made-up');
+  assert.throws(() => readRequest(enc({ exp: now - 1 })), /expired/);
+  assert.throws(() => readRequest(enc({ at: '2020-01-01' })), /expired/, 'an older app\'s request: 7 days from its date');
+  assert.throws(() => readRequest(enc({ exp: now + 40 * 24 * 3600 })), /not a registration request/, 'never more than 30 days ahead');
+  const code = enc({ exp: now + 60 }), sas = await requestSafetyCode(code);
+  assert.match(sas, /^\d{3} \d{3}$/);
+  assert.equal(await requestSafetyCode(` ${code}\n`), sas, 'the same request, pasted with spaces');
+  assert.notEqual(await requestSafetyCode(enc({ exp: now + 60, name: 'Swapped' })), sas, 'a changed name changes the code');
 });

@@ -82,7 +82,7 @@
     </div>
     <div id="lock-reg-out" hidden>
       <label class="cell reg-code-cell"><span class="sr-only">Request code</span><textarea id="lock-reg-code" readonly rows="3" spellcheck="false"></textarea></label>
-      <div class="reg-qr" id="lock-reg-qr-box" hidden><canvas id="lock-reg-qr" width="240" height="240" role="img" aria-label="QR code: open this request on an approved device"></canvas><p class="footnote">Scan with the camera of a device that is already approved, or send it the link: it opens the request there, ready to approve. <a id="lock-reg-link" href="#">Approve link</a></p></div>
+      <p class="footnote reg-sas" id="lock-reg-sas" aria-live="polite"></p><div class="reg-qr" id="lock-reg-qr-box" hidden><canvas id="lock-reg-qr" width="240" height="240" role="img" aria-label="QR code: open this request on an approved device"></canvas><p class="footnote">Scan with the camera of a device that is already approved, or send it the link: it opens the request there, ready to approve. <a id="lock-reg-link" href="#">Approve link</a></p></div>
       <button class="cell cell-button" id="lock-reg-copy">Copy the request <span class="chev">›</span></button>
     </div>
   </details>
@@ -544,7 +544,7 @@
       </div>
       <div id="reg-out" hidden>
         <label class="cell reg-code-cell"><span class="sr-only">Request code</span><textarea id="reg-code" readonly rows="3" spellcheck="false"></textarea></label>
-        <div class="reg-qr" id="reg-qr-box" hidden><canvas id="reg-qr" width="240" height="240" role="img" aria-label="QR code: open this request on an approved device"></canvas><p class="footnote">Scan with the camera of a device that is already approved, or send it the link: it opens the request there, ready to approve. <a id="reg-link" href="#">Approve link</a></p></div>
+        <p class="footnote reg-sas" id="reg-sas" aria-live="polite"></p><div class="reg-qr" id="reg-qr-box" hidden><canvas id="reg-qr" width="240" height="240" role="img" aria-label="QR code: open this request on an approved device"></canvas><p class="footnote">Scan with the camera of a device that is already approved, or send it the link: it opens the request there, ready to approve. <a id="reg-link" href="#">Approve link</a></p></div>
       <button class="cell cell-button" id="reg-copy">Copy the request</button>
         <button class="cell cell-button" id="reg-share" hidden>Share the request</button>
       </div>

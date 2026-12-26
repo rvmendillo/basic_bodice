@@ -100,9 +100,33 @@ public enum Vault {
             "v": 1, "id": id, "name": clean(name), "owner": clean(owner),
             "x": Base64.encodeURL(raw.dropFirst().prefix(32)), "y": Base64.encodeURL(raw.suffix(32)),
             "at": day, "dev": dev, "place": place,
+            "ts": Int(at.timeIntervalSince1970), "exp": Int(at.timeIntervalSince1970) + requestLife,
         ]
         let json = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
         return requestPrefix + Base64.encodeURL(json)
+    }
+
+    /// How long a request can be approved (seconds): 7 days, as the web app (story 10.3).
+    public static let requestLife = 7 * 24 * 3600
+
+    /// When a request code stops being approvable: its `exp`, else 7 days and a day after its date; nil when unreadable.
+    public static func requestExpiry(_ code: String) -> Date? {
+        guard code.hasPrefix(requestPrefix), let raw = Base64.decodeURL(String(code.dropFirst(requestPrefix.count))),
+              let body = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else { return nil }
+        if let exp = body["exp"] as? Int { return Date(timeIntervalSince1970: TimeInterval(exp)) }
+        if let at = body["at"] as? String, let day = ISO8601DateFormatter().date(from: "\(at.prefix(10))T00:00:00Z") {
+            return day.addingTimeInterval(TimeInterval(requestLife + 24 * 3600))
+        }
+        return nil
+    }
+
+    /// A request's safety code, as the web app works it out: 6 digits from SHA-256 of the request ("123 456"). The approving
+    /// device shows the same code only if nothing in the request was changed on the way.
+    public static func safetyCode(_ code: String) -> String {
+        let h = Array(SHA256.hash(data: Data(code.trimmingCharacters(in: .whitespacesAndNewlines).utf8)))
+        let n = ((Int(h[0]) << 16) | (Int(h[1]) << 8) | Int(h[2])) % 1_000_000
+        let s = String(format: "%06d", n)
+        return "\(s.prefix(3)) \(s.suffix(3))"
     }
 
     static func clean(_ s: String) -> String { String(s.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40)) }

@@ -18,7 +18,7 @@ import { openVault, openPart, changeVault, vaultRecipients, passkeyRecipients, t
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
 import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag, rewrapTag, tagLink } from './tag.js';
-import { faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY, forgetRetired, canForgetPasskeys, restoreHere, restorable, NATIVE_PLACE, readRequest } from './faceid.js';
+import { faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY, forgetRetired, canForgetPasskeys, restoreHere, restorable, NATIVE_PLACE, readRequest, requestSafetyCode } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import { deviceKey, useDeviceSlot } from './devicekey.js';
 import { cleanLook, HAIRSTYLES, PRESETS } from './look.js';
@@ -2359,11 +2359,12 @@ const approveLink = (code) => `${location.origin}${location.pathname}#approve=${
 async function showRequestLink(p, code) {
   const link = approveLink(code);
   $(`#${p}-link`).href = link;
+  $(`#${p}-sas`).textContent = `Safety code ${await requestSafetyCode(code)}: the approving device must show the same code.`;
   $(`#${p}-qr-box`).hidden = false;
   await drawQR($(`#${p}-qr`), link).catch(() => { $(`#${p}-qr-box`).hidden = true; });
 }
 /** An approve link (#approve=…) opened here: the request goes into Approve a registration, with who it is from. */
-function openApproveLink() {
+async function openApproveLink() {
   if (!location.hash.startsWith('#approve=')) return;
   const code = decodeURIComponent(location.hash.slice('#approve='.length));
   try { history.replaceState(null, '', location.pathname + location.search); } catch { /* sandboxed */ }
@@ -2371,7 +2372,7 @@ function openApproveLink() {
   try { r = readRequest(code); } catch (e) { openSheet('#sheet-notes'); $('#notes-msg').textContent = e.message; return; }
   openSheet('#sheet-notes');
   $('#reg-paste').value = code;
-  $('#notes-msg').textContent = `A registration request from ${r.name}${r.owner ? ` (${r.owner})` : ''}, made ${r.at ?? 'today'}. Approve it only if you know this device: open the notes, then tap Approve the device and publish.`;
+  $('#notes-msg').textContent = `A registration request from ${r.name}${r.owner ? ` (${r.owner})` : ''}, made ${r.at ?? 'today'}, safety code ${await requestSafetyCode(code)}. Approve it only if the new device shows the same safety code: open the notes, then tap Approve the device and publish.`;
   $('#reg-title').scrollIntoView?.({ block: 'center' });
 }
 /** A link from an NFC tag (#tag=…): take the secret out of the address at once, then open the notes with it. */
@@ -2490,7 +2491,8 @@ function bindNotes() {
   $('#reg-approve').onclick = async () => {
     let r;
     try { r = await approveRequest($('#reg-paste').value, notesKey, notesText); } catch (e) { $('#notes-msg').textContent = e.message; return; }
-    await changeNotes(() => asChange(withCode(r)), `${r.replaces ? 'Updated' : 'Approved'}: ${r.name}${r.owner ? ` (${r.owner})` : ''}. ${pendingNote}`);
+    const sas = await requestSafetyCode($('#reg-paste').value);
+    await changeNotes(() => asChange(withCode(r)), `${r.replaces ? 'Updated' : 'Approved'}: ${r.name}${r.owner ? ` (${r.owner})` : ''}. Safety code ${sas}: check it matches the new device's. ${pendingNote}`);
     $('#reg-paste').value = '';
   };
   $('#tag-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret($('#tag-url').value)) ? 'Tag link copied. Paste it into the NFC writer app (it is wiped from the clipboard in a minute).' : 'Could not copy: select the link and copy it.'; };

@@ -183,7 +183,21 @@ export async function registerDevice(name, owner = '', text = '', { pin = '', pi
   const want = pin || scope === 'app' ? await sealReg(prf, { pin, pinOptional: !!pin && !!pinOptional, scope: scope === 'app' ? 'app' : 'notes' }) : null;
   writeJSON(REG_KEY, { ...(readJSON(REG_KEY) ?? {}), [id]: { iv: bytesToB64(iv), sealed: bytesToB64(sealed), ...(want ? { pend: want } : {}) } });
   const { x, y } = await crypto.subtle.exportKey('jwk', pair.publicKey);
-  return REQUEST_PREFIX + url64(new TextEncoder().encode(JSON.stringify({ v: 1, id, name, owner, x, y, at: today(), dev: here.id, place: placeHere(), ...(group ? { group } : {}) })));
+  const now = Math.floor(Date.now() / 1000);
+  return REQUEST_PREFIX + url64(new TextEncoder().encode(JSON.stringify({ v: 1, id, name, owner, x, y, at: today(), ts: now, exp: now + REQUEST_LIFE, dev: here.id, place: placeHere(), ...(group ? { group } : {}) })));
+}
+
+/** How long a registration request can be approved: 7 days (seconds). */
+export const REQUEST_LIFE = 7 * 24 * 3600;
+/**
+ * A request's safety code: 6 digits from SHA-256 of the whole request. The new device shows it, and the approver sees it
+ * worked out from the request they received: if anything in it was changed on the way (the key, the name), the codes
+ * differ. This is the out-of-band check a signature cannot give, since a swapped request would be signed by its swapper.
+ */
+export async function requestSafetyCode(code) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(code ?? '').trim())));
+  const n = ((h[0] << 16) | (h[1] << 8) | h[2]) % 1_000_000;
+  return String(n).padStart(6, '0').replace(/^(\d{3})/, '$1 ');
 }
 
 async function sealReg(prf, obj) {
@@ -199,6 +213,13 @@ export function readRequest(code) {
   try { r = JSON.parse(new TextDecoder().decode(from64(s.slice(REQUEST_PREFIX.length)))); } catch { r = null; }
   const b64u = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v);
   if (!s.startsWith(REQUEST_PREFIX) || !r || r.v !== 1 || typeof r.id !== 'string' || !b64u(r.x) || !b64u(r.y)) throw new Error('That is not a registration request from this app.');
+  // Expiry: `exp` (seconds) when the request has it, else 7 days from its date (older apps); never more than 30 days ahead.
+  const now = Date.now() / 1000, day = typeof r.at === 'string' && /^\d{4}-\d\d-\d\d/.test(r.at) ? Date.parse(`${r.at.slice(0, 10)}T00:00:00Z`) / 1000 : NaN;
+  // with neither (made-up requests in tests, never this app's own): as before, taken as made today. Expiry guards against
+  // stale honest requests; a changed one is caught by its safety code, not by its dates.
+  const exp = Number.isFinite(r.exp) ? r.exp : Number.isFinite(day) ? day + REQUEST_LIFE + 24 * 3600 : now + REQUEST_LIFE;
+  if (!Number.isFinite(exp) || exp < now) throw new Error('This request has expired: make a new one on that device, then approve it within 7 days.');
+  if (exp > now + 30 * 24 * 3600) throw new Error('That is not a registration request from this app.');
   const clean = (t) => String(t ?? '').trim().slice(0, 40);
   const dev = typeof r.dev === 'string' && /^[A-Za-z0-9+/]{22}==$/.test(r.dev) ? { dev: r.dev } : {}; // this device's id (1.24.0 and later)
   const place = ['Home Screen app', 'Browser', NATIVE_PLACE].includes(r.place) ? { place: r.place } : {}; // where on that device (1.35.0; the iOS app 1.42.0)
