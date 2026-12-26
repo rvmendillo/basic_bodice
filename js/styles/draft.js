@@ -11,6 +11,7 @@ import { COLLAR_STYLES } from './collars.js';
 import { SKIRT_STYLES, draftSkirtStyle } from './skirts.js';
 import { SKIRT_STYLES_2 } from './skirts2.js';
 import { PANTS_STYLES } from './pants.js';
+import { BUSTIER_STYLES } from './bustier.js';
 import { styleMeasures } from './skirts.js';
 import { shift, bounds } from './ops.js';
 
@@ -24,6 +25,7 @@ export const STYLES = Object.freeze([
   ...SLEEVE_STYLES.map((s) => ({ ...s, family: 'sleeve' })),
   ...COLLAR_STYLES.map((s) => ({ ...s, family: 'collar' })),
   ...PANTS_STYLES.map((s) => ({ ...s, family: 'pants' })),
+  ...BUSTIER_STYLES.map((s) => ({ ...s, family: 'bustier' })),
 ]);
 export const styleById = (id) => STYLES.find((s) => s.id === id) ?? null;
 const PIECE_GAP = 2;
