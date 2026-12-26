@@ -103,7 +103,8 @@ final class RequestV2Tests: XCTestCase {
         XCTAssertEqual(o["v"] as? Int, 2)
         XCTAssertEqual(o["id"] as? String, "bWFkZS11cC1hcHAtaWQtMQ", "base64url")
         XCTAssertEqual(o["exp"] as? Int, 1_800_000_000 + 7 * 24 * 3600)
-        XCTAssertFalse(code.contains("Tester") || String(data: try JSONSerialization.data(withJSONObject: o), encoding: .utf8)!.contains("Tester"), "the owner is sealed")
+        let plain = String(data: try JSONSerialization.data(withJSONObject: o), encoding: .utf8) ?? ""
+        XCTAssertFalse(code.contains("Tester") || plain.contains("Tester"), "the owner is sealed")
         let s = { (k: String) in o[k] as? String ?? "" }, sk = o["sk"] as? [String: String] ?? [:], epk = o["epk"] as? [String: String] ?? [:]
         let fields: [Any] = [2, s("id"), s("dev"), s("x"), s("y"), sk["x"]!, sk["y"]!, epk["x"]!, epk["y"]!, s("iv"), s("box"), o["ts"]!, o["exp"]!]
         let signed = try JSONSerialization.data(withJSONObject: fields, options: [.withoutEscapingSlashes])

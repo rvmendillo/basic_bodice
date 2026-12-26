@@ -281,7 +281,6 @@ try {
   ok('look: the sliders work from the keyboard and say the colour', (await look3d()).fabric !== '#ff0000ff' && (await pg.textContent('#look-picker [role=status]')).startsWith('Fabric colour rgba('));
   await pg.locator('#look-picker .cp-square').scrollIntoViewIfNeeded();
   const sq = await pg.locator('#look-picker .cp-square').boundingBox();
-  const hit = await pg.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? `${e.tagName}#${e.id}.${e.className}` : 'none'; }, [sq.x + sq.width * 0.9, sq.y + sq.height * 0.2]);
   await pg.mouse.move(sq.x + sq.width * 0.9, sq.y + sq.height * 0.2); await pg.mouse.down(); await pg.mouse.move(sq.x + sq.width * 0.8, sq.y + sq.height * 0.3); await pg.mouse.up();
   ok('look: the square picks saturation and brightness by finger', Math.abs(+(await pg.inputValue('#look-picker .cp-s')) - 80) <= 2 && Math.abs(+(await pg.inputValue('#look-picker .cp-v')) - 70) <= 2, `${await pg.inputValue('#look-picker .cp-s')} ${await pg.inputValue('#look-picker .cp-v')}`);
   await pg.click('#seg-colour [data-v=skin]'); await pg.click('#look-picker .cp-preset >> nth=3');
