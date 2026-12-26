@@ -35,7 +35,8 @@ public struct StyledDraft: Sendable {
 
 public enum Styles {
     /// Every style, in the picker's order (js/styles/catalog.js).
-    public static let all: [StyleInfo] = [
+    public static let all: [StyleInfo] = allBase + Kids.STYLES
+    static let allBase: [StyleInfo] = [
         StyleInfo(id: "bodice-basic", family: "bodice", name: "Basic bodice block", fromNotes: "notes", block: true),
         StyleInfo(id: "skirt-basic", family: "skirt", name: "Basic skirt block", fromNotes: "notes", block: true),
         StyleInfo(id: "skirt-one-dart", family: "skirt", name: "Skirt with 1 front dart", fromNotes: "notes", base: "skirt-basic"),
@@ -137,6 +138,7 @@ public enum Styles {
         case "collar": return try Collars.make(s.id, c, m)
         case "bustier": return try Bustier.make(s.id, c, m)
         case "stretch": return try Stretch.make(s.id, m)
+        case "kids": return try Kids.make(s.id, m)
         default: return nil
         }
     }
