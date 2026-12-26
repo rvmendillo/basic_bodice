@@ -1,6 +1,6 @@
 import './tt.js'; // first: the Trusted Types policy must exist before any innerHTML
 import { cadReport } from './cad.js';
-import { OFFLINE_FILES, OFFLINE_MB, PACKAGES, downloadAll, offlineStatus, removeFiles } from './offline.js';
+import { OFFLINE_FILES, OFFLINE_MB, PACKAGES, downloadAll, offlineStatus, removeFiles, autoDownload } from './offline.js';
 import { bookChapters, bookPages, voiceName, VOICE_TYPE, VOICE_UNSUPPORTED, voiceUnsupported, comicVoiceName, comicName, COMIC_TYPE } from './ebook.js';
 import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
 import { computeSkirt } from './skirt.js';
@@ -368,6 +368,25 @@ async function removeOffline() {
   toast('Removed all downloads. The app itself still works offline.');
   await showOffline();
 }
+// Auto-download and auto-update (About › Downloads): the offline copy kept whole on its own, in the background.
+const AUTO_KEY = 'bodice-offline-auto';
+const autoStore = { get: () => readJSON(AUTO_KEY), set: (v) => writeJSON(AUTO_KEY, v) };
+let autoBusy = false;
+async function runAutoDownload() {
+  if (autoBusy || !navigator.onLine) return;
+  autoBusy = true;
+  try {
+    const r = await autoDownload(location.href, VERSION, { store: autoStore });
+    if (r?.count && r.ok) toast(`Stored for offline: ${r.count} updated file${r.count === 1 ? '' : 's'}.`);
+  } catch { /* tried again next time */ } finally { autoBusy = false; }
+}
+function bindAutoDownload() {
+  const box = $('#offline-auto');
+  box.checked = !!autoStore.get()?.on;
+  box.onchange = () => { autoStore.set({ ...(autoStore.get() ?? {}), on: box.checked }); if (box.checked) { navigator.storage?.persist?.().catch(() => false); runAutoDownload().then(showOffline); } };
+  addEventListener('online', () => runAutoDownload());
+  (globalThis.requestIdleCallback ?? setTimeout)(() => runAutoDownload(), { timeout: 5000 }); // after the app is up
+}
 async function getOffline() {
   const bar = $('#offline-progress'), btn = $('#offline-get');
   btn.disabled = true; bar.hidden = false; bar.value = 0;
@@ -420,12 +439,18 @@ async function faceMatcher() {
   return faceUi;
 }
 /** Keep the face layer and the 1:1 face shape for this profile, encrypted on this device, and show them. */
-async function useFace(layer, exact) {
-  const { saveFace, saveFaceShape } = await import('./facestore.js'), { packExact } = await import('./facefit.js');
+async function useFace(layer, exact, expression = null) {
+  const { saveFace, saveFaceShape, saveFaceExpression } = await import('./facestore.js'), { packExact } = await import('./facefit.js');
   const blob = await layer.convertToBlob({ type: 'image/webp', quality: 0.9 });
   await saveFace(current().id, new Uint8Array(await blob.arrayBuffer()));
   // a texture is never kept without its 1:1 shape (it was baked on that shape)
   await saveFaceShape(current().id, packExact(exact)).catch(async (e) => { await (await import('./facestore.js')).deleteFace(current().id).catch(() => {}); throw e; });
+  if (expression) await saveFaceExpression(current().id, expression).catch(() => {}); // the photo view's expression: a bonus
+}
+/** The kept photo's expression for this profile (story 10.9), or null. */
+async function savedFaceExpression() {
+  const { loadFaceExpression } = await import('./facestore.js');
+  return loadFaceExpression(current().id).catch(() => null);
 }
 /** This profile's 1:1 face shape (exactFace offsets), or null: none kept, or it cannot be opened on this device. */
 async function savedFaceShape() {
@@ -532,10 +557,10 @@ function bindLook() {
   $('#face-file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) (await faceMatcher()).matchFace(f); };
   $('#face-again').onclick = () => $('#face-file').click();
   $('#face-use').onclick = async () => {
-    const { layer, exact, ...look } = faceUi.matched();
+    const { layer, exact, expression, ...look } = faceUi.matched();
     const { deleteFace } = await import('./facestore.js');
     await deleteFace(current().id).catch(() => {}); // an older face never stays on with a new match
-    if ($('#face-keep').checked) await useFace(layer, exact).catch((e) => toast(`Your face could not be kept on this phone: ${e.message}`));
+    if ($('#face-keep').checked) await useFace(layer, exact, expression).catch((e) => toast(`Your face could not be kept on this phone: ${e.message}`));
     saveLook(look); closeSheet('#sheet-face'); await open3D();
   };
   $('#face-delete').onclick = async () => {
@@ -679,7 +704,15 @@ function pressOnly(group, v) {
 }
 function bind3D() {
   $('#view-3d').onclick = open3D;
-  $('#seg-look').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && view3d) { view3d.look(b.dataset.v); pressOnly('#seg-look', b.dataset.v); } });
+  $('#seg-look').addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b || !view3d) return;
+    const photo = b.dataset.v === 'photo'; // as in the photo (story 10.9): its expression, unlit, a long lens, front on
+    pressOnly('#seg-look', b.dataset.v);
+    view3d.photoView(photo);
+    view3d.expression(photo ? (await savedFaceExpression()) ?? {} : currentLook().shape);
+    view3d.look(photo ? 'face' : b.dataset.v);
+  });
   bindLook();
   $('#view3d-seams').onchange = (e) => view3d?.seams(e.target.checked);
 }
@@ -2691,6 +2724,7 @@ function bindChrome() {
   $('#about-storage').hidden = storageAvailable();
   $('#btn-about').onclick = () => { openSheet('#sheet-about'); showOffline(); };
   $('#offline-get').onclick = getOffline;
+  bindAutoDownload();
   $('#offline-remove').onclick = removeOffline;
   $('#pkg-list').addEventListener('click', packageAction);
   $$('dialog').forEach((d) => {

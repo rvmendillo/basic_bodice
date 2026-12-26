@@ -32,21 +32,40 @@ export const OFFLINE_FILES = Object.freeze(PACKAGES.flatMap((p) => p.files));
 export const OFFLINE_MB = 114; // keep `about N MB` in index.html and the user guide in step
 
 /**
- * Fetch every file (through the service worker, which stores it). `onProgress(done, total)` after each file.
- * Returns { ok, failed: [paths] }; a failure does not stop the others.
+ * Fetch every file (through the service worker, which stores it), `parallel` at a time (6: the browsers' connections
+ * per host). `onProgress(done, total)` after each file. Returns { ok, failed: [paths] }; a failure does not stop the
+ * others.
  */
-export async function downloadAll(base, { fetchFn = fetch, onProgress = () => {}, files = OFFLINE_FILES } = {}) {
-  const failed = [];
+export async function downloadAll(base, { fetchFn = fetch, onProgress = () => {}, files = OFFLINE_FILES, parallel = 6 } = {}) {
+  const failed = [], queue = [...files];
   let done = 0;
-  for (const f of files) {
-    try {
-      const res = await fetchFn(new URL(f, base), { cache: 'no-cache' });
-      if (!res.ok) throw new Error(String(res.status));
-      await res.arrayBuffer(); // the whole body, so the service worker has stored all of it
-    } catch { failed.push(f); }
-    onProgress(++done, files.length);
-  }
-  return { ok: failed.length === 0, failed };
+  const worker = async () => {
+    for (let f = queue.shift(); f !== undefined; f = queue.shift()) {
+      try {
+        const res = await fetchFn(new URL(f, base), { cache: 'no-cache' });
+        if (!res.ok) throw new Error(String(res.status));
+        await res.arrayBuffer(); // the whole body, so the service worker has stored all of it
+      } catch { failed.push(f); }
+      onProgress(++done, files.length);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(parallel, files.length)) }, worker));
+  return { ok: failed.length === 0, failed: files.filter((f) => failed.includes(f)) }; // in the list's order
+}
+
+/**
+ * Keep the offline copy whole on its own (auto-download and auto-update): when downloads are on and the connection is
+ * not metered (Save-Data off, not 2G), fetch the files not yet stored, or all of them after an update (`version`
+ * differs from the last one fetched). `store` keeps { on, version }. Returns what was fetched, or null when skipped.
+ */
+export async function autoDownload(base, version, { store, connection = globalThis.navigator?.connection, cachesApi = globalThis.caches, fetchFn = fetch } = {}) {
+  const was = store.get() ?? {};
+  if (!was.on || connection?.saveData || /2g/.test(connection?.effectiveType ?? '')) return null;
+  const files = [];
+  for (const f of OFFLINE_FILES) if (was.version !== version || !(await cachesApi.match(new URL(f, base).href, { ignoreSearch: true }))) files.push(f);
+  const r = await downloadAll(base, { fetchFn, files });
+  if (r.ok) store.set({ ...was, version });
+  return { ...r, count: files.length };
 }
 
 /** How many of the files (all, or a package's) are stored: { stored, total }. */

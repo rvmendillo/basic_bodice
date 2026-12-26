@@ -260,7 +260,10 @@ try {
   ok('3D: the body and the draped bodice are drawn (WebGL)', draped && px.skin > 150 && px.fabric > 150, JSON.stringify(px));
   await pg.click('#seg-look [data-v=side]');
   ok('3D: Side turns the view and is pressed', (await pg.getAttribute('#seg-look [data-v=side]', 'aria-pressed')) === 'true');
-  await pg.click('#seg-look [data-v=back]'); await pg.click('#seg-look [data-v=front]');
+  await pg.click('#seg-look [data-v=back]');
+  await pg.click('#seg-look [data-v=photo]'); // as in the photo (story 10.9): unlit, a long lens; no photo kept: no expression
+  ok('3D: Photo is pressed and draws the person unlit with a long lens', (await pg.getAttribute('#seg-look [data-v=photo]', 'aria-pressed')) === 'true' && (await pg.evaluate(() => window.__bodice.view3d().project([[0, 0, 0]]).length)) === 1);
+  await pg.click('#seg-look [data-v=front]');
   // Customize (like Sims): body, hairstyle, colours with the sRGB + alpha picker; kept per profile.
   const look3d = () => pg.evaluate(() => window.__bodice.data().profiles.find((x) => x.id === window.__bodice.data().current).look);
   await pg.click('#look-toggle'); await pg.waitForSelector('#look-picker .cp');
@@ -427,7 +430,7 @@ try {
     const sh = recs[keys.findIndex((k) => k.endsWith(':shape'))];
     return { n: recs.length, bytes: d?.length ?? 0, plain: /RIFF|WEBP|PNG|JFIF/.test(head), shape: sh?.data?.length ?? 0, sealed: recs.every((x) => x.data instanceof Uint8Array && x.iv?.length === 12), del: !document.getElementById('face-delete').hidden };
   });
-  ok('face: the face from the photo and its 1:1 shape are worn and kept only encrypted on this phone (no image in IndexedDB)', kept.n === 2 && kept.bytes > 1000 && !kept.plain && kept.shape > 1000 && kept.sealed && kept.del, JSON.stringify(kept));
+  ok('face: the face from the photo and its 1:1 shape are worn and kept only encrypted on this phone (no image in IndexedDB; the photo\'s expression, if any, sealed too)', (kept.n === 2 || kept.n === 3) && kept.bytes > 1000 && !kept.plain && kept.shape > 1000 && kept.sealed && kept.del, JSON.stringify(kept));
   await pg.click('#face-delete'); await pg.waitForSelector('#face-delete', { state: 'hidden' });
   const gone = await pg.evaluate(async () => { const db = await new Promise((r) => { const o = indexedDB.open('bodice-face', 1); o.onsuccess = () => r(o.result); }); const n = await new Promise((r) => { const q = db.transaction('faces').objectStore('faces').count(); q.onsuccess = () => r(q.result); }); db.close(); return n; });
   ok('face: Delete face removes the texture and the 1:1 shape, and the model face is back', gone === 0 && await pg.isHidden('#face-delete') && await pg.evaluate(() => !window.__bodice.view3d().wearsFace()));
@@ -750,6 +753,11 @@ try {
   // (the 3D person and the notes may be fetched again at once by views still open in this test page, so the packages nobody is using are checked)
   ok('downloads: Remove all downloads takes them out; the app itself still works', (await pg.$$eval('#pkg-list .pkg', (rows) => rows.filter((r) => ['voice', 'comic', 'styles', 'cad'].includes(r.dataset.id))
     .every((r) => / · not stored$/.test(r.querySelector('.pkg-sub').textContent)))) && !(await pg.textContent('#offline-state')).startsWith('Everything'), await pg.$$eval('#pkg-list .pkg-sub', (n) => n.map((x) => x.textContent).join(' | ')));
+  // auto-download and auto-update (story 10.8 follow-up): switched on, it fills in what is missing on its own
+  await pg.check('#offline-auto');
+  const auto = await pg.waitForFunction(() => /^Stored for offline: \d+ updated file/.test(document.querySelector('.toast-msg')?.textContent ?? ''), null, { timeout: 180000 }).then(() => true, () => false);
+  ok('offline: Download and update automatically fetches the missing files and is kept', auto && (await pg.evaluate(() => JSON.parse(localStorage.getItem('bodice-offline-auto') ?? 'null')?.on)) === true);
+  await pg.uncheck('#offline-auto');
   await pg.click('#offline-get');
   const stored = await pg.waitForFunction(() => document.querySelector('.toast-msg')?.textContent.startsWith('Stored for offline: everything'), null, { timeout: 180000 }).then(() => true, () => false);
   await pg.waitForFunction(() => document.getElementById('offline-state').textContent.startsWith('Everything'));
@@ -1537,7 +1545,7 @@ try {
   await p2.fill('#style-search', '');
   await p2.click('#seg-family button[data-v="bodice"]');
   ok('styles: the bodice family (block and styles 2–5)', (await p2.$$eval('#style-grid .style-card', (l) => l.map((b) => b.dataset.id))).join() === 'bodice-basic,bodice-shoulder-dart,bodice-side-dart,bodice-princess-shoulder,bodice-princess-armhole');
-  ok('styles: the picker shows the Bodice, Skirt, Blazer, Sleeve and Collar families', (await p2.$$eval('#seg-family button', (l) => l.map((b) => b.textContent))).join() === 'Bodice,Skirt,Blazer,Sleeve,Collar');
+  ok('styles: the picker shows every family (Bodice, Skirt, Blazer, Sleeve, Collar, and story 10.8\'s Pants, Bustier, Stretch, Kids, Neckline)', (await p2.$$eval('#seg-family button', (l) => l.map((b) => b.textContent))).join() === 'Bodice,Skirt,Blazer,Sleeve,Collar,Pants,Bustier,Stretch,Kids,Neckline');
   await p2.click('#seg-family button[data-v="skirt"]');
   await p2.click('.style-card[data-id="skirt-panel"]');
   await p2.waitForFunction(() => window.__bodice.state.result?.style === 'skirt-panel');

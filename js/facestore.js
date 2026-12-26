@@ -42,5 +42,12 @@ export async function loadFace(id, key = id) {
 export const saveFaceShape = (id, bytes) => saveFace(id, bytes, `${id}:shape`);
 /** The 1:1 face offsets for profile `id` (bytes), or null. */
 export const loadFaceShape = (id) => loadFace(id, `${id}:shape`);
-/** Remove the face texture and the face offsets for profile `id`. */
-export const deleteFace = async (id) => { await db().del(id); await db().del(`${id}:shape`); };
+/** Keep the photo's expression (ARKit shape weights, story 10.9) for profile `id`, encrypted the same way. */
+export const saveFaceExpression = (id, weights) => saveFace(id, new TextEncoder().encode(JSON.stringify(weights)), `${id}:expr`);
+/** The photo's expression for profile `id` ({ name: 0..1 }), or null. */
+export async function loadFaceExpression(id) {
+  const b = await loadFace(id, `${id}:expr`);
+  try { const o = b && JSON.parse(new TextDecoder().decode(b)); return o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(Object.entries(o).filter(([k, v]) => /^[a-zA-Z]{3,24}$/.test(k) && Number.isFinite(v) && v >= 0 && v <= 1)) : null; } catch { return null; }
+}
+/** Remove the face texture, the face offsets and the expression for profile `id`. */
+export const deleteFace = async (id) => { await db().del(id); await db().del(`${id}:shape`); await db().del(`${id}:expr`); };

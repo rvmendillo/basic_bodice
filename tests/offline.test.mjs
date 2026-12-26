@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { statSync, readFileSync } from 'node:fs';
-import { OFFLINE_FILES, OFFLINE_MB, PACKAGES, downloadAll, offlineStatus, removeFiles } from '../js/offline.js';
+import { OFFLINE_FILES, OFFLINE_MB, PACKAGES, downloadAll, offlineStatus, removeFiles, autoDownload } from '../js/offline.js';
 
 const root = new URL('../', import.meta.url);
 
@@ -17,14 +17,14 @@ test('offline list: every file exists, the size shown is right, the service work
   for (const f of ['js/comic.js', 'js/styles/draft.js', 'js/styles/skirts.js', 'js/drapestyle.js', 'js/facefit.js']) assert.ok(OFFLINE_FILES.includes(f) && !assets.includes(`'./${f}'`), f);
 });
 
-test('downloadAll: fetches every file in order, reports progress, lists failures without stopping', async () => {
+test('downloadAll one at a time: fetches every file in order, reports progress, lists failures without stopping', async () => {
   const asked = [], progress = [];
   const fetchFn = async (u) => {
     asked.push(new URL(u).pathname);
     if (asked.length === 2) throw new TypeError('offline');
     return asked.length === 3 ? new Response('no', { status: 404 }) : new Response('x');
   };
-  const r = await downloadAll('https://x.example/app/', { fetchFn, onProgress: (d, t) => progress.push(`${d}/${t}`) });
+  const r = await downloadAll('https://x.example/app/', { fetchFn, parallel: 1, onProgress: (d, t) => progress.push(`${d}/${t}`) });
   assert.equal(asked.length, OFFLINE_FILES.length);
   assert.equal(asked[0], '/app/notes/users.enc.json');
   assert.deepEqual(r.failed, OFFLINE_FILES.slice(1, 3));
@@ -68,4 +68,41 @@ test('downloadAll and offlineStatus take a package\'s own files', async () => {
   assert.equal(r.ok, true);
   const caches = { match: async () => new Response('x') };
   assert.deepEqual(await offlineStatus('https://x.example/app/', caches, p.files), { stored: 1, total: 1 });
+});
+
+test('downloadAll fetches 6 at a time by default, every file once, failures in the list\'s order', async () => {
+  let now = 0, most = 0;
+  const seen = [];
+  const fetchFn = async (u) => {
+    now++; most = Math.max(most, now); seen.push(new URL(u).pathname);
+    await new Promise((r) => setTimeout(r, 1));
+    now--;
+    return seen.length % 7 === 0 ? new Response('no', { status: 500 }) : new Response('x');
+  };
+  const r = await downloadAll('https://x.example/', { fetchFn });
+  assert.equal(most, 6);
+  assert.equal(new Set(seen).size, OFFLINE_FILES.length);
+  assert.deepEqual(r.failed, OFFLINE_FILES.filter((f) => r.failed.includes(f)));
+  assert.deepEqual(await downloadAll('https://x.example/', { fetchFn: async () => new Response('x'), files: [] }), { ok: true, failed: [] });
+});
+
+test('autoDownload: off, Save-Data or 2G skip; missing files fetched; an update fetches all; failures keep the version', async () => {
+  let kept = { on: false };
+  const store = { get: () => kept, set: (v) => { kept = v; } };
+  const have = new Set(OFFLINE_FILES.slice(2).map((f) => `https://x.example/${f}`));
+  const cachesApi = { match: async (u) => (have.has(u) ? new Response('x') : undefined) };
+  const ok = async () => new Response('x');
+  assert.equal(await autoDownload('https://x.example/', '1.0', { store, cachesApi, fetchFn: ok }), null);
+  kept = { on: true };
+  assert.equal(await autoDownload('https://x.example/', '1.0', { store, cachesApi, fetchFn: ok, connection: { saveData: true } }), null);
+  assert.equal(await autoDownload('https://x.example/', '1.0', { store, cachesApi, fetchFn: ok, connection: { effectiveType: 'slow-2g' } }), null);
+  kept = { on: true, version: '1.0' };
+  const r = await autoDownload('https://x.example/', '1.0', { store, cachesApi, fetchFn: ok, connection: {} });
+  assert.equal(r.count, 2); assert.equal(r.ok, true);
+  const up = await autoDownload('https://x.example/', '1.1', { store, cachesApi, fetchFn: ok });
+  assert.equal(up.count, OFFLINE_FILES.length); assert.equal(kept.version, '1.1');
+  const bad = await autoDownload('https://x.example/', '1.2', { store, cachesApi, fetchFn: async () => new Response('no', { status: 503 }) });
+  assert.equal(bad.ok, false); assert.equal(kept.version, '1.1');
+  kept = null;
+  assert.equal(await autoDownload('https://x.example/', '1.2', { store, cachesApi, fetchFn: ok }), null);
 });

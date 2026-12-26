@@ -456,6 +456,7 @@
   <div class="group" id="pkg-list" role="list" aria-label="Downloads"></div>
   <div class="group">
     <div class="cell"><span class="cell-label">Stored for offline</span><span class="cell-value" id="offline-state" role="status"></span></div>
+    <label class="cell"><span class="cell-label">Download and update automatically<br><small>Off a metered or slow connection; after each update</small></span><input type="checkbox" id="offline-auto" class="switch"></label>
     <button class="cell cell-button" id="offline-get">Download everything for offline <span class="chev">›</span></button>
     <button class="cell cell-button destructive" id="offline-remove">Remove all downloads</button>
   </div>
@@ -672,7 +673,7 @@
   <div class="sheet-head"><span></span><h2 id="ttl-3d">3D view</h2><button class="nav-text" data-close>Done</button></div>
   <div class="view3d-stage" id="view3d-stage"><p class="view3d-status" id="view3d-status" role="status"></p></div>
   <div class="view3d-bar">
-    <div class="segmented" id="seg-look" role="group" aria-label="Turn to"><button data-v="front" class="on" aria-pressed="true">Front</button><button data-v="side" aria-pressed="false">Side</button><button data-v="back" aria-pressed="false">Back</button><button data-v="face" aria-pressed="false">Face</button></div>
+    <div class="segmented" id="seg-look" role="group" aria-label="Turn to"><button data-v="front" class="on" aria-pressed="true">Front</button><button data-v="side" aria-pressed="false">Side</button><button data-v="back" aria-pressed="false">Back</button><button data-v="face" aria-pressed="false">Face</button><button data-v="photo" aria-pressed="false" title="As in the photo">Photo</button></div>
     <button class="look-toggle" id="look-toggle" aria-expanded="false" aria-controls="look-panel">Customize</button>
     <label class="view3d-seams"><input type="checkbox" class="switch" id="view3d-seams" checked><span>Seams</span></label>
   </div>

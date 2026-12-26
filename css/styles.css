@@ -571,3 +571,9 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 .face-controls summary { min-height: 44px; display: flex; align-items: center; }
 .hair-styles { max-height: 200px; overflow-y: auto; overscroll-behavior: contain; } /* 65 hairstyles: a scrolling grid (story 10.6) */
 .look-panel * { scroll-margin-top: 12px; scroll-margin-bottom: 12px; } /* a control brought into view stays clear of the panel edges */
+/* The style families (story 10.8: ten now): one row that scrolls sideways instead of squeezing every button */
+#lb-family, #seg-family { overflow-x: auto; scrollbar-width: none; justify-content: flex-start; scroll-snap-type: x proximity; }
+#lb-family::-webkit-scrollbar, #seg-family::-webkit-scrollbar { display: none; }
+#lb-family button, #seg-family button { flex: 0 0 auto; min-width: 72px; scroll-snap-align: start; }
+/* the 3D turn buttons (five with Photo) stay compact beside the view in landscape */
+@media (orientation: landscape) { #seg-look button { padding-inline: 6px; font-size: 14px; } }

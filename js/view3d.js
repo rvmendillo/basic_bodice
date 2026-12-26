@@ -74,6 +74,9 @@ export function createView(host) {
     fabric: new T.MeshStandardMaterial({ roughness: 0.9, side: T.DoubleSide }),
   };
   const seamMat = new T.LineBasicMaterial({ color: '#2b2b2b' });
+  // the photo view's skin: unlit (black base, the texture as its own light), as the trimmed three.js has no basic material
+  const photoSkin = new T.MeshStandardMaterial({ color: '#000000', emissive: '#ffffff', roughness: 1, metalness: 0 });
+  let photoOn = false;
   const group = new T.Group(), hairGroup = new T.Group(); scene.add(group); scene.add(hairGroup);
   const centre = new T.Vector3(), head = new T.Vector3();
   const empty = (g) => { for (const m of [...g.children]) m.geometry?.dispose(); g.clear(); }; // the old buffers freed on the GPU
@@ -102,7 +105,7 @@ export function createView(host) {
   };
   const ro = new ResizeObserver(size); ro.observe(host); size();
   const look = (side = 'front') => { // front, side, back: the whole person; face: a close-up of the head
-    const at = side === 'face' ? head : centre, d = side === 'face' ? 0.75 : 3.6, a = { front: -Math.PI / 2, side: 0, back: Math.PI / 2, face: -Math.PI / 2 }[side];
+    const at = side === 'face' ? head : centre, d = side === 'face' ? (photoOn ? 1.9 : 0.75) : 3.6, a = { front: -Math.PI / 2, side: 0, back: Math.PI / 2, face: -Math.PI / 2 }[side];
     camera.position.set(at.x + d * Math.cos(a), at.y + d * Math.sin(a), at.z + (side === 'face' ? 0.02 : 0.15));
     controls.target.copy(at); controls.update(); request();
   };
@@ -173,5 +176,14 @@ export function createView(host) {
     /** The face shapes' weights now, by name (tests, and the native app's parity check). */
     expressionNow: () => (faced[0] ? Object.fromEntries(Object.entries(faced[0].morphTargetDictionary).map(([n, i]) => [n, faced[0].morphTargetInfluences[i]])) : {}),
     seams(on) { if (seamLines) seamLines.visible = on; request(); },
+    /** As in the photo (story 10.9): the skin unlit (the photo's own light and colour), no tone mapping, a long lens. */
+    photoView(on) {
+      if (on === photoOn) return;
+      photoOn = on;
+      for (const m of group.children) if (m.material === mat.skin || m.material === photoSkin) m.material = on ? photoSkin : mat.skin;
+      photoSkin.emissiveMap = mat.skin.map; photoSkin.emissive.copy(mat.skin.color); photoSkin.needsUpdate = true;
+      renderer.toneMapping = on ? T.NoToneMapping : T.ACESFilmicToneMapping;
+      camera.fov = on ? 12 : 30; camera.updateProjectionMatrix(); request();
+    },
   };
 }
