@@ -2,6 +2,21 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.49.0 and native 1.9.0 (26 Dec)
+- **New pattern families from the class notes** (story 10.8), drafted from the client's measurements, in the web and iPhone apps (the iPhone's equal to the web's, tested):
+  - **Pants:** pleated pants, jeans (stretch), bootleg and low-waist jeans, with the pocket bag, pocket facing and fly. New measurements: riser, waist to knee and to hem, knee and hem, 1st hip level.
+  - **Stretch:** the bias bodice block (exact measurements, no allowance for movement), the fitted sleeve, the one-piece swimsuit (full, cheeky and Brazilian backs) and the butterfly (Filipiniana) sleeve.
+  - **Bustier:** contour fit on Style 4, and with cup (upper and lower cup pieces).
+  - **Kids** (in centimetres): the skirt block for toddlers, children and junior girls, graded one size up, with gathered, prairie, circle and bubble skirts; the junior girls' bodice block with the loose and jacket enlargements; the pants block (Size 2); the sleeve block for all sizes.
+  - **Necklines and sleeves not from the class notes:** scoop, V, square, sweetheart, boat and keyhole necklines; cap, puff, bishop, bell and flutter sleeves. Each is labelled "Not from class notes" until the notes for them arrive.
+  - Every new style passes the geometry checks at three sizes, with and without allowances, and exports (DXF, CAD pieces). The 3D view does not drape them yet and says so.
+- **Expression-aware face match:** a smiling or open-mouthed photo's expression is fitted with the 52 face controls, apart from the face's shape. The smile no longer folds the lips (flipped triangles) or pushes the teeth through. A neutral photo keeps a neutral face. The expression is kept, sealed, with the face.
+- **Photo view:** 3D › Photo shows the face as in the photo: its expression, its own colours and light (unlit), and a long lens. On iPhone, the expression menu's "As in the photo".
+- **Hairstyle:** a guess under 50% sure is no longer applied; the match says to pick yours in Customize.
+- **iPhone 3D face:** the eyes are no longer black, the teeth no longer show through the lips on a scanned face, and the hair and lashes are no longer broken up.
+- **Downloads:** About › Downloads › **Download and update automatically** keeps the offline copy whole on its own, after each update and off a metered or 2G connection. Downloads fetch 6 files at a time.
+- The style family rows scroll sideways (ten families now).
+
 ## 1.48.0 and native 1.8.0 (26 Dec)
 - **Every hairstyle:** 65 hairstyles, for both bodies (it was 9). They come from the MakeHuman community asset packs: 35 CC0, and 30 CC-BY 4.0 credited in the app and in `assets/avatar.LICENSE`. The hair has a stretched highlight along the strands. Five styles were left out because their textures are damaged in the packs.
 - **Every face change:** Customize › **Face shape** has all 81 of the person's face changes as sliders (it was 30): eye corners, eye bags and folds, nostrils, septum, lip volume and Cupid's bow, philtrum, cheekbones, jaw drop, chin cleft and more.

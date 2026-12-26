@@ -341,6 +341,19 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
   - zoom with − and +, **Fit** or **Full screen**;
   - turn **Labels** and **Grid** on or off.
 
+**New pattern families (1.49.0, native 1.9.0).**
+- Styles › **Pants**, **Stretch**, **Bustier**, **Kids** and **Neckline**. Swipe the family row sideways to see them all.
+- Each drafts from your measurements, step by step, with its pieces and exports. Pants and stretch styles ask for a few more measurements on Measure (riser, waist to knee and to hem, knee and hem, crotch length, armhole); **Kids** styles ask for theirs in centimetres, with the notes' size as the default.
+- A style labelled **Not from class notes** is drafted by standard practice until your class notes for it arrive.
+- The 3D view does not drape the new families yet; it says so.
+
+**Photo view and expressions (1.49.0, native 1.9.0).**
+- Match my face fits your photo's expression (a smile, an open mouth) apart from your face's shape, so the 3D face is not stretched by it.
+- 3D › **Photo** (on iPhone: Expression › **As in the photo**) shows the face as in your photo: its expression and its own colours and light.
+- If the match is unsure of your hairstyle, pick it in Customize › Hair.
+
+**Downloads (1.49.0).** About › Downloads › **Download and update automatically**: the app keeps its offline copy whole by itself after each update, but not on a metered or 2G connection.
+
 **Hair and face shape (1.48.0, native 1.8.0).**
 - Customize › **Hair**: any of 65 hairstyles, on either body.
 - **Face shape**: a slider for each of the person's 81 face changes. **Reset the face shape** puts them back.

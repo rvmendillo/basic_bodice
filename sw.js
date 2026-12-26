@@ -1,4 +1,4 @@
-const VERSION = '1.48.0'; // keep in step with js/version.js and package.json
+const VERSION = '1.49.0'; // keep in step with js/version.js and package.json
 const CACHE = `bodice-${VERSION}`;
 // The Full CAD check's engines (about 60 MB unpacked, 17 MB to download) are not precached: fetched when first used, then
 // kept in their own cache, which app updates leave alone. A new name only when an engine's version changes.
