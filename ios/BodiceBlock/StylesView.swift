@@ -6,7 +6,7 @@ import BodiceKit
 struct StylesView: View {
     @Environment(DraftModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    static let families = [("skirt", "Skirts"), ("bodice", "Bodice"), ("blazer", "Blazer"), ("sleeve", "Sleeves"), ("collar", "Collars"), ("pants", "Pants"), ("bustier", "Bustier"), ("stretch", "Stretch"), ("kids", "Kids")] // story 10.8: more families as their Swift ports land
+    static let families = [("skirt", "Skirts"), ("bodice", "Bodice"), ("blazer", "Blazer"), ("sleeve", "Sleeves"), ("collar", "Collars"), ("pants", "Pants"), ("bustier", "Bustier"), ("stretch", "Stretch"), ("kids", "Kids"), ("neckline", "Neckline")] // story 10.8: more families as their Swift ports land
 
     var body: some View {
         List {
@@ -30,7 +30,7 @@ struct StylesView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.name).foregroundStyle(.primary)
-                    Text(s.fromNotes == "notes" ? "From the class notes" : "Standard practice").font(.caption).foregroundStyle(.secondary)
+                    Text(s.fromNotes == "notes" ? "From the class notes" : s.fromNotes == "none" ? "Not from class notes" : "Standard practice").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if s.id == model.styleId { Image(systemName: "checkmark").foregroundStyle(.tint) }

@@ -13,7 +13,7 @@ public struct StyleInfo: Equatable, Sendable {
     public let id: String
     public let family: String
     public let name: String
-    /// "notes" (from the class notes) or "standard" (standard practice).
+    /// "notes" (from the class notes), "standard" (standard practice) or "none" (not from the class notes, story 10.8).
     public let fromNotes: String
     public var block = false
     public var base: String? = nil
@@ -35,7 +35,7 @@ public struct StyledDraft: Sendable {
 
 public enum Styles {
     /// Every style, in the picker's order (js/styles/catalog.js).
-    public static let all: [StyleInfo] = allBase + Kids.STYLES
+    public static let all: [StyleInfo] = allBase + Kids.STYLES + Variations.STYLES
     static let allBase: [StyleInfo] = [
         StyleInfo(id: "bodice-basic", family: "bodice", name: "Basic bodice block", fromNotes: "notes", block: true),
         StyleInfo(id: "skirt-basic", family: "skirt", name: "Basic skirt block", fromNotes: "notes", block: true),
@@ -134,7 +134,8 @@ public enum Styles {
         switch s.family {
         case "bodice": return try BodiceStyles.make(s.id, c, m)
         case "blazer": return try Blazer.make(s.id, c, m)
-        case "sleeve": return try Sleeves.make(s.id, c, m)
+        case "sleeve": return try Sleeves.make(s.id, c, m) ?? Variations.make(s.id, c, m)
+        case "neckline": return try Variations.make(s.id, c, m)
         case "collar": return try Collars.make(s.id, c, m)
         case "bustier": return try Bustier.make(s.id, c, m)
         case "stretch": return try Stretch.make(s.id, m)
