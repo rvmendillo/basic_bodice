@@ -370,6 +370,7 @@ enum SkirtStyles2 {
         if id.hasPrefix("skirt-circle-") { return circle(String(id.dropFirst("skirt-circle-".count)), m, -b.hemY) }
         if id.hasPrefix("skirt-pleat-") { return pleated(String(id.dropFirst("skirt-pleat-".count)), m, -b.hemY) }
         if id.hasPrefix("skirt-var-") { return try variation(String(id.dropFirst("skirt-var-".count)), m, -b.hemY, b) }
+        if id.hasPrefix("pants-") { return try Pants.make(id, m) } // story 10.8
         return nil
     }
 }

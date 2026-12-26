@@ -9,8 +9,8 @@ import { step, fmtIn, BACK, FRONT } from './skirts.js';
 const A = (o) => Object.freeze(o);
 /** The notes' allowances: pleated pants (and all pants) waist 2/8, inseam and outseam 4/8, hem 1 2/8; jeans waist 3/8. */
 export const PANTS_ALLOWANCES = A({
-  pants: A({ waist: 2 / 8, inseam: 4 / 8, outseam: 4 / 8, crotch: 4 / 8, hem: 10 / 8 }),
-  jeans: A({ waist: 3 / 8, inseam: 4 / 8, outseam: 4 / 8, crotch: 4 / 8, hem: 10 / 8 }),
+  pants: A({ waist: 2 / 8, inseam: 4 / 8, outseam: 4 / 8, crotch: 4 / 8, hem: 10 / 8, side: 4 / 8 }),
+  jeans: A({ waist: 3 / 8, inseam: 4 / 8, outseam: 4 / 8, crotch: 4 / 8, hem: 10 / 8, side: 4 / 8 }), // side: the pocket, facing and fly
 });
 /** The fields pants add to the skirt's measurements, with the notes' Size 8 values. */
 export const PANTS_FIELDS = Object.freeze([

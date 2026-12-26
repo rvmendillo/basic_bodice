@@ -43,7 +43,7 @@ final class DraftModel {
     /// The chosen style's entry in the library.
     var style: StyleInfo { Styles.byId(styleId) ?? Styles.all[0] }
     /// The garment of the chosen style's block.
-    var garment: Garment { style.family == "skirt" ? .skirt : style.blazer ? .blazer : .bodice }
+    var garment: Garment { style.family == "skirt" || style.family == "pants" ? .skirt : style.blazer ? .blazer : .bodice }
 
     /// Choose a block or a style, and draft it.
     func choose(_ id: String) {

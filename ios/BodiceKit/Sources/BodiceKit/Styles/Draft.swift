@@ -93,6 +93,10 @@ public enum Styles {
         StyleInfo(id: "collar-shawl", family: "collar", name: "Shawl collar", fromNotes: "notes", base: "blazer-basic", blazer: true, fields: Blazer.FIELDS + [Collars.BUTTON]),
         StyleInfo(id: "collar-notch", family: "collar", name: "Tailored notch collar", fromNotes: "notes", base: "blazer-basic", blazer: true,
                   fields: Blazer.FIELDS + [Collars.BUTTON, Collars.LAPEL]),
+        StyleInfo(id: "pants-pleated", family: "pants", name: "Pleated pants", fromNotes: "notes", base: "skirt-basic", fields: Pants.FIELDS),
+        StyleInfo(id: "pants-jeans", family: "pants", name: "Jeans (stretch)", fromNotes: "notes", base: "skirt-basic", fields: Pants.FIELDS),
+        StyleInfo(id: "pants-bootleg", family: "pants", name: "Bootleg jeans", fromNotes: "notes", base: "pants-jeans", fields: Pants.FIELDS),
+        StyleInfo(id: "pants-low-waist", family: "pants", name: "Low-waist jeans", fromNotes: "notes", base: "pants-jeans", fields: Pants.FIELDS),
     ]
     static let FLOOR = StyleField(key: "floorLength", label: "Floor length (waist to floor)", value: 40)
     static let KNEE = [StyleField(key: "kneeLevel", label: "Knee level (waist to knee)", value: 22), StyleField(key: "kneeRound", label: "Knee round", value: 15)]
@@ -132,7 +136,7 @@ public enum Styles {
         guard let s = byId(id), !s.block else { throw DraftError("Not a style: \(id)") }
         var base: Block
         let r: (pieces: [StylePiece], steps: [Step], allowances: [String: Double])
-        if s.family == "skirt" {
+        if s.family == "skirt" || s.family == "pants" { // pants take the skirt's measurements (story 10.8)
             r = try SkirtStyles.draftSkirtStyle(s, m, opt)
             var o = opt
             o.pattern = 1
