@@ -6,7 +6,7 @@
 import UIKit
 import ARKit
 import RealityKit
-import CoreImage
+import Accelerate
 import AVFoundation
 import simd
 import BodiceKit
@@ -157,78 +157,127 @@ extension FaceMatching {
 }
 
 /// The scan with the Face ID camera: the camera's view with a guide; it keeps a front view and a view from each side.
+/// It is the session's delegate, so errors, interruptions and poor tracking are said plainly (story 9.10).
 @MainActor @Observable
-final class FaceScanner {
+final class FaceScanner: NSObject, @preconcurrency ARSessionDelegate {
     var message = "Look at the camera"
+    /// The head's turn now (degrees, + to the right), for the guide arrow; nil while no face is tracked.
+    private(set) var yaw: Double?
+    private(set) var failed = false
     private(set) var front: ScanFrame?
     private(set) var left: ScanFrame?
     private(set) var right: ScanFrame?
     var done: Bool { front != nil && left != nil && right != nil }
     @ObservationIgnored private weak var view: ARView?
-    @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private let context = CIContext()
+    @ObservationIgnored private var gate = ScanGate()
+    @ObservationIgnored private var lastLook = Date.distantPast
 
     static var isSupported: Bool { ARFaceTrackingConfiguration.isSupported }
 
-    func start(_ view: ARView) {
-        self.view = view
-        if AVCaptureDevice.authorizationStatus(for: .video) == .denied || AVCaptureDevice.authorizationStatus(for: .video) == .restricted {
+    /// Camera access, asked for first: a session run without it shows a black screen.
+    static func cameraAllowed() async -> Bool {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: return true
+        case .notDetermined: return await AVCaptureDevice.requestAccess(for: .video)
+        default: return false
+        }
+    }
+
+    func attach(_ view: ARView) { self.view = view }
+
+    /// Start (or restart) the session once the camera is allowed and the view is on screen.
+    func start() async {
+        guard let view else { return }
+        failed = false
+        guard await Self.cameraAllowed() else {
+            failed = true
             message = "Camera access is off for this app: turn it on in Settings › Apps, this app, Camera, then scan again."
             return
         }
         let config = ARFaceTrackingConfiguration()
         config.isLightEstimationEnabled = true
+        view.session.delegate = self
         view.session.run(config, options: [.resetTracking, .removeExistingAnchors])
-        task = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                guard let self else { return }
-                self.poll()
-                if self.done { return }
-                try? await Task.sleep(for: .milliseconds(120))
-            }
-        }
+        message = "Look straight at the camera, head level"
     }
 
-    func stop() {
-        task?.cancel()
-        view?.session.pause()
-    }
+    func stop() { view?.session.pause() }
 
     /// The kept views, front first; the scanner lets them go.
     func take() -> [ScanFrame] {
         let out = [front, left, right].compactMap { $0 }
-        front = nil; left = nil; right = nil
+        front = nil; left = nil; right = nil; gate = ScanGate()
         return out
     }
 
-    private func poll() {
-        guard let frame = view?.session.currentFrame, let face = frame.anchors.compactMap({ $0 as? ARFaceAnchor }).first, face.isTracked else {
-            message = "Look at the camera"
+    // ARKit calls the delegate on the main queue (no delegate queue is set), so these run on the main actor.
+    /// Every frame comes here; a look every 1/15 s is enough.
+    func session(_ session: ARSession, didUpdate frame: ARFrame) { look(frame) }
+    func session(_ session: ARSession, didFailWithError error: any Error) {
+        failed = true; message = "The camera stopped (\(error.localizedDescription)). Tap Try again."
+    }
+    func sessionWasInterrupted(_ session: ARSession) { message = "The camera was interrupted: come back to this screen to go on." }
+    func sessionInterruptionEnded(_ session: ARSession) { Task { await start() } }
+    func session(_ session: ARSession, cameraDidChangeTrackingState camera: ARCamera) {
+        if case .limited(let why) = camera.trackingState {
+            message = why == .insufficientFeatures ? "Move into brighter, even light" : "Hold the phone still"
+        }
+    }
+
+    private func look(_ frame: ARFrame) {
+        guard !done, !failed, frame.timestamp.isFinite, Date().timeIntervalSince(lastLook) > 1.0 / 15 else { return }
+        lastLook = Date()
+        guard let face = frame.anchors.compactMap({ $0 as? ARFaceAnchor }).first, face.isTracked else {
+            yaw = nil; message = "Look at the camera: your whole face in view"
             return
         }
         let rel = frame.camera.transform.inverse * face.transform
         let ahead = SIMD3<Float>(rel.columns.2.x, rel.columns.2.y, rel.columns.2.z) // the face's front, in the camera's frame
-        let yaw = Double(atan2(ahead.x, ahead.z)) * 180 / .pi, pitch = Double(asin(max(-1, min(1, ahead.y)))) * 180 / .pi
-        if front == nil {
-            message = "Look straight at the camera, head level"
-            if abs(yaw) < 6 && abs(pitch) < 12 { front = keep(frame, face, yaw) }
-        } else if left == nil || right == nil {
-            message = left == nil && right == nil ? "Now turn your head slowly to one side, then the other" : "Now turn slowly the other way"
-            if yaw < -18 && yaw > -40 && left == nil { left = keep(frame, face, yaw) }
-            if yaw > 18 && yaw < 40 && right == nil { right = keep(frame, face, yaw) }
-        } else {
-            message = "Done"
+        let y = Double(atan2(ahead.x, ahead.z)) * 180 / .pi, pitch = Double(asin(max(-1, min(1, ahead.y)))) * 180 / .pi
+        yaw = y
+        switch gate.step(yaw: y, pitch: pitch, haveFront: front != nil, haveLeft: left != nil, haveRight: right != nil) {
+        case .front: front = keep(frame, face, y)
+        case .left: left = keep(frame, face, y)
+        case .right: right = keep(frame, face, y)
+        case .wait: break
         }
+        if failed { return }
+        message = front == nil ? "Look straight at the camera, head level"
+            : left == nil && right == nil ? "Now turn your head slowly to one side, then the other"
+            : !done ? "Now turn slowly the other way" : "Done"
     }
 
     private func keep(_ frame: ARFrame, _ face: ARFaceAnchor, _ yaw: Double) -> ScanFrame? {
-        let image = CIImage(cvPixelBuffer: frame.capturedImage)
-        guard let cg = context.createCGImage(image, from: image.extent), let rgba = RGBAImage(cg) else { return nil }
+        guard let rgba = Self.rgba(frame.capturedImage) else {
+            failed = true; message = "Could not read the camera image. Tap Try again."
+            return nil
+        }
         let sh: [Float] = (frame.lightEstimate as? ARDirectionalLightEstimate).map { est in
             est.sphericalHarmonicsCoefficients.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
         } ?? []
         return ScanFrame(native: rgba, camera: frame.camera.transform, intrinsics: frame.camera.intrinsics, anchor: face.transform,
                          vertices: Array(face.geometry.vertices), triangles: face.geometry.triangleIndices.map { UInt32(UInt16(bitPattern: $0)) },
                          sh: sh, yaw: yaw)
+    }
+
+    /// The camera's YUV 4:2:0 image as RGBA, with Accelerate (full-range BT.601, as ARKit gives it).
+    nonisolated static func rgba(_ buffer: CVPixelBuffer) -> RGBAImage? {
+        guard CVPixelBufferGetPlaneCount(buffer) == 2 else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        let w = CVPixelBufferGetWidthOfPlane(buffer, 0), h = CVPixelBufferGetHeightOfPlane(buffer, 0)
+        guard w > 0, h > 0, let yBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 0), let cBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 1) else { return nil }
+        var yp = vImage_Buffer(data: yBase, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: CVPixelBufferGetBytesPerRowOfPlane(buffer, 0))
+        var cp = vImage_Buffer(data: cBase, height: vImagePixelCount(h / 2), width: vImagePixelCount(w / 2), rowBytes: CVPixelBufferGetBytesPerRowOfPlane(buffer, 1))
+        var out = [UInt8](repeating: 0, count: w * h * 4)
+        var range = vImage_YpCbCrPixelRange(Yp_bias: 0, CbCr_bias: 128, YpRangeMax: 255, CbCrRangeMax: 255, YpMax: 255, YpMin: 0, CbCrMax: 255, CbCrMin: 0)
+        var info = vImage_YpCbCrToARGB()
+        guard vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &range, &info, kvImage420Yp8_CbCr8, kvImageARGB8888, vImage_Flags(kvImageNoFlags)) == kvImageNoError else { return nil }
+        let ok = out.withUnsafeMutableBytes { raw -> Bool in
+            var dst = vImage_Buffer(data: raw.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)
+            let map: [UInt8] = [1, 2, 3, 0] // ARGB in memory as RGBA
+            return vImageConvert_420Yp8_CbCr8ToARGB8888(&yp, &cp, &dst, &info, map, 255, vImage_Flags(kvImageNoFlags)) == kvImageNoError
+        }
+        return ok ? RGBAImage(w: w, h: h, data: out) : nil
     }
 }

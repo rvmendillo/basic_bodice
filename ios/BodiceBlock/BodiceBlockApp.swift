@@ -8,10 +8,11 @@ import BodiceKit
 struct BodiceBlockApp: App {
     @State private var model = DraftModel(store: ProfileStore())
     @State private var person = PersonModel()
+    @State private var lock = AppLock()
 
     var body: some Scene {
         WindowGroup {
-            ContentView().environment(model).environment(person)
+            LockGate { ContentView() }.environment(model).environment(person).environment(lock)
         }
     }
 }

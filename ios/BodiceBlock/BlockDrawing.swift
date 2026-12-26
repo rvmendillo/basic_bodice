@@ -35,6 +35,51 @@ struct BlockDrawing {
 
     static func cg(_ p: Pt) -> CGPoint { CGPoint(x: p.x, y: p.y) }
 
+    /// The web's colours (js/draw.js COLORS): back pieces blue, front pieces red, guides grey, ink.
+    static let back = CGColor(srgbRed: 0x0a / 255, green: 0x84 / 255, blue: 1, alpha: 1)
+    static let front = CGColor(srgbRed: 1, green: 0x37 / 255, blue: 0x5f / 255, alpha: 1)
+    static let guide = CGColor(srgbRed: 0x8e / 255, green: 0x8e / 255, blue: 0x93 / 255, alpha: 1)
+    static let ink = CGColor(srgbRed: 0x3a / 255, green: 0x3a / 255, blue: 0x3c / 255, alpha: 1)
+    static let grid = CGColor(srgbRed: 0xe5 / 255, green: 0xe5 / 255, blue: 0xea / 255, alpha: 1)
+
+    /// A piece's colour: a block's back and front by place, a style's by its name.
+    func colour(_ i: Int) -> CGColor {
+        if let s = styled, i < s.pieces.count {
+            let n = s.pieces[i].name.lowercased()
+            return n.contains("back") ? Self.back : n.contains("front") ? Self.front : Self.ink
+        }
+        if styled == nil { return i == 0 ? Self.back : i == 1 ? Self.front : Self.ink }
+        return Self.ink
+    }
+
+    /// Each piece's sewing lines with its colour.
+    var sewPaths: [(path: Path, colour: CGColor)] {
+        outlines.indices.map { i in (Self.path(outlines[i]), colour(i)) }
+    }
+    static func path(_ o: Outline) -> Path {
+        var path = Path()
+        for edge in o.paths {
+            for seg in edge {
+                switch seg {
+                case .M(let p): path.move(to: cg(p))
+                case .L(let p): path.addLine(to: cg(p))
+                case .C(let c1, let c2, let p): path.addCurve(to: cg(p), control1: cg(c1), control2: cg(c2))
+                }
+            }
+        }
+        return path
+    }
+
+    /// The 1" grid over the bounds (inches).
+    var gridPath: Path {
+        var path = Path(), b = bounds
+        var x = b.minX.rounded(.up)
+        while x <= b.maxX { path.move(to: CGPoint(x: x, y: b.minY)); path.addLine(to: CGPoint(x: x, y: b.maxY)); x += 1 }
+        var y = b.minY.rounded(.up)
+        while y <= b.maxY { path.move(to: CGPoint(x: b.minX, y: y)); path.addLine(to: CGPoint(x: b.maxX, y: y)); y += 1 }
+        return path
+    }
+
     /// The sewing lines of every piece (exact curves for a block).
     var sewPath: Path {
         var path = Path()
@@ -121,25 +166,31 @@ struct BlockDrawing {
     }
 
     /// Draw into a Core Graphics context (PDF, PNG). `scale` points per inch.
-    func draw(in ctx: CGContext, scale: CGFloat, origin: CGPoint) {
+    func draw(in ctx: CGContext, scale: CGFloat, origin: CGPoint, grid: Bool = true) {
         let t = transform(scale: scale, origin: origin)
         ctx.saveGState()
         ctx.setLineJoin(.round)
+        if grid {
+            ctx.addPath(gridPath.applying(t).cgPath)
+            ctx.setStrokeColor(Self.grid); ctx.setLineWidth(0.5); ctx.strokePath()
+        }
         if let cut = cutPath {
             ctx.addPath(cut.applying(t).cgPath)
             ctx.setStrokeColor(CGColor(gray: 0, alpha: 1)); ctx.setLineWidth(1.2); ctx.strokePath()
             ctx.setLineDash(phase: 0, lengths: [6, 4])
         }
-        ctx.addPath(sewPath.applying(t).cgPath)
-        ctx.setStrokeColor(CGColor(gray: 0, alpha: 1)); ctx.setLineWidth(block.seam > 0 ? 0.8 : 1.2); ctx.strokePath()
+        for (path, colour) in sewPaths {
+            ctx.addPath(path.applying(t).cgPath)
+            ctx.setStrokeColor(colour); ctx.setLineWidth(block.seam > 0 ? 0.8 : 1.2); ctx.strokePath()
+        }
         ctx.setLineDash(phase: 0, lengths: [])
         ctx.addPath(dartPath.applying(t).cgPath)
-        ctx.setStrokeColor(CGColor(red: 0.6, green: 0.1, blue: 0.2, alpha: 1)); ctx.setLineWidth(0.8); ctx.strokePath()
+        ctx.setStrokeColor(Self.ink); ctx.setLineWidth(0.8); ctx.strokePath()
         ctx.addPath(notchPath.applying(t).cgPath)
         ctx.setStrokeColor(CGColor(gray: 0, alpha: 1)); ctx.setLineWidth(0.8); ctx.strokePath()
         ctx.setLineDash(phase: 0, lengths: [4, 3])
         ctx.addPath(linePath.applying(t).cgPath)
-        ctx.setStrokeColor(CGColor(gray: 0.35, alpha: 1)); ctx.setLineWidth(0.6); ctx.strokePath()
+        ctx.setStrokeColor(Self.guide); ctx.setLineWidth(0.6); ctx.strokePath()
         ctx.setLineDash(phase: 0, lengths: [])
         ctx.restoreGState()
         UIGraphicsPushContext(ctx)

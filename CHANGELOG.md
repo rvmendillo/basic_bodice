@@ -2,6 +2,22 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## Native 1.5.1 (26 Dec)
+- **The Face ID scan works:**
+  - it asks for the camera first and starts once its screen shows;
+  - it says what is wrong (camera off, interrupted, too dark), with Try again;
+  - an arrow shows which way to turn.
+- **Your scanned face shape on the head:** the scan now moves the head up to 12 mm (it was 4 mm).
+- **App lock:**
+  - the app opens on its lock screen (Face ID or the iPhone's passcode);
+  - the app switcher shows a cover;
+  - it locks again when you come back from the Home Screen;
+  - Measure › App lock › Lock after: Immediately (default), 1 minute or 5 minutes.
+- **Pattern as on the web:**
+  - a white sheet with a 1" grid, back pieces blue and front pieces red;
+  - the legend, the zoom bar (− / % / + / Fit / Full screen), and the Labels and Grid switches;
+  - the PDF and PNG use the same colours and grid.
+
 ## Native 1.5.0 (25 Dec)
 - **A finer face from the scan:** the head is four times denser, and its front follows your scanned face's own surface between the face points.
 - **Skin lit as skin:** the skin has its own material, with a soft sheen and a little warm light coming back out of it.

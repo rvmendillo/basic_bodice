@@ -85,6 +85,10 @@ struct FaceMatchView: View {
                                 .foregroundStyle(c.ok ? Color.green : Color.red).accessibilityIdentifier("face-check-\(c.id)")
                         }
                         Text(o.hints).font(.footnote).foregroundStyle(.secondary)
+                        if FaceScanner.isSupported && !o.numbers.contains(where: { $0.hasPrefix("Scan:") }) {
+                            Text("A photo gives the face's outline, not its depth: for the closest face shape, use Scan with the Face ID camera.")
+                                .font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("face-shape-note")
+                        }
                         Toggle("Wear my face from the photo (kept encrypted on this phone only)", isOn: $session.wear)
                         Button("Use this face, hairstyle and colours") { use(o, session.wear) }
                             .buttonStyle(.borderedProminent).disabled(!o.canUse).accessibilityIdentifier("face-use")

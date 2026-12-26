@@ -5,6 +5,8 @@ import BodiceKit
 
 struct MeasureView: View {
     @Environment(DraftModel.self) private var model
+    @Environment(AppLock.self) private var lock
+    @AppStorage(AppLock.afterKey) private var lockAfter = 0
 
     var body: some View {
         @Bindable var model = model
@@ -55,6 +57,15 @@ struct MeasureView: View {
                 Picker("Seam allowance", selection: $model.options.seam) {
                     ForEach(SEAMS, id: \.self) { s in Text(s == 0 ? "None (net)" : fmt(s, 8) + "\"").tag(s) }
                 }
+            }
+            Section {
+                Picker("Lock after", selection: $lockAfter) {
+                    Text("Immediately").tag(0); Text("1 minute").tag(60); Text("5 minutes").tag(300)
+                }
+                .disabled(!lock.available).accessibilityIdentifier("lock-after")
+            } header: { Text("App lock") } footer: {
+                Text(lock.available ? "The app asks for Face ID, or this iPhone's passcode, when it opens and after you leave it."
+                     : "Set a passcode for this iPhone (Settings › Face ID & Passcode) to lock this app.")
             }
             if let e = model.error {
                 Section { Text(e).foregroundStyle(.red).accessibilityLabel("Error: \(e)") }

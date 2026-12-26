@@ -13,13 +13,21 @@ struct FaceScanView: View {
             ScanCamera(scanner: scanner).ignoresSafeArea()
             VStack(spacing: 12) {
                 Spacer()
+                if let yaw = scanner.yaw, scanner.front != nil, !scanner.done {
+                    Image(systemName: scanner.left == nil && (scanner.right != nil || yaw <= 0) ? "arrow.left.circle.fill" : "arrow.right.circle.fill")
+                        .font(.system(size: 44)).foregroundStyle(.white).shadow(radius: 4).accessibilityHidden(true)
+                }
                 Text(scanner.message).font(.title3.weight(.semibold)).multilineTextAlignment(.center)
                     .padding().background(.thinMaterial, in: .rect(cornerRadius: 14)).accessibilityIdentifier("scan-message")
                 HStack(spacing: 18) {
                     tick("Front", scanner.front != nil); tick("One side", scanner.left != nil || scanner.right != nil); tick("Both sides", scanner.left != nil && scanner.right != nil)
                 }
                 .padding(10).background(.thinMaterial, in: .capsule)
-                Button("Cancel") { scanner.stop(); _ = scanner.take(); done([]) }.buttonStyle(.bordered).padding(.bottom, 24)
+                HStack {
+                    if scanner.failed { Button("Try again") { Task { await scanner.start() } }.buttonStyle(.borderedProminent) }
+                    Button("Cancel") { scanner.stop(); _ = scanner.take(); done([]) }.buttonStyle(.bordered)
+                }
+                .padding(.bottom, 24)
             }
             .padding()
         }
@@ -37,10 +45,20 @@ struct FaceScanView: View {
 struct ScanCamera: UIViewRepresentable {
     let scanner: FaceScanner
     func makeUIView(context: Context) -> ARView {
-        let view = ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
-        scanner.start(view)
+        let view = ScanARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)
+        scanner.attach(view)
+        view.onWindow = { [scanner] in Task { await scanner.start() } }
         return view
     }
     func updateUIView(_ view: ARView, context: Context) {}
     static func dismantleUIView(_ view: ARView, coordinator: ()) { view.session.pause() }
+}
+
+/// The scan's camera view: the session starts once the view is in a window (a session run before that can stay black).
+final class ScanARView: ARView {
+    var onWindow: (() -> Void)?
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil, let start = onWindow { onWindow = nil; start() }
+    }
 }

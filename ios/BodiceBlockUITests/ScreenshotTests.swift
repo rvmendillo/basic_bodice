@@ -18,6 +18,7 @@ final class ScreenshotTests: XCTestCase {
     private func run(_ id: String, _ name: String, stylesShot: Bool = false) throws {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
+        app.launchEnvironment["UITEST_NO_LOCK"] = "1"
         app.launch()
         choose(app, id, shoot: stylesShot)
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
@@ -48,6 +49,7 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let dir = try XCTUnwrap(ProcessInfo.processInfo.environment["WEB_FACE_DIR"], "WEB_FACE_DIR: the web's test face folder (CI)")
         let app = XCUIApplication()
+        app.launchEnvironment["UITEST_NO_LOCK"] = "1"
         app.launchEnvironment["UITEST_FACE"] = dir + "/test-face.png"
         app.launch()
         let tab = app.tabBars.buttons["3D"]
@@ -154,6 +156,7 @@ final class ScreenshotTests: XCTestCase {
     /// The reported bug: a library photo that did nothing. A photo that cannot be read now opens the sheet and says so.
     func testALibraryPhotoThatCannotBeReadSaysSo() {
         let app = XCUIApplication()
+        app.launchEnvironment["UITEST_NO_LOCK"] = "1"
         app.launchEnvironment["UITEST_BAD_PHOTO"] = "1"
         app.launch()
         let tab = app.tabBars.buttons["3D"]

@@ -249,3 +249,24 @@ public func withExpression(_ face: [String: Double], _ id: String) -> [String: D
     for (k, v) in e.weights { out[k] = min(1, max(-1, (out[k] ?? 0) + v)) }
     return out
 }
+
+/// How far (metres) a scanned face may move the warped head (story 9.10): the whole measured shape, not only fine detail.
+public let scanReach = 0.012
+
+/// The face scan's next step from the head's turn (degrees). `held` counts the frames in a row the front pose was seen.
+public enum ScanStep: Equatable, Sendable { case wait, front, left, right }
+public struct ScanGate: Sendable {
+    public var held = 0
+    public init() {}
+    /// What to keep now: the front once it has been held for 3 frames, then each side between 15° and 45°.
+    public mutating func step(yaw: Double, pitch: Double, haveFront: Bool, haveLeft: Bool, haveRight: Bool) -> ScanStep {
+        if !haveFront {
+            if abs(yaw) < 10 && abs(pitch) < 20 { held += 1 } else { held = 0 }
+            return held >= 3 ? .front : .wait
+        }
+        guard abs(pitch) < 30 else { return .wait }
+        if yaw <= -15 && yaw >= -45 && !haveLeft { return .left }
+        if yaw >= 15 && yaw <= 45 && !haveRight { return .right }
+        return .wait
+    }
+}

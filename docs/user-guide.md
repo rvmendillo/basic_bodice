@@ -326,6 +326,21 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 - **A sharper face:** a photo's face is kept on its own 2048-pixel texture.
 - **Face sliders:** 3D › Customize › **Face** has a slider for each face change (head, eyes, brows, nose, mouth, chin). A slider changes the person when you let it go; **Reset the face** puts them back to zero. After a 1:1 match, the sliders change your face from its matched shape; Match my face again for 1:1.
 
+**Native 1.5.1.**
+- **App lock:**
+  - the native app opens on its lock screen. Tap **Unlock** (Face ID, or your iPhone's passcode).
+  - It locks again when you come back from the Home Screen. Change when in Measure › App lock › **Lock after**.
+  - Without an iPhone passcode, the app cannot lock, and says so.
+- **The scan:**
+  - the first time, allow the camera.
+  - If the scan says the camera stopped or the light is poor, fix that and tap **Try again**.
+  - After the front, an arrow shows which way to turn.
+  - A photo gives the face's outline only: scan for the closest shape.
+- **Pattern:**
+  - drawn as on the web: a white sheet with a 1" grid, back pieces blue and front pieces red;
+  - zoom with − and +, **Fit** or **Full screen**;
+  - turn **Labels** and **Grid** on or off.
+
 ## Privacy while the notes are open
 
 - When you switch away from the app, the notes are hidden at once, so the app switcher shows nothing. After 5 minutes away, they lock.

@@ -111,3 +111,22 @@ final class ExpressionTests: XCTestCase {
         XCTAssertEqual(withExpression(["a": 1], "unknown"), ["a": 1])
     }
 }
+
+final class ScanGateTests: XCTestCase {
+    func testFrontIsHeldThenSidesFollow() {
+        var g = ScanGate()
+        XCTAssertEqual(g.step(yaw: 2, pitch: 15, haveFront: false, haveLeft: false, haveRight: false), .wait)
+        XCTAssertEqual(g.step(yaw: -8, pitch: -18, haveFront: false, haveLeft: false, haveRight: false), .wait)
+        XCTAssertEqual(g.step(yaw: 0, pitch: 0, haveFront: false, haveLeft: false, haveRight: false), .front, "3 frames in a row")
+        var h = ScanGate()
+        _ = h.step(yaw: 0, pitch: 0, haveFront: false, haveLeft: false, haveRight: false)
+        XCTAssertEqual(h.step(yaw: 12, pitch: 0, haveFront: false, haveLeft: false, haveRight: false), .wait, "a turn starts again")
+        XCTAssertEqual(h.held, 0)
+        XCTAssertEqual(g.step(yaw: -30, pitch: 5, haveFront: true, haveLeft: false, haveRight: false), .left)
+        XCTAssertEqual(g.step(yaw: 44, pitch: 5, haveFront: true, haveLeft: true, haveRight: false), .right)
+        XCTAssertEqual(g.step(yaw: 50, pitch: 5, haveFront: true, haveLeft: true, haveRight: false), .wait, "too far")
+        XCTAssertEqual(g.step(yaw: -20, pitch: 5, haveFront: true, haveLeft: true, haveRight: false), .wait, "already kept")
+        XCTAssertEqual(g.step(yaw: 20, pitch: 40, haveFront: true, haveLeft: true, haveRight: false), .wait, "head tipped")
+        XCTAssertEqual(scanReach, 0.012)
+    }
+}

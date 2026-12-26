@@ -91,7 +91,7 @@ struct PersonScene: Sendable {
             let fine = refineMesh(rp, rn, uv, head)
             let base = expression == "neutral" ? pos : files.body(measurements, neutral, exact: face?.exact)
             let ids = files.faceIds.prefix(468).map { V3(Double(base[$0 * 3]), Double(base[$0 * 3 + 1]), Double(base[$0 * 3 + 2])) }
-            let moved = expression == "neutral" ? displaceToScan(fine.positions, fine.normals, fine.tri, scan, anchorsNow: ids, maxOffset: 0.004) : fine.positions
+            let moved = expression == "neutral" ? displaceToScan(fine.positions, fine.normals, fine.tri, scan, anchorsNow: ids, maxOffset: scanReach) : fine.positions
             tri = rest + fine.tri
             rp = moved; rn = normals(moved, tri); uv = fine.uv
         }
