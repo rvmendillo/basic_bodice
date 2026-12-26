@@ -10,6 +10,7 @@ import { SLEEVE_STYLES } from './sleeves.js';
 import { COLLAR_STYLES } from './collars.js';
 import { SKIRT_STYLES, draftSkirtStyle } from './skirts.js';
 import { SKIRT_STYLES_2 } from './skirts2.js';
+import { PANTS_STYLES } from './pants.js';
 import { styleMeasures } from './skirts.js';
 import { shift, bounds } from './ops.js';
 
@@ -22,6 +23,7 @@ export const STYLES = Object.freeze([
   ...BLAZER_STYLES.map((s) => ({ ...s, family: 'blazer' })),
   ...SLEEVE_STYLES.map((s) => ({ ...s, family: 'sleeve' })),
   ...COLLAR_STYLES.map((s) => ({ ...s, family: 'collar' })),
+  ...PANTS_STYLES.map((s) => ({ ...s, family: 'pants' })),
 ]);
 export const styleById = (id) => STYLES.find((s) => s.id === id) ?? null;
 const PIECE_GAP = 2;
@@ -42,8 +44,8 @@ export function draftStyle(id, m, opt = {}) {
   const s = styleById(id);
   if (!s || s.block) throw new Error(`Not a style: ${id}`);
   let r, base;
-  if (s.family === 'skirt') {
-    r = draftSkirtStyle(id, m, opt, [...SKIRT_STYLES, ...SKIRT_STYLES_2]);
+  if (s.family === 'skirt' || s.family === 'pants') { // pants take the skirt's measurements (story 10.8)
+    r = draftSkirtStyle(id, m, opt, [...SKIRT_STYLES, ...SKIRT_STYLES_2, ...PANTS_STYLES]);
     base = computeSkirt(styleMeasures(s, m), { ...opt, pattern: 1 });
   } else { // the bodice block (Pattern 2: one front dart) or the blazer block, measured by the style
     base = s.blazer ? computeBlazer(m, opt) : compute(m, { ...opt, pattern: 2 });

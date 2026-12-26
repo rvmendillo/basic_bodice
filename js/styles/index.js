@@ -3,9 +3,9 @@
 // small. Offline, the service worker serves it once it has been used or "Download everything" has stored it.
 import { CATALOG } from './catalog.js';
 
-export const FAMILIES = Object.freeze([['bodice', 'Bodice'], ['skirt', 'Skirt'], ['blazer', 'Blazer'], ['sleeve', 'Sleeve'], ['collar', 'Collar']]);
+export const FAMILIES = Object.freeze([['bodice', 'Bodice'], ['skirt', 'Skirt'], ['blazer', 'Blazer'], ['sleeve', 'Sleeve'], ['collar', 'Collar'], ['pants', 'Pants']]);
 /** The block a family drafts on ('bodice' | 'skirt'): the blazer, sleeves and collars take the bodice measurements. */
-export const garmentOf = (family) => (family === 'skirt' ? 'skirt' : 'bodice');
+export const garmentOf = (family) => (family === 'skirt' || family === 'pants' ? 'skirt' : 'bodice');
 
 export const STYLES = CATALOG;
 export const styleById = (id) => STYLES.find((s) => s.id === id) ?? null;

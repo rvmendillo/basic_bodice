@@ -179,7 +179,7 @@ test('edge kinds, allowances and dart extraction', () => {
 });
 
 test('registry: families, lookups, fields, layout, blocks are not drafted as styles', () => {
-  assert.deepEqual(FAMILIES.map(([k]) => k), ['bodice', 'skirt', 'blazer', 'sleeve', 'collar']);
+  assert.deepEqual(FAMILIES.map(([k]) => k), ['bodice', 'skirt', 'blazer', 'sleeve', 'collar', 'pants']);
   assert.ok(STYLES.length >= 11);
   assert.equal(styleById('skirt-panel').family, 'skirt');
   assert.equal(styleById('nope'), null);
