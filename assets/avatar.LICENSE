@@ -1,0 +1,16 @@
+The 3D view's person (assets/avatar.bin, parts.bin, hair-*.bin, *.webp) is made by scripts/avatar.py.
+
+- The bodies, their shape targets and texture coordinates come from Anny, a human body model by NAVER LABS Europe
+  (https://github.com/naver/anny), licensed under the Apache License, Version 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0). No SMPL data is used.
+- Anny's assets, and the skins, eyes, eyebrows, eyelashes and hairstyles here, come from MakeHuman / MPFB2
+  (https://www.makehumancommunity.org), released under CC0 1.0 (public domain dedication).
+- assets/face-landmarks.json maps MediaPipe Face Landmarker's points to this body; MediaPipe (vendor/mediapipe) is by
+  Google, licensed under the Apache License, Version 2.0 (vendor/mediapipe/LICENSE, NOTICE.gz).
+
+Hairstyles (story 10.6): MakeHuman community asset packs (https://static.makehumancommunity.org/assets/assetpacks.html).
+- MakeHuman system assets and pack hair01: CC0 1.0 (MakeHuman team, cortu, culturalibre, elvs, faydaen, learning, littleright,
+  o4saken, rehmanpolanski, sonntag78, toigo).
+- Packs hair02 and hair03: Creative Commons Attribution 4.0 (CC-BY 4.0), by elvs, culturalibre, grinsegold, o4saken and
+  punkduck; converted (bound to the body, textures resized and made grey for tinting). Each hairstyle's licence and author
+  is listed in assets/hair.json. Teeth and tongue: MakeHuman system assets, CC0 1.0.
