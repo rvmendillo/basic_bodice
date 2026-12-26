@@ -60,7 +60,12 @@ enum Bustier {
     static func contour(_ c: Block, _ m: Measurements, cup: Bool = false) throws -> StyleMake {
         guard let base = try BodiceStyles.make("bodice-princess-shoulder", c, m) else { throw DraftError("Style 4 is missing") }
         let L = lines(c, m, cup)
-        var pieces = base.pieces.map { band($0, L.top, L.bottom) }.filter { $0.pts.count >= 3 }
+        // strapless: what is left of an armhole below the new top is the side seam
+        var pieces = base.pieces.map { band($0, L.top, L.bottom) }.filter { $0.pts.count >= 3 }.map { pc -> StylePiece in
+            var o = pc
+            o.kinds = pc.kinds.map { $0 == "armhole" ? "side" : $0 == "shoulder" ? "neck" : $0 }
+            return o
+        }
         let circle = (0..<25).map { i in P(L.BP.x + L.radius * cos(Double(i) / 24 * 2 * .pi), L.BP.y + L.radius * sin(Double(i) / 24 * 2 * .pi)) }
         let cfIndex = pieces.firstIndex { $0.name == "CF" } ?? pieces.count - 1
         pieces[cfIndex].lines = (1..<circle.count).map { [circle[$0 - 1], circle[$0]] }

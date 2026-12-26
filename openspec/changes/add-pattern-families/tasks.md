@@ -12,5 +12,5 @@
 ## 5. Variations
 - [x] 5.1 Neckline and sleeve variations, `fromNotes: false`, badge
 ## 6. Exports, 3D, gate
-- [x] 6.1 DXF/PDF pieces (3D drape: follow-up; the new families say "not draped yet") — 3D drape for pants
+- [x] 6.1 DXF/PDF pieces and 3D drape for pants
 - [ ] 6.2 Tests, e2e, coverage 100%, Lighthouse, iOS CI, BMAD reviews

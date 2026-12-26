@@ -26,7 +26,7 @@ function pieceOf(name, runs, cut, color) {
   const pts = [], kinds = [];
   for (const [kind, list] of runs) {
     for (const q of list) {
-      if (pts.length && dist(pts[pts.length - 1], q) < 1e-9) continue;
+      if (pts.length && dist(pts[pts.length - 1], q) < 1e-9) { kinds[kinds.length - 1] = kind; continue; } // the edge leaving it is this run's
       pts.push(q); kinds.push(kind);
     }
   }
@@ -164,6 +164,7 @@ export function jeans(m, opt = {}) {
   const pocket = pieceOf('Pocket bag', [['side', [P(0, 0), P(pocketW, 0), P(pocketW, -pocketH)]], ['fold', [P(pocketW, -pocketH), P(0, -pocketH)]], ['side', [P(0, -pocketH), P(0, 0)]]], 'Cut 2 pocket fabric (on fold)', FRONT);
   const facing = pieceOf('Pocket facing', [['side', [P(0, 0), P(1.5, 0), P(1.5, -7), P(0, -7)]]], 'Cut 4 self fabric', FRONT);
   const fly = pieceOf('Fly', [['side', [P(0, 0), P(1.5, 0), P(1.5, -5), ...curve(P(1.5, -5), P(1.1, -5.8), P(0, -6)).slice(1)]]], 'Cut 2 (folded and single)', FRONT);
+  for (const pc of [pocket, facing, fly]) pc.inner = true; // inside the jeans: not draped in 3D
   steps.push(step('J8', 'Pocket, facing, fly, belt loops', 'Pocket: square riser outseam–crease by waist–hip level, the lower edge on the fold; entry A 1 in from the waist outseam, B 2 up from the hip outseam, straight or curved. Facing 1 4/8 × 7, self fabric. Fly 1 4/8 × 6. Belt loops: front halfway of inseam and outseam, at the side seam, back 1 4/8 from the back inseam.'));
   return { pieces: [back, front, pocket, facing, fly], steps, allowances: PANTS_ALLOWANCES.jeans, numbers: { riserIn: r, waistIn: wIn, waistOut: wOutLen, hipIn: hipIn.x, knee, hem, firstHipIn: firstIn.x, backWaistOut: W / 4 - 3 / 8 } };
 }
@@ -181,8 +182,8 @@ function lowerTop(pc, y) {
 
 const fields = PANTS_FIELDS.map((f) => [...f]);
 export const PANTS_STYLES = Object.freeze([
-  { id: 'pants-pleated', name: 'Pleated pants', base: 'skirt-basic', fromNotes: true, no3d: true, fields, make: (b, m) => pleatedPants(m) },
-  { id: 'pants-jeans', name: 'Jeans (stretch)', base: 'skirt-basic', fromNotes: true, no3d: true, fields, make: (b, m) => jeans(m) },
-  { id: 'pants-bootleg', name: 'Bootleg jeans', base: 'pants-jeans', fromNotes: true, no3d: true, fields, make: (b, m) => jeans(m, { bootleg: true }) },
-  { id: 'pants-low-waist', name: 'Low-waist jeans', base: 'pants-jeans', fromNotes: true, no3d: true, fields, make: (b, m) => jeans(m, { lowWaist: true }) },
+  { id: 'pants-pleated', name: 'Pleated pants', base: 'skirt-basic', fromNotes: true, fields, make: (b, m) => pleatedPants(m) },
+  { id: 'pants-jeans', name: 'Jeans (stretch)', base: 'skirt-basic', fromNotes: true, fields, make: (b, m) => jeans(m) },
+  { id: 'pants-bootleg', name: 'Bootleg jeans', base: 'pants-jeans', fromNotes: true, fields, make: (b, m) => jeans(m, { bootleg: true }) },
+  { id: 'pants-low-waist', name: 'Low-waist jeans', base: 'pants-jeans', fromNotes: true, fields, make: (b, m) => jeans(m, { lowWaist: true }) },
 ]);

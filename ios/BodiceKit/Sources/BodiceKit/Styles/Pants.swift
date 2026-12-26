@@ -26,7 +26,7 @@ enum Pants {
         var pts: [Pt] = [], kinds: [String] = []
         for (kind, list) in runs {
             for q in list {
-                if let last = pts.last, dist(last, q) < 1e-9 { continue }
+                if let last = pts.last, dist(last, q) < 1e-9 { kinds[kinds.count - 1] = kind; continue } // the edge leaving it is this run's
                 pts.append(q); kinds.append(kind)
             }
         }

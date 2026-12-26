@@ -53,7 +53,8 @@ export function bustierLines(c, m, cup = false) {
 function contour(c, m, cup = false) {
   const base = BODICE_STYLES.find((s) => s.id === 'bodice-princess-shoulder').make(c, m);
   const L = bustierLines(c, m, cup);
-  const pieces = base.pieces.map((pc) => band(pc, L.top, L.bottom)).filter((pc) => pc.pts.length >= 3);
+  // strapless: what is left of an armhole below the new top is the side seam
+  const pieces = base.pieces.map((pc) => band(pc, L.top, L.bottom)).filter((pc) => pc.pts.length >= 3).map((pc) => ({ ...pc, kinds: pc.kinds.map((k) => (k === 'armhole' ? 'side' : k === 'shoulder' ? 'neck' : k)) }));
   // the bust circle and the dart intake marked on the front panels (2/8 out each side of the waist dart, its tip 1
   // below the bust point, curved to the panel seam and carried to the hip)
   const circle = Array.from({ length: 25 }, (_, i) => P(L.BP.x + L.radius * Math.cos((i / 24) * 2 * Math.PI), L.BP.y + L.radius * Math.sin((i / 24) * 2 * Math.PI)));
@@ -75,7 +76,7 @@ function contour(c, m, cup = false) {
     const lower = Array.from({ length: n + 1 }, (_, i) => { const a = Math.PI + (i / n) * Math.PI; return P(c0.x + r * Math.cos(a), c0.y + r * 0.8 * Math.sin(a)); });
     const topAt = (x) => Math.max(c0.y + 0.4, Math.min(L.top(x), c0.y + r));
     const upper = [...Array.from({ length: n + 1 }, (_, i) => { const x = c0.x + r - (i / n) * 2 * r; return P(x, topAt(x)); })];
-    const piece = (name, pts, kinds) => ({ name, pts, kinds, cut: 'Cut 2 self, 2 lining', color: 'front', darts: [], notches: [], lines: [] });
+    const piece = (name, pts, kinds) => ({ name, pts, kinds, cut: 'Cut 2 self, 2 lining', color: 'front', darts: [], notches: [], lines: [], inner: true }); // the cups: inside, not draped
     const upperPts = [P(c0.x - r, c0.y), P(c0.x + r, c0.y), ...upper];
     pieces.push(piece('Upper cup', upperPts, upperPts.map((_, i) => (i === 0 ? 'panel' : 'neck'))));
     pieces.push(piece('Lower cup', lower, lower.map(() => 'panel')));
@@ -85,6 +86,6 @@ function contour(c, m, cup = false) {
 }
 
 export const BUSTIER_STYLES = Object.freeze([
-  { id: 'bustier-contour', name: 'Bustier I: contour fit', base: 'bodice-princess-shoulder', fromNotes: true, no3d: true, make: (c, m) => contour(c, m) },
-  { id: 'bustier-cup', name: 'Bustier III: with cup', base: 'bustier-contour', fromNotes: true, no3d: true, make: (c, m) => contour(c, m, true) },
+  { id: 'bustier-contour', name: 'Bustier I: contour fit', base: 'bodice-princess-shoulder', fromNotes: true, make: (c, m) => contour(c, m) },
+  { id: 'bustier-cup', name: 'Bustier III: with cup', base: 'bustier-contour', fromNotes: true, make: (c, m) => contour(c, m, true) },
 ]);

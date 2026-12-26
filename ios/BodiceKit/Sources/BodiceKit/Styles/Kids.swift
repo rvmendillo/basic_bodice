@@ -42,10 +42,10 @@ enum Kids {
         let bulge = P((sideTop.x + hip.x) / 2 + 0.5, (sideTop.y + hip.y) / 2)
         let dir = P(hemW - hip.x, -(L - whl)), k = (L - dist(sideTop, hip)) / len(dir)
         let sideHem = P(hip.x + dir.x * k, hip.y + dir.y * k), hemMid = P(hemW / 2, -L)
-        var pc = Pants.pieceOf("Skirt (\(group))", [
+        var pc = Pants.pieceOf("Skirt front (\(group))", [
             ("fold", [P(0, -L), P(0, 0)]), ("waist", [P(0, 0)] + curve(midW, P((midW.x + sideTop.x) / 2, 0.25 * g.rise), sideTop)),
             ("side", curve(sideTop, bulge, hip) + [sideHem]), ("hem", curve(sideHem, P((sideHem.x + hemMid.x) / 2, (sideHem.y + hemMid.y) / 2 - 0.3), hemMid) + [P(0, -L)]),
-        ], "Cut 1 front, 1 back on the fold", "front")
+        ], "Cut 1 on fold", "front")
         if g.dart != 0 { let dx = waistW / 2; pc.darts = [StyleDart(l: P(dx - 0.5, 0.02), apex: P(dx, -9), r: P(dx + 0.5, 0.02))] }
         let steps = [
             step("K1", "Square", "Upper right-hand square: down the skirt length \(cmF(L)) (CF/CB); across ¼ waist + \(cmF(g.ease)) ease\(g.dart != 0 ? " + \(cmF(g.dart)) dart" : "") = \(cmF(waistW)) (waist)."),
@@ -53,7 +53,9 @@ enum Kids {
             step("K3", "Waist and side seam", "Square up \(cmF(g.rise)) at the side waist; halfway of the waist curved to it; the side waist to the hip, its halfway squared out 0.5 cm, by curve.\(g.dart != 0 ? " Waist dart: halfway of the waist, 0.5 cm each side, 9 cm deep." : "")"),
             step("K4", "Hem", "Hem: hip + 2 = \(cmF(hemW)), squared left from the hem, joined to the hip at the side seam; its halfway marked. The skirt length from the raised side waist down to the hem, curved to the halfway mark."),
         ]
-        return StyleMake(pieces: [inches(pc)], steps: steps, allowances: ALLOWANCES)
+        var back = pc
+        back.name = "Skirt back (\(group))"; back.color = "back" // the front's twin, each cut on the fold
+        return StyleMake(pieces: [inches(back), inches(pc)], steps: steps, allowances: ALLOWANCES)
     }
     static let GRADING: [String: (hem: Double, waistUp: Double, waist: Double, hip: Double, hemIn: Double)] = [
         "toddler": (2, 1, 0.4, 0.5, 0.4), "children": (1, 1, 0.3, 0.5, 0.3), "junior": (1, 1, 0.3, 0.5, 0.3),
@@ -65,14 +67,16 @@ enum Kids {
                                              "kLength": kv(m, "kLength", g.length) + gr.hem + gr.waistUp, "kWaistHip": kv(m, "kWaistHip", g.waistHip) + gr.waistUp]) { $1 }
         var r = try skirt(group, mm)
         r.steps.append(step("K5", "Graded one size up", "Reference lines: CF/CB and the hip line. Hem down \(cmF(gr.hem)); waist raised \(cmF(gr.waistUp)); waist \(cmF(gr.waist)) and hip \(cmF(gr.hip)) wider per quarter; hem \(cmF(gr.hemIn))."))
-        r.pieces[0].name = "Skirt (\(group), graded up)"
+        r.pieces[0].name = "Skirt back (\(group), graded up)"; r.pieces[1].name = "Skirt front (\(group), graded up)"
         return r
     }
     static func gathered(_ group: String, _ m: Measurements) throws -> StyleMake {
-        let r = try skirt(group, m), b = r.pieces[0], L = IN(kv(m, "kLength", SIZES[group]!.length)), spread = IN(25)
+        let r = try skirt(group, m), b = r.pieces[1], L = IN(kv(m, "kLength", SIZES[group]!.length)), spread = IN(25)
         let w = b.pts.map(\.x).max()!, W = w + 2 * spread
-        let pc = Pants.pieceOf("Gathered skirt", [("fold", [P(0, -L), P(0, 0)]), ("waist", [P(0, 0), P(W, 0)]), ("side", [P(W, 0), P(W + 0.5, -L)]), ("hem", [P(W + 0.5, -L), P(0, -L)])], "Cut 1 front, 1 back on the fold", "front")
-        return StyleMake(pieces: [pc], steps: r.steps + [step("K6", "Gathered skirt", "Divide the block in 3; slash and spread 25 cm between the parts; gather the waist to exactly half the waist measurement.")], allowances: ALLOWANCES)
+        let pc = Pants.pieceOf("Gathered skirt front", [("fold", [P(0, -L), P(0, 0)]), ("waist", [P(0, 0), P(W, 0)]), ("side", [P(W, 0), P(W + 0.5, -L)]), ("hem", [P(W + 0.5, -L), P(0, -L)])], "Cut 1 on fold", "front")
+        var back = pc
+        back.name = "Gathered skirt back"; back.color = "back"
+        return StyleMake(pieces: [back, pc], steps: r.steps + [step("K6", "Gathered skirt", "Divide the block in 3; slash and spread 25 cm between the parts; gather the waist to exactly half the waist measurement.")], allowances: ALLOWANCES)
     }
     static func prairie(_ group: String, _ m: Measurements) -> StyleMake {
         let g = SIZES[group]!, W = kv(m, "kWaist", g.waist), floor = kv(m, "kFloor", 60), tier = floor / 3
@@ -86,13 +90,15 @@ enum Kids {
     static func circle(_ group: String, _ m: Measurements, _ kind: String, _ name: String = "Circle skirt") -> StyleMake {
         let g = SIZES[group]!, W = kv(m, "kWaist", g.waist), L = kv(m, "kLength", g.length), r = circleRadius(kind, W), R = r + L, sweep = Double.pi / 2
         let inner = arc(P(0, 0), IN(r), -sweep, 0), outer = arc(P(0, 0), IN(R), 0, -sweep)
-        let pc = Pants.pieceOf(name, [("waist", inner), ("side", [P(IN(r), 0), P(IN(R), 0)]), ("hem", outer), ("side", [P(0, -IN(R)), P(0, -IN(r))])], kind == "quarter" ? "Cut 1" : kind == "half" ? "Cut 2" : "Cut 4", "front")
+        let seam = kind == "quarter" ? "cb" : "side" // a ¼ circle goes round the whole waist: its straight edges meet at CB
+        let pc = Pants.pieceOf(name, [("waist", inner), (seam, [P(IN(r), 0), P(IN(R), 0)]), ("hem", outer), (seam, [P(0, -IN(R)), P(0, -IN(r))])], kind == "quarter" ? "Cut 1" : kind == "half" ? "Cut 2" : "Cut 4", "front")
         let how = kind == "quarter" ? "waist × 2 ÷ 3.14" : kind == "half" ? "waist ÷ 3.14" : "½ waist ÷ 3.14"
         return StyleMake(pieces: [pc], steps: [step("K8", name, "Waist radius \(how) = \(cmF(r)); the skirt length \(cmF(L)) beyond it.")], allowances: ALLOWANCES)
     }
     static func bubble(_ group: String, _ m: Measurements) -> StyleMake {
         let s = circle(group, m, "half", "Bubble skirt (self)"), l = circle(group, m, "quarter", "Bubble skirt (lining)")
-        return StyleMake(pieces: s.pieces + l.pieces, steps: [step("K9", "Bubble skirt with gathers", "Self fabric: 2 cuts of a ½ circle skirt; lining: 1 cut of a ¼ circle skirt, the same length. Gather the self waist to the exact waist; gather the self hem to the lining hem's length.")], allowances: ALLOWANCES)
+        let inner = l.pieces.map { pc -> StylePiece in var o = pc; o.cut = "Cut 1 lining"; return o } // the lining: a second layer at the waist
+        return StyleMake(pieces: s.pieces + inner, steps: [step("K9", "Bubble skirt with gathers", "Self fabric: 2 cuts of a ½ circle skirt; lining: 1 cut of a ¼ circle skirt, the same length. Gather the self waist to the exact waist; gather the self hem to the lining hem's length.")], allowances: ALLOWANCES)
     }
 
     static func sideSeam(_ usl: Pt, _ bust: Pt, _ waist: Pt, _ hip: Pt) -> [Pt] { bust.y < usl.y - 0.5 ? [usl] + curve(bust, waist, hip) : curve(usl, waist, hip) }

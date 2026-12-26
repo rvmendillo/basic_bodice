@@ -345,7 +345,7 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 - Styles › **Pants**, **Stretch**, **Bustier**, **Kids** and **Neckline**. Swipe the family row sideways to see them all.
 - Each drafts from your measurements, step by step, with its pieces and exports. Pants and stretch styles ask for a few more measurements on Measure (riser, waist to knee and to hem, knee and hem, crotch length, armhole); **Kids** styles ask for theirs in centimetres, with the notes' size as the default.
 - A style labelled **Not from class notes** is drafted by standard practice until your class notes for it arrive.
-- The 3D view does not drape the new families yet; it says so.
+- On the web, 3D › Style drapes them on the person. Pants hang from the waist as two legs. A bustier hangs from its hem, strapless. The pocket bag, fly and bust cups sit inside, so they are not shown.
 
 **Photo view and expressions (1.49.0, native 1.9.0).**
 - Match my face fits your photo's expression (a smile, an open mouth) apart from your face's shape, so the 3D face is not stretched by it.

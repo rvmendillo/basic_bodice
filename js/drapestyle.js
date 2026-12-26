@@ -222,7 +222,8 @@ export function tiersOf(pieces, family, halfWaist) {
     const p = pieces[pi], whole = perSide(p.cut) === 0;
     const half = list.reduce((s, i) => s + kindLen(pieces[i], 'waist') * Math.max(1, perSide(pieces[i].cut)), 0);
     const singles = list.filter((i) => perSide(pieces[i].cut) === 0).length;
-    if (list.length && (half >= 0.8 * halfWaist || cur) && singles % 2 === 0) close();
+    const lining = (i) => /lining/i.test(pieces[i].cut); // a lining starts its own layer, however small the self (a child's skirt)
+    if (list.length && (half >= 0.8 * halfWaist || cur || lining(pi) !== lining(list[0])) && singles % 2 === 0) close();
     cur = whole && !singles ? pi : null;
     list.push(pi);
   }
@@ -232,6 +233,8 @@ export function tiersOf(pieces, family, halfWaist) {
   if (lower.length) make('attach', 'yoke', lower, { parent: yokeTier, parentKind: 'yoke' });
   const godets = with_((p) => has(p, 'godet'));
   if (godets.length) make('godet', 'godet', godets, { parent: tiers.find((t) => t.type === 'waist') });
+  const strapless = with_((p) => has(p, 'hem') && has(p, 'neck')); // a bustier: hung at the waist by its hem (story 10.8)
+  if (strapless.length) make('waist', 'hem', strapless);
   const left = with_(() => true);
   if (left.length) throw new Error(`${pieces[left[0]].name}: no place on the body for it yet`);
   return tiers;
@@ -242,8 +245,11 @@ export function tiersOf(pieces, family, halfWaist) {
  * Returns the same as drape(), its stats with the median distance of the cloth from the body.
  */
 export function drapeStyle(c, body, { waistZ = body.landmarks.waist, steps = 220, iterations = 8, h = SPACING, gravity = 1 } = {}) {
-  const family = styleById(c.style)?.family ?? 'skirt';
-  const src = family === 'sleeve' ? [...bodyPieces(c), ...c.pieces] : c.pieces;
+  // a sleeve of any family (stretch, kids) is set into the bodice as the sleeve styles are; inner pieces (a pocket bag,
+  // a fly, bust cups) are not draped (story 10.8)
+  const st = styleById(c.style), family = st?.family === 'sleeve' || /sleeve/.test(c.style ?? '') ? 'sleeve' : st?.family ?? 'skirt';
+  const outer = c.pieces.filter((pc) => !pc.inner);
+  const src = family === 'sleeve' ? [...bodyPieces(c), ...outer] : outer;
   // a large garment (a double circle, a ball skirt) is meshed coarser, so it drapes in about the time of a block
   const cloth = src.reduce((a, pc) => a + Math.abs(area(pc.pts)) * 2 * Math.max(1, perSide(pc.cut)), 0);
   h = Math.max(h, Math.sqrt(cloth / (0.866 * MAX_POINTS)));

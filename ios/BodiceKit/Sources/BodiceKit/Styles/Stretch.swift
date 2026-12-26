@@ -101,12 +101,12 @@ enum Stretch {
         let Y = P(0, X - fh / 4), Af = P(cw, Y.y), C = P(fh / 2, -k.b.whl + 2), D = P(fh / 4, -k.b.whl)
         let front = Pants.pieceOf("Swimsuit front", [
             ("fold", [Y, f.centre]), ("neck", Array(f.neck.reversed())), ("shoulder", [f.neckPt, f.tip]), ("armhole", armhole(f)),
-            ("side", side(f, sideCut(f))), ("leg", curve(sideCut(f), C, D) + [Af]), ("crotch", [Af, Y]),
+            ("side", side(f, sideCut(f))), ("hem", curve(sideCut(f), C, D) + [Af]), ("crotch", [Af, Y]),
         ], "Cut 1 on fold", "front")
         let Bb = P(0, X - bh / 2), Bw = P(c.B, Bb.y), E = P(bh / 2, -k.b.whl), F = P(c.F, (Bb.y + E.y) / 2)
         let back = Pants.pieceOf("Swimsuit back", [
             ("cb", [Bb, bk.centre]), ("neck", Array(bk.neck.reversed())), ("shoulder", [bk.neckPt, bk.tip]), ("armhole", armhole(bk)),
-            ("side", side(bk, sideCut(bk))), ("leg", curve(sideCut(bk), E, F) + [Bw]), ("crotch", [Bw, Bb]),
+            ("side", side(bk, sideCut(bk))), ("hem", curve(sideCut(bk), E, F) + [Bw]), ("crotch", [Bw, Bb]),
         ], "Cut 2", "back")
         let style = cut == "full" ? "Full coverage." : cut == "cheeky" ? "Cheeky: the cut line 3, F 1, B 6/8." : "Brazilian: F 2/8–4/8, B 4/8–6/8."
         let steps = [
