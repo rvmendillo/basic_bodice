@@ -163,6 +163,33 @@ Rerun the scores with `npm run pages && node scripts/lighthouse.mjs`. It serves 
   - the geometry kernels load only when the pattern check runs;
   - the vault, users file, lock record and device-key formats are unchanged, so approved devices open as before.
 
+## Hashing and encryption review (1.45.0)
+All of it uses the platform's own audited crypto: WebCrypto on the web, CryptoKit and the Secure Enclave natively, plus vendored `@noble/hashes` for Argon2id. Nothing is home-made.
+
+| Use | What | Verdict |
+|---|---|---|
+| Passphrase and recovery code | Argon2id, m = 64 MiB, t = 3, p = 1, 16-byte random salt | Above OWASP's minimum (19 MiB, t = 2). Settings read from a file are capped (≤ 256 MiB, ≤ 10 passes, ≤ 4 lanes), so a damaged file cannot hang the page. |
+| Older files | PBKDF2-SHA-256, opened only | No new file uses it. A downgraded count gains nothing: the wrapped key only opens under the right derived key. |
+| PIN | Argon2id (the same settings), mixed with the passkey's PRF secret | A PIN alone never opens anything, so an offline guess also needs the passkey. |
+| Face ID and passkeys | WebAuthn PRF (32 bytes), then HKDF-SHA-256 with a fixed label, to an AES-256-GCM key | Sound. The PRF output is uniformly random, so a zero salt is acceptable (RFC 5869 §3.1). |
+| Approving a device | ECDH P-256 with an ephemeral key, then HKDF-SHA-256, then AES-256-GCM | Sound. The raw ECDH output is never used as a key. |
+| Notes parts (v4) | A per-part key by HKDF from the master key, AES-256-GCM with the part's name as additional data | Sound. A part cannot be swapped for another. |
+| App lock and saved data | AES-256-GCM, random 32-byte key K, wrapped per way in | Sound. |
+| Nonces | 96-bit random per seal | Safe at this volume: far below the 2³² seals per key limit. |
+| Randomness | `crypto.getRandomValues`, CryptoKit, `SecRandomCopyBytes` | Recovery letters are drawn without bias (rejection at 234). |
+| Native keys | Secure Enclave P-256 (`.biometryCurrentSet`, `WhenUnlockedThisDeviceOnly`); face data AES-GCM under HKDF, with its name as additional data | Sound. The simulator-only process key is compiled out of device builds. |
+| Code server (`worker/notes-2fa.js`) | Token compared in constant time (SHA-256 of both sides, then XOR); each step used once; 5 wrong codes per 15 minutes; it keeps only a share of a key | Sound. |
+| Authenticator code | TOTP RFC 6238, HMAC-SHA-1, 160-bit secret, ±1 step | Standard, and what authenticator apps support. |
+
+**Fixed in this review:** the native app's random IDs came from `SecRandomCopyBytes` with its result ignored. A failure would have left the bytes zero. They now come from CryptoKit's generator.
+
+**Accepted, with reasons:**
+- The in-app authenticator code is checked on the device, after the notes key is already open. It is a second step against a casual user of an unlocked phone, not a cryptographic barrier: someone who controls the device's code could skip it.
+  - So there is no replay memory or lockout. Within its 90-second window a code can be used again on that device.
+  - The code server's share (`worker/notes-2fa.js`) is the real second factor, with replay and lockout checks. It releases its share only for a right code, on the server.
+- An approval made with "PIN optional" also has a wrap without the PIN (`alt`), by design: Face ID alone opens it.
+- The vault (v3) and app-lock wraps carry no additional data. Each wraps the same key, so swapping one for another gains nothing.
+
 ## Approve link and QR code (1.45.0)
 - A registration shows its request as a QR code and an approve link (`#approve=` followed by the request).
 - The request holds only the new device's public key, name and owner: no secret.

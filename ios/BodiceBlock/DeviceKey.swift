@@ -38,9 +38,8 @@ enum DeviceKey {
         guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { throw DeviceKeyError.notMade }
     }
     static func randomId() -> String {
-        var bytes = [UInt8](repeating: 0, count: 16)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        return Data(bytes).base64EncodedString()
+        // CryptoKit's system generator: it cannot fail silently and leave the bytes zero, as an unchecked SecRandomCopyBytes could
+        SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) }.base64EncodedString()
     }
 
     /// The request id and this device's id (16 random bytes each, base64), made once and kept: asking again updates the entry.
