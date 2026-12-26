@@ -299,9 +299,10 @@ test('the repository never tracks plain class notes or photos', () => {
   assert.equal(git('check-ignore', '-q', 'notes-private/probe.jpg').status, 0, 'git ignores notes-private/');
   const notes = git('ls-files', 'notes').stdout.split('\n').filter(Boolean);
   assert.ok(notes.every((f) => /^notes\/(users|notes|voice|comic)\.enc\.json$/.test(f)), `notes/ holds only the sealed files: ${notes}`);
-  // assets/ holds only the 3D person's CC0 textures (skin, eyes, brows, lashes, hair), named as scripts/avatar.py writes them
+  // assets/ holds only the 3D person's textures (skin, eyes, brows, lashes, hair, teeth, tongue), named as scripts/avatar.py and
+  // scripts/avatar-extra.py write them (each hair id is listed in assets/hair.json)
   const images = git('ls-files').stdout.split('\n').filter((f) => /\.(jpe?g|png|webp|heic|gif)$/i.test(f) && !/^(icons|store)\//.test(f)
-    && !/^assets\/(skin-(female|male)|eyes|eyebrows|eyelashes|hair-[a-z]+\d\d)\.webp$/.test(f));
+    && !/^assets\/(skin-(female|male)|eyes|eyebrows|eyelashes|teeth|tongue|hair-[a-z0-9]{2,24})\.webp$/.test(f));
   assert.deepEqual(images, [], 'no images outside icons/, store/ and the 3D textures');
 });
 
