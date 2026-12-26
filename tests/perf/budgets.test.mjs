@@ -54,7 +54,8 @@ test('download sizes: the app shell, the on-demand engines, the notes file', () 
   const shell = [...sw.match(/const ASSETS = \[([\s\S]*?)\];/)[1].matchAll(/'\.\/([^']*)'/g)].map((m) => m[1] || 'index.html');
   const gz = (f) => gzipSync(readFileSync(new URL(`_site/${f}`, root)), { level: 9 }).length;
   const shellKB = shell.reduce((n, f) => n + gz(f), 0) / 1024;
-  assert.ok(shell.length > 30 && shellKB <= 320, `app shell (precached at install): ${shellKB.toFixed(0)} KB gzipped, budget 320 KB`);
+  // 330 KB (1.47.0): signed requests, the approve QR, face controls and live copy (each loaded or precached for offline use)
+  assert.ok(shell.length > 30 && shellKB <= 330, `app shell (precached at install): ${shellKB.toFixed(0)} KB gzipped, budget 330 KB`);
   const mb = (re) => OFFLINE_FILES.filter((f) => re.test(f)).reduce((n, f) => n + gz(f), 0) / 1048576;
   const cad = mb(/^vendor\/(opencascade|pyodide)\//), face = mb(/^vendor\/mediapipe\//), person = mb(/^(assets\/|vendor\/three\/)/);
   assert.ok(cad <= 20, `CAD engines (on demand): ${cad.toFixed(1)} MB gzipped, budget 20 MB`);
