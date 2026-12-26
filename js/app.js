@@ -387,9 +387,9 @@ const hairFiles = new Map();
 const assetBuf = async (f) => { const r = await fetch(new URL(`../assets/${f}`, import.meta.url)); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r.arrayBuffer(); };
 async function personFiles() {
   if (!avatarFiles) {
-    const { parseAvatar, parseParts } = await import('./avatar.js');
-    const [a, p] = await Promise.all([assetBuf('avatar.bin'), assetBuf('parts.bin')]);
-    avatarFiles = { avatar: parseAvatar(a), parts: parseParts(p) };
+    const { parseAvatar, parseParts, parseShapes } = await import('./avatar.js');
+    const [a, p, f] = await Promise.all([assetBuf('avatar.bin'), assetBuf('parts.bin'), assetBuf('arkit.bin').catch(() => null)]);
+    avatarFiles = { avatar: parseAvatar(a), parts: parseParts(p), shapes: f ? parseShapes(f) : null }; // the face shapes: made in Blender (story 10.5)
   }
   return avatarFiles;
 }
@@ -437,6 +437,7 @@ async function savedFace() {
   return bytes ? createImageBitmap(new Blob([bytes], { type: 'image/webp' })) : null;
 }
 async function showLookPanel() {
+  buildFaceControls();
   const lk = currentLook();
   pressOnly('#seg-sex', lk.sex);
   $('#hair-styles').replaceChildren(...[['', 'None'], ...Object.entries(HAIRSTYLES)].map(([v, name]) => {
@@ -446,7 +447,59 @@ async function showLookPanel() {
   const { createColorPicker } = await import('./colorpicker.js');
   createColorPicker($('#look-picker'), { value: lk[lookTarget], label: `${{ skin: 'Skin', hairColor: 'Hair', eyes: 'Eye', fabric: 'Fabric' }[lookTarget]} colour`, presets: PRESETS[lookTarget], onChange: (hex) => saveLook({ [lookTarget]: hex }) });
 }
+// Face controls (story 10.5): the 52 ARKit shapes, made in Blender, as an expression, sliders, or live from the camera.
+const SHAPE_GROUPS = [['Eyes', /^eye/], ['Brows', /^brow/], ['Jaw', /^jaw/], ['Mouth', /^mouth/], ['Cheeks and nose', /^(cheek|nose|tongue)/]];
+const shapeLabel = (n) => { const w = n.replace(/([A-Z])/g, ' $1').toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1); };
+let liveShapes = null; // the camera's scores while Copy my face live is on (not kept)
+function showShapes(shape) {
+  view3d?.expression(shape);
+  for (const r of $$('#face-sliders input')) r.value = String(shape[r.dataset.k] ?? 0);
+}
+async function buildFaceControls() {
+  const { ARKIT, EXPRESSIONS } = await import('./avatar.js');
+  const shape = currentLook().shape ?? {};
+  $('#face-sliders').replaceChildren(...SHAPE_GROUPS.map(([title, re]) => {
+    const g = document.createElement('fieldset'), leg = document.createElement('legend');
+    leg.textContent = title; g.append(leg);
+    for (const k of ARKIT.filter((n) => re.test(n))) {
+      const l = document.createElement('label'), r = document.createElement('input'), t = document.createElement('span');
+      r.type = 'range'; r.min = '0'; r.max = '1'; r.step = '0.05'; r.value = String(shape[k] ?? 0); r.dataset.k = k;
+      t.textContent = shapeLabel(k); l.className = 'face-slider'; l.append(t, r); g.append(l);
+    }
+    return g;
+  }));
+  const match = Object.entries(EXPRESSIONS).find(([, w]) => JSON.stringify(w) === JSON.stringify(shape));
+  $('#look-expr').value = match ? match[0] : 'custom';
+}
+function bindFaceControls() {
+  $('#look-expr').onchange = async (e) => {
+    const { EXPRESSIONS } = await import('./avatar.js');
+    if (!(e.target.value in EXPRESSIONS)) return;
+    const lk = saveLook({ shape: { ...EXPRESSIONS[e.target.value] } });
+    showShapes(lk.shape ?? {});
+  };
+  $('#face-sliders').addEventListener('input', (e) => { // live while dragging, kept when let go
+    const r = e.target.closest('input'); if (!r) return;
+    view3d?.expression({ ...(currentLook().shape ?? {}), [r.dataset.k]: Number(r.value) });
+  });
+  $('#face-sliders').addEventListener('change', (e) => {
+    const r = e.target.closest('input'); if (!r) return;
+    const lk = saveLook({ shape: { ...(currentLook().shape ?? {}), [r.dataset.k]: Number(r.value) } });
+    $('#look-expr').value = 'custom'; showShapes(lk.shape ?? {});
+  });
+  $('#face-controls-reset').onclick = () => { const lk = saveLook({ shape: {} }); $('#look-expr').value = 'neutral'; showShapes(lk.shape ?? {}); };
+  $('#face-live').onclick = async () => {
+    const { startLive, stopLive, isLive } = await import('./facelive.js');
+    if (isLive()) { stopLive(); liveShapes = null; $('#face-live').setAttribute('aria-pressed', 'false'); showShapes(currentLook().shape ?? {}); return; }
+    try {
+      await startLive((s) => { liveShapes = s; view3d?.expression(s); });
+      $('#face-live').setAttribute('aria-pressed', 'true');
+    } catch (e) { $('#view3d-status').textContent = `The camera is off for this site (${e.message}): allow it to copy your face live.`; }
+  };
+  $('#sheet-3d').addEventListener('close', async () => { if (liveShapes) { (await import('./facelive.js')).stopLive(); liveShapes = null; $('#face-live').setAttribute('aria-pressed', 'false'); } });
+}
 function bindLook() {
+  bindFaceControls();
   $('#sheet-face').addEventListener('close', () => { const c = $('#face-canvas'); c.width = 0; c.height = 0; faceUi?.clear(); }); // the photo is let go, however the sheet closes (Done, Esc, backdrop)
   $('#face-cloud').onclick = async () => (await faceMatcher()).improveProfile();
   $('#face-pick').onclick = () => $('#face-file').click();
@@ -505,7 +558,7 @@ async function open3D() {
   drapeWorker.onmessage = async ({ data: r }) => {
     if (r.error) { status.textContent = `The 3D view could not be made: ${r.error}`; return; }
     if (r.styleError) { status.textContent = `This style can't be shown in 3D yet: ${r.styleError}`; return; } // the view as it was
-    view3d.show(files.avatar, files.parts, r.pos, r.garment, lk); shown3d = r.garment.pieces.map((x) => x.name);
+    view3d.show(files.avatar, files.parts, r.pos, r.garment, lk, files.shapes); view3d.expression(lk.shape); shown3d = r.garment.pieces.map((x) => x.name);
     view3d.hair(await hairFor(lk.hair).catch(() => null));
     const face = await savedFace();
     view3d.setFace(face); $('#face-delete').hidden = !face;

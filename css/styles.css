@@ -564,3 +564,7 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 #spec-rules .cell input { width: 6em; text-align: right; }
 
 .reg-qr { padding: 12px 16px; text-align: center; } .reg-qr canvas { width: 200px; height: 200px; background: #fff; border-radius: 8px; image-rendering: pixelated; } .reg-qr[hidden] { display: none; }
+.face-controls { margin: 8px 0; } .face-controls summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
+.face-controls fieldset { border: 0; padding: 0; margin: 6px 0; } .face-controls legend { font-size: 13px; color: var(--label2); padding: 0; }
+.face-slider { display: grid; grid-template-columns: 9.5em 1fr; align-items: center; gap: 8px; font-size: 13px; min-height: 44px; }
+#look-expr { font-size: 16px; min-height: 44px; }

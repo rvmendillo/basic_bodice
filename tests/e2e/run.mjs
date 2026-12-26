@@ -144,7 +144,8 @@ async function axe(pg, what) {
 const srv = await serve(process.env.E2E_ROOT ? join(root, process.env.E2E_ROOT) : root); // E2E_ROOT=_site: the published (minified) build
 const URL0 = srv.url + 'index.html';
 // With RenderDocument, each navigation gets a new frame and V8 drops the old document's coverage: keep frames for coverage runs.
-const b = await chromium.launch(COV_DIR ? { args: ['--disable-features=RenderDocument'] } : {});
+const FAKE_CAM = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']; // Copy my face live: a test pattern, no real camera
+const b = await chromium.launch({ args: [...(COV_DIR ? ['--disable-features=RenderDocument'] : []), ...FAKE_CAM] });
 try {
   // ---------------- iPhone ----------------
   const ctx = await b.newContext({ ...devices['iPhone 13'], permissions: ['clipboard-read', 'clipboard-write'] });
@@ -297,6 +298,26 @@ try {
   ok('3D: Face looks at the head', (await pg.getAttribute('#seg-look [data-v=face]', 'aria-pressed')) === 'true' && near[0].length === 3);
   await pg.click('#hair-styles [data-v=""]'); await pg.click('#seg-sex [data-v=female]');
   await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 });
+  // Face controls (story 10.5): the 52 ARKit shapes made in Blender, as expressions, sliders and live from the camera.
+  await pg.selectOption('#look-expr', 'smile');
+  const now = () => pg.evaluate(() => window.__bodice.view3d().expressionNow());
+  await pg.waitForFunction(() => (window.__bodice.view3d().expressionNow().mouthSmileLeft ?? 0) > 0.7);
+  ok('face controls: Smile sets the smile shapes, and is kept', (await now()).mouthSmileRight === 0.8 && (await look3d()).shape?.mouthSmileLeft === 0.8 && Object.keys(await now()).length === 52);
+  await pg.click('#face-controls summary');
+  ok('face controls: 52 sliders in five groups', (await pg.$$('#face-sliders input')).length === 52 && (await pg.$$('#face-sliders fieldset')).length === 5);
+  await pg.evaluate(() => { const r = document.querySelector('#face-sliders input[data-k=jawOpen]'); r.value = '0.5'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); });
+  ok('face controls: a slider moves its shape and is kept; the expression becomes Custom', (await now()).jawOpen === 0.5 && (await look3d()).shape?.jawOpen === 0.5 && (await pg.inputValue('#look-expr')) === 'custom');
+  await axe(pg, '3D view, face controls');
+  await pg.click('#face-controls-reset');
+  ok('face controls: Reset the face goes back to neutral', (await look3d()).shape === undefined && (await now()).jawOpen === 0 && (await pg.inputValue('#look-expr')) === 'neutral');
+  await pg.context().grantPermissions(['camera']);
+  await pg.click('#face-live');
+  await pg.waitForFunction(() => document.getElementById('face-live').getAttribute('aria-pressed') === 'true', null, { timeout: 20000 }).catch(() => {});
+  ok('face live: the camera turns on (a test pattern here: no face, so the face stays as it is)', (await pg.getAttribute('#face-live', 'aria-pressed')) === 'true', await pg.textContent('#view3d-status'));
+  await pg.waitForTimeout(1500);
+  await pg.click('#face-live');
+  await pg.waitForFunction(() => document.getElementById('face-live').getAttribute('aria-pressed') === 'false', null, { timeout: 10000 }).catch(() => {});
+  ok('face live: tapped again, the camera turns off', (await pg.getAttribute('#face-live', 'aria-pressed')) === 'false');
   await pg.click('#look-toggle');
   ok('look: Customize folds away', await pg.isHidden('#look-panel'));
   await pg.click('label:has(#view3d-seams)');
@@ -612,7 +633,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.46.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.47.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -656,7 +677,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.46.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.47.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -670,7 +691,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.46.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.47.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);

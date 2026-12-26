@@ -136,10 +136,11 @@ test('the worker: reads the body once, drapes, and reports an error instead of t
   } finally { globalThis.fetch = realFetch; delete globalThis.self; }
 });
 
-test('the files of the person are the reviewed export (scripts/avatar.py, scripts/face-landmarks.mjs), with their licence', async () => {
+test('the files of the person are the reviewed export (scripts/avatar.py, scripts/face-landmarks.mjs, scripts/arkit-shapes.py), with their licence', async () => {
   const { createHash } = await import('node:crypto');
   const { readdirSync } = await import('node:fs');
   const PINNED = {
+    'assets/arkit.bin': '7b31b48bfc4dd76f330c653395192f7792f73f5397759476cf33169cb024c4e4', // scripts/arkit-shapes.py (Blender), story 10.5
     'assets/avatar.bin': '0d08986aa413427bc98de83608d14b10190e6c127b820110849cc0fe7622855e',
     'assets/eyebrows.webp': 'cbd620c48ce025319825513e3d93e4bcb3e124703cb5b72185bcf3e991a0b4ce',
     'assets/eyelashes.webp': '14c85c0673c7373296fbdf54b153c2b4ec91dc2cacfc20a25904e917d6355c54',

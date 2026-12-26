@@ -233,20 +233,54 @@ public func unpackExtras(_ d: [UInt8]) -> FaceExtras? {
 
 // MARK: expressions
 
-/// Expressions (story 9.9) made from the avatar's own face changes, added on top of the face's own and kept within
-/// −1…1. They are shown only: the look keeps the face's own values.
+/// Expressions as ARKit shape weights (story 10.5), the same as the web app's (js/avatar.js EXPRESSIONS). They move
+/// the face's 52 shapes made in Blender (assets/arkit.bin), on top of the face's own shape.
 public let EXPRESSIONS: [(id: String, name: String, weights: [String: Double])] = [
     ("neutral", "Neutral", [:]),
-    ("smile", "Smile", ["mouth-angles-up": 0.9, "mouth-scale-horiz-incr": 0.35, "chin-height-incr": -0.1, "eye-scale-incr": -0.15]),
-    ("surprised", "Surprised", ["eyebrows-trans-up": 0.9, "eye-scale-incr": 0.4, "mouth-trans-up": -0.2, "mouth-scale-horiz-incr": -0.3]),
-    ("frown", "Frown", ["mouth-angles-up": -0.8, "eyebrows-trans-up": -0.5, "eyebrows-trans-forward": 0.3]),
+    ("smile", "Smile", ["mouthSmileLeft": 0.8, "mouthSmileRight": 0.8, "cheekSquintLeft": 0.4, "cheekSquintRight": 0.4, "eyeSquintLeft": 0.2, "eyeSquintRight": 0.2]),
+    ("laugh", "Laugh", ["mouthSmileLeft": 1, "mouthSmileRight": 1, "jawOpen": 0.45, "cheekSquintLeft": 0.7, "cheekSquintRight": 0.7, "eyeSquintLeft": 0.5, "eyeSquintRight": 0.5]),
+    ("surprised", "Surprised", ["browInnerUp": 0.9, "browOuterUpLeft": 0.8, "browOuterUpRight": 0.8, "eyeWideLeft": 0.9, "eyeWideRight": 0.9, "jawOpen": 0.4]),
+    ("frown", "Frown", ["mouthFrownLeft": 0.8, "mouthFrownRight": 0.8, "browDownLeft": 0.4, "browDownRight": 0.4, "mouthPressLeft": 0.3, "mouthPressRight": 0.3]),
+    ("angry", "Angry", ["browDownLeft": 1, "browDownRight": 1, "noseSneerLeft": 0.6, "noseSneerRight": 0.6, "eyeSquintLeft": 0.5, "eyeSquintRight": 0.5, "mouthFrownLeft": 0.5, "mouthFrownRight": 0.5]),
+    ("wink", "Wink", ["eyeBlinkLeft": 1, "mouthSmileLeft": 0.5, "cheekSquintLeft": 0.5]),
+    ("pout", "Pout", ["mouthPucker": 0.8, "mouthFunnel": 0.3, "browInnerUp": 0.3]),
 ]
 
-/// The face's changes with an expression added.
-public func withExpression(_ face: [String: Double], _ id: String) -> [String: Double] {
-    guard let e = EXPRESSIONS.first(where: { $0.id == id }) else { return face }
-    var out = face
-    for (k, v) in e.weights { out[k] = min(1, max(-1, (out[k] ?? 0) + v)) }
+/// The 52 ARKit shape names (as ARKit's ARFaceAnchor and MediaPipe's face blendshapes report them).
+public let ARKIT: [String] = ["eyeBlinkLeft", "eyeLookDownLeft", "eyeLookInLeft", "eyeLookOutLeft", "eyeLookUpLeft", "eyeSquintLeft", "eyeWideLeft",
+    "eyeBlinkRight", "eyeLookDownRight", "eyeLookInRight", "eyeLookOutRight", "eyeLookUpRight", "eyeSquintRight", "eyeWideRight",
+    "jawForward", "jawLeft", "jawRight", "jawOpen", "mouthClose", "mouthFunnel", "mouthPucker", "mouthLeft", "mouthRight",
+    "mouthSmileLeft", "mouthSmileRight", "mouthFrownLeft", "mouthFrownRight", "mouthDimpleLeft", "mouthDimpleRight",
+    "mouthStretchLeft", "mouthStretchRight", "mouthRollLower", "mouthRollUpper", "mouthShrugLower", "mouthShrugUpper",
+    "mouthPressLeft", "mouthPressRight", "mouthLowerDownLeft", "mouthLowerDownRight", "mouthUpperUpLeft", "mouthUpperUpRight",
+    "browDownLeft", "browDownRight", "browInnerUp", "browOuterUpLeft", "browOuterUpRight", "cheekPuff", "cheekSquintLeft",
+    "cheekSquintRight", "noseSneerLeft", "noseSneerRight", "tongueOut"]
+
+/// ARKit's own names ("eyeBlink_L") as the shapes' names ("eyeBlinkLeft").
+public func arkitName(_ raw: String) -> String {
+    raw.hasSuffix("_L") ? String(raw.dropLast(2)) + "Left" : raw.hasSuffix("_R") ? String(raw.dropLast(2)) + "Right" : raw
+}
+
+/// assets/arkit.bin (scripts/arkit-shapes.py, made in Blender): the 52 face shapes, as targets.
+public func parseShapes(_ data: Data) throws -> [Target] {
+    let f = try readChunks(data)
+    return try ((f.header["shapes"] as? [[String: Any]]) ?? []).compactMap { s in
+        guard let name = s["name"] as? String, let scale = jsonDouble(s["scale"]) else { return nil }
+        let t = try target(f.chunks, name, scale)
+        return Target(name: name, ids: t.ids, deltas: t.deltas, effect: [:])
+    }
+}
+
+/// Positions with the face shapes added at `weights` (0…1 each).
+public func withShapes(_ pos: [Float], _ shapes: [Target], _ weights: [String: Double]) -> [Float] {
+    var out = pos
+    for t in shapes {
+        guard let w = weights[t.name], w > 0, w.isFinite else { continue }
+        let k = Float(min(1, w))
+        for (i, v) in t.ids.enumerated() where Int(v) * 3 + 2 < out.count {
+            for c in 0..<3 { out[Int(v) * 3 + c] += t.deltas[i * 3 + c] * k }
+        }
+    }
     return out
 }
 

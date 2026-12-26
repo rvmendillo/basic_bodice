@@ -20,10 +20,13 @@ struct PersonStage: View {
 
     let scene: PersonScene?
     let side: String
+    /// The face copied live (ARKit's 52 shape weights from the Face ID camera), or nil.
+    var live: [String: Double]? = nil
+    var shapes: [Target] = []
 
     var body: some View {
         if Self.realityKitRuns {
-            RealityStage(scene: scene, side: side)
+            RealityStage(scene: scene, side: side, live: live, shapes: shapes)
         } else {
             CPUStage(scene: scene, side: side)
         }
@@ -52,6 +55,8 @@ struct CPUStage: View {
 struct RealityStage: UIViewRepresentable {
     let scene: PersonScene?
     let side: String
+    var live: [String: Double]? = nil
+    var shapes: [Target] = []
 
     func makeCoordinator() -> StageCoordinator { StageCoordinator() }
     func makeUIView(context: Context) -> ARView {
@@ -65,6 +70,7 @@ struct RealityStage: UIViewRepresentable {
     func updateUIView(_ view: ARView, context: Context) {
         context.coordinator.turn(to: side)
         if let scene { context.coordinator.show(scene) }
+        if let live, let scene { context.coordinator.live(live, scene: scene, shapes: shapes) }
     }
 }
 
@@ -120,6 +126,34 @@ final class StageCoordinator: NSObject {
 
     static func rk(_ v: SIMD3<Double>) -> SIMD3<Float> { SIMD3(Float(v.x), Float(v.z), Float(-v.y)) }
 
+    private var entities: [ModelEntity] = []
+    private var lastLive = Date.distantPast
+
+    /// The face copied live: each mesh that follows the body moved by the shapes' change from what it was made with.
+    /// A few times a second; the normals stay as made (the change is small).
+    func live(_ weights: [String: Double], scene: PersonScene, shapes: [Target]) {
+        guard scene.id == shown, entities.count == scene.meshes.count, Date().timeIntervalSince(lastLive) > 0.08 else { return }
+        lastLive = Date()
+        var change: [String: Float] = [:]
+        for t in shapes { let d = Float((weights[t.name] ?? 0) - (scene.shown[t.name] ?? 0)); if abs(d) > 0.01 { change[t.name] = d } }
+        var moved: [Int32: SIMD3<Float>] = [:]
+        for t in shapes { guard let w = change[t.name] else { continue }
+            for (i, v) in t.ids.enumerated() { moved[v, default: .zero] += SIMD3(t.deltas[i * 3], t.deltas[i * 3 + 1], t.deltas[i * 3 + 2]) * w } }
+        for (k, m) in scene.meshes.enumerated() {
+            guard let follows = m.follows else { continue }
+            var d = MeshDescriptor(name: "person")
+            let n = m.positions.count / 3
+            d.positions = MeshBuffers.Positions((0..<n).map { i in
+                let o = moved[follows[i]] ?? .zero
+                return SIMD3(m.positions[i * 3] + o.x, m.positions[i * 3 + 2] + o.z, -(m.positions[i * 3 + 1] + o.y))
+            })
+            d.normals = MeshBuffers.Normals((0..<n).map { SIMD3(m.normals[$0 * 3], m.normals[$0 * 3 + 2], -m.normals[$0 * 3 + 1]) })
+            d.textureCoordinates = MeshBuffers.TextureCoordinates((0..<n).map { SIMD2(m.uv[$0 * 2], m.uv[$0 * 2 + 1]) })
+            d.primitives = .triangles(m.tri)
+            if let mesh = try? MeshResource.generate(from: [d]) { entities[k].model?.mesh = mesh }
+        }
+    }
+
     func show(_ scene: PersonScene) {
         guard scene.id != shown else { return }
         shown = scene.id
@@ -129,6 +163,7 @@ final class StageCoordinator: NSObject {
             guard scene.id == shown else { return } // a newer scene arrived meanwhile
             for c in Array(root.children) { c.removeFromParent() }
             for e in entities { root.addChild(e) }
+            self.entities = entities
             head = Self.rk(scene.head)
             place()
         }

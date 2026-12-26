@@ -2,6 +2,17 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.47.0 and native 1.7.0 (26 Dec)
+- **Face controls made in Blender:** the 3D person's face has the 52 ARKit face shapes (blink, smile, jaw, brows, cheeks and more).
+  - They are made in Blender by `scripts/arkit-shapes.py`, with Hook modifiers applied as shape keys.
+  - They are played on the GPU (three.js morph targets) on the web, and on the CPU natively.
+- **Expressions:** Neutral, Smile, Laugh, Surprised, Frown, Angry, Wink and Pout. They are the same in the web and iPhone apps.
+- **Face controls:** a slider for each of the 52 shapes, grouped as eyes, brows, jaw, mouth, and cheeks and nose. The web app keeps them with the profile. Reset the face puts them back.
+- **Copy my face live:**
+  - on the web, the front camera, read by MediaPipe on this device;
+  - on iPhone, the Face ID camera's own ARKit face tracking.
+  - No frame is kept or sent.
+
 ## 1.46.0 and native 1.6.0 (26 Dec)
 - **Signed, private requests:**
   - a new device's request is signed (any change is refused) and lasts 7 days;

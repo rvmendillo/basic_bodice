@@ -11,6 +11,8 @@ struct PersonFiles: Sendable {
     let faceIds: [Int]
     let parts: [String: Part]
     let textures: [String: RGBAImage]
+    /// The 52 ARKit face shapes made in Blender (assets/arkit.bin, story 10.5); empty when the file is missing.
+    let shapes: [Target]
 
     static func load() throws -> PersonFiles {
         let avatar = try parseAvatar(try bundledAsset("avatar.bin"))
@@ -19,7 +21,8 @@ struct PersonFiles: Sendable {
         let parts = Dictionary(uniqueKeysWithValues: try parseParts(try bundledAsset("parts.bin")).map { ($0.name, $0.part) })
         var textures: [String: RGBAImage] = [:]
         for n in ["skin-female", "skin-male", "eyes", "eyebrows", "eyelashes"] { textures[n] = try bundledTexture("\(n).webp") }
-        return PersonFiles(avatar: avatar, faceIds: ids, parts: parts, textures: textures)
+        let shapes = (try? parseShapes(try bundledAsset("arkit.bin"))) ?? []
+        return PersonFiles(avatar: avatar, faceIds: ids, parts: parts, textures: textures, shapes: shapes)
     }
 
     /// A hairstyle's mesh and texture, or nil for none.
@@ -43,6 +46,8 @@ struct PersonMesh: Sendable {
     var cutout = false, twoSided = false
     /// Skin: shaded as light through skin (story 9.9).
     var skin = false
+    /// The body vertex each of its vertices moves with, for the live face shapes (story 10.5); nil: it does not follow.
+    var follows: [Int32]? = nil
 
     var renderMesh: RenderMesh {
         var m = RenderMesh(positions: positions, normals: normals, uv: uv, tri: tri, texture: texture)
@@ -59,13 +64,16 @@ struct PersonScene: Sendable {
     /// Where the camera looks (the head), and the whole body's box (for the CPU views), in the avatar's frame.
     let head: SIMD3<Double>
     let body: [Float]
+    /// The shape weights the meshes were made with (live weights are added as the difference from these).
+    var shown: [String: Double] = [:]
 
     /// Head and shoulders: the body is cut below the shoulders until the garment drape comes to the native app.
-    static func make(_ files: PersonFiles, measurements: [String: Double], look: Look, face: KeptFace?, id: Int, skinShading: Bool = true, expression: String = "neutral") -> PersonScene {
-        var look = look
-        let neutral = look
-        look.face = withExpression(look.face, expression) // shown only (story 9.9): the look keeps its own values
-        let a = files.avatar, pos = files.body(measurements, look, exact: face?.exact), nrm = normals(pos, a.indices)
+    /// `shapes`: the face's ARKit shape weights (an expression, the face controls); `refine`: a scanned face's denser
+    /// head (off while the face is copied live, so every vertex follows the shapes).
+    static func make(_ files: PersonFiles, measurements: [String: Double], look: Look, face: KeptFace?, id: Int, skinShading: Bool = true,
+                     shapes: [String: Double] = [:], refine: Bool = true) -> PersonScene {
+        let a = files.avatar, neutralPos = files.body(measurements, look, exact: face?.exact)
+        let pos = withShapes(neutralPos, files.shapes, shapes), nrm = normals(pos, a.indices)
         var rp = renderPositions(a, pos), rn = renderPositions(a, nrm), uv = a.renderUV
         let cut = (bodyInfo(a, look.sex).landmarks["nape"] ?? 0.45) - 0.07 // the neck and the shoulders' tops, above the chest
         var tri: [UInt32] = []
@@ -79,7 +87,9 @@ struct PersonScene: Sendable {
         // a scanned face (story 9.9): the head four times denser, its front moved onto the scanned surface
         // only the head above the neck is refined; the scan is lined up on the face without the expression, so a
         // smile is not pulled back to the scanned (neutral) face
-        if let scan = face?.extras?.scan {
+        var refined = false
+        if refine, let scan = face?.extras?.scan {
+            refined = true
             let headZ = cut + 0.07
             var head: [UInt32] = [], rest: [UInt32] = []
             var t = 0
@@ -89,9 +99,9 @@ struct PersonScene: Sendable {
                 t += 3
             }
             let fine = refineMesh(rp, rn, uv, head)
-            let base = expression == "neutral" ? pos : files.body(measurements, neutral, exact: face?.exact)
+            let base = neutralPos
             let ids = files.faceIds.prefix(468).map { V3(Double(base[$0 * 3]), Double(base[$0 * 3 + 1]), Double(base[$0 * 3 + 2])) }
-            let moved = expression == "neutral" ? displaceToScan(fine.positions, fine.normals, fine.tri, scan, anchorsNow: ids, maxOffset: scanReach) : fine.positions
+            let moved = shapes.isEmpty ? displaceToScan(fine.positions, fine.normals, fine.tri, scan, anchorsNow: ids, maxOffset: scanReach) : fine.positions
             tri = rest + fine.tri
             rp = moved; rn = normals(moved, tri); uv = fine.uv
         }
@@ -99,11 +109,14 @@ struct PersonScene: Sendable {
                                   texture: face.map { skinComposite(skin, tint: look.skin, face: $0.layer) } ?? skin,
                                   tint: face == nil ? look.skin : "#ffffffff")
         skinMesh.skin = skinShading
+        if !refined { skinMesh.follows = a.renderMap }
         var meshes = [skinMesh]
         func part(_ name: String, _ texture: String, tint: String, cutout: Bool) {
             guard let p = files.parts[name], let tex = files.textures[texture] else { return }
             let placed = placePart(p, pos)
-            meshes.append(PersonMesh(positions: placed, normals: normals(placed, p.tri), uv: p.uv, tri: p.tri, texture: tex, tint: tint, cutout: cutout, twoSided: cutout))
+            var m = PersonMesh(positions: placed, normals: normals(placed, p.tri), uv: p.uv, tri: p.tri, texture: tex, tint: tint, cutout: cutout, twoSided: cutout)
+            if name != "eyes" { m.follows = p.anchor } // brows and lashes follow their skin
+            meshes.append(m)
         }
         if let eyes = face?.extras?.eyes, face?.extras?.eyesFor == nil || face?.extras?.eyesFor == look.eyes, let p = files.parts["eyes"] {
             // the eyes from the photo (story 9.9), while the look keeps the eye colour the match chose
@@ -125,7 +138,7 @@ struct PersonScene: Sendable {
         var i = 0
         while i + 2 < pos.count { let p = SIMD3(Double(pos[i]), Double(pos[i + 1]), Double(pos[i + 2])); lo = pointwiseMin(lo, p); hi = pointwiseMax(hi, p); i += 3 }
         let c = (lo + hi) / 2
-        return PersonScene(id: id, meshes: meshes, head: SIMD3(c.x, c.y, hi.z - 0.12), body: pos)
+        return PersonScene(id: id, meshes: meshes, head: SIMD3(c.x, c.y, hi.z - 0.12), body: pos, shown: shapes)
     }
 
     /// The eyes' iris colour lightened as the web's 3D view does (lerp 0.55 towards white, in linear light).

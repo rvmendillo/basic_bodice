@@ -190,6 +190,12 @@ All of it uses the platform's own audited crypto: WebCrypto on the web, CryptoKi
 - An approval made with "PIN optional" also has a wrap without the PIN (`alt`), by design: Face ID alone opens it.
 - The vault (v3) and app-lock wraps carry no additional data. Each wraps the same key, so swapping one for another gains nothing.
 
+## Copy my face live (1.47.0, native 1.7.0)
+- **Web:** frames from the front camera go to `js/faceworker.js` (MediaPipe, on the device), about ten a second. Each frame is an ImageBitmap that the worker closes at once; it is never drawn, stored or sent. Only the 52 expression scores reach the page.
+- **iPhone:** ARKit's face tracking gives the 52 weights. No camera image is read by the app.
+- **Starting and stopping:** the camera starts only when you tap **Copy my face live**. It stops when you tap it again; on the web, also when the 3D view closes.
+- **Content Security Policy:** unchanged. The camera needs no new hosts.
+
 ## Registration requests v2 (1.46.0, native 1.6.0, story 10.4)
 Each of the review's five points is now addressed. One caveat, in the Metadata row: until an approved device publishes once, the name is still readable to anyone holding the request.
 

@@ -49,8 +49,8 @@ targets:
       path: BodiceBlock/Info.plist
       properties:
         CFBundleDisplayName: Bodice Block
-        CFBundleShortVersionString: "1.6.0"
-        CFBundleVersion: "8"
+        CFBundleShortVersionString: "1.7.0"
+        CFBundleVersion: "9"
         NSFaceIDUsageDescription: Face ID opens the class notes with this app's own key, kept on this iPhone only.
         NSCameraUsageDescription: Match my face can take a photo of your face, or scan it with the Face ID camera. It is used on this iPhone only and never uploaded. The photo and the scan frames are let go once matched; if you keep your face, the face texture, hair and eye colours and the scanned face shape are kept encrypted on this iPhone until you delete them.
         UILaunchScreen: {}

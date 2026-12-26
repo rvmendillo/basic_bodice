@@ -101,14 +101,19 @@ final class DetailTests: XCTestCase {
 }
 
 final class ExpressionTests: XCTestCase {
-    func testExpressionsAddToTheFaceWithinItsRange() {
-        let names = Set(sharedAvatar.face.map(\.name))
-        for e in EXPRESSIONS { for k in e.weights.keys { XCTAssertTrue(names.contains(k), "\(e.id): \(k) is one of the avatar's face changes") } }
-        XCTAssertEqual(withExpression(["nose-hump-incr": 0.2], "neutral"), ["nose-hump-incr": 0.2])
-        let s = withExpression(["mouth-angles-up": 0.5], "smile")
-        XCTAssertEqual(s["mouth-angles-up"], 1, "kept within 1")
-        XCTAssertEqual(s["mouth-scale-horiz-incr"], 0.35)
-        XCTAssertEqual(withExpression(["a": 1], "unknown"), ["a": 1])
+    /// Story 10.5: the 52 ARKit shapes made in Blender, the same expressions as the web app, ARKit's own names read.
+    func testShapesFromBlenderAndExpressionsInArkitNames() throws {
+        let shapes = try parseShapes(try asset("arkit.bin"))
+        XCTAssertEqual(Set(shapes.map(\.name)), Set(ARKIT)); XCTAssertEqual(ARKIT.count, 52)
+        for e in EXPRESSIONS { for (k, v) in e.weights { XCTAssertTrue(ARKIT.contains(k) && v > 0 && v <= 1, "\(e.id).\(k)") } }
+        XCTAssertEqual(EXPRESSIONS.map(\.id), ["neutral", "smile", "laugh", "surprised", "frown", "angry", "wink", "pout"])
+        let base = sharedAvatar.female, smile = withShapes(base, shapes, ["mouthSmileLeft": 1])
+        let t = try XCTUnwrap(shapes.first { $0.name == "mouthSmileLeft" })
+        let v = Int(t.ids[0]) * 3
+        XCTAssertEqual(smile[v], base[v] + t.deltas[0], accuracy: 1e-6)
+        XCTAssertEqual(withShapes(base, shapes, [:]), base, "no weights: unchanged")
+        XCTAssertEqual(withShapes(base, shapes, ["jawOpen": .nan]), base)
+        XCTAssertEqual(arkitName("eyeBlink_L"), "eyeBlinkLeft"); XCTAssertEqual(arkitName("mouthSmile_R"), "mouthSmileRight"); XCTAssertEqual(arkitName("jawOpen"), "jawOpen")
     }
 }
 

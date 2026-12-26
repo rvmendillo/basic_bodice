@@ -94,6 +94,32 @@ export function morph(avatar, weights, { sex = 'female', face = {}, exact = null
   return out;
 }
 
+/** assets/arkit.bin (scripts/arkit-shapes.py, made in Blender): the 52 ARKit face shapes, [{ name, ids, deltas }]. */
+export function parseShapes(buf) {
+  const { header, chunks } = readChunks(buf);
+  return header.shapes.map((s) => ({ name: s.name, ...target(chunks, s.name, s.scale) }));
+}
+/** The ARKit shape names, as ARKit's ARFaceAnchor and MediaPipe's face blendshapes name them. */
+export const ARKIT = Object.freeze(['eyeBlinkLeft', 'eyeLookDownLeft', 'eyeLookInLeft', 'eyeLookOutLeft', 'eyeLookUpLeft', 'eyeSquintLeft', 'eyeWideLeft',
+  'eyeBlinkRight', 'eyeLookDownRight', 'eyeLookInRight', 'eyeLookOutRight', 'eyeLookUpRight', 'eyeSquintRight', 'eyeWideRight',
+  'jawForward', 'jawLeft', 'jawRight', 'jawOpen', 'mouthClose', 'mouthFunnel', 'mouthPucker', 'mouthLeft', 'mouthRight',
+  'mouthSmileLeft', 'mouthSmileRight', 'mouthFrownLeft', 'mouthFrownRight', 'mouthDimpleLeft', 'mouthDimpleRight',
+  'mouthStretchLeft', 'mouthStretchRight', 'mouthRollLower', 'mouthRollUpper', 'mouthShrugLower', 'mouthShrugUpper',
+  'mouthPressLeft', 'mouthPressRight', 'mouthLowerDownLeft', 'mouthLowerDownRight', 'mouthUpperUpLeft', 'mouthUpperUpRight',
+  'browDownLeft', 'browDownRight', 'browInnerUp', 'browOuterUpLeft', 'browOuterUpRight', 'cheekPuff', 'cheekSquintLeft',
+  'cheekSquintRight', 'noseSneerLeft', 'noseSneerRight', 'tongueOut']);
+/** Expressions as ARKit shape weights (the same in the native app, FaceKit EXPRESSIONS). */
+export const EXPRESSIONS = Object.freeze({
+  neutral: {},
+  smile: { mouthSmileLeft: 0.8, mouthSmileRight: 0.8, cheekSquintLeft: 0.4, cheekSquintRight: 0.4, eyeSquintLeft: 0.2, eyeSquintRight: 0.2 },
+  laugh: { mouthSmileLeft: 1, mouthSmileRight: 1, jawOpen: 0.45, cheekSquintLeft: 0.7, cheekSquintRight: 0.7, eyeSquintLeft: 0.5, eyeSquintRight: 0.5 },
+  surprised: { browInnerUp: 0.9, browOuterUpLeft: 0.8, browOuterUpRight: 0.8, eyeWideLeft: 0.9, eyeWideRight: 0.9, jawOpen: 0.4 },
+  frown: { mouthFrownLeft: 0.8, mouthFrownRight: 0.8, browDownLeft: 0.4, browDownRight: 0.4, mouthPressLeft: 0.3, mouthPressRight: 0.3 },
+  angry: { browDownLeft: 1, browDownRight: 1, noseSneerLeft: 0.6, noseSneerRight: 0.6, eyeSquintLeft: 0.5, eyeSquintRight: 0.5, mouthFrownLeft: 0.5, mouthFrownRight: 0.5 },
+  wink: { eyeBlinkLeft: 1, mouthSmileLeft: 0.5, cheekSquintLeft: 0.5 },
+  pout: { mouthPucker: 0.8, mouthFunnel: 0.3, browInnerUp: 0.3 },
+});
+
 /** Smooth vertex normals. */
 export function normals(pos, idx) {
   const n = new Float32Array(pos.length);

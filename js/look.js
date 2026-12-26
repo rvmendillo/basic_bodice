@@ -21,10 +21,17 @@ export function cleanLook(raw) {
       if (/^[a-z0-9-]{1,40}$/.test(k) && Number.isFinite(v)) face[k] = Math.max(-1, Math.min(1, v));
     }
   }
+  const shape = {};
+  if (r.shape && typeof r.shape === 'object') {
+    for (const [k, v] of Object.entries(r.shape).slice(0, 52)) {
+      if (/^[a-zA-Z]{4,24}$/.test(k) && Number.isFinite(v) && v > 0) shape[k] = Math.min(1, Math.round(v * 100) / 100);
+    }
+  }
   return {
     sex: r.sex === 'male' ? 'male' : 'female',
     hair: r.hair === '' || Object.hasOwn(HAIRSTYLES, r.hair) ? r.hair : DEFAULT_LOOK.hair,
     hairColor: col(r.hairColor, DEFAULT_LOOK.hairColor), skin: col(r.skin, DEFAULT_LOOK.skin), eyes: col(r.eyes, DEFAULT_LOOK.eyes),
     fabric: col(r.fabric, DEFAULT_LOOK.fabric), face,
+    ...(Object.keys(shape).length ? { shape } : {}), // ARKit face controls (0..1), story 10.5
   };
 }

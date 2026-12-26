@@ -341,6 +341,14 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
   - zoom with − and +, **Fit** or **Full screen**;
   - turn **Labels** and **Grid** on or off.
 
+**Face controls (1.47.0, native 1.7.0).**
+- 3D › Customize › **Expression**: Neutral, Smile, Laugh, Surprised, Frown, Angry, Wink or Pout.
+- **Face controls**: a slider for each of the 52 face shapes (eyes, brows, jaw, mouth, cheeks and nose). **Reset the face** puts them back.
+- **Copy my face live**: the person copies your face as you move it. On the web it uses the front camera; on iPhone, the Face ID camera.
+  - Nothing is recorded or sent.
+  - Tap it again to stop.
+  - On the web, the camera also stops when you close the 3D view.
+
 ## Privacy while the notes are open
 
 - When you switch away from the app, the notes are hidden at once, so the app switcher shows nothing. After 5 minutes away, they lock.

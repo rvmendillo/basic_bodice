@@ -25,6 +25,21 @@ const texture = (f) => { // loads in the background: every view draws again when
   if (!textures.has(f)) { const t = loader.load(asset(f), () => redraws.forEach((r) => r())); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; textures.set(f, t); }
   return textures.get(f);
 };
+/** Morph targets on `mesh` from the face shapes: each of its vertices moves with the body vertex `of[i]`. */
+function withShapes(mesh, shapes, of) {
+  const n = of.length, attrs = [], dict = {};
+  shapes.forEach((s, k) => {
+    const dense = new Map();
+    for (let j = 0; j < s.ids.length; j++) dense.set(s.ids[j], j);
+    const d = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const j = dense.get(of[i]); if (j !== undefined) { d[i * 3] = s.deltas[j * 3]; d[i * 3 + 1] = s.deltas[j * 3 + 1]; d[i * 3 + 2] = s.deltas[j * 3 + 2]; } }
+    attrs.push(new T.BufferAttribute(d, 3)); dict[s.name] = k;
+  });
+  mesh.geometry.morphAttributes.position = attrs;
+  mesh.geometry.morphTargetsRelative = true;
+  mesh.updateMorphTargets();
+  mesh.morphTargetDictionary = dict; mesh.morphTargetInfluences = new Array(shapes.length).fill(0);
+}
 /** A part (eyes, brows, lashes, hair) placed on the body, as a mesh. */
 function partMesh(part, pos, material) {
   const p = placePart(part, pos);
@@ -59,7 +74,7 @@ export function createView(host) {
   const group = new T.Group(), hairGroup = new T.Group(); scene.add(group); scene.add(hairGroup);
   const centre = new T.Vector3(), head = new T.Vector3();
   const empty = (g) => { for (const m of [...g.children]) m.geometry?.dispose(); g.clear(); }; // the old buffers freed on the GPU
-  let seamLines = null, frame = 0, bodyPos = null, current = { ...DEFAULT_LOOK };
+  let seamLines = null, frame = 0, bodyPos = null, faced = [], current = { ...DEFAULT_LOOK };
   const draw = () => { frame = 0; renderer.render(scene, camera); };
   const request = () => { frame ||= requestAnimationFrame(draw); };
   controls.addEventListener('change', request);
@@ -97,11 +112,18 @@ export function createView(host) {
     request();
   };
   return {
-    show(avatar, parts, pos, garment, l = {}) {
-      empty(group); bodyPos = pos;
+    show(avatar, parts, pos, garment, l = {}, shapes = null) {
+      empty(group); bodyPos = pos; faced = [];
       const rp = renderPositions(avatar, pos), rn = renderPositions(avatar, normals(pos, avatar.indices));
-      group.add(new T.Mesh(geometry(rp, avatar.render.tri, rn, avatar.render.uv), mat.skin));
-      group.add(partMesh(parts.eyes, pos, mat.eyes), partMesh(parts.eyebrows, pos, mat.brows), partMesh(parts.eyelashes, pos, mat.lashes));
+      const skin = new T.Mesh(geometry(rp, avatar.render.tri, rn, avatar.render.uv), mat.skin);
+      const brows = partMesh(parts.eyebrows, pos, mat.brows), lashes = partMesh(parts.eyelashes, pos, mat.lashes);
+      if (shapes?.length) { // the 52 ARKit face shapes (scripts/arkit-shapes.py, made in Blender), as GPU morph targets
+        withShapes(skin, shapes, avatar.render.map);
+        withShapes(brows, shapes, parts.eyebrows.anchor); withShapes(lashes, shapes, parts.eyelashes.anchor); // they follow their skin
+        faced = [skin, brows, lashes];
+      }
+      group.add(skin);
+      group.add(partMesh(parts.eyes, pos, mat.eyes), brows, lashes);
       group.add(new T.Mesh(geometry(garment.positions, garment.indices, garment.normals), mat.fabric));
       const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.BufferAttribute(garment.seams, 3));
       seamLines = new T.LineSegments(sg, seamMat); group.add(seamLines);
@@ -132,6 +154,13 @@ export function createView(host) {
     /** Whether the face from a photo is on (it waits for the skin texture). */
     wearsFace: () => !!faceMap,
     setLook, look,
+    /** The face's expression: ARKit shape weights ({ jawOpen: 0.4, … }, 0..1); missing names are 0. */
+    expression(weights = {}) {
+      for (const m of faced) for (const [name, i] of Object.entries(m.morphTargetDictionary ?? {})) m.morphTargetInfluences[i] = Math.max(0, Math.min(1, weights[name] ?? 0));
+      request();
+    },
+    /** The face shapes' weights now, by name (tests, and the native app's parity check). */
+    expressionNow: () => (faced[0] ? Object.fromEntries(Object.entries(faced[0].morphTargetDictionary).map(([n, i]) => [n, faced[0].morphTargetInfluences[i]])) : {}),
     seams(on) { if (seamLines) seamLines.visible = on; request(); },
   };
 }

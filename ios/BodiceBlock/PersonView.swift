@@ -14,12 +14,16 @@ struct PersonView: View {
     @State private var picker = false
     @State private var problem: String?
     @State private var expression = "neutral"
+    /// The face's ARKit shape weights: the expression's, or the face controls' (story 10.5).
+    @State private var shapes: [String: Double] = [:]
+    @State private var controls = false
+    @State private var liveFace = LiveFace()
 
     @State private var builds = 0
 
     /// What the person depends on: rebuilt when any of it changes.
-    struct SceneKey: Equatable { let version: Int; let look: Look; let measurements: [String: Double]; let expression: String }
-    private var sceneKey: SceneKey { SceneKey(version: person.version, look: model.look, measurements: model.bodyMeasurements, expression: expression) }
+    struct SceneKey: Equatable { let version: Int; let look: Look; let measurements: [String: Double]; let shapes: [String: Double]; let live: Bool }
+    private var sceneKey: SceneKey { SceneKey(version: person.version, look: model.look, measurements: model.bodyMeasurements, shapes: shapes, live: liveFace.on) }
 
     var body: some View {
         GeometryReader { geo in
@@ -27,7 +31,7 @@ struct PersonView: View {
             let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             layout {
                 ZStack {
-                    PersonStage(scene: scene, side: side)
+                    PersonStage(scene: scene, side: side, live: liveFace.on ? liveFace.weights : nil, shapes: person.files?.shapes ?? [])
                     if let message = person.loadError ?? problem { Text(message).padding().background(.thinMaterial, in: .rect(cornerRadius: 12)).padding() }
                     else if scene == nil { ProgressView("Making the person…") }
                 }
@@ -39,10 +43,22 @@ struct PersonView: View {
                             Text("Front").tag("front"); Text("Side").tag("side"); Text("Back").tag("back"); Text("Face").tag("face")
                         }
                         .pickerStyle(.segmented).accessibilityIdentifier("turn-to")
-                        Picker("Expression", selection: $expression) {
-                            ForEach(EXPRESSIONS, id: \.id) { Text($0.name).tag($0.id) }
+                        HStack {
+                            Picker("Expression", selection: $expression) {
+                                ForEach(EXPRESSIONS, id: \.id) { Text($0.name).tag($0.id) }
+                                Text("Custom").tag("custom")
+                            }
+                            .pickerStyle(.menu).accessibilityIdentifier("expression")
+                            .onChange(of: expression) { _, id in if let e = EXPRESSIONS.first(where: { $0.id == id }) { shapes = e.weights } }
+                            Button("Face controls") { controls = true }.buttonStyle(.bordered).accessibilityIdentifier("face-controls")
                         }
-                        .pickerStyle(.segmented).accessibilityIdentifier("expression")
+                        if LiveFace.isSupported {
+                            Toggle("Copy my face live (Face ID camera)", isOn: Binding(get: { liveFace.on }, set: { on in
+                                if on { Task { await liveFace.start() } } else { liveFace.stop() }
+                            }))
+                            .accessibilityIdentifier("face-live")
+                            if let p = liveFace.problem { Text(p).font(.footnote).foregroundStyle(.red) }
+                        }
                         LookView(onPhoto: start, onPicked: read, onScan: startScan)
                         Text("The body is shaped to your bust, waist, hip and back waist length. Drag to turn, pinch to zoom. Head and shoulders: the garment on the person comes in a later version.")
                             .font(.footnote).foregroundStyle(.secondary)
@@ -59,6 +75,10 @@ struct PersonView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await person.load() }
         .task(id: sceneKey) { await rebuild() }
+        .sheet(isPresented: $controls, onDismiss: {
+            expression = EXPRESSIONS.first(where: { $0.weights == shapes })?.id ?? "custom"
+        }) { FaceControlsView(shapes: $shapes) }
+        .onDisappear { liveFace.stop() }
         .sheet(isPresented: $matching) {
             FaceMatchView(session: session, use: use, again: { matching = false; picker = true })
         }
@@ -74,8 +94,8 @@ struct PersonView: View {
     private func rebuild() async {
         guard let files = person.files else { return }
         builds += 1
-        let measurements = model.bodyMeasurements, look = model.look, face = person.face, id = builds, shown = expression
-        let made = await Task.detached(priority: .userInitiated) { PersonScene.make(files, measurements: measurements, look: look, face: face, id: id, expression: shown) }.value
+        let measurements = model.bodyMeasurements, look = model.look, face = person.face, id = builds, shown = shapes, refine = !liveFace.on
+        let made = await Task.detached(priority: .userInitiated) { PersonScene.make(files, measurements: measurements, look: look, face: face, id: id, shapes: shown, refine: refine) }.value
         if id == builds { scene = made } // a newer change was made meanwhile: its scene comes next
     }
 
