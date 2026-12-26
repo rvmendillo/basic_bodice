@@ -202,8 +202,10 @@ enum Kids {
         return StyleMake(pieces: [inches(pc)], steps: steps, allowances: ALLOWANCES)
     }
 
-    static let JUNIOR_FIELDS = JUNIOR.map { StyleField(key: "j\(cap($0.0))", label: "\($0.0) (cm)", value: $0.1) }
-    static let PANTS_FIELDS = PANTS.map { StyleField(key: "p\(cap($0.0))", label: "\($0.0) (cm)", value: $0.1) }
+    /// The measurements' names as Measure shows them.
+    static let LABELS: [String: String] = ["bust": "Bust", "waist": "Waist", "hip": "Hip", "waistHip": "Waist–hip level", "fwl": "Front waist length", "bwl": "Back waist length", "bustDistance": "Bust distance", "shoulder": "Shoulder length", "neckline": "Neckline", "frontChest": "Front chest", "backChest": "Back chest", "riser": "Riser (seated)", "waistKnee": "Waist to knee", "waistHem": "Waist to hem", "knee": "Knee circumference", "hem": "Hem circumference", "ease": "Knee ease"]
+    static let JUNIOR_FIELDS = JUNIOR.map { StyleField(key: "j\(cap($0.0))", label: "\(LABELS[$0.0]!) (cm)", value: $0.1) }
+    static let PANTS_FIELDS = PANTS.map { StyleField(key: "p\(cap($0.0))", label: "\(LABELS[$0.0]!) (cm)", value: $0.1) }
     static let SLEEVE_FIELDS = [StyleField(key: "sArmhole", label: "Total armhole (cm)", value: 37.6), StyleField(key: "sPahd", label: "Pattern armhole depth (cm)", value: 16.1),
                                 StyleField(key: "sLength", label: "Sleeve length (cm)", value: 48.5), StyleField(key: "sCuff", label: "Cuff (cm)", value: 15), StyleField(key: "sDrop", label: "Crown halfway drop (cm)", value: 1)]
     static func info(_ id: String, _ name: String, _ base: String, _ fields: [StyleField]) -> StyleInfo {
