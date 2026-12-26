@@ -29,7 +29,7 @@ jobs:
       - run: npm run coverage
       - run: npm run e2e:pages # the published, minified build passes the same browser tests
       - run: npm run perf # time and size budgets: Node, then the built site on an emulated, slowed iPhone
-      # Lighthouse, every category, mobile and desktop, on the built site (story 10.1): 100, Performance at least 95
+      # Lighthouse, every category, mobile and desktop, on the built site (stories 10.1, 10.4): all 100
       - run: CHROME_PATH="$(node -e "import('playwright').then(p=>console.log(p.chromium.executablePath()))")" node scripts/lighthouse.mjs
 
   deploy:

@@ -4,7 +4,7 @@
 // recipient entry. The website cannot tell faces apart: the device only says yes or no. On iPhone, iCloud Keychain syncs
 // passkeys, so every device on the same Apple ID has an approved passkey: each approval is also bound to this device's
 // own key (js/devicekey.js, never synced), so it opens the notes on this device only, and a device is approved once.
-import { bytesToB64, b64ToBytes, passkeyRecipients, vaultRecipients, retiredCreds, pinSecret, ARGON2 } from './vault.js';
+import { bytesToB64, b64ToBytes, passkeyRecipients, vaultRecipients, retiredCreds, pinSecret, ARGON2, openApprovers } from './vault.js';
 import { readJSON, writeJSON } from './store.js';
 import { deviceKey, deviceSecret } from './devicekey.js';
 
@@ -181,10 +181,63 @@ export async function registerDevice(name, owner = '', text = '', { pin = '', pi
   const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await regKey(prf), priv));
   // The unlock options chosen here stay on this device, sealed like the key: applied when the approval first opens here.
   const want = pin || scope === 'app' ? await sealReg(prf, { pin, pinOptional: !!pin && !!pinOptional, scope: scope === 'app' ? 'app' : 'notes' }) : null;
-  writeJSON(REG_KEY, { ...(readJSON(REG_KEY) ?? {}), [id]: { iv: bytesToB64(iv), sealed: bytesToB64(sealed), ...(want ? { pend: want } : {}) } });
+  // v2 (1.46.0): a signing key for the request, and what it says (name, owner, place, group), sealed here too, so the
+  // same device can renew its request (new dates, new signature) with one face check and no new passkey.
+  const signer = await crypto.subtle.generateKey(ECDSA, true, ['sign', 'verify']);
+  const meta = { name, owner, place: placeHere(), ...(group ? { group } : {}) };
+  const sign = await sealReg(prf, { jwk: await crypto.subtle.exportKey('jwk', signer.privateKey), meta, dev: here.id });
+  writeJSON(REG_KEY, { ...(readJSON(REG_KEY) ?? {}), [id]: { iv: bytesToB64(iv), sealed: bytesToB64(sealed), sign, ...(want ? { pend: want } : {}) } });
   const { x, y } = await crypto.subtle.exportKey('jwk', pair.publicKey);
-  const now = Math.floor(Date.now() / 1000);
-  return REQUEST_PREFIX + url64(new TextEncoder().encode(JSON.stringify({ v: 1, id, name, owner, x, y, at: today(), ts: now, exp: now + REQUEST_LIFE, dev: here.id, place: placeHere(), ...(group ? { group } : {}) })));
+  return makeRequest({ id, dev: here.id, x, y, meta, signer: signer.privateKey, apk: approversKey(text) });
+}
+
+/** Renew this device's request `id` (expired, or about to): the same key and ids, new dates and signature. One face check. */
+export async function renewRequest(id, text = '') {
+  const reg = readJSON(REG_KEY)?.[id];
+  if (!reg?.sign) throw new Error('Register this device again: its request was made before requests could be renewed.');
+  const { prf } = await signIn([id]);
+  const [priv, s] = [JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(reg.iv) }, await regKey(prf), b64ToBytes(reg.sealed)))), await openReg(prf, reg.sign)];
+  const signer = await crypto.subtle.importKey('jwk', s.jwk, ECDSA, true, ['sign']);
+  return makeRequest({ id, dev: s.dev, x: priv.x, y: priv.y, meta: s.meta, signer, apk: approversKey(text) });
+}
+/** This device's requests that are not approved yet: the passkey ids that can be renewed here. */
+export const pendingRequests = () => Object.entries(readJSON(REG_KEY) ?? {}).filter(([, r]) => r?.sign).map(([k]) => k);
+
+const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' }, SIG = { name: 'ECDSA', hash: 'SHA-256' };
+const BOX_INFO = new TextEncoder().encode('Basic Bodice Block request v2');
+/** The approvers' public key from a users file ({ x, y }), or null before an approved device first publishes (1.46.0). */
+export function approversKey(text) {
+  try { const a = JSON.parse(text)?.apk; return a && /^[A-Za-z0-9_-]{43}$/.test(a.x) && /^[A-Za-z0-9_-]{43}$/.test(a.y) ? { x: a.x, y: a.y } : null; } catch { return null; }
+}
+/** The signed fields, in one fixed order (the native app signs the same): JSON of an array of strings and whole numbers. */
+const signed = (o) => new TextEncoder().encode(JSON.stringify([o.v, o.id, o.dev, o.x, o.y, o.sk.x, o.sk.y, o.epk?.x ?? '', o.epk?.y ?? '', o.iv, o.box, o.ts, o.exp]));
+const boxAad = (o) => new TextEncoder().encode(`${o.id}.${o.dev}.${o.ts}`);
+/** The box's key: ECDH with the approvers' key (only approved devices can open it), else from the request itself. */
+async function boxKey(o, { priv, ephPriv, apk } = {}) {
+  let ikm;
+  if (o.epk) ikm = ephPriv ? await ecdhBits(ephPriv, apk.x, apk.y) : await ecdhBits(priv, o.epk.x, o.epk.y);
+  else ikm = new TextEncoder().encode(`open:${o.id}.${o.dev}.${o.ts}`); // no approvers key published yet: readable by anyone, still signed
+  const base = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: BOX_INFO }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+const toUrl = (b) => b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const toStd = (u) => { const b = u.replace(/-/g, '+').replace(/_/g, '/'); return b + '='.repeat((4 - (b.length % 4)) % 4); };
+/** A v2 request: ids in base64url, the metadata sealed in `box`, dates, and an ECDSA signature over every field. */
+async function makeRequest({ id, dev, x, y, meta, signer, apk }) {
+  const now = Math.floor(Date.now() / 1000), pub = await crypto.subtle.exportKey('jwk', await publicOf(signer));
+  const o = { v: 2, id: toUrl(id), dev: toUrl(dev), x, y, sk: { x: pub.x, y: pub.y }, ts: now, exp: now + REQUEST_LIFE };
+  let ephPriv;
+  if (apk) { const eph = await crypto.subtle.generateKey(ECDH, true, ['deriveBits']); ephPriv = eph.privateKey; const e = await crypto.subtle.exportKey('jwk', eph.publicKey); o.epk = { x: e.x, y: e.y }; }
+  const iv = rand(12);
+  o.iv = url64(iv);
+  o.box = url64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: boxAad(o) }, await boxKey(o, { ephPriv, apk }), new TextEncoder().encode(JSON.stringify(meta)))));
+  o.sig = url64(new Uint8Array(await crypto.subtle.sign(SIG, signer, signed(o))));
+  return REQUEST_PREFIX + url64(new TextEncoder().encode(JSON.stringify(o)));
+}
+/** The public half of an ECDSA private key (from its JWK). */
+async function publicOf(priv) { // the signing key is always made or imported extractable, on this device only
+  const j = await crypto.subtle.exportKey('jwk', priv);
+  return crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: j.x, y: j.y }, ECDSA, true, ['verify']);
 }
 
 /** How long a registration request can be approved: 7 days (seconds). */
@@ -227,9 +280,45 @@ export function readRequest(code) {
   return { id: r.id, name: clean(r.name) || 'Device', owner: clean(r.owner), x: r.x, y: r.y, at: typeof r.at === 'string' ? r.at.slice(0, 10) : today(), ...dev, ...place, ...group };
 }
 
+/**
+ * Any request, read strictly: v2 (1.46.0) has its signature checked and its dates, then its sealed metadata opened (with
+ * the approvers' private key `approvers` when it was sealed to them; without it, `sealed: true` and no name yet); v1 as
+ * readRequest. Ids come back in standard Base64, as the users file keeps them.
+ */
+export async function openRequest(code, { approvers } = {}) {
+  const s = String(code ?? '').trim();
+  let o;
+  try { o = JSON.parse(new TextDecoder().decode(from64(s.slice(REQUEST_PREFIX.length)))); } catch { o = null; }
+  if (o?.v !== 2) return readRequest(s);
+  const u43 = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v), ok = s.startsWith(REQUEST_PREFIX)
+    && typeof o.id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(o.id) && /^[A-Za-z0-9_-]{22}$/.test(o.dev ?? '') && u43(o.x) && u43(o.y)
+    && u43(o.sk?.x) && u43(o.sk?.y) && (o.epk === undefined || (u43(o.epk.x) && u43(o.epk.y))) && /^[A-Za-z0-9_-]{16}$/.test(o.iv ?? '')
+    && typeof o.box === 'string' && /^[A-Za-z0-9_-]{22,2000}$/.test(o.box) && Number.isInteger(o.ts) && Number.isInteger(o.exp) && typeof o.sig === 'string';
+  if (!ok) throw new Error('That is not a registration request from this app.');
+  let good;
+  try {
+    const vk = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: o.sk.x, y: o.sk.y }, ECDSA, false, ['verify']);
+    good = await crypto.subtle.verify(SIG, vk, from64(o.sig), signed(o));
+  } catch { good = false; }
+  if (!good) throw new Error('This request was changed after it was made (its signature does not match): ask for a new one.');
+  const now = Date.now() / 1000;
+  if (o.exp < now) throw new Error('This request has expired: open the app on that device, and it renews the request.');
+  if (o.exp > now + 30 * 24 * 3600 || o.exp - o.ts > REQUEST_LIFE + 60) throw new Error('That is not a registration request from this app.');
+  const base = { id: toStd(o.id), x: o.x, y: o.y, at: new Date(o.ts * 1000).toISOString().slice(0, 10), dev: toStd(o.dev), exp: o.exp, v: 2 };
+  if (o.epk && !approvers) return { ...base, name: 'Device', owner: '', sealed: true };
+  let meta;
+  try {
+    meta = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: from64(o.iv), additionalData: boxAad(o) }, await boxKey(o, { priv: approvers }), from64(o.box))));
+  } catch { throw new Error('This request could not be opened here (it was sealed for other approvers): ask for a new one.'); }
+  const clean = (t) => String(t ?? '').trim().slice(0, 40);
+  const place = ['Home Screen app', 'Browser', NATIVE_PLACE].includes(meta.place) ? { place: meta.place } : {};
+  const group = typeof meta.group === 'string' && /^[A-Za-z0-9+/=_~-]{1,100}$/.test(meta.group) ? { group: meta.group } : {};
+  return { ...base, name: clean(meta.name) || 'Device', owner: clean(meta.owner), ...place, ...group };
+}
+
 /** Approver (notes unlocked with `key`): the passkey entry for a request, the data key wrapped for that device only. */
 export async function approveRequest(code, key, text = '') {
-  const r = readRequest(code), all = passkeyRecipients(text);
+  const r = await openRequest(code, { approvers: await openApprovers(text, key) }), all = passkeyRecipients(text);
   refuseRetired(r.id, text);
   // approved before (its device ID), an older entry of the same passkey bound to no device, or this same app whose website
   // data was cleared (a new device key): updated, not added again

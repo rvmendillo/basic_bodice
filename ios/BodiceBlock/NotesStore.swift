@@ -12,13 +12,28 @@ import NotesKit
     private(set) var phase: Phase = DeviceKey.isRegistered ? .closed : .new
     private(set) var items: [NoteItem] = []
     private(set) var busy = false
-    var code: String? { DeviceKey.savedCode }
+    /// Bumped when a request is made or renewed, so the view shows the new code (it lives in the Keychain).
+    private(set) var revision = 0
+    var code: String? { _ = revision; return DeviceKey.savedCode }
 
     static let site = URL(string: "https://rvmendillo.github.io/basic_bodice/notes/")!
     static let notApproved = "This app is not approved (or no longer): approve its request code on an approved device (Class notes › Approve a registration), publish it, then try again."
 
-    func register(name: String, owner: String) {
-        do { _ = try DeviceKey.register(name: name, owner: owner); phase = .asked } catch { phase = .failed(error.localizedDescription) }
+    func register(name: String, owner: String) async {
+        do { _ = try DeviceKey.register(name: name, owner: owner, apk: await approversKey()); phase = .asked; revision += 1 } catch { phase = .failed(error.localizedDescription) }
+    }
+
+    /// Renew this app's request (1.46.0): the same key and ids, new dates and signature.
+    func renew() async {
+        do { _ = try DeviceKey.renew(apk: await approversKey()); phase = .asked; revision += 1 }
+        catch DeviceKeyError.noKey { phase = .new } // registered before 1.6.0 (no request key): register again; it is not approved yet
+        catch { phase = .failed(error.localizedDescription) }
+    }
+
+    /// The approvers' key from the users file, when it can be fetched: the request's name is then sealed to approved devices.
+    private func approversKey() async -> (x: String, y: String)? {
+        guard let data = try? await fetch("users.enc.json") else { return nil }
+        return (try? UsersFile(data))?.apk
     }
 
     func open() async {
@@ -41,9 +56,6 @@ import NotesKit
             items = []; phase = .failed("Face ID did not unlock the notes (cancelled or not recognised).")
         }
     }
-
-    /// Make a new request (the old one expired, after 7 days): back to the registration form.
-    func newRequest() { phase = .new }
 
     /// Drop the opened notes (the app went to the background, or Close was tapped).
     func close() {

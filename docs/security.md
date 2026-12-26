@@ -190,6 +190,20 @@ All of it uses the platform's own audited crypto: WebCrypto on the web, CryptoKi
 - An approval made with "PIN optional" also has a wrap without the PIN (`alt`), by design: Face ID alone opens it.
 - The vault (v3) and app-lock wraps carry no additional data. Each wraps the same key, so swapping one for another gains nothing.
 
+## Registration requests v2 (1.46.0, native 1.6.0, story 10.4)
+Each of the review's five points is now addressed. One caveat, in the Metadata row: until an approved device publishes once, the name is still readable to anyone holding the request.
+
+| Point | v2 |
+|---|---|
+| Key validity | P-256 point, checked on import (WebCrypto and CryptoKit refuse points off the curve). |
+| Secret exposure | Only public keys. The device's ECDH private key stays sealed under its passkey (web) or in the Secure Enclave (native). |
+| Integrity and authenticity | An ECDSA P-256 signature over every field, in a fixed order (`[v, id, dev, x, y, sk.x, sk.y, epk.x, epk.y, iv, box, ts, exp]`). Any change is refused. The signing key is the device's own and is kept to renew the request. Against a whole request swapped in transit, the **safety code** (SHA-256 of the request) is compared on both screens. |
+| Replay and expiry | `ts` and `exp` in seconds, 7 days to approve, at most 30 days ahead. An approval is idempotent: the same request only updates the same entry. A renewal keeps the key and ids, with new dates and a new signature. |
+| Metadata privacy | Name, owner, place and group are sealed in `box` (AES-256-GCM, with id, dev and ts as additional data). The box is sealed to the approvers' key `apk` (ECDH P-256, then HKDF-SHA-256). Its private half `ask` is in the users file, sealed under the notes' key, so only a device that opens the notes can read who is asking. Until an approved device first publishes with 1.46.0 there is no `apk`, and the box is under a key derived from the request: still signed, but readable. |
+| Encoding | base64url throughout (`id`, `dev` and every key and field). They are converted to the users file's standard Base64 on approval, so nothing stored changes. |
+
+Expired requests renew themselves: on the web, "Renew this device's request" (one Face ID check); on native, automatically within a day of expiry. Version 1 requests from older apps are still read, with 7 days from their date.
+
 ## Registration requests (1.45.0, story 10.3)
 An outside review scored the request token 62/100. It found:
 - no integrity check;

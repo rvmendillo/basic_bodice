@@ -98,3 +98,19 @@ test('requests expire after 7 days, and their safety code changes if anything in
   assert.equal(await requestSafetyCode(` ${code}\n`), sas, 'the same request, pasted with spaces');
   assert.notEqual(await requestSafetyCode(enc({ exp: now + 60, name: 'Swapped' })), sas, 'a changed name changes the code');
 });
+
+test('request v2 (1.46.0): signed, expiring, its name sealed to the approvers; renewed with the same key', async () => {
+  const { openRequest, approversKey } = await import('../js/faceid.js');
+  const { withApprovers, openApprovers } = await import('../js/vault.js');
+  const key = crypto.getRandomValues(new Uint8Array(32));
+  const users = JSON.stringify({ v: 4, recipients: [], check: { iv: 'a', data: 'b' }, parts: {} });
+  const withA = await withApprovers(users, key);
+  assert.equal(await withApprovers(withA, key), withA, 'added once');
+  const { apk, ask, ...rest } = JSON.parse(withA);
+  assert.deepEqual(rest, JSON.parse(users), 'nothing else in the file changes');
+  assert.ok(apk && ask && approversKey(withA));
+  assert.equal(await openApprovers(withA, crypto.getRandomValues(new Uint8Array(32))), null, 'another key cannot open it');
+  assert.equal(approversKey('not json'), null);
+  // a request made in the browser test double (faceid's own tests drive registerDevice); here: the v2 reader on made-up input
+  await assert.rejects(openRequest('BBREQ1.' + Buffer.from(JSON.stringify({ v: 2, id: 'a' })).toString('base64url')), /not a registration request/);
+});

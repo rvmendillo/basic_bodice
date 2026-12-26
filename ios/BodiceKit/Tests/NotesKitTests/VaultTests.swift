@@ -88,3 +88,35 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(try Data([0x04]) + XCTUnwrap(Base64.decodeURL(x)) + XCTUnwrap(Base64.decodeURL(y)), key.publicKey.x963Representation)
     }
 }
+
+final class RequestV2Tests: XCTestCase {
+    /// The web app's v2 format (js/faceid.js openRequest): base64url ids, a box only the approvers open, the signature over
+    /// the fixed field array, and 7 days to approve.
+    func testV2IsSignedSealedAndExpires() throws {
+        let device = P256.KeyAgreement.PrivateKey(), signer = P256.Signing.PrivateKey(), approvers = P256.KeyAgreement.PrivateKey()
+        let araw = approvers.publicKey.x963Representation
+        let apk = (Base64.encodeURL(araw.dropFirst().prefix(32)), Base64.encodeURL(araw.suffix(32)))
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        let code = try Vault.requestCodeV2(id: "bWFkZS11cC1hcHAtaWQtMQ==", dev: "bWFkZS11cC1kZXZpY2UtMQ==", publicKey: device.publicKey,
+                                           name: "Made-up iPhone app", owner: "Tester", signer: signer, apk: apk, at: at)
+        let o = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(Base64.decodeURL(String(code.dropFirst(7))))) as? [String: Any])
+        XCTAssertEqual(o["v"] as? Int, 2)
+        XCTAssertEqual(o["id"] as? String, "bWFkZS11cC1hcHAtaWQtMQ", "base64url")
+        XCTAssertEqual(o["exp"] as? Int, 1_800_000_000 + 7 * 24 * 3600)
+        XCTAssertFalse(code.contains("Tester") || String(data: try JSONSerialization.data(withJSONObject: o), encoding: .utf8)!.contains("Tester"), "the owner is sealed")
+        let s = { (k: String) in o[k] as? String ?? "" }, sk = o["sk"] as? [String: String] ?? [:], epk = o["epk"] as? [String: String] ?? [:]
+        let fields: [Any] = [2, s("id"), s("dev"), s("x"), s("y"), sk["x"]!, sk["y"]!, epk["x"]!, epk["y"]!, s("iv"), s("box"), o["ts"]!, o["exp"]!]
+        let signed = try JSONSerialization.data(withJSONObject: fields, options: [.withoutEscapingSlashes])
+        let sig = try P256.Signing.ECDSASignature(rawRepresentation: XCTUnwrap(Base64.decodeURL(s("sig"))))
+        XCTAssertTrue(signer.publicKey.isValidSignature(sig, for: signed))
+        // the approvers open the box
+        let eph = try P256.KeyAgreement.PublicKey(x963Representation: Data([0x04]) + XCTUnwrap(Base64.decodeURL(epk["x"]!)) + XCTUnwrap(Base64.decodeURL(epk["y"]!)))
+        let ikm = try approvers.sharedSecretFromKeyAgreement(with: eph).withUnsafeBytes { SymmetricKey(data: Data($0)) }
+        let key = HKDF<SHA256>.deriveKey(inputKeyMaterial: ikm, salt: Data(count: 32), info: Data("Basic Bodice Block request v2".utf8), outputByteCount: 32)
+        let box = try XCTUnwrap(Base64.decodeURL(s("box")))
+        let sealed = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: XCTUnwrap(Base64.decodeURL(s("iv")))), ciphertext: box.dropLast(16), tag: box.suffix(16))
+        let meta = try XCTUnwrap(try JSONSerialization.jsonObject(with: AES.GCM.open(sealed, using: key, authenticating: Data("\(s("id")).\(s("dev")).\(o["ts"]!)".utf8))) as? [String: String])
+        XCTAssertEqual(meta["name"], "Made-up iPhone app"); XCTAssertEqual(meta["owner"], "Tester"); XCTAssertEqual(meta["place"], "iOS app")
+        XCTAssertEqual(Vault.requestExpiry(code), at.addingTimeInterval(7 * 24 * 3600))
+    }
+}

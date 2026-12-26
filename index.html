@@ -73,7 +73,7 @@
   </div>
   <details class="group reg-box" id="lock-reg">
     <summary class="cell cell-button">New device? Register it <span class="chev">›</span></summary>
-    <div id="lock-reg-form">
+    <button class="cell cell-button" id="lock-reg-renew" hidden>Renew this device's request <span class="chev">›</span></button><div id="lock-reg-form">
       <label class="cell"><span class="cell-label">Device name</span><input type="text" id="lock-reg-name" maxlength="40" autocomplete="off" placeholder="e.g. Bea's iPhone"></label>
       <label class="cell"><span class="cell-label">Owner</span><input type="text" id="lock-reg-owner" maxlength="40" autocomplete="off" placeholder="Your name"></label>
       <label class="cell"><span class="cell-label">Use my existing passkey</span><input type="checkbox" class="switch" id="lock-reg-existing" checked></label>
@@ -86,7 +86,7 @@
       <button class="cell cell-button" id="lock-reg-copy">Copy the request <span class="chev">›</span></button>
     </div>
   </details>
-  <p class="footnote notes-msg" id="lock-msg" role="status"></p>
+  <p class="footnote notes-msg" id="lock-msg" role="status">This app opens on registered devices only. Register this one, then approve it on one of the devices above.</p>
 </div>
 <main id="views">
   <!-- Clients (the dressmaker's) -->
@@ -533,7 +533,7 @@
     </div>
     <details class="group reg-box" id="reg-box">
       <summary class="cell cell-button">New device? Register it <span class="chev">›</span></summary>
-      <div id="reg-form">
+      <button class="cell cell-button" id="reg-renew" hidden>Renew this device's request <span class="chev">›</span></button><div id="reg-form">
         <label class="cell"><span class="cell-label">Device name</span><input type="text" id="reg-name" maxlength="40" autocomplete="off" placeholder="e.g. Bea's iPhone"></label>
         <label class="cell"><span class="cell-label">Owner</span><input type="text" id="reg-owner" maxlength="40" autocomplete="off" placeholder="Your name"></label>
         <label class="cell"><span class="cell-label">PIN (optional)</span><input type="password" id="reg-pin" inputmode="numeric" autocomplete="new-password" maxlength="64" placeholder="6 or more; kept on this device"></label>

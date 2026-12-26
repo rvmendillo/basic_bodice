@@ -64,8 +64,8 @@ enum DeviceKey {
     /// The request code shown after registering, kept to show again.
     static var savedCode: String? { read("code").flatMap { String(data: $0, encoding: .utf8) } }
 
-    /// A new key (replacing any older one) and its request code.
-    static func register(name: String, owner: String) throws -> String {
+    /// A new key (replacing any older one) and its request code (v2, 1.46.0): signed, expiring, its name sealed to `apk`.
+    static func register(name: String, owner: String, apk: (x: String, y: String)? = nil) throws -> String {
         let publicKey: P256.KeyAgreement.PublicKey
         if SecureEnclave.isAvailable {
             guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet], nil) else { throw DeviceKeyError.notMade }
@@ -78,8 +78,23 @@ enum DeviceKey {
             try write(key.rawRepresentation, "key"); try write(Data("software".utf8), "kind")
             publicKey = key.publicKey
         }
+        let signer = P256.Signing.PrivateKey() // the request's signing key, kept to renew the request (no Face ID needed for that)
+        try write(signer.rawRepresentation, "sign-key"); try write(publicKey.x963Representation, "req-pub")
+        try write(try JSONSerialization.data(withJSONObject: ["name": name, "owner": owner]), "req-meta")
+        return try issue(publicKey: publicKey, signer: signer, name: name, owner: owner, apk: apk)
+    }
+
+    /// The same request renewed (expired, or about to): the same key and ids, new dates and signature.
+    static func renew(apk: (x: String, y: String)? = nil) throws -> String {
+        guard let raw = read("sign-key"), let pub = read("req-pub"), let m = read("req-meta"),
+              let meta = try JSONSerialization.jsonObject(with: m) as? [String: String] else { throw DeviceKeyError.noKey }
+        return try issue(publicKey: try P256.KeyAgreement.PublicKey(x963Representation: pub), signer: try P256.Signing.PrivateKey(rawRepresentation: raw),
+                         name: meta["name"] ?? "iPhone app", owner: meta["owner"] ?? "", apk: apk)
+    }
+
+    private static func issue(publicKey: P256.KeyAgreement.PublicKey, signer: P256.Signing.PrivateKey, name: String, owner: String, apk: (x: String, y: String)?) throws -> String {
         let (id, dev) = ids()
-        let code = Vault.requestCode(id: id, name: name, owner: owner, publicKey: publicKey, dev: dev)
+        let code = try Vault.requestCodeV2(id: id, dev: dev, publicKey: publicKey, name: name, owner: owner, signer: signer, apk: apk)
         try write(Data(code.utf8), "code")
         return code
     }

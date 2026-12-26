@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deviceKey, useDeviceStore } from '../js/devicekey.js';
-import { approveDevice, registerDevice, readRequest, approveRequest, unlockWithFaceId, notesKeyFromPrf, credOf, placeHere, REG_KEY } from '../js/faceid.js';
+import { approveDevice, registerDevice, openRequest, approveRequest, unlockWithFaceId, notesKeyFromPrf, credOf, placeHere, REG_KEY } from '../js/faceid.js';
 import { sealVault, changeVault, passkeyRecipients, vaultRecipients, bytesToB64 } from '../js/vault.js';
 import { removeKey } from '../js/store.js';
 
@@ -42,7 +42,7 @@ test('the same passkey on a second place of the same device joins it as one devi
   useDeviceStore(homeScreen); creates = 0;
   const code = await registerDevice('RV', 'RV', t2, { existing: true, group: first.id });
   assert.equal(creates, 0);
-  const req = readRequest(code);
+  const req = await openRequest(code);
   assert.deepEqual([req.id, req.group, req.place], [CRED, first.id, 'Browser']);
   const second = await approveRequest(code, key, t2);
   assert.equal(second.cred, CRED, 'the shared passkey is kept apart from the entry id');
@@ -61,5 +61,40 @@ test('the same passkey on a second place of the same device joins it as one devi
   useDeviceStore(homeScreen); removeKey(REG_KEY);
   const lone = await approveRequest(await registerDevice('X', '', '', { group: 'nobody' }), key, text);
   assert.equal(lone.group, undefined);
-  assert.deepEqual(readRequest(code.slice(0, 7) + Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(code.slice(7), 'base64url').toString()), group: 'bad group!', place: 'Moon' })).toString('base64url')).group, undefined);
+  // v2 (1.46.0): any changed field breaks the request's signature
+  await assert.rejects(openRequest(code.slice(0, 7) + Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(code.slice(7), 'base64url').toString()), ts: 1 })).toString('base64url')), /signature does not match/);
+});
+
+test('request v2 (1.46.0): sealed to the approvers, signed, renewed with the same key, refused once expired', async () => {
+  const { withApprovers, openApprovers } = await import('../js/vault.js');
+  const { renewRequest, pendingRequests } = await import('../js/faceid.js');
+  removeKey(REG_KEY); useDeviceStore(homeScreen);
+  const { text, key } = await vault();
+  const users = await withApprovers(text, key);
+  const code = await registerDevice('Bea phone', 'Bea', users, { existing: true });
+  const body = JSON.parse(Buffer.from(code.slice(7), 'base64url').toString());
+  assert.equal(body.v, 2);
+  assert.ok(!code.includes('Bea') && !JSON.stringify(body).includes('Bea'), 'no name, owner or place in plain text');
+  assert.ok([body.id, body.dev, body.x, body.iv, body.box, body.sig].every((v) => /^[A-Za-z0-9_-]+$/.test(v)), 'base64url throughout');
+  assert.equal(body.exp - body.ts, 7 * 24 * 3600);
+  const blind = await openRequest(code);
+  assert.deepEqual([blind.sealed, blind.name], [true, 'Device'], 'without the notes, who is asking stays sealed');
+  const seen = await openRequest(code, { approvers: await openApprovers(users, key) });
+  assert.deepEqual([seen.name, seen.owner, seen.id, seen.dev], ['Bea phone', 'Bea', CRED, (await deviceKey()).id], 'ids back in standard Base64');
+  const entry = await approveRequest(code, key, users);
+  assert.equal(entry.name, 'Bea phone');
+  // renewal: same key and ids, new dates and signature
+  assert.deepEqual(pendingRequests(), [CRED]);
+  const again = await renewRequest(CRED, users), b2 = JSON.parse(Buffer.from(again.slice(7), 'base64url').toString());
+  assert.deepEqual([b2.x, b2.y, b2.id, b2.dev, b2.sk.x], [body.x, body.y, body.id, body.dev, body.sk.x]);
+  assert.notEqual(b2.sig, body.sig);
+  assert.equal((await openRequest(again, { approvers: await openApprovers(users, key) })).name, 'Bea phone');
+  // expired
+  const realNow = Date.now;
+  Date.now = () => realNow() + 8 * 24 * 3600 * 1000;
+  try { await assert.rejects(openRequest(code), /expired: open the app on that device/); } finally { Date.now = realNow; }
+  // with no approvers' key yet: still signed and sealed in the request's own box, readable by anyone
+  removeKey(REG_KEY);
+  const open = await openRequest(await registerDevice('Cy', '', text, { existing: true }));
+  assert.equal(open.name, 'Cy');
 });

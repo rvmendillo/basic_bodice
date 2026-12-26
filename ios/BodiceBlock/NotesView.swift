@@ -35,7 +35,7 @@ struct NotesView: View {
         Section {
             TextField("Name (e.g. Bea's iPhone app)", text: $name)
             TextField("Owner (optional)", text: $owner)
-            Button("Register this app") { store.register(name: name.isEmpty ? "iPhone app" : name, owner: owner) }
+            Button("Register this app") { Task { await store.register(name: name.isEmpty ? "iPhone app" : name, owner: owner) } }
         } header: { Text("Register this app") } footer: {
             Text("This app makes its own key, which only Face ID on this iPhone can use. Its request code is approved on a device that already opens the notes, like any new device.")
         }
@@ -47,10 +47,12 @@ struct NotesView: View {
                 Text(code).font(.footnote.monospaced()).textSelection(.enabled).lineLimit(4)
                 Text("Safety code \(Vault.safetyCode(code)): the approving device must show the same code.")
                     .font(.subheadline.weight(.semibold)).accessibilityIdentifier("request-safety")
-                if let exp = Vault.requestExpiry(code), exp < Date() {
-                    Text("This request has expired (requests last 7 days).").foregroundStyle(.red)
-                    Button("Make a new request") { store.newRequest() }
+                if let exp = Vault.requestExpiry(code), exp < Date().addingTimeInterval(24 * 3600) {
+                    Text(exp < Date() ? "This request has expired (requests last 7 days): renewing it…" : "This request expires soon: renewing it…")
+                        .foregroundStyle(.orange)
+                        .task { await store.renew() } // the same key, new dates: one tap less
                 }
+                Button("Renew the request") { Task { await store.renew() } }
                 ShareLink(item: code) { Label("Share the request code", systemImage: "square.and.arrow.up") }
                 Button { UIPasteboard.general.string = code } label: { Label("Copy", systemImage: "doc.on.doc") }
             } header: { Text("Request code") } footer: {
@@ -60,7 +62,7 @@ struct NotesView: View {
         Section {
             Button { Task { await store.open() } } label: { Label("Open the notes with Face ID", systemImage: "faceid") }
                 .disabled(store.busy)
-            Button("Register again (a new key)", role: .destructive) { store.register(name: name.isEmpty ? "iPhone app" : name, owner: owner) }
+            Button("Register again (a new key)", role: .destructive) { Task { await store.register(name: name.isEmpty ? "iPhone app" : name, owner: owner) } }
         }
     }
 

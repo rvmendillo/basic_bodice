@@ -69,6 +69,8 @@ const V4 = await sealFiles({
 const changedByte = (text) => { const o = JSON.parse(text); o.data = o.data.slice(0, 20) + (o.data[20] === 'A' ? 'B' : 'A') + o.data.slice(21); return JSON.stringify(o); };
 
 const results = [];
+/** A request read in the page as the app reads it (v2 since 1.46.0: signed, its name sealed), ids in standard Base64. */
+const readReq = (pg, code) => pg.evaluate(async (c) => { const m = await import('./js/faceid.js'); const r = await m.openRequest(c); return r; }, code);
 const ok = (name, cond, info = '') => results.push([cond ? 'PASS' : 'FAIL', name, String(info)]);
 const errs = [];
 const where = (url) => { try { return url ? ` @ ${new URL(url).pathname}` : ''; } catch { return ` @ ${url}`; } };
@@ -610,7 +612,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.45.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.46.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -654,7 +656,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.45.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.46.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -668,7 +670,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.45.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.46.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -2492,7 +2494,7 @@ try {
     await lp.fill('#lock-reg-name', 'Dee iPad'); await lp.fill('#lock-reg-owner', 'Dee'); await lp.check('#lock-reg-existing'); await lp.click('#lock-reg-go'); // its existing passkey
     await lp.waitForFunction(() => !document.getElementById('lock-reg-out').hidden || document.getElementById('lock-msg').textContent.includes('approved'), null, { timeout: 15000 });
     ok('lock register (1.39.1): an approved device may ask again: once approved, its entry is updated (a new passkey)', await lp.isVisible('#lock-reg-out')
-      && JSON.parse(Buffer.from((await lp.inputValue('#lock-reg-code')).slice(7), 'base64url').toString()).name === 'Dee iPad');
+      && await (async () => { const r = await readReq(lp, await lp.inputValue('#lock-reg-code')); return r.sealed ? r.name === 'Device' : r.name === 'Dee iPad'; })()); // 1.46.0: sealed for approvers once the file has their key
     await lp.evaluate(() => { document.getElementById('lock-reg-out').hidden = true; document.getElementById('lock-reg-form').hidden = false; });
     await lp.evaluate(() => window.__bodice.asDevice('dee-ipad-app')); // this app's own storage: another device key
     await lp.evaluate(() => { document.getElementById('lock-msg').textContent = ''; document.getElementById('lock-reg-existing').checked = true; }); // the passkey this site already has
@@ -2500,8 +2502,8 @@ try {
     await lp.waitForFunction(() => !document.getElementById('lock-reg-out').hidden || document.getElementById('lock-msg').textContent, null, { timeout: 15000 }).catch(() => {});
     ok('lock register: another app\'s storage (its own device key) gets a request', await lp.isVisible('#lock-reg-out'), await lp.textContent('#lock-msg'));
     await lp.evaluate(() => window.__bodice.asDevice('device'));
-    const lockReq = JSON.parse(Buffer.from((await lp.inputValue('#lock-reg-code')).slice(7), 'base64url').toString());
-    ok('lock register: a request for this app as Dee iPad\'s other place, with this device\'s ID', lockReq.group === 'other-device' && lockReq.name === 'Dee iPad' && /^[A-Za-z0-9+/]{22}==$/.test(lockReq.dev)
+    const lockReq = await readReq(lp, await lp.inputValue('#lock-reg-code'));
+    ok('lock register: a request for this app as Dee iPad\'s other place (sealed for approvers, 1.46.0), with this device\'s ID', (lockReq.sealed || (lockReq.group === 'other-device' && lockReq.name === 'Dee iPad')) && /^[A-Za-z0-9+/]{22}==$/.test(lockReq.dev)
       && (await lp.textContent('#lock-msg')).startsWith('Send this request to someone with an approved device.'), JSON.stringify({ group: lockReq.group, place: lockReq.place }));
     await lp.click('#lock-reg-copy'); await lp.waitForFunction(() => /^(Request copied\.|Could not copy)/.test(document.getElementById('lock-msg').textContent));
     await lp.click('#lock-users .user-tile:has-text("Cy")');
@@ -2623,9 +2625,12 @@ try {
       && await newDev.pg.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('bodice.reg.v1'))).length === 1));
     const link = await newDev.pg.getAttribute('#reg-link', 'href');
     ok('register: a QR code and an approve link show the request (story 10.2)', await newDev.pg.isVisible('#reg-qr') && link.endsWith(`#approve=${request}`));
+    await newDev.pg.click('#reg-renew'); await msgOf(newDev.pg, 'Renewed: send the new request');
+    const renewed = await newDev.pg.inputValue('#reg-code'), [o1, o2] = await Promise.all([readReq(newDev.pg, request), readReq(newDev.pg, renewed)]);
+    ok('renew (1.46.0): the same key and ids, a new request', renewed !== request && o1.x === o2.x && o1.id === o2.id && o1.dev === o2.dev);
     await newDev.pg.click('#reg-copy'); await msgOf(newDev.pg, 'Request copied.');
     await newDev.pg.click('#reg-share');
-    ok('register: Share sends the request code', (await newDev.pg.evaluate(() => window.__shared?.text)) === request);
+    ok('register: Share sends the request code (the renewed one)', (await newDev.pg.evaluate(() => window.__shared?.text)) === renewed);
     await axe(newDev.pg, 'class notes, register this device');
     // Approver: unlock, paste, approve, publish.
     await approver.pg.click('#btn-notes'); await approver.pg.fill('#notes-pass', 'e2e-pass'); await approver.pg.click('#notes-unlock'); await msgOf(approver.pg, 'Unlocked');

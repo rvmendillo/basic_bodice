@@ -48,11 +48,14 @@ public struct UsersFile: Sendable {
     public let parts: [String: String]
     let checkIV: Data
     let checkData: Data
+    /// The approvers' public key (1.46.0), which new requests seal their name, owner and place to; nil before it is added.
+    public let apk: (x: String, y: String)?
 
     public init(_ json: Data) throws {
         guard let o = try? JSONDecoder().decode(UsersJSON.self, from: json), o.v == 4,
               let iv = Data(base64Encoded: o.check.iv), let data = Data(base64Encoded: o.check.data) else { throw NotesError.damaged }
         checkIV = iv; checkData = data
+        apk = o.apk.flatMap { k in Base64.decodeURL(k.x)?.count == 32 && Base64.decodeURL(k.y)?.count == 32 ? (k.x, k.y) : nil }
         parts = (o.parts ?? [:]).mapValues(\.file)
         entries = o.recipients.compactMap { (r) -> RequestEntry? in
             guard r.type == "passkey", let id = r.id, let epk = r.epk, let x = Base64.decodeURL(epk.x), let y = Base64.decodeURL(epk.y),
@@ -104,6 +107,38 @@ public enum Vault {
         ]
         let json = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
         return requestPrefix + Base64.encodeURL(json)
+    }
+
+    /// A version 2 request (1.46.0, the web app's js/faceid.js makeRequest): ids in base64url, the name, owner and place
+    /// sealed in `box` (to the approvers' key `apk` when the users file has one, so only approved devices read them; else
+    /// under a key from the request itself), dates, and an ECDSA P-256 signature over every field in a fixed order.
+    public static func requestCodeV2(id: String, dev: String, publicKey: P256.KeyAgreement.PublicKey, name: String, owner: String,
+                                     signer: P256.Signing.PrivateKey, apk: (x: String, y: String)?, at: Date = Date()) throws -> String {
+        let url = { (b: String) in b.replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
+        let xy = { (raw: Data) in (Base64.encodeURL(raw.dropFirst().prefix(32)), Base64.encodeURL(raw.suffix(32))) }
+        let (x, y) = xy(publicKey.x963Representation), (skx, sky) = xy(signer.publicKey.x963Representation)
+        let uid = url(id), udev = url(dev), ts = Int(at.timeIntervalSince1970), exp = ts + requestLife
+        var epk: (String, String)? = nil
+        let ikm: SymmetricKey
+        if let apk, let ax = Base64.decodeURL(apk.x), let ay = Base64.decodeURL(apk.y) {
+            let approvers = try P256.KeyAgreement.PublicKey(x963Representation: Data([0x04]) + ax + ay)
+            let eph = P256.KeyAgreement.PrivateKey()
+            epk = xy(eph.publicKey.x963Representation)
+            ikm = try eph.sharedSecretFromKeyAgreement(with: approvers).withUnsafeBytes { SymmetricKey(data: Data($0)) }
+        } else {
+            ikm = SymmetricKey(data: Data("open:\(uid).\(udev).\(ts)".utf8)) // no approvers' key yet: readable by anyone, still signed
+        }
+        let key = HKDF<SHA256>.deriveKey(inputKeyMaterial: ikm, salt: Data(count: 32), info: Data("Basic Bodice Block request v2".utf8), outputByteCount: 32)
+        let meta = try JSONSerialization.data(withJSONObject: ["name": clean(name), "owner": clean(owner), "place": place], options: [.sortedKeys])
+        let nonce = AES.GCM.Nonce()
+        let sealed = try AES.GCM.seal(meta, using: key, nonce: nonce, authenticating: Data("\(uid).\(udev).\(ts)".utf8))
+        let iv = Base64.encodeURL(Data(nonce)), box = Base64.encodeURL(sealed.ciphertext + sealed.tag)
+        let fields: [Any] = [2, uid, udev, x, y, skx, sky, epk?.0 ?? "", epk?.1 ?? "", iv, box, ts, exp]
+        let sig = try signer.signature(for: JSONSerialization.data(withJSONObject: fields, options: [.withoutEscapingSlashes])).rawRepresentation
+        var body: [String: Any] = ["v": 2, "id": uid, "dev": udev, "x": x, "y": y, "sk": ["x": skx, "y": sky], "iv": iv, "box": box,
+                                   "ts": ts, "exp": exp, "sig": Base64.encodeURL(sig)]
+        if let epk { body["epk"] = ["x": epk.0, "y": epk.1] }
+        return requestPrefix + Base64.encodeURL(try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes]))
     }
 
     /// How long a request can be approved (seconds): 7 days, as the web app (story 10.3).
@@ -183,6 +218,7 @@ struct UsersJSON: Decodable {
     let recipients: [Recipient]
     let check: Sealed
     let parts: [String: Part]?
+    let apk: Recipient.Key?
 }
 
 /// Base64 without padding, URL-safe (the request code and the keys in it).

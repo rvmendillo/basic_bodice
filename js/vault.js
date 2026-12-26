@@ -151,6 +151,8 @@ function parse(text) {
   if (o.v === 4 && !(o.check && typeof o.check.iv === 'string' && typeof o.check.data === 'string' && validParts(o.parts))) throw new Error(NOTES_ERROR);
   if (o.totp !== undefined && !(o.totp && typeof o.totp.iv === 'string' && typeof o.totp.wrapped === 'string')) throw new Error(NOTES_ERROR);
   if (o.publish !== undefined && !(o.publish && typeof o.publish.iv === 'string' && typeof o.publish.data === 'string')) throw new Error(NOTES_ERROR); // the shared GitHub token (1.43.0), encrypted
+  const u43 = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v);
+  if (o.apk !== undefined && !(o.apk && u43(o.apk.x) && u43(o.apk.y) && o.ask && typeof o.ask.iv === 'string' && typeof o.ask.wrapped === 'string')) throw new Error(NOTES_ERROR); // the approvers' key (1.46.0)
   if (o.v !== 3 && o.v !== 4 && !((o.v === 1 || o.v === 2) && validKdf(o.kdf))) throw new Error(NOTES_ERROR);
   return o;
 }
@@ -407,4 +409,30 @@ export function newRecoveryCode() {
     for (const b of crypto.getRandomValues(new Uint8Array(40))) if (b < 234 && letters.length < 30) letters.push(String.fromCharCode(97 + (b % 26))); // 234 = 9·26: no bias
   }
   return letters.join('').match(/.{5}/g).join(' ');
+}
+
+// The approvers' key (1.46.0): an ECDH P-256 pair whose public half ("apk") new devices seal their request's name, owner
+// and place to, and whose private half ("ask") is sealed under the notes' key, so only a device that opens the notes reads
+// who is asking. Added once, by the first approved device that changes the file; nothing else in the file changes.
+const APPROVERS_INFO = new TextEncoder().encode('Basic Bodice Block approvers v1'), APPROVERS_AD = new TextEncoder().encode('approvers');
+const approversWrap = async (key) => crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: APPROVERS_INFO },
+  await crypto.subtle.importKey('raw', new Uint8Array(key), 'HKDF', false, ['deriveKey']), { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+/** The users file with the approvers' key added when it has none (the notes' key `key` seals its private half). */
+export async function withApprovers(text, key) {
+  const o = JSON.parse(text);
+  if (o.apk && o.ask) return text;
+  const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const pub = await crypto.subtle.exportKey('jwk', pair.publicKey), iv = crypto.getRandomValues(new Uint8Array(12));
+  const priv = new TextEncoder().encode(JSON.stringify(await crypto.subtle.exportKey('jwk', pair.privateKey)));
+  const wrapped = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: APPROVERS_AD }, await approversWrap(key), priv));
+  return JSON.stringify({ ...o, apk: { x: pub.x, y: pub.y }, ask: { iv: bytesToB64(iv), wrapped: bytesToB64(wrapped) } });
+}
+/** The approvers' private key (for openRequest), or null when the file has none or `key` is not its notes' key. */
+export async function openApprovers(text, key) {
+  try {
+    const { ask } = JSON.parse(text);
+    if (!ask || !key) return null;
+    const jwk = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(ask.iv), additionalData: APPROVERS_AD }, await approversWrap(key), b64ToBytes(ask.wrapped))));
+    return await crypto.subtle.importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  } catch { return null; }
 }

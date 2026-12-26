@@ -2,6 +2,14 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.46.0 and native 1.6.0 (26 Dec)
+- **Signed, private requests:**
+  - a new device's request is signed (any change is refused) and lasts 7 days;
+  - its name, owner and place are sealed so only approved devices can read them;
+  - the approving device shows them once the notes are unlocked.
+- **Renew instead of starting again:** an expired request is renewed with the same key: "Renew this device's request" on the web, and automatically in the iPhone app.
+- **Lighthouse 100 everywhere:** Performance, Accessibility, Best Practices and SEO are all 100, on mobile and desktop.
+
 ## 1.45.0 (26 Dec)
 - **Approve with a QR code:** a new device's registration shows a QR code and an approve link. Scan it, or open the link, on a device that is already approved: the request is filled in there, with who it is from. Unlock the notes, tap Approve the device, then Publish.
 - **Safety code and expiry for requests:** a request shows a 6-digit safety code, and the approving device shows the code worked out from what it received. Approve only when they match. Requests can be approved for 7 days, in the web app and in the native app.

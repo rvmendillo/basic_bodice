@@ -1,6 +1,6 @@
 // Lighthouse on the built site (story 10.1): every category, mobile and desktop, served from _site on localhost (a
 // secure context, as the live https site is) under the live path /basic_bodice/. Prints each audit that is not full
-// marks and exits 1 when a category is below LH_MIN (100), or Performance below LH_PERF_MIN (95). Usage: node scripts/lighthouse.mjs [url]
+// marks and exits 1 when a category is below LH_MIN (100), (Performance: LH_PERF_MIN, also 100). Usage: node scripts/lighthouse.mjs [url]
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
@@ -9,7 +9,7 @@ import lighthouse from 'lighthouse';
 import * as chromeLauncher from 'chrome-launcher';
 
 const ROOT = join(import.meta.dirname, '..', '_site');
-const MIN = Number(process.env.LH_MIN ?? 100), PERF_MIN = Number(process.env.LH_PERF_MIN ?? 95); // Performance floor: simulated mobile timings vary by machine
+const MIN = Number(process.env.LH_MIN ?? 100), PERF_MIN = Number(process.env.LH_PERF_MIN ?? 100); // Performance floor: simulated mobile timings vary by machine
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.wasm': 'application/wasm',
   '.txt': 'text/plain', '.xml': 'application/xml', '.woff2': 'font/woff2', '.map': 'application/json', '.ico': 'image/x-icon' };

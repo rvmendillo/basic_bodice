@@ -14,11 +14,11 @@ import { BRAND, logoSVG } from './brand.js';
 import { makeBackup, readBackup, restoreInto, backupKeyFrom, makeFaceBackup, readFaceBackup, backupInfo, keepAutoBackup, autoBackups, dropAutoBackups } from './backup.js';
 import { readJSON, writeJSON, storageAvailable, protect, unprotect, prime, removeKey } from './store.js';
 import { LOCK_KEY, LOCK_ERROR, USERS_KEY, loadUsers, newUserId, cleanUserName, makeLock, openLock, openLocal, sealLocal, isOpenUser, needsLockScreen, rewrapPass, LOCK_PIN_ERROR } from './applock.js';
-import { openVault, openPart, changeVault, vaultRecipients, passkeyRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR, retiredCreds } from './vault.js';
+import { openVault, openPart, changeVault, vaultRecipients, passkeyRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR, retiredCreds, withApprovers, openApprovers } from './vault.js';
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
 import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag, rewrapTag, tagLink } from './tag.js';
-import { faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY, forgetRetired, canForgetPasskeys, restoreHere, restorable, NATIVE_PLACE, readRequest, requestSafetyCode } from './faceid.js';
+import { faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY, forgetRetired, canForgetPasskeys, restoreHere, restorable, NATIVE_PLACE, openRequest, requestSafetyCode, renewRequest, pendingRequests } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import { deviceKey, useDeviceSlot } from './devicekey.js';
 import { cleanLook, HAIRSTYLES, PRESETS } from './look.js';
@@ -2199,6 +2199,7 @@ async function changeNotes(make, done) {
   try {
     const change = await make(); // a change, or (from several steps) the changed file itself
     notesText = typeof change === 'string' ? change : await changeVault(notesText, notesKey, change);
+    notesText = await withApprovers(notesText, notesKey); // 1.46.0: the approvers' key, added once, so new requests can be sealed to them
     notesPending = true;
     msg = typeof done === 'function' ? done() : done; // a function: the message from what the change turned out to be
     if (canPublish()) { // "auto push": with a token kept for the person in, the change publishes itself
@@ -2363,16 +2364,33 @@ async function showRequestLink(p, code) {
   $(`#${p}-qr-box`).hidden = false;
   await drawQR($(`#${p}-qr`), link).catch(() => { $(`#${p}-qr-box`).hidden = true; });
 }
+/**
+ * Renew this device's request (1.46.0): the same key and ids with new dates and signature, one face check. Offered while a
+ * request made here is not approved yet; `p` is 'reg' or 'lock-reg', `text` the users file.
+ */
+function offerRenew(p, text, say) {
+  const ids = pendingRequests(), b = $(`#${p}-renew`);
+  b.hidden = !ids.length;
+  b.onclick = async () => {
+    try {
+      $(`#${p}-code`).value = await renewRequest(ids[ids.length - 1], typeof text === 'function' ? text() : text);
+      $(`#${p}-out`).hidden = false; $(`#${p}-form`).hidden = true; b.hidden = true;
+      await showRequestLink(p, $(`#${p}-code`).value);
+      say('Renewed: send the new request, or show its QR code. It can be approved for 7 days.');
+    } catch (e) { say(e.message); }
+  };
+}
 /** An approve link (#approve=…) opened here: the request goes into Approve a registration, with who it is from. */
 async function openApproveLink() {
   if (!location.hash.startsWith('#approve=')) return;
   const code = decodeURIComponent(location.hash.slice('#approve='.length));
   try { history.replaceState(null, '', location.pathname + location.search); } catch { /* sandboxed */ }
   let r;
-  try { r = readRequest(code); } catch (e) { openSheet('#sheet-notes'); $('#notes-msg').textContent = e.message; return; }
+  try { r = await openRequest(code, { approvers: notesKey ? await openApprovers(notesText, notesKey) : null }); } catch (e) { openSheet('#sheet-notes'); $('#notes-msg').textContent = e.message; return; }
   openSheet('#sheet-notes');
   $('#reg-paste').value = code;
-  $('#notes-msg').textContent = `A registration request from ${r.name}${r.owner ? ` (${r.owner})` : ''}, made ${r.at ?? 'today'}, safety code ${await requestSafetyCode(code)}. Approve it only if the new device shows the same safety code: open the notes, then tap Approve the device and publish.`;
+  const who = r.sealed ? 'a new device (unlock the notes to see whose: its name is sealed for approved devices)' : `${r.name}${r.owner ? ` (${r.owner})` : ''}`;
+  $('#notes-msg').textContent = `A registration request from ${who}, made ${r.at ?? 'today'}, safety code ${await requestSafetyCode(code)}. Approve it only if the new device shows the same safety code: open the notes, then tap Approve the device and publish.`;
   $('#reg-title').scrollIntoView?.({ block: 'center' });
 }
 /** A link from an NFC tag (#tag=…): take the secret out of the address at once, then open the notes with it. */
@@ -2474,6 +2492,7 @@ function bindNotes() {
     const got = await fetchNotes();
     if (got.text) fillJoin('#reg-group', got.text);
   });
+  offerRenew('reg', () => notesText || publishedUsers || '', (t) => { $('#notes-msg').textContent = t; });
   $('#reg-go').onclick = async () => {
     const name = $('#reg-name').value.trim().slice(0, 40) || 'Device', owner = $('#reg-owner').value.trim().slice(0, 40);
     try {
@@ -2482,6 +2501,7 @@ function bindNotes() {
       $('#reg-pin').value = '';
       $('#reg-out').hidden = false; $('#reg-form').hidden = true;
       showRequestLink('reg', $('#reg-code').value);
+      offerRenew('reg', () => notesText || publishedUsers || '', (t) => { $('#notes-msg').textContent = t; });
       $('#reg-share').hidden = typeof navigator.share !== 'function';
       $('#notes-msg').textContent = 'Send this request to someone with an approved device. Once they approve it and the notes file is published, this device opens the notes with Face ID.';
     } catch (e) { $('#notes-msg').textContent = faceError(e); }
@@ -2879,6 +2899,7 @@ function appLock(approvals = { text: '', mine: [] }, { register = false } = {}) 
     $('#app-lock').classList.toggle('register-only', register);
     $('#lock-logo').innerHTML = logoSVG({ size: 72, id: 'lglock' });
     const msg = (t) => { $('#lock-msg').textContent = t; };
+    if (!register) msg(''); // the page's own first text is for a new device; an approved one gets its own message below
     const finish = async (K, pre) => {
       await enterAs(lockRec, K, pre);
       if (pre?.prf) maintainUsers(approvals, pre); // in the background: what this device fixes in the users file by itself
@@ -2978,6 +2999,7 @@ function appLock(approvals = { text: '', mine: [] }, { register = false } = {}) 
     };
     // Register from the lock screen: a request for this device (or for this app as another place of an approved device).
     fillJoin('#lock-reg-group', approvals.text);
+    offerRenew('lock-reg', approvals.text, msg);
     $('#lock-reg-existing').checked = readJSON(PASSKEY_CHOICE) !== 'new';
     $('#lock-reg-go').onclick = async () => {
       const existing = $('#lock-reg-existing').checked;
