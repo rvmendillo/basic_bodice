@@ -97,6 +97,8 @@ public enum Styles {
         StyleInfo(id: "pants-jeans", family: "pants", name: "Jeans (stretch)", fromNotes: "notes", base: "skirt-basic", fields: Pants.FIELDS),
         StyleInfo(id: "pants-bootleg", family: "pants", name: "Bootleg jeans", fromNotes: "notes", base: "pants-jeans", fields: Pants.FIELDS),
         StyleInfo(id: "pants-low-waist", family: "pants", name: "Low-waist jeans", fromNotes: "notes", base: "pants-jeans", fields: Pants.FIELDS),
+        StyleInfo(id: "bustier-contour", family: "bustier", name: "Bustier I: contour fit", fromNotes: "notes", base: "bodice-princess-shoulder"),
+        StyleInfo(id: "bustier-cup", family: "bustier", name: "Bustier III: with cup", fromNotes: "notes", base: "bustier-contour"),
     ]
     static let FLOOR = StyleField(key: "floorLength", label: "Floor length (waist to floor)", value: 40)
     static let KNEE = [StyleField(key: "kneeLevel", label: "Knee level (waist to knee)", value: 22), StyleField(key: "kneeRound", label: "Knee round", value: 15)]
@@ -127,6 +129,7 @@ public enum Styles {
         case "blazer": return try Blazer.make(s.id, c, m)
         case "sleeve": return try Sleeves.make(s.id, c, m)
         case "collar": return try Collars.make(s.id, c, m)
+        case "bustier": return try Bustier.make(s.id, c, m)
         default: return nil
         }
     }

@@ -6,7 +6,7 @@ import BodiceKit
 struct StylesView: View {
     @Environment(DraftModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    static let families = [("skirt", "Skirts"), ("bodice", "Bodice"), ("blazer", "Blazer"), ("sleeve", "Sleeves"), ("collar", "Collars"), ("pants", "Pants")] // story 10.8: more families as their Swift ports land
+    static let families = [("skirt", "Skirts"), ("bodice", "Bodice"), ("blazer", "Blazer"), ("sleeve", "Sleeves"), ("collar", "Collars"), ("pants", "Pants"), ("bustier", "Bustier")] // story 10.8: more families as their Swift ports land
 
     var body: some View {
         List {
