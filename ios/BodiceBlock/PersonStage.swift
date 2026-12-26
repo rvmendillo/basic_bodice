@@ -198,7 +198,7 @@ final class StageCoordinator: NSObject {
         material.roughness = .init(floatLiteral: 0.62)
         material.metallic = .init(floatLiteral: 0)
         if m.cutout {
-            material.blending = .transparent(opacity: .init(floatLiteral: 1))
+            // alpha test only: transparent blending sorted the lash and hair cards wrongly (black eyes, shredded hair)
             material.opacityThreshold = 0.3
         }
         if m.twoSided { material.faceCulling = .none }

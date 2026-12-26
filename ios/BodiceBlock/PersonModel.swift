@@ -124,14 +124,14 @@ struct PersonScene: Sendable {
             if name != "eyes" { m.follows = p.anchor } // brows and lashes follow their skin
             meshes.append(m)
         }
-        if let eyes = face?.extras?.eyes, face?.extras?.eyesFor == nil || face?.extras?.eyesFor == look.eyes, let p = files.parts["eyes"] {
-            // the eyes from the photo (story 9.9), while the look keeps the eye colour the match chose
-            let placed = placePart(p, pos)
-            meshes.append(PersonMesh(positions: placed, normals: normals(placed, p.tri), uv: p.uv, tri: p.tri, texture: eyes))
-        } else {
-            part("eyes", "eyes", tint: eyeTint(look.eyes), cutout: false)
-        }
-        for n in ["teeth", "tongue"] { // behind the lips (story 10.6); they follow the jaw shapes live
+        // The stock eyes tinted to the look's eye colour: the eyes cut from a photo came out black (lids and lash
+        // shadow baked in), so they are no longer used.
+        part("eyes", "eyes", tint: eyeTint(look.eyes), cutout: false)
+        // The teeth and tongue sit behind the lips (story 10.6) and follow the jaw shapes live. A scanned face's skin is
+        // moved onto the scan, which they cannot follow, so they poked through the lips: show them only while the
+        // mouth can open (live, or an expression that moves the jaw or lips).
+        let mouthOpen = !refined || shapes.contains { ($0.key.hasPrefix("jaw") || $0.key.hasPrefix("mouth")) && $0.value > 0.05 }
+        for n in ["teeth", "tongue"] where mouthOpen {
             guard let p = files.mouth[n], let tex = files.textures[n] else { continue }
             let placed = placePart(p, pos)
             var m = PersonMesh(positions: placed, normals: normals(placed, p.tri), uv: p.uv, tri: p.tri, texture: tex)
