@@ -147,6 +147,29 @@ A tag holds a link with a random 32-byte secret in the `#fragment`. Browsers nev
 the app removes it from the address bar as soon as it is read. Anyone who can read a tag without a PIN can open the
 notes. If a tag is lost, tap **Remove** next to it and publish the file; for a full lock-out, re-seal.
 
+## Scores (1.45.0)
+Rerun the scores with `npm run pages && node scripts/lighthouse.mjs`. It serves `_site` on localhost with gzip, as Pages does, and runs Lighthouse in mobile and desktop modes. CI fails when a category is below the floor.
+- **Lighthouse:**
+  - Best Practices 100, Accessibility 100 and SEO 100 in both modes.
+  - Performance 100 on desktop and 98 on mobile.
+  - What remains on mobile: the lock screen's message waits for the app's first code (about 380 KB before gzip) and the users file.
+- **Dependencies:** `npm audit` finds 0 vulnerabilities.
+- **HTTP-header scores (Mozilla Observatory, securityheaders.com):** these are capped by GitHub Pages, which sets no custom headers. HSTS, X-Content-Type-Options, frame-ancestors, Permissions-Policy and COOP/CORP cannot be sent.
+  - Everything a page can carry itself is in place: the CSP meta (with Trusted Types, `object-src 'none'`, `base-uri 'self'`, `form-action 'none'`) and `referrer: no-referrer`.
+  - Moving to a host that sends headers would change the site's address. That would break every approved passkey and device, so the site stays on Pages until the owner decides otherwise.
+- **Changes in 1.45.0, all on the same origin:**
+  - the lock screen is drawn by the page itself, before any code runs;
+  - the page can be zoomed (WCAG 1.4.4);
+  - the geometry kernels load only when the pattern check runs;
+  - the vault, users file, lock record and device-key formats are unchanged, so approved devices open as before.
+
+## Approve link and QR code (1.45.0)
+- A registration shows its request as a QR code and an approve link (`#approve=` followed by the request).
+- The request holds only the new device's public key, name and owner: no secret.
+- Opening the link on an approved device only fills in Approve a registration and names who the request is from. Approving it still needs the notes unlocked and a tap on Approve, then Publish.
+- The address is cleared at once, so the request does not stay in the browser's history.
+- New approvals no longer need the authenticator code by default. Approved devices keep the setting they have.
+
 ## Reporting
 
 Report a security problem privately to the repository owner, not in a public issue.

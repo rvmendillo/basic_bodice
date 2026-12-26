@@ -1,0 +1,27 @@
+# Static analysis of the app's JavaScript and the workflows (CodeQL, security-extended queries): OpenSSF Scorecard SAST.
+name: codeql
+on:
+  push:
+    branches-ignore: [gh-pages]
+  schedule:
+    - cron: '17 3 * * 1'
+permissions: read-all
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+    strategy:
+      matrix:
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-extended
+          config: |
+            paths-ignore: [vendor, node_modules, _site, coverage]
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7

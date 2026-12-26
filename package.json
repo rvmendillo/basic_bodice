@@ -1,6 +1,6 @@
 {
   "name": "basic-bodice",
-  "version": "1.44.0",
+  "version": "1.45.0",
   "private": true,
   "description": "Basic Bodice Block: pattern-drafting PWA",
   "type": "module",
@@ -28,6 +28,7 @@
     "esbuild": "0.25.12",
     "eslint": "10.17.0",
     "globals": "17.15.0",
+    "lighthouse": "^13.9.1",
     "playwright": "1.63.0"
   },
   "overrides": {

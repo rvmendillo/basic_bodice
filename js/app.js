@@ -18,7 +18,7 @@ import { openVault, openPart, changeVault, vaultRecipients, passkeyRecipients, t
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
 import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag, rewrapTag, tagLink } from './tag.js';
-import { faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY, forgetRetired, canForgetPasskeys, restoreHere, restorable, NATIVE_PLACE } from './faceid.js';
+import { faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY, forgetRetired, canForgetPasskeys, restoreHere, restorable, NATIVE_PLACE, readRequest } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import { deviceKey, useDeviceSlot } from './devicekey.js';
 import { cleanLook, HAIRSTYLES, PRESETS } from './look.js';
@@ -1672,10 +1672,14 @@ let tagRead = null; // { id, secret } of an NFC tag just read, kept only while t
 async function showCode(prefix, uri, secret) {
   $(`#${prefix}-link`).href = uri;
   $(`#${prefix}-key`).textContent = secret.replace(/(.{4})/g, '$1 ').trim();
-  const { default: qrcode } = await import('../vendor/qrcode/qrcode.js'); // loaded the first time a code is set up
+  await drawQR($(`#${prefix}-qr`), uri);
+}
+/** A QR code of `text` on `canvas` (vendor/qrcode, loaded the first time one is shown). */
+async function drawQR(canvas, text) {
+  const { default: qrcode } = await import('../vendor/qrcode/qrcode.js');
   const qr = qrcode(0, 'M');
-  qr.addData(uri); qr.make();
-  const canvas = $(`#${prefix}-qr`), n = qr.getModuleCount(), cell = Math.floor(canvas.width / (n + 8)), at = Math.floor((canvas.width - cell * n) / 2);
+  qr.addData(text); qr.make();
+  const n = qr.getModuleCount(), cell = Math.floor(canvas.width / (n + 8)), at = Math.floor((canvas.width - cell * n) / 2);
   const g = canvas.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
   g.fillStyle = '#000';
@@ -2349,6 +2353,27 @@ async function addTag() {
   $('#tag-write').hidden = !webNfc();
   $('#tag-new').hidden = false;
 }
+/** The link that opens a registration request on an approved device, ready to approve (story 10.2). */
+const approveLink = (code) => `${location.origin}${location.pathname}#approve=${code}`;
+/** Show a request's link and QR code under its request code. `p`: the id prefix ('reg' or 'lock-reg'). */
+async function showRequestLink(p, code) {
+  const link = approveLink(code);
+  $(`#${p}-link`).href = link;
+  $(`#${p}-qr-box`).hidden = false;
+  await drawQR($(`#${p}-qr`), link).catch(() => { $(`#${p}-qr-box`).hidden = true; });
+}
+/** An approve link (#approve=…) opened here: the request goes into Approve a registration, with who it is from. */
+function openApproveLink() {
+  if (!location.hash.startsWith('#approve=')) return;
+  const code = decodeURIComponent(location.hash.slice('#approve='.length));
+  try { history.replaceState(null, '', location.pathname + location.search); } catch { /* sandboxed */ }
+  let r;
+  try { r = readRequest(code); } catch (e) { openSheet('#sheet-notes'); $('#notes-msg').textContent = e.message; return; }
+  openSheet('#sheet-notes');
+  $('#reg-paste').value = code;
+  $('#notes-msg').textContent = `A registration request from ${r.name}${r.owner ? ` (${r.owner})` : ''}, made ${r.at ?? 'today'}. Approve it only if you know this device: open the notes, then tap Approve the device and publish.`;
+  $('#reg-title').scrollIntoView?.({ block: 'center' });
+}
 /** A link from an NFC tag (#tag=…): take the secret out of the address at once, then open the notes with it. */
 function openTagLink() {
   const t = readTagHash(location.hash);
@@ -2455,6 +2480,7 @@ function bindNotes() {
       $('#reg-code').value = await registerDevice(name, owner, notesText, opts).catch((e) => { throw noExisting(e, opts.existing, '#reg-existing', 'Create a request'); });
       $('#reg-pin').value = '';
       $('#reg-out').hidden = false; $('#reg-form').hidden = true;
+      showRequestLink('reg', $('#reg-code').value);
       $('#reg-share').hidden = typeof navigator.share !== 'function';
       $('#notes-msg').textContent = 'Send this request to someone with an approved device. Once they approve it and the notes file is published, this device opens the notes with Face ID.';
     } catch (e) { $('#notes-msg').textContent = faceError(e); }
@@ -2781,11 +2807,13 @@ function init() {
   renderProfileHeader();
   openSharedLink();
   openTagLink();
+  openApproveLink();
   const start = viewFromHash() ?? (state.layout === 'designer' ? FIRST.designer : null); // the designer's layout opens on Styles
   if (start) showView(start, { scroll: false });
   offerTour();
   window.addEventListener('hashchange', () => {
     if (location.hash.startsWith('#tag=')) { openTagLink(); return; } // a tag read while the app is open
+    if (location.hash.startsWith('#approve=')) { openApproveLink(); return; } // a registration's approve link
     const v = viewFromHash();
     if (v && !document.getElementById(v).classList.contains('active')) showView(v);
   });
@@ -2844,7 +2872,7 @@ async function enterAs(u, K, pre) {
  */
 function appLock(approvals = { text: '', mine: [] }, { register = false } = {}) {
   return new Promise((done) => {
-    document.body.classList.add('app-locked');
+    document.body.classList.add('app-locked', 'lock-open');
     $('#app-lock').hidden = false;
     $('#app-lock').classList.toggle('register-only', register);
     $('#lock-logo').innerHTML = logoSVG({ size: 72, id: 'lglock' });
@@ -2955,6 +2983,7 @@ function appLock(approvals = { text: '', mine: [] }, { register = false } = {}) 
         $('#lock-reg-code').value = await registerDevice($('#lock-reg-name').value.trim().slice(0, 40) || 'Device', $('#lock-reg-owner').value.trim().slice(0, 40), approvals.text,
           { scope: 'app', existing, group: $('#lock-reg-group').value }).catch((e) => { throw noExisting(e, existing, '#lock-reg-existing', 'Create a request'); });
         $('#lock-reg-out').hidden = false; $('#lock-reg-form').hidden = true;
+        showRequestLink('lock-reg', $('#lock-reg-code').value);
         msg('Send this request to someone with an approved device. Once they approve it and the notes are published, this app opens with Face ID.');
       } catch (e) { msg(faceError(e)); }
     };
@@ -3308,10 +3337,6 @@ function bindAppLock() {
   $('#user-switch').onclick = async () => { await lockWrites; location.reload(); }; // back to the lock screen; nothing stays open
 }
 /** Start: the who-are-you screen when needed; a lone notes-only user goes straight in. */
-/** The page never zooms: Safari on iOS ignores user-scalable=no, so its pinch gestures are cancelled here. */
-function lockZoom() {
-  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
-}
 /** At startup: the approved devices (users file; offline its stored copy) and this device's own usable ones. */
 async function bootApprovals() {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000); // a slow network does not hold the app back
@@ -3414,7 +3439,6 @@ function withRebound(text) {
   } catch { return text; }
 }
 async function boot() {
-  lockZoom();
   users = loadUsers(readJSON, (list) => { writeJSON(USERS_KEY, { v: 1, users: list }); removeKey(LOCK_KEY); });
   const approvals = await bootApprovals();
   approvedHere = approvals.mine.length > 0;
@@ -3422,6 +3446,7 @@ async function boot() {
   if (approvals.gated && !approvedHere) await appLock(approvals, { register: true }); // not registered: only Register (1.39.1)
   else if (needsLockScreen(users) || approvedHere) await appLock(approvals);
   else if (users.length) await enterAs(users[0], null, null);
+  if (!document.body.classList.contains('lock-open')) { document.body.classList.remove('app-locked'); $('#app-lock').hidden = true; } // no lock here: the lock index.html draws first goes
   if (state.style) styleLib = await loadStyles().catch(() => { styleFailed = true; return null; }); // a saved style: its code first, so the first draw fits
   init();
   bindAppLock();

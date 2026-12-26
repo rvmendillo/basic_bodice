@@ -3,7 +3,9 @@
 // 1 cut line (boundary), 14 sew line (when there is seam allowance), 7 grain line, 6 mirror line (the fold),
 // 15 annotation text (piece name, size, quantity). Pure: works in the browser and in Node.
 import { pieceOutlines, offsetOutline } from './draw.js';
-import { styleNames } from './geometry.js';
+
+/** A style's piece names, with a skirt's waist band. */
+export const styleNames = (c) => [...c.pieces.map((pc) => pc.name), ...(c.garment === 'skirt' ? ['Waist band'] : [])];
 
 export const AAMA = Object.freeze({ CUT: 1, NOTCH: 4, MIRROR: 6, GRAIN: 7, INTERNAL: 8, SEW: 14, TEXT: 15 });
 const n = (v) => (Math.round(v * 10000) / 10000).toString(); // 4 decimals, no exponent

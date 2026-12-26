@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src blob:; font-src 'self'; connect-src 'self' https://*.workers.dev https://alexnasa-pixel3dmm.hf.space https://api.github.com; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; require-trusted-types-for 'script'; trusted-types default">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -52,8 +52,8 @@
 <!-- /SPLASH -->
 <link rel="stylesheet" href="css/styles.css">
 </head>
-<body>
-<div class="app-lock" id="app-lock" hidden role="dialog" aria-modal="true" aria-labelledby="lock-title">
+<body class="app-locked">
+<div class="app-lock" id="app-lock" role="dialog" aria-modal="true" aria-labelledby="lock-title">
   <span class="lock-logo" id="lock-logo" aria-hidden="true"></span>
   <h1 id="lock-title">Basic Bodice Block</h1>
   <p class="footnote">Locked on this device.</p>
@@ -82,6 +82,7 @@
     </div>
     <div id="lock-reg-out" hidden>
       <label class="cell reg-code-cell"><span class="sr-only">Request code</span><textarea id="lock-reg-code" readonly rows="3" spellcheck="false"></textarea></label>
+      <div class="reg-qr" id="lock-reg-qr-box" hidden><canvas id="lock-reg-qr" width="240" height="240" role="img" aria-label="QR code: open this request on an approved device"></canvas><p class="footnote">Scan with the camera of a device that is already approved, or send it the link: it opens the request there, ready to approve. <a id="lock-reg-link" href="#">Approve link</a></p></div>
       <button class="cell cell-button" id="lock-reg-copy">Copy the request <span class="chev">›</span></button>
     </div>
   </details>
@@ -543,7 +544,8 @@
       </div>
       <div id="reg-out" hidden>
         <label class="cell reg-code-cell"><span class="sr-only">Request code</span><textarea id="reg-code" readonly rows="3" spellcheck="false"></textarea></label>
-        <button class="cell cell-button" id="reg-copy">Copy the request</button>
+        <div class="reg-qr" id="reg-qr-box" hidden><canvas id="reg-qr" width="240" height="240" role="img" aria-label="QR code: open this request on an approved device"></canvas><p class="footnote">Scan with the camera of a device that is already approved, or send it the link: it opens the request there, ready to approve. <a id="reg-link" href="#">Approve link</a></p></div>
+      <button class="cell cell-button" id="reg-copy">Copy the request</button>
         <button class="cell cell-button" id="reg-share" hidden>Share the request</button>
       </div>
     </details>
@@ -580,7 +582,7 @@
       <label class="cell"><span class="cell-label">Owner (optional)</span><input type="text" id="faceid-owner" maxlength="40" autocomplete="off" placeholder="Who uses it"></label>
       <label class="cell"><span class="cell-label">PIN (optional)</span><input type="password" id="faceid-pin" inputmode="numeric" autocomplete="new-password" maxlength="64" placeholder="Also needed to unlock"></label>
       <label class="cell"><span class="cell-label">PIN optional (opens with or without it)</span><input type="checkbox" class="switch" id="faceid-pinopt"></label>
-      <label class="cell" id="faceid-code-cell" hidden><span class="cell-label">Also need the authenticator code</span><input type="checkbox" class="switch" id="faceid-code" checked></label>
+      <label class="cell" id="faceid-code-cell" hidden><span class="cell-label">Also need the authenticator code</span><input type="checkbox" class="switch" id="faceid-code"></label>
       <label class="cell" id="code-server-cell" hidden><span class="cell-label">Also need an authenticator code</span><input type="checkbox" class="switch" id="code-server-on"></label>
       <div id="code-server" hidden>
         <label class="cell"><span class="cell-label">Code server</span><input type="url" id="code-url" autocomplete="off" placeholder="https://….workers.dev"></label>

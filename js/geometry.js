@@ -2,6 +2,7 @@
 // seam allowance does not cross itself, dart legs are equal, and seams sewn together have matching lengths.
 // Exact lengths and crossings of the lines and Bezier curves come from FreeSewing's core (vendor/freesewing).
 import { pieceOutlines, offsetOutline } from './draw.js';
+import { styleNames } from './dxf.js';
 import { Point, Path } from '../vendor/freesewing/core.js';
 import { Clipper, FillRule, JoinType, EndType } from '../vendor/clipper2/clipper.js';
 import { GeometryFactory, Coordinate, IsValidOp } from '../vendor/jsts/jsts.js';
@@ -77,7 +78,7 @@ export function edgeCrossings(paths) {
 }
 
 /** A style's piece names, then the waist band a skirt style keeps from its block. */
-export const styleNames = (c) => [...c.pieces.map((pc) => pc.name), ...(c.garment === 'skirt' ? ['Waist band'] : [])];
+export { styleNames }; // kept in dxf.js, so the DXF export (loaded at start) does not pull in the geometry kernels
 const NAMES = { bodice: ['Bodice back', 'Bodice front'], skirt: ['Skirt back', 'Skirt front', 'Waist band'] };
 
 /**

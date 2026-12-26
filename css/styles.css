@@ -410,7 +410,7 @@ mark.hit.cur { background: #ffd60a; }
 }
 /* The page never zooms (the user's choice): it stays at the device's own scale, every control in view. Scrolling still
    works; the pattern and the 3D view keep their own pinch zoom. Text fields are 16px or more, so iOS does not zoom on focus. */
-html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over smaller field styles: iOS zooms on any field under 16px */
 /* Customize (the 3D person) and the colour picker */
 .look-toggle { min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid var(--sep, #c6c6c8); background: var(--card, #fff); color: var(--blue); font: inherit; font-weight: 600; }
@@ -563,3 +563,4 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 .spec-rules-box > summary { list-style: none; } .spec-rules-box > summary::-webkit-details-marker { display: none; }
 #spec-rules .cell input { width: 6em; text-align: right; }
 
+.reg-qr { padding: 12px 16px; text-align: center; } .reg-qr canvas { width: 200px; height: 200px; background: #fff; border-radius: 8px; image-rendering: pixelated; } .reg-qr[hidden] { display: none; }

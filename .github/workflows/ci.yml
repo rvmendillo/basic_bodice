@@ -29,6 +29,8 @@ jobs:
       - run: npm run coverage
       - run: npm run e2e:pages # the published, minified build passes the same browser tests
       - run: npm run perf # time and size budgets: Node, then the built site on an emulated, slowed iPhone
+      # Lighthouse, every category, mobile and desktop, on the built site (story 10.1): 100, Performance at least 95
+      - run: CHROME_PATH="$(node -e "import('playwright').then(p=>console.log(p.chromium.executablePath()))")" node scripts/lighthouse.mjs
 
   deploy:
     # Publish to GitHub Pages (gh-pages branch) only from the default branch, and only after the tests pass.

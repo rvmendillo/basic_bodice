@@ -2,6 +2,17 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.45.0 (26 Dec)
+- **Approve with a QR code:** a new device's registration shows a QR code and an approve link. Scan it, or open the link, on a device that is already approved: the request is filled in there, with who it is from. Unlock the notes, tap Approve the device, then Publish.
+- **New devices skip the authenticator code by default:** "Also need the authenticator code" starts off. Approved devices keep their setting.
+- **The lock screen first:** the page draws the lock screen itself, so nothing of the app shows before it.
+- **Scores:**
+  - Lighthouse Best Practices, Accessibility and SEO are 100, in both mobile and desktop modes.
+  - Performance is 100 on desktop and 98 on mobile.
+  - The page can be zoomed.
+  - The geometry kernels load only when they are used.
+  - Checked in CI with `scripts/lighthouse.mjs`.
+
 ## Native 1.5.1 (26 Dec)
 - **The Face ID scan works:**
   - it asks for the camera first and starts once its screen shows;

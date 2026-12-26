@@ -229,10 +229,10 @@ try {
   await axe(pg, 'pattern');
   // story 5.1 AC3
   ok('5.1 canvas about 70% of the viewport (portrait)', await pg.$eval('#pattern-canvas', (w) => Math.abs(w.clientHeight / window.innerHeight - 0.7) < 0.03));
-  ok('zoom: the page keeps the device scale (no pinch or double-tap zoom); fields are 16px so focus does not zoom', await pg.evaluate(() => {
+  ok('zoom (1.45.0): the page can be pinch-zoomed (WCAG 1.4.4), with no double-tap delay; fields are 16px so focus does not zoom', await pg.evaluate(() => {
     const meta = document.querySelector('meta[name=viewport]').content, html = getComputedStyle(document.documentElement).touchAction;
     const ev = new Event('gesturestart', { cancelable: true }); document.dispatchEvent(ev);
-    return /maximum-scale=1/.test(meta) && /user-scalable=no/.test(meta) && html === 'pan-x pan-y' && ev.defaultPrevented
+    return !/maximum-scale/.test(meta) && !/user-scalable=no/.test(meta) && html === 'manipulation' && !ev.defaultPrevented
       && [...document.querySelectorAll('input:not([type=checkbox]), select, textarea')].every((i) => parseFloat(getComputedStyle(i).fontSize) >= 16);
   }));
   ok('5.1 Pattern titles name the garment', (await pg.textContent('#view-pattern .large-title')) === 'Bodice pattern');
@@ -610,7 +610,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.44.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.45.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -654,7 +654,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.44.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.45.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -668,7 +668,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.44.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.45.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -2389,7 +2389,7 @@ try {
     ok('scope: turning it back on asks no name for an existing user', await lp.isHidden('#lock-name'));
     await lp.fill('#lock-new-pass', 'lock-pass-123'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup for you: Face ID or the passphrase.');
     ok('scope: back to whole app: data encrypted again', await lp.evaluate(() => { const u = JSON.parse(localStorage.getItem('bodice.users.v1')).users[0]; return !u.scope && !u.data?.includes('Secret Sam') && !!u.passkey; }));
-    await lp.click('#user-switch'); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    await lp.click('#user-switch'); await lp.waitForSelector('#lock-users', { state: 'visible' }); // the page draws the lock first; the tiles follow
     ok('users: Switch user goes back to the lock screen with a user picker; the last user is picked', !(await lp.isHidden('#lock-users'))
       && (await lp.getAttribute('#lock-users [aria-pressed=true]', 'data-id')) === (await lp.evaluate(() => JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].id)));
     await axe(lp, 'app lock screen, users');
@@ -2621,6 +2621,8 @@ try {
     const request = await newDev.pg.inputValue('#reg-code');
     ok('register: the new device gets a request code (no secret in it), and keeps its sealed key', request.startsWith('BBREQ1.') && await newDev.pg.isHidden('#reg-form')
       && await newDev.pg.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('bodice.reg.v1'))).length === 1));
+    const link = await newDev.pg.getAttribute('#reg-link', 'href');
+    ok('register: a QR code and an approve link show the request (story 10.2)', await newDev.pg.isVisible('#reg-qr') && link.endsWith(`#approve=${request}`));
     await newDev.pg.click('#reg-copy'); await msgOf(newDev.pg, 'Request copied.');
     await newDev.pg.click('#reg-share');
     ok('register: Share sends the request code', (await newDev.pg.evaluate(() => window.__shared?.text)) === request);
@@ -2628,7 +2630,12 @@ try {
     // Approver: unlock, paste, approve, publish.
     await approver.pg.click('#btn-notes'); await approver.pg.fill('#notes-pass', 'e2e-pass'); await approver.pg.click('#notes-unlock'); await msgOf(approver.pg, 'Unlocked');
     await approver.pg.fill('#reg-paste', 'not a request'); await approver.pg.click('#reg-approve'); await msgOf(approver.pg, 'That is not a registration request from this app.');
-    await approver.pg.fill('#reg-paste', request); await approver.pg.click('#reg-approve'); await msgOf(approver.pg, 'Approved: Bea iPhone (Bea).');
+    await approver.pg.fill('#reg-paste', '');
+    await approver.pg.evaluate((h) => { location.hash = h; }, link.slice(link.indexOf('#')));
+    await msgOf(approver.pg, 'A registration request from Bea iPhone (Bea)');
+    ok('approve link: opening it on an approved device fills the request and clears the address', (await approver.pg.inputValue('#reg-paste')) === request
+      && !(await approver.pg.evaluate(() => location.hash)));
+    await approver.pg.click('#reg-approve'); await msgOf(approver.pg, 'Approved: Bea iPhone (Bea).');
     ok('register: the list shows the device with its owner and date', (await approver.pg.textContent('#faceid-list .cell-label')) === 'Bea iPhone'
       && /^Bea, \d{4}-\d\d-\d\d$/.test(await approver.pg.textContent('#faceid-list .reg-who')));
     // On another device the update is shown and enabled, but only refuses with a reason: nothing changes.
