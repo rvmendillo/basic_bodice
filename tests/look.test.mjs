@@ -1,4 +1,5 @@
 // The 3D person's look and the colour picker's colour maths.
+import { existsSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanLook, DEFAULT_LOOK, HAIRSTYLES, PRESETS } from '../js/look.js';
@@ -11,8 +12,8 @@ test('a look: anything stored becomes a valid one; bad fields fall back one by o
   assert.deepEqual(l, { sex: 'male', hair: '', hairColor: '#abcdef80', skin: DEFAULT_LOOK.skin, eyes: DEFAULT_LOOK.eyes, fabric: '#11223344', face: { 'nose-scale-horiz-incr': 1, 'chin-x': -0.3 } });
   assert.equal(cleanLook({ hair: 'mohawk' }).hair, DEFAULT_LOOK.hair);
   assert.equal(cleanLook({ face: Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`k${i}`, 0.1])) }).face.k59, 0.1);
-  assert.equal(Object.keys(cleanLook({ face: Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`k${i}`, 0.1])) }).face).length, 60);
-  assert.ok(Object.keys(HAIRSTYLES).length === 9 && PRESETS.skin.every((c) => /^#[0-9a-f]{8}$/.test(c)));
+  assert.equal(Object.keys(cleanLook({ face: Object.fromEntries(Array.from({ length: 120 }, (_, i) => [`k${i}`, 0.1])) }).face).length, 100);
+  assert.ok(Object.keys(HAIRSTYLES).length === 65 && Object.keys(HAIRSTYLES).every((h) => existsSync(new URL(`../assets/hair-${h}.bin`, import.meta.url))) && PRESETS.skin.every((c) => /^#[0-9a-f]{8}$/.test(c)));
   const d = sanitize({ profiles: [{ name: 'A', look: { sex: 'male' } }, { name: 'B' }] });
   assert.equal(d.profiles[0].look.sex, 'male');
   assert.equal(d.profiles[1].look, undefined, 'a profile never customized has no look');

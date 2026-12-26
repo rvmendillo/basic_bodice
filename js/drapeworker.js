@@ -5,7 +5,7 @@
 // { error }. The body file is read once and kept.
 import { compute } from './calc.js';
 import { computeSkirt } from './skirt.js';
-import { parseAvatar, solveWeights, morph, bodyInfo } from './avatar.js';
+import { parseAvatar, parseFaceExtra, solveWeights, morph, bodyInfo } from './avatar.js';
 import { drape } from './drape.js';
 import { drapeStyle } from './drapestyle.js';
 import { styleById, draftStyle } from './styles/index.js';
@@ -21,7 +21,11 @@ export function styleProblem(g) {
 let avatar = null;
 self.onmessage = async ({ data }) => {
   try {
-    avatar ??= parseAvatar(await (await fetch(new URL('../assets/avatar.bin', import.meta.url))).arrayBuffer());
+    if (!avatar) {
+      avatar = parseAvatar(await (await fetch(new URL('../assets/avatar.bin', import.meta.url))).arrayBuffer());
+      const extra = await fetch(new URL('../assets/face-extra.bin', import.meta.url)).catch(() => null);
+      if (extra?.ok) avatar.faceExtra = parseFaceExtra(await extra.arrayBuffer()); // the sliders' other face changes (story 10.6)
+    }
     const sex = data.sex === 'male' ? 'male' : 'female';
     const st = styleById(data.style), styled = st && !st.block;
     const c = styled ? null : (data.garment === 'skirt' ? computeSkirt : compute)(data.m, data.opts);

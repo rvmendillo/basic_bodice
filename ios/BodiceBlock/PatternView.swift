@@ -16,20 +16,19 @@ struct PatternView: View {
         Group {
             if let b = model.block {
                 let d = BlockDrawing(block: b, styled: model.styled)
-                VStack(spacing: 10) {
-                    legend
-                    sheet(d, b).frame(minHeight: 320)
-                        .clipShape(.rect(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator), lineWidth: 0.5))
-                    zoomBar
-                    Text("Pinch to zoom. Grid lines are 1 inch apart.").font(.footnote).foregroundStyle(.secondary)
-                    Form {
-                        Section {
+                VStack(spacing: 8) { // fits the screen in portrait and landscape: the sheet takes what the rest leaves
+                    HStack {
+                        legend
+                        Menu { // the web's Labels and Grid switches
                             Toggle("Labels", isOn: $labels).accessibilityIdentifier("opt-labels")
                             Toggle("Grid (1\")", isOn: $grid).accessibilityIdentifier("opt-grid")
-                        }
+                        } label: { Label("Show", systemImage: "slider.horizontal.3") }
+                        .accessibilityIdentifier("pattern-show")
                     }
-                    .scrollDisabled(true).frame(height: 120).scrollContentBackground(.hidden)
+                    sheet(d, b).frame(maxHeight: .infinity)
+                        .clipShape(.rect(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(.separator), lineWidth: 0.5))
+                    zoomBar.padding(.bottom, 6)
                 }
                 .padding(.horizontal)
                 .background(Color(.systemGroupedBackground))
@@ -51,7 +50,7 @@ struct PatternView: View {
             swatch(BlockDrawing.back, "Back"); swatch(BlockDrawing.front, "Front"); swatch(BlockDrawing.guide, "Guide", dash: true)
             Spacer()
         }
-        .font(.footnote).foregroundStyle(.secondary).padding(.top, 6)
+        .font(.footnote).foregroundStyle(.secondary)
     }
     private func swatch(_ c: CGColor, _ label: String, dash: Bool = false) -> some View {
         HStack(spacing: 6) {

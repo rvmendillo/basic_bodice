@@ -264,8 +264,8 @@ try {
   // Customize (like Sims): body, hairstyle, colours with the sRGB + alpha picker; kept per profile.
   const look3d = () => pg.evaluate(() => window.__bodice.data().profiles.find((x) => x.id === window.__bodice.data().current).look);
   await pg.click('#look-toggle'); await pg.waitForSelector('#look-picker .cp');
-  ok('look: Customize offers the body, ten hair choices and four colours', (await pg.getAttribute('#look-toggle', 'aria-expanded')) === 'true'
-    && (await pg.$$('#hair-styles button')).length === 10 && (await pg.getAttribute('#seg-sex [data-v=female]', 'aria-pressed')) === 'true' && (await pg.getAttribute('#seg-colour [data-v=fabric]', 'aria-pressed')) === 'true');
+  ok('look: Customize offers the body, every hairstyle (65 and None) and four colours', (await pg.getAttribute('#look-toggle', 'aria-expanded')) === 'true'
+    && (await pg.$$('#hair-styles button')).length === 66 && (await pg.getAttribute('#seg-sex [data-v=female]', 'aria-pressed')) === 'true' && (await pg.getAttribute('#seg-colour [data-v=fabric]', 'aria-pressed')) === 'true');
   await pg.fill('#look-picker .cp-hex', '#3D5A8099'); await pg.waitForTimeout(300);
   const blue = await pg.evaluate(() => { const cv = document.querySelector('#view3d-stage canvas'), c = document.createElement('canvas'); c.width = 60; c.height = 80; const g = c.getContext('2d'); g.drawImage(cv, 0, 0, 60, 80); const d = g.getImageData(0, 0, 60, 80).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 2] > d[i] + 8 && d[i + 3] > 10) n++; return n; });
   ok('look: a fabric typed as #RRGGBBAA recolours the garment, half see-through, and is kept', blue > 50 && (await look3d()).fabric === '#3d5a8099'
@@ -281,6 +281,7 @@ try {
   ok('look: the sliders work from the keyboard and say the colour', (await look3d()).fabric !== '#ff0000ff' && (await pg.textContent('#look-picker [role=status]')).startsWith('Fabric colour rgba('));
   await pg.locator('#look-picker .cp-square').scrollIntoViewIfNeeded();
   const sq = await pg.locator('#look-picker .cp-square').boundingBox();
+  const hit = await pg.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? `${e.tagName}#${e.id}.${e.className}` : 'none'; }, [sq.x + sq.width * 0.9, sq.y + sq.height * 0.2]);
   await pg.mouse.move(sq.x + sq.width * 0.9, sq.y + sq.height * 0.2); await pg.mouse.down(); await pg.mouse.move(sq.x + sq.width * 0.8, sq.y + sq.height * 0.3); await pg.mouse.up();
   ok('look: the square picks saturation and brightness by finger', Math.abs(+(await pg.inputValue('#look-picker .cp-s')) - 80) <= 2 && Math.abs(+(await pg.inputValue('#look-picker .cp-v')) - 70) <= 2, `${await pg.inputValue('#look-picker .cp-s')} ${await pg.inputValue('#look-picker .cp-v')}`);
   await pg.click('#seg-colour [data-v=skin]'); await pg.click('#look-picker .cp-preset >> nth=3');
@@ -310,6 +311,17 @@ try {
   await axe(pg, '3D view, face controls');
   await pg.click('#face-controls-reset');
   ok('face controls: Reset the face goes back to neutral', (await look3d()).shape === undefined && (await now()).jawOpen === 0 && (await pg.inputValue('#look-expr')) === 'neutral');
+  // Face shape (story 10.6): every face change, 81 sliders
+  await pg.click('#face-shape summary');
+  await pg.waitForFunction(() => document.querySelectorAll('#face-shape-sliders input').length > 80);
+  ok('face shape: all 81 face changes as sliders', (await pg.$$('#face-shape-sliders input')).length === 81 && (await pg.textContent('#face-shape-count')) === '81');
+  await pg.evaluate(() => { const r = document.querySelector('#face-shape-sliders input[data-k="chin-cleft-incr"]'); r.value = '0.5'; r.dispatchEvent(new Event('change', { bubbles: true })); });
+  await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 });
+  ok('face shape: a slider is kept and the person reshaped', (await look3d()).face?.['chin-cleft-incr'] === 0.5);
+  await pg.click('#face-shape-reset');
+  await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 });
+  ok('face shape: Reset the face shape', Object.keys((await look3d()).face ?? {}).length === 0);
+  await pg.click('#face-shape summary');
   await pg.context().grantPermissions(['camera']);
   await pg.click('#face-live');
   await pg.waitForFunction(() => document.getElementById('face-live').getAttribute('aria-pressed') === 'true', null, { timeout: 20000 }).catch(() => {});
@@ -633,7 +645,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.47.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.48.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -677,7 +689,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.47.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.48.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -691,7 +703,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.47.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.48.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);

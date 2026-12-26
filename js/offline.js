@@ -15,9 +15,10 @@ export const PACKAGES = Object.freeze([
   { id: 'styles', name: 'Styles', about: 'Every style beyond the basic blocks, and styles in 3D', mb: 0.2,
     files: ['js/styles/draft.js', 'js/styles/skirts.js', 'js/styles/skirts2.js', 'js/styles/bodice.js', 'js/styles/blazer.js', 'js/styles/sleeves.js', 'js/styles/collars.js', 'js/drapestyle.js'] },
   { id: 'tour', name: 'Tour', about: 'The guided tour and How to use', mb: 0.01, files: ['js/tour.js', 'css/tour.css'] },
-  { id: 'person', name: '3D person', about: 'The body, hairstyles and textures for View in 3D', mb: 3.5,
+  { id: 'person', name: '3D person', about: 'The body, 65 hairstyles, face shapes, teeth and textures for View in 3D', mb: 22.8,
     files: ['vendor/three/three.js', 'js/drape.js', 'js/drapeworker.js', 'assets/avatar.bin', 'assets/parts.bin', 'assets/face-landmarks.json', 'assets/skin-female.webp', 'assets/skin-male.webp',
-      'assets/eyes.webp', 'assets/eyebrows.webp', 'assets/eyelashes.webp', ...Object.keys(HAIRSTYLES).flatMap((h) => [`assets/hair-${h}.bin`, `assets/hair-${h}.webp`])] },
+      'assets/eyes.webp', 'assets/eyebrows.webp', 'assets/eyelashes.webp',
+      'assets/arkit.bin', 'assets/face-extra.bin', 'assets/mouth.bin', 'assets/teeth.webp', 'assets/tongue.webp', 'js/facelive.js', ...Object.keys(HAIRSTYLES).flatMap((h) => [`assets/hair-${h}.bin`, `assets/hair-${h}.webp`])] },
   { id: 'face', name: 'Match my face', about: 'The face model, on this device only', mb: 18,
     files: ['js/facematch.js', 'js/facefit.js', 'js/facetex.js', 'js/facestore.js', 'js/faceworker.js', 'js/facecloud.js', 'vendor/mediapipe/vision.js', 'vendor/mediapipe/vision_wasm_internal.js',
       'vendor/mediapipe/vision_wasm_internal.wasm', 'vendor/mediapipe/face_landmarker.task', 'vendor/mediapipe/hair_segmenter.task'] },
@@ -28,7 +29,7 @@ export const PACKAGES = Object.freeze([
 ]);
 export const OFFLINE_FILES = Object.freeze(PACKAGES.flatMap((p) => p.files));
 /** About how much space everything takes, in MB (the packages added up; checked against the files by the tests). */
-export const OFFLINE_MB = 95; // keep `about N MB` in index.html and the user guide in step
+export const OFFLINE_MB = 114; // keep `about N MB` in index.html and the user guide in step
 
 /**
  * Fetch every file (through the service worker, which stores it). `onProgress(done, total)` after each file.

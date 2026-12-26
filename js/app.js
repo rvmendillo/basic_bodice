@@ -387,9 +387,12 @@ const hairFiles = new Map();
 const assetBuf = async (f) => { const r = await fetch(new URL(`../assets/${f}`, import.meta.url)); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r.arrayBuffer(); };
 async function personFiles() {
   if (!avatarFiles) {
-    const { parseAvatar, parseParts, parseShapes } = await import('./avatar.js');
-    const [a, p, f] = await Promise.all([assetBuf('avatar.bin'), assetBuf('parts.bin'), assetBuf('arkit.bin').catch(() => null)]);
-    avatarFiles = { avatar: parseAvatar(a), parts: parseParts(p), shapes: f ? parseShapes(f) : null }; // the face shapes: made in Blender (story 10.5)
+    const { parseAvatar, parseParts, parseShapes, parseFaceExtra } = await import('./avatar.js');
+    const [a, p, f, x, m] = await Promise.all([assetBuf('avatar.bin'), assetBuf('parts.bin'), assetBuf('arkit.bin').catch(() => null),
+      assetBuf('face-extra.bin').catch(() => null), assetBuf('mouth.bin').catch(() => null)]);
+    avatarFiles = { avatar: parseAvatar(a), parts: parseParts(p), shapes: f ? parseShapes(f) : null, // the face shapes: made in Blender (story 10.5)
+      faceExtra: x ? parseFaceExtra(x) : null, mouth: m ? parseParts(m) : null }; // story 10.6: every face change, the teeth and tongue
+    avatarFiles.avatar.faceExtra = avatarFiles.faceExtra ?? [];
   }
   return avatarFiles;
 }
@@ -447,6 +450,29 @@ async function showLookPanel() {
   const { createColorPicker } = await import('./colorpicker.js');
   createColorPicker($('#look-picker'), { value: lk[lookTarget], label: `${{ skin: 'Skin', hairColor: 'Hair', eyes: 'Eye', fabric: 'Fabric' }[lookTarget]} colour`, presets: PRESETS[lookTarget], onChange: (hex) => saveLook({ [lookTarget]: hex }) });
 }
+// Face shape (story 10.6): every face change the person has (the 30 the photo fit uses and 51 more), -1..1 each.
+const faceLabel = (n) => { const w = n.replace(/-/g, ' ').replace(/\b(incr|decr)\b/g, (m) => (m === 'incr' ? 'more' : 'less')); return w.charAt(0).toUpperCase() + w.slice(1); };
+async function buildFaceShape() {
+  const files = await personFiles(), face = currentLook().face ?? {};
+  const names = [...files.avatar.face, ...(files.faceExtra ?? [])].map((t) => t.name);
+  $('#face-shape-sliders').replaceChildren(...names.map((k) => {
+    const l = document.createElement('label'), r = document.createElement('input'), t = document.createElement('span');
+    r.type = 'range'; r.min = '-1'; r.max = '1'; r.step = '0.05'; r.value = String(face[k] ?? 0); r.dataset.k = k;
+    t.textContent = faceLabel(k); l.className = 'face-slider'; l.append(t, r);
+    return l;
+  }));
+  $('#face-shape-count').textContent = String(names.length);
+}
+function bindFaceShape() {
+  $('#face-shape').addEventListener('toggle', () => { if ($('#face-shape').open) buildFaceShape(); });
+  $('#face-shape-sliders').addEventListener('change', (e) => { // the body is shaped again when a slider is let go
+    const r = e.target.closest('input'); if (!r) return;
+    const face = { ...(currentLook().face ?? {}), [r.dataset.k]: Number(r.value) };
+    if (!Number(r.value)) delete face[r.dataset.k];
+    saveLook({ face }); open3D();
+  });
+  $('#face-shape-reset').onclick = () => { saveLook({ face: {} }); buildFaceShape(); open3D(); };
+}
 // Face controls (story 10.5): the 52 ARKit shapes, made in Blender, as an expression, sliders, or live from the camera.
 const SHAPE_GROUPS = [['Eyes', /^eye/], ['Brows', /^brow/], ['Jaw', /^jaw/], ['Mouth', /^mouth/], ['Cheeks and nose', /^(cheek|nose|tongue)/]];
 const shapeLabel = (n) => { const w = n.replace(/([A-Z])/g, ' $1').toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1); };
@@ -499,7 +525,7 @@ function bindFaceControls() {
   $('#sheet-3d').addEventListener('close', async () => { if (liveShapes) { (await import('./facelive.js')).stopLive(); liveShapes = null; $('#face-live').setAttribute('aria-pressed', 'false'); } });
 }
 function bindLook() {
-  bindFaceControls();
+  bindFaceControls(); bindFaceShape();
   $('#sheet-face').addEventListener('close', () => { const c = $('#face-canvas'); c.width = 0; c.height = 0; faceUi?.clear(); }); // the photo is let go, however the sheet closes (Done, Esc, backdrop)
   $('#face-cloud').onclick = async () => (await faceMatcher()).improveProfile();
   $('#face-pick').onclick = () => $('#face-file').click();
@@ -558,7 +584,7 @@ async function open3D() {
   drapeWorker.onmessage = async ({ data: r }) => {
     if (r.error) { status.textContent = `The 3D view could not be made: ${r.error}`; return; }
     if (r.styleError) { status.textContent = `This style can't be shown in 3D yet: ${r.styleError}`; return; } // the view as it was
-    view3d.show(files.avatar, files.parts, r.pos, r.garment, lk, files.shapes); view3d.expression(lk.shape); shown3d = r.garment.pieces.map((x) => x.name);
+    view3d.show(files.avatar, files.parts, r.pos, r.garment, lk, files.shapes, files.mouth); view3d.expression(lk.shape); shown3d = r.garment.pieces.map((x) => x.name);
     view3d.hair(await hairFor(lk.hair).catch(() => null));
     const face = await savedFace();
     view3d.setFace(face); $('#face-delete').hidden = !face;

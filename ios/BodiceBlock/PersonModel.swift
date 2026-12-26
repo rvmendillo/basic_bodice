@@ -13,6 +13,9 @@ struct PersonFiles: Sendable {
     let textures: [String: RGBAImage]
     /// The 52 ARKit face shapes made in Blender (assets/arkit.bin, story 10.5); empty when the file is missing.
     let shapes: [Target]
+    /// Every other face change (assets/face-extra.bin, story 10.6), and the teeth and tongue (mouth.bin).
+    let faceExtra: [Target]
+    let mouth: [String: Part]
 
     static func load() throws -> PersonFiles {
         let avatar = try parseAvatar(try bundledAsset("avatar.bin"))
@@ -22,7 +25,10 @@ struct PersonFiles: Sendable {
         var textures: [String: RGBAImage] = [:]
         for n in ["skin-female", "skin-male", "eyes", "eyebrows", "eyelashes"] { textures[n] = try bundledTexture("\(n).webp") }
         let shapes = (try? parseShapes(try bundledAsset("arkit.bin"))) ?? []
-        return PersonFiles(avatar: avatar, faceIds: ids, parts: parts, textures: textures, shapes: shapes)
+        let extra = (try? parseFaceExtra(try bundledAsset("face-extra.bin"))) ?? []
+        let mouth = Dictionary(uniqueKeysWithValues: ((try? parseParts(try bundledAsset("mouth.bin"))) ?? []).map { ($0.name, $0.part) })
+        for n in ["teeth", "tongue"] { textures[n] = try? bundledTexture("\(n).webp") }
+        return PersonFiles(avatar: avatar, faceIds: ids, parts: parts, textures: textures, shapes: shapes, faceExtra: extra, mouth: mouth)
     }
 
     /// A hairstyle's mesh and texture, or nil for none.
@@ -33,7 +39,7 @@ struct PersonFiles: Sendable {
 
     /// The body's positions for these measurements (inches) and look, with the 1:1 face offsets if given.
     func body(_ measurements: [String: Double], _ look: Look, exact: ExactFace?) -> [Float] {
-        morph(avatar, solveWeights(avatar, measurements, look.sex), sex: look.sex, face: look.face, exact: exact)
+        morph(avatar, solveWeights(avatar, measurements, look.sex), sex: look.sex, face: look.face, exact: exact, extra: faceExtra)
     }
 }
 
@@ -124,6 +130,13 @@ struct PersonScene: Sendable {
             meshes.append(PersonMesh(positions: placed, normals: normals(placed, p.tri), uv: p.uv, tri: p.tri, texture: eyes))
         } else {
             part("eyes", "eyes", tint: eyeTint(look.eyes), cutout: false)
+        }
+        for n in ["teeth", "tongue"] { // behind the lips (story 10.6); they follow the jaw shapes live
+            guard let p = files.mouth[n], let tex = files.textures[n] else { continue }
+            let placed = placePart(p, pos)
+            var m = PersonMesh(positions: placed, normals: normals(placed, p.tri), uv: p.uv, tri: p.tri, texture: tex)
+            m.follows = p.anchor
+            meshes.append(m)
         }
         part("eyebrows", "eyebrows", tint: look.hairColor, cutout: true)
         part("eyelashes", "eyelashes", tint: "#ffffffff", cutout: true)

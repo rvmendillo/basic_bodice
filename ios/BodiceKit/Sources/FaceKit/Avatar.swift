@@ -201,10 +201,11 @@ public struct ExactFace: Sendable, Equatable {
 }
 
 /// The body's positions with measurement weights and face weights ({ name: −1…1 }); then, last, the 1:1 face offsets.
-public func morph(_ avatar: Avatar, _ weights: Weights, sex: String = "female", face: [String: Double] = [:], exact: ExactFace? = nil) -> [Float] {
+public func morph(_ avatar: Avatar, _ weights: Weights, sex: String = "female", face: [String: Double] = [:], exact: ExactFace? = nil, extra: [Target] = []) -> [Float] {
     var out = avatar.base(sex)
     for (key, x) in weights where x != 0 && !x.isNaN { if let t = pick(avatar, sex, key, x) { add(&out, t, abs(x)) } }
     for t in avatar.face { if let w = face[t.name], w != 0, !w.isNaN { add(&out, t, w) } }
+    for t in extra { if let w = face[t.name], w != 0, !w.isNaN { add(&out, t, w) } } // the sliders' other face changes (story 10.6)
     if let e = exact {
         for i in 0..<e.ids.count {
             let v = Int(e.ids[i]) * 3

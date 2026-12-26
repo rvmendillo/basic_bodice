@@ -288,7 +288,7 @@ After unlocking, **Read as a book** opens the typed notes one page at a time:
 - **Book | Comic** at the top switches to the comic: the drawing first, then Tala, a pattern-maker, and Mika, her new student, talking the page through in speech bubbles (two columns in landscape). The comic tells a story across the chapters: Mika has four weeks before the class showcase, from the first bodice block to the collar the night before. Each chapter has its own scene (the atelier, the cutting table, the fitting room, a late night, the showcase) and opens and closes with a short scene of the story; the steps keep the notes' own numbers. The panels come in one by one, the characters breathe and blink, and the one speaking moves (still with Reduce Motion). **Play** reads the bubbles in order in their two voices and highlights the one speaking; a page without comic voices says "No voice for this page". The choice stays until the app is closed.
 
 ### Everything offline
-The app itself always works offline once installed. **About › Downloads** lists each part you can keep on this phone (Class notes, Book voice, Comic, Styles, 3D person, Match my face, Full CAD check) with its size and whether it is stored: **Download** or **Remove** each one, or use **Download everything for offline** / **Remove all downloads**. A removed part downloads again the next time you use it. Download everything also stores the 3D person (body, hairstyles), the face model for Match my face, the Full CAD check's engines and the class notes (still encrypted), about 95 MB, so they work with no internet too. It shows how much is stored and the space used. Use Wi-Fi. The browser is asked to keep this storage; app updates keep the engines.
+The app itself always works offline once installed. **About › Downloads** lists each part you can keep on this phone (Class notes, Book voice, Comic, Styles, 3D person, Match my face, Full CAD check) with its size and whether it is stored: **Download** or **Remove** each one, or use **Download everything for offline** / **Remove all downloads**. A removed part downloads again the next time you use it. Download everything also stores the 3D person (body, 65 hairstyles, face shapes), the face model for Match my face, the Full CAD check's engines and the class notes (still encrypted), about 114 MB, so they work with no internet too. It shows how much is stored and the space used. Use Wi-Fi. The browser is asked to keep this storage; app updates keep the engines.
 
 ### One approval per device
 With iCloud Keychain on, a passkey made on your iPhone also appears on your iPad and Mac. Each approval made since 1.24.0 is also tied to a key kept only on that device, so it opens the notes on that device only. Approve each device separately: the list shows "Face ID (this device)", "Face ID (one device)" for another, or "Face ID (synced …)" for approvals from before 1.24.0, which open on any device with the passkey. To move to one approval per device: approve each device again, then remove the synced entry, and send the updated file to publish. Clearing the app's website data, or removing it from the Home Screen, loses the device's key: approve that device again (the passphrase still works).
@@ -340,6 +340,11 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
   - drawn as on the web: a white sheet with a 1" grid, back pieces blue and front pieces red;
   - zoom with − and +, **Fit** or **Full screen**;
   - turn **Labels** and **Grid** on or off.
+
+**Hair and face shape (1.48.0, native 1.8.0).**
+- Customize › **Hair**: any of 65 hairstyles, on either body.
+- **Face shape**: a slider for each of the person's 81 face changes. **Reset the face shape** puts them back.
+- Teeth and a tongue sit behind the lips.
 
 **Face controls (1.47.0, native 1.7.0).**
 - 3D › Customize › **Expression**: Neutral, Smile, Laugh, Surprised, Frown, Angry, Wink or Pout.

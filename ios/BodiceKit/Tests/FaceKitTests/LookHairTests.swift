@@ -18,7 +18,7 @@ final class LookHairTests: XCTestCase {
         var bad = DEFAULT_LOOK
         bad.skin = "red"; bad.face = ["Bad Key": 1, "chin-x": 3]
         XCTAssertEqual(bad.cleaned().skin, DEFAULT_LOOK.skin); XCTAssertEqual(bad.cleaned().face, ["chin-x": 1])
-        XCTAssertEqual(HAIRSTYLES.count, 9)
+        XCTAssertEqual(HAIRSTYLES.count, 65) // every MakeHuman hairstyle in the packs (story 10.6)
         XCTAssert(PRESETS.values.allSatisfy { $0.allSatisfy { $0.count == 9 && $0.hasPrefix("#") } })
     }
 

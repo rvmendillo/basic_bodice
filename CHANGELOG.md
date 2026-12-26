@@ -2,6 +2,12 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.48.0 and native 1.8.0 (26 Dec)
+- **Every hairstyle:** 65 hairstyles, for both bodies (it was 9). They come from the MakeHuman community asset packs: 35 CC0, and 30 CC-BY 4.0 credited in the app and in `assets/avatar.LICENSE`. The hair has a stretched highlight along the strands. Five styles were left out because their textures are damaged in the packs.
+- **Every face change:** Customize › **Face shape** has all 81 of the person's face changes as sliders (it was 30): eye corners, eye bags and folds, nostrils, septum, lip volume and Cupid's bow, philtrum, cheekbones, jaw drop, chin cleft and more.
+- **Teeth and tongue** behind the lips. They follow the jaw, so the mouth opens onto them.
+- Made by `scripts/avatar-extra.py` with the existing avatar build. `avatar.bin` is unchanged, so matched faces are kept.
+
 ## 1.47.0 and native 1.7.0 (26 Dec)
 - **Face controls made in Blender:** the 3D person's face has the 52 ARKit face shapes (blink, smile, jaw, brows, cheeks and more).
   - They are made in Blender by `scripts/arkit-shapes.py`, with Hook modifiers applied as shape keys.

@@ -135,7 +135,17 @@ struct FaceSliders: View {
         "nose-trans-forward": "Forward", "nose-hump-incr": "Bridge", "nose-scale-depth-incr": "Depth", "nose-scale-vert-incr": "Length",
         "nose-base-up": "Tip",
     ]
-    static let groups: [(title: String, prefix: String)] = [("Head", "head-"), ("Eyes", "eye-"), ("Brows", "eyebrows-"), ("Nose", "nose-"), ("Mouth", "mouth-"), ("Chin", "chin-")]
+    static let groups: [(title: String, prefix: String)] = [("Head", "head-"), ("Eyes", "eye-"), ("Brows", "eyebrows-"), ("Nose", "nose-"), ("Cheeks", "cheek-"), ("Mouth", "mouth-"), ("Chin", "chin-")]
+    /// A face change's name read as words ("nose-nostrils-width-incr" → "Nostrils width, more"), for those with no label.
+    static func label(_ name: String) -> String {
+        if let l = labels[name] { return l }
+        var w = name.split(separator: "-").map(String.init)
+        if w.count > 1 { w.removeFirst() }
+        let end = w.last.map { ["incr": ", more", "decr": ", less", "up": ", up", "out": ", out"][$0] } ?? nil
+        if end != nil { w.removeLast() }
+        let t = w.joined(separator: " ") + (end ?? "")
+        return t.prefix(1).uppercased() + t.dropFirst()
+    }
 
     var body: some View {
         DisclosureGroup("Face", isExpanded: $open) {
@@ -143,15 +153,15 @@ struct FaceSliders: View {
                 if person.face != nil {
                     Text("Moving a slider changes your matched face from its 1:1 shape. Match my face again for 1:1.").font(.footnote).foregroundStyle(.secondary)
                 }
-                let names = person.files?.avatar.face.map(\.name) ?? []
+                let names = ((person.files?.avatar.face ?? []) + (person.files?.faceExtra ?? [])).map(\.name) // all 81 (story 10.6)
                 ForEach(Self.groups, id: \.title) { group in
                     Text(group.title).font(.subheadline.weight(.semibold)).padding(.top, 4)
                     ForEach(names.filter { $0.hasPrefix(group.prefix) }, id: \.self) { name in
                         HStack {
-                            Text(Self.labels[name] ?? name).font(.subheadline).frame(width: 118, alignment: .leading)
+                            Text(Self.label(name)).font(.subheadline).frame(width: 118, alignment: .leading)
                             Slider(value: value(name), in: -1...1, onEditingChanged: { on in if on { editing.insert(name) } else { editing.remove(name); commit(name) } })
                                 .accessibilityIdentifier("face-slider-\(name)")
-                                .accessibilityLabel("\(group.title): \(Self.labels[name] ?? name)")
+                                .accessibilityLabel("\(group.title): \(Self.label(name))")
                         }
                     }
                 }

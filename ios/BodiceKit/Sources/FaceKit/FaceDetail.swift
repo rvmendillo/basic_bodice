@@ -271,6 +271,16 @@ public func parseShapes(_ data: Data) throws -> [Target] {
     }
 }
 
+/// assets/face-extra.bin (story 10.6): every other face change of the avatar, for the sliders (-1…1 each).
+public func parseFaceExtra(_ data: Data) throws -> [Target] {
+    let f = try readChunks(data)
+    return try ((f.header["face"] as? [[String: Any]]) ?? []).compactMap { s in
+        guard let name = s["name"] as? String, let scale = jsonDouble(s["scale"]) else { return nil }
+        let t = try target(f.chunks, "face.\(name)", scale)
+        return Target(name: name, ids: t.ids, deltas: t.deltas, effect: [:])
+    }
+}
+
 /// Positions with the face shapes added at `weights` (0…1 each).
 public func withShapes(_ pos: [Float], _ shapes: [Target], _ weights: [String: Double]) -> [Float] {
     var out = pos

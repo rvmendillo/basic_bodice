@@ -460,7 +460,7 @@
     <button class="cell cell-button destructive" id="offline-remove">Remove all downloads</button>
   </div>
   <progress class="offline-progress" id="offline-progress" max="1" value="0" aria-label="Download progress" hidden></progress>
-  <p class="footnote" id="offline-note">The app always works offline. Each download above can be stored or removed on its own; removed ones download again when used. Download everything also stores the 3D person, the face model for Match my face, the Full CAD check's engines and the class notes (still encrypted), about 95 MB, so they work without internet. Use Wi-Fi.</p>
+  <p class="footnote" id="offline-note">The app always works offline. Each download above can be stored or removed on its own; removed ones download again when used. Download everything also stores the 3D person, the face model for Match my face, the Full CAD check's engines and the class notes (still encrypted), about 114 MB, so they work without internet. Use Wi-Fi.</p>
   <div class="group-title">Backup</div>
   <div class="group">
     <label class="cell"><span class="cell-label">Backup passphrase</span><input type="password" id="backup-pass" autocomplete="new-password" placeholder="Empty: opens with Face ID"></label>
@@ -682,11 +682,12 @@
     <div class="look-row"><span class="look-label" id="lbl-colour">Colour of</span><div class="segmented" id="seg-colour" role="group" aria-labelledby="lbl-colour"><button data-v="skin">Skin</button><button data-v="hairColor">Hair</button><button data-v="eyes">Eyes</button><button data-v="fabric">Fabric</button></div></div>
     <div id="look-picker"></div>
     <div class="look-row"><label class="look-label" for="look-expr">Expression</label><select id="look-expr"><option value="neutral">Neutral</option><option value="smile">Smile</option><option value="laugh">Laugh</option><option value="surprised">Surprised</option><option value="frown">Frown</option><option value="angry">Angry</option><option value="wink">Wink</option><option value="pout">Pout</option><option value="custom" hidden>Custom</option></select><button class="look-toggle" id="face-live" aria-pressed="false">Copy my face live</button></div>
+    <details class="face-controls" id="face-shape"><summary>Face shape (<span id="face-shape-count">81</span> changes)</summary><div id="face-shape-sliders"></div><button class="look-toggle" id="face-shape-reset">Reset the face shape</button></details>
     <details class="face-controls" id="face-controls"><summary>Face controls (52, as in Blender and ARKit)</summary><div id="face-sliders"></div><button class="look-toggle" id="face-controls-reset">Reset the face</button></details>
     <div class="look-row"><button class="look-toggle" id="face-pick">Match my face from a photo</button><input type="file" id="face-file" accept="image/*" hidden><button class="look-toggle" id="face-delete" hidden>Delete face</button></div>
     <p class="footnote">The photo stays on this phone: it is read here, never uploaded or saved, and let go once matched. Kept: the face shape, hairstyle and colours, and, if you choose, the face made from it, encrypted on this phone only (Delete face removes it).</p>
   </div>
-  <p class="footnote view3d-note">The body is shaped to your bust, waist, hip and back waist length; the pattern is sewn and draped on it. Drag to turn, pinch to zoom. A quick look: for fabric and fit studies, use the DXF in CLO3D or Style3D.</p>
+  <p class="footnote view3d-note">Hairstyles from the MakeHuman community asset packs: CC0, and CC-BY 4.0 by elvs, culturalibre, grinsegold, o4saken and punkduck (assets/hair.json). The body is shaped to your bust, waist, hip and back waist length; the pattern is sewn and draped on it. Drag to turn, pinch to zoom. A quick look: for fabric and fit studies, use the DXF in CLO3D or Style3D.</p>
 </dialog>
 
 <dialog class="sheet" id="sheet-face" aria-labelledby="ttl-face">

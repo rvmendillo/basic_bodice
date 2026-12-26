@@ -90,11 +90,16 @@ export function morph(avatar, weights, { sex = 'female', face = {}, exact = null
   const out = Float32Array.from(avatar.base[sex]);
   for (const [key, x] of Object.entries(weights)) if (x) add(out, pick(avatar, sex, key, x), Math.abs(x));
   for (const t of avatar.face) if (face[t.name]) add(out, t, face[t.name]);
+  for (const t of avatar.faceExtra ?? []) if (face[t.name]) add(out, t, face[t.name]); // the sliders' other face changes (story 10.6)
   if (exact) for (let i = 0; i < exact.ids.length; i++) { out[exact.ids[i] * 3] += exact.dx[i]; out[exact.ids[i] * 3 + 1] += exact.dy?.[i] ?? 0; out[exact.ids[i] * 3 + 2] += exact.dz[i]; }
   return out;
 }
 
 /** assets/arkit.bin (scripts/arkit-shapes.py, made in Blender): the 52 ARKit face shapes, [{ name, ids, deltas }]. */
+export function parseFaceExtra(buf) { // assets/face-extra.bin (story 10.6): every other face change, for the sliders
+  const { header, chunks } = readChunks(buf);
+  return header.face.map((f) => ({ name: f.name, ...target(chunks, `face.${f.name}`, f.scale) }));
+}
 export function parseShapes(buf) {
   const { header, chunks } = readChunks(buf);
   return header.shapes.map((s) => ({ name: s.name, ...target(chunks, s.name, s.scale) }));

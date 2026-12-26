@@ -113,6 +113,11 @@ final class ExpressionTests: XCTestCase {
         XCTAssertEqual(smile[v], base[v] + t.deltas[0], accuracy: 1e-6)
         XCTAssertEqual(withShapes(base, shapes, [:]), base, "no weights: unchanged")
         XCTAssertEqual(withShapes(base, shapes, ["jawOpen": .nan]), base)
+        // story 10.6: every other face change, kept apart from the 30 the photo fit uses
+        let extra = try parseFaceExtra(try asset("face-extra.bin"))
+        XCTAssertEqual(extra.count, 51); XCTAssertTrue(Set(extra.map(\.name)).isDisjoint(with: Set(sharedAvatar.face.map(\.name))))
+        let shaped = morph(sharedAvatar, [:], face: ["chin-cleft-incr": 1], extra: extra)
+        XCTAssertNotEqual(shaped, morph(sharedAvatar, [:]), "an extra face change moves the face")
         XCTAssertEqual(arkitName("eyeBlink_L"), "eyeBlinkLeft"); XCTAssertEqual(arkitName("mouthSmile_R"), "mouthSmileRight"); XCTAssertEqual(arkitName("jawOpen"), "jawOpen")
     }
 }

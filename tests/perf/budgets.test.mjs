@@ -60,7 +60,8 @@ test('download sizes: the app shell, the on-demand engines, the notes file', () 
   const cad = mb(/^vendor\/(opencascade|pyodide)\//), face = mb(/^vendor\/mediapipe\//), person = mb(/^(assets\/|vendor\/three\/)/);
   assert.ok(cad <= 20, `CAD engines (on demand): ${cad.toFixed(1)} MB gzipped, budget 20 MB`);
   assert.ok(face <= 9, `face model for Match my face (on demand): ${face.toFixed(1)} MB gzipped, budget 9 MB`);
-  assert.ok(person <= 3, `3D person: body, parts, hairstyles, textures, three.js (on demand): ${person.toFixed(1)} MB gzipped, budget 3 MB`);
+  // 13 MB (1.48.0): every hairstyle (65) is in the download list; opening the 3D view loads the body and the chosen one only
+  assert.ok(person <= 13, `3D person: body, parts, 65 hairstyles, face shapes, textures, three.js (on demand): ${person.toFixed(1)} MB gzipped, budget 13 MB`);
   const notes = ['users', 'notes', 'voice', 'comic'].map((n) => statSync(new URL(`notes/${n}.enc.json`, root)).size / 1048576);
   assert.ok(notes[0] <= 0.05, `notes users file (changes with every approval): ${(notes[0] * 1024).toFixed(1)} KB, budget 50 KB`);
   assert.ok(notes[1] <= 4, `notes part (typed notes and photos): ${notes[1].toFixed(1)} MB, budget 4 MB`);

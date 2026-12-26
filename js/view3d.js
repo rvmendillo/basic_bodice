@@ -67,7 +67,10 @@ export function createView(host) {
     eyes: new T.MeshStandardMaterial({ roughness: 0.25, map: texture('eyes.webp') }),
     brows: new T.MeshStandardMaterial({ map: texture('eyebrows.webp'), transparent: true, alphaTest: 0.3, depthWrite: false, side: T.DoubleSide }),
     lashes: new T.MeshStandardMaterial({ map: texture('eyelashes.webp'), transparent: true, alphaTest: 0.3, depthWrite: false, side: T.DoubleSide }),
-    hair: new T.MeshStandardMaterial({ roughness: 0.55, transparent: true, alphaTest: 0.35, side: T.DoubleSide }),
+    // hair: strands as cards, lit with a stretched highlight along them (anisotropy) and a soft sheen (story 10.6)
+    hair: new T.MeshPhysicalMaterial({ roughness: 0.5, anisotropy: 0.6, anisotropyRotation: Math.PI / 2, sheen: 0.4, sheenRoughness: 0.5, transparent: true, alphaTest: 0.35, side: T.DoubleSide }),
+    teeth: new T.MeshStandardMaterial({ roughness: 0.35, map: texture('teeth.webp') }),
+    tongue: new T.MeshStandardMaterial({ roughness: 0.6, map: texture('tongue.webp') }),
     fabric: new T.MeshStandardMaterial({ roughness: 0.9, side: T.DoubleSide }),
   };
   const seamMat = new T.LineBasicMaterial({ color: '#2b2b2b' });
@@ -112,7 +115,7 @@ export function createView(host) {
     request();
   };
   return {
-    show(avatar, parts, pos, garment, l = {}, shapes = null) {
+    show(avatar, parts, pos, garment, l = {}, shapes = null, mouth = null) {
       empty(group); bodyPos = pos; faced = [];
       const rp = renderPositions(avatar, pos), rn = renderPositions(avatar, normals(pos, avatar.indices));
       const skin = new T.Mesh(geometry(rp, avatar.render.tri, rn, avatar.render.uv), mat.skin);
@@ -124,6 +127,14 @@ export function createView(host) {
       }
       group.add(skin);
       group.add(partMesh(parts.eyes, pos, mat.eyes), brows, lashes);
+      if (mouth) { // the teeth and tongue behind the lips (story 10.6): each follows its own body vertices, so the jaw moves them
+        for (const [name, m] of [['teeth', mat.teeth], ['tongue', mat.tongue]]) {
+          if (!mouth[name]) continue;
+          const mesh = partMesh(mouth[name], pos, m);
+          if (shapes?.length) { withShapes(mesh, shapes, mouth[name].anchor); faced.push(mesh); }
+          group.add(mesh);
+        }
+      }
       group.add(new T.Mesh(geometry(garment.positions, garment.indices, garment.normals), mat.fabric));
       const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.BufferAttribute(garment.seams, 3));
       seamLines = new T.LineSegments(sg, seamMat); group.add(seamLines);

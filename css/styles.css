@@ -388,7 +388,7 @@ mark.hit.cur { background: #ffd60a; }
 /* 3D view */
 .sheet.view3d { display: flex; flex-direction: column; height: 100dvh; max-height: 100dvh; max-width: none; margin: 0; border-radius: 0; }
 .sheet.view3d:not([open]) { display: none; }
-.view3d-stage { position: relative; flex: 1; min-height: 260px; background: radial-gradient(ellipse at 50% 40%, #fafafa, #e7e5e2); border-radius: 12px; margin: 0 12px; overflow: hidden; touch-action: none; }
+.view3d-stage { position: relative; flex: 1; min-height: 180px; background: radial-gradient(ellipse at 50% 40%, #fafafa, #e7e5e2); border-radius: 12px; margin: 0 12px; overflow: hidden; touch-action: none; }
 .view3d-stage canvas { display: block; width: 100%; height: 100%; }
 .view3d-status { position: absolute; inset: auto 0 45% 0; text-align: center; color: #3c3c43; font-size: 15px; margin: 0; }
 .view3d-status[hidden] { display: none; }
@@ -414,7 +414,7 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over smaller field styles: iOS zooms on any field under 16px */
 /* Customize (the 3D person) and the colour picker */
 .look-toggle { min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid var(--sep, #c6c6c8); background: var(--card, #fff); color: var(--blue); font: inherit; font-weight: 600; }
-.look-panel { padding: 8px 12px 0; overflow-y: auto; max-height: 42dvh; }
+.look-panel { padding: 8px 12px 0; overflow-y: auto; max-height: 42dvh; flex-shrink: 0; } /* the stage gives way, not the panel */
 .look-panel[hidden] { display: none; }
 .look-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
 .look-label { font-size: 13px; color: var(--label2); min-width: 64px; }
@@ -432,7 +432,7 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 .cp-swatch { grid-row: 1 / 3; width: 44px; height: 88px; border-radius: 10px; background: linear-gradient(var(--c), var(--c)), repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 12px 12px; border: 1px solid var(--sep, #c6c6c8); }
 .cp-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 .cp-preset { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--sep, #c6c6c8); background: linear-gradient(var(--c), var(--c)), repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 12px 12px; }
-@media (orientation: landscape) and (max-height: 500px) { .look-panel { grid-column: 2; grid-row: 2; max-height: none; } }
+@media (orientation: landscape) and (max-height: 500px) { .look-panel { grid-column: 2; grid-row: 2; max-height: none; flex-shrink: 1; } }
 /* Match my face */
 .face-status { font-size: 15px; margin: 4px 0 8px; }
 .face-canvas { display: block; max-width: 100%; max-height: 46dvh; margin: 0 auto 8px; border-radius: 10px; }
@@ -568,3 +568,6 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 .face-controls fieldset { border: 0; padding: 0; margin: 6px 0; } .face-controls legend { font-size: 13px; color: var(--label2); padding: 0; }
 .face-slider { display: grid; grid-template-columns: 9.5em 1fr; align-items: center; gap: 8px; font-size: 13px; min-height: 44px; }
 #look-expr { font-size: 16px; min-height: 44px; }
+.face-controls summary { min-height: 44px; display: flex; align-items: center; }
+.hair-styles { max-height: 200px; overflow-y: auto; overscroll-behavior: contain; } /* 65 hairstyles: a scrolling grid (story 10.6) */
+.look-panel * { scroll-margin-top: 12px; scroll-margin-bottom: 12px; } /* a control brought into view stays clear of the panel edges */
