@@ -51,9 +51,10 @@ async function skinOf(sex) {
  * the photo and coloured from it. `pts` are the photo's face points; `look` holds the fitted face weights; `exact` the 1:1
  * face offsets.
  */
-async function faceLayer(F, T, A, avatar, px, w, h, pts, look, exact) {
+async function faceLayer(F, T, A, avatar, px, w, h, pts, look, exact, shapes = null, expression = null) {
   const skin = await skinOf(look.sex);
-  const pos = A.morph(avatar, A.solveWeights(avatar, app.measurements(), look.sex), { sex: look.sex, face: look.face, exact }); // baked on the 1:1 shape
+  // baked on the 1:1 shape wearing the photo's expression (story 10.9), then worn neutral
+  const pos = F.withShapes(A.morph(avatar, A.solveWeights(avatar, app.measurements(), look.sex), { sex: look.sex, face: look.face, exact }), shapes, expression);
   const tris = T.faceTriangles(pts), cam = F.similarity(F.frontOf(pos, faceIds), pts); // the 3D face onto the photo
   const rp = A.renderPositions(avatar, pos), rn = A.renderPositions(avatar, A.normals(pos, avatar.indices));
   const B = T.bake({ data: px, w, h }, T.feather(T.triMask(pts, tris, w, h), w, h, Math.round(w / 60)), rp, rn, avatar.render.uv, avatar.render.tri, ([x, , z]) => cam.apply([x, -z]), skin.w, skin.h);
@@ -68,10 +69,11 @@ let checkView = null;
 /** Wait until `view` wears the face (its skin texture loads first, up to 5 s), then for two drawn frames. */
 const untilFaceShown = (view, t = 0) => new Promise((r) => (view.wearsFace() || t >= 100 ? requestAnimationFrame(() => requestAnimationFrame(r)) : setTimeout(() => r(untilFaceShown(view, t + 1)), 50)));
 /** Pixel likeness (SSIM) of the person wearing the face, rendered front on, against the photo; null if not found. */
-async function pixelCheck(F, T, A, avatar, parts, lk, faceCanvas, px, w, h, pts, tris, exact) {
+async function pixelCheck(F, T, A, avatar, parts, lk, faceCanvas, px, w, h, pts, tris, exact, shapes = null, expression = null) {
   const { createView } = await import('./view3d.js');
   checkView ??= createView($('#face-check'));
-  const pos = A.morph(avatar, A.solveWeights(avatar, app.measurements(), lk.sex), { sex: lk.sex, face: lk.face, exact }), none = new Float32Array(0);
+  // compared as in the photo: wearing its expression (story 10.9)
+  const pos = F.withShapes(A.morph(avatar, A.solveWeights(avatar, app.measurements(), lk.sex), { sex: lk.sex, face: lk.face, exact }), shapes, expression), none = new Float32Array(0);
   checkView.show(avatar, parts, pos, { positions: none, indices: new Uint32Array(0), normals: none, seams: none }, lk);
   checkView.setFace(faceCanvas); checkView.hair(null); checkView.look('face');
   await untilFaceShown(checkView); // the skin texture loads first, then two frames are drawn
@@ -90,7 +92,7 @@ async function matchFaceNow(file) {
   $('#face-report').hidden = true; faceMatch = null; faceCtx = null; $('#face-cloud-status').textContent = '';
   status.textContent = 'Finding your face and hair (the first time loads the face models, about 19 MB)…';
   try {
-    const [F, T, A, { avatar, parts }] = await Promise.all([import('./facefit.js'), import('./facetex.js'), import('./avatar.js'), app.personFiles()]);
+    const [F, T, A, { avatar, parts, shapes }] = await Promise.all([import('./facefit.js'), import('./facetex.js'), import('./avatar.js'), app.personFiles()]);
     faceIds ??= (await (await fetch(new URL('../assets/face-landmarks.json', import.meta.url))).json()).ids;
     const bitmap = await createImageBitmap(file), k = Math.min(1, 720 / Math.max(bitmap.width, bitmap.height));
     const w = Math.round(bitmap.width * k), h = Math.round(bitmap.height * k), g = canvas.getContext('2d');
@@ -103,7 +105,11 @@ async function matchFaceNow(file) {
     if (Math.max(...Object.values(pose).map(Math.abs)) > F.MAX_TURN) { status.textContent = `The face is turned or tilted (${Math.round(Math.max(...Object.values(pose).map(Math.abs)))}°): face the camera, head level, and try again.`; return; }
     const base = A.morph(avatar, A.solveWeights(avatar, app.measurements(), lk.sex), { sex: lk.sex }), P0 = F.frontOf(base, faceIds);
     if (!faceDeltas.size) for (const t of avatar.face) { const at = new Map(); t.ids.forEach((v, i) => at.set(v, i)); faceDeltas.set(t.name, faceIds.map((v) => (at.has(v) ? [t.deltas[at.get(v) * 3], -t.deltas[at.get(v) * 3 + 2]] : [0, 0]))); }
-    const r = F.fitFace({ points: pts, matrix: res.faces[0].matrix }, P0, [...faceDeltas.values()]);
+    // the face's shape and the photo's expression fitted together (story 10.9): a smile or an open mouth goes into the
+    // expression shapes, not into the face changes or the 1:1 warp
+    const exprShapes = (shapes ?? []).filter((t) => F.EXPRESSION_FIT.some((p) => t.name.startsWith(p))), K = faceDeltas.size;
+    const r = F.fitFace({ points: pts, matrix: res.faces[0].matrix }, P0, [...faceDeltas.values(), ...F.targetDeltas(exprShapes, faceIds)], { expressionFrom: K });
+    const expression = Object.fromEntries(exprShapes.map((t, j) => [t.name, Math.round(r.weights[K + j] * 1000) / 1000]).filter(([, v]) => v > 0.02));
     faceMatch = { face: Object.fromEntries([...faceDeltas.keys()].map((n, i) => [n, Math.round(r.weights[i] * 1000) / 1000])), ...F.sampleLook(px, w, h, pts) };
     // hair: the mask is the photo's full size; the points and pixels here are the shown size
     let hairNote = 'Hairstyle: not found, kept as it is.';
@@ -111,18 +117,24 @@ async function matchFaceNow(file) {
       const { mask: m, w: mw, h: mh } = res.hair, small = new Uint8Array(w * h);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) small[y * w + x] = m[Math.min(mh - 1, Math.floor(y * mh / h)) * mw + Math.min(mw - 1, Math.floor(x * mw / w))];
       const f = F.hairFeatures(small, w, h, pts);
-      if (f) { const pick = F.pickHair(f), col = F.hairColour(px, small); faceMatch.hair = pick.hair; if (col) faceMatch.hairColor = col; hairNote = `Hairstyle: ${HAIRSTYLES[pick.hair]} (${Math.round(pick.confidence * 100)}% sure; change it in Customize).`; }
+      if (f) {
+        const pick = F.pickHair(f), col = F.hairColour(px, small), sure = Math.round(pick.confidence * 100);
+        if (col) faceMatch.hairColor = col;
+        if (pick.confidence >= 0.5) { faceMatch.hair = pick.hair; hairNote = `Hairstyle: ${HAIRSTYLES[pick.hair]} (${sure}% sure; change it in Customize).`; }
+        else hairNote = `Hairstyle: not sure (best guess ${HAIRSTYLES[pick.hair]}, ${sure}%). Pick yours in Customize.`; // too unsure to switch it (story 10.9)
+      }
     }
     // the face itself, pixel for pixel, laid on the skin texture, and how alike the person wearing it looks
     // 1:1: the fitted head warped so every face point (0..467, no irises) lands on the photo's, then checked
     const look = cleanLook({ ...lk, ...faceMatch }), ids = faceIds.slice(0, 468);
-    const fitted = A.morph(avatar, A.solveWeights(avatar, app.measurements(), look.sex), { sex: look.sex, face: look.face });
+    // warped from the face wearing the photo's expression, so the 1:1 offsets hold only the face's own shape
+    const fitted = F.withShapes(A.morph(avatar, A.solveWeights(avatar, app.measurements(), look.sex), { sex: look.sex, face: look.face }), shapes, expression);
     const toModel = F.similarity(pts.slice(0, 468), F.frontOf(fitted, ids)), targets = pts.slice(0, 468).map(toModel.apply);
     const exact = F.exactFace(fitted, avatar.indices, ids, targets), checks = F.faceChecks(fitted, F.applyExact(Float32Array.from(fitted), exact), avatar.indices, ids, targets);
-    const layer = await faceLayer(F, T, A, avatar, px, w, h, pts, look, exact);
-    const likeness = await pixelCheck(F, T, A, avatar, parts, look, layer.canvas, px, w, h, pts, layer.tris, exact).catch(() => null);
-    faceMatch.layer = layer.canvas; faceMatch.exact = exact;
-    faceCtx = { F, T, A, avatar, px: px.slice(), w, h, pts, matrix: res.faces[0].matrix, look, ids, fitted, targets, k: toModel.s };
+    const layer = await faceLayer(F, T, A, avatar, px, w, h, pts, look, exact, shapes, expression);
+    const likeness = await pixelCheck(F, T, A, avatar, parts, look, layer.canvas, px, w, h, pts, layer.tris, exact, shapes, expression).catch(() => null);
+    faceMatch.layer = layer.canvas; faceMatch.exact = exact; faceMatch.expression = Object.keys(expression).length ? expression : null;
+    faceCtx = { F, T, A, avatar, px: px.slice(), w, h, pts, matrix: res.faces[0].matrix, look, ids, fitted, targets, k: toModel.s, shapes, expression };
     // the photo's points (green) and the matched face put back on the photo (orange)
     const back = F.similarity(r.model, r.aligned.map((_, i) => pts[i]));
     for (const [list, colour] of [[pts, '#34c759'], [r.model.map(back.apply), '#ff9500']]) { g.fillStyle = colour; for (const [x, y] of list) g.fillRect(x - 1, y - 1, 2, 2); }
@@ -165,7 +177,7 @@ export async function improveProfile() {
     const depth = C.profileTargets(d.depth, face, ctx.matrix, ctx.k, ctx.ids.map((v) => ctx.fitted[v * 3 + 1]));
     const exact = F.exactFace(ctx.fitted, avatar.indices, ctx.ids, ctx.targets, { depth });
     showFaceChecks(F.faceChecks(ctx.fitted, F.applyExact(Float32Array.from(ctx.fitted), exact), avatar.indices, ctx.ids, ctx.targets, depth));
-    const layer = await faceLayer(F, T, A, avatar, ctx.px, ctx.w, ctx.h, pts, ctx.look, exact);
+    const layer = await faceLayer(F, T, A, avatar, ctx.px, ctx.w, ctx.h, pts, ctx.look, exact, ctx.shapes, ctx.expression);
     if (faceCtx !== ctx || !faceMatch) return; // the sheet closed, or another photo, meanwhile
     faceMatch.layer = layer.canvas; faceMatch.exact = exact;
     status.textContent = `Done: the profile follows the free server's 3D face at ${depth.filter((y) => y != null).length} face points. Use this face to keep it.`;

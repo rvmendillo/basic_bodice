@@ -104,9 +104,16 @@ enum FaceMatching {
                            depthPx: [Double?]? = nil, bakeOverride: (@Sendable ([Float], Look) -> (RGBAImage, ScanSurface?)?)? = nil) throws -> Maths {
         let a = files.avatar, ids = files.faceIds, w = px.w, h = px.h
         let base = morph(a, solveWeights(a, measurements, look.sex), sex: look.sex), P0 = frontOf(base, ids)
-        let r = fitFace(points: pts, matrix: found.matrix, base: P0, deltas: faceDeltas(a, ids))
-        var weights: [String: Double] = [:]
+        // the face's shape and the photo's expression fitted together (story 10.9): a smile or an open mouth goes into
+        // the expression shapes, not into the face changes or the 1:1 warp
+        let exprShapes = files.shapes.filter { s in EXPRESSION_FIT.contains { s.name.hasPrefix($0) } }
+        let r = fitFace(points: pts, matrix: found.matrix, base: P0, deltas: faceDeltas(a, ids) + targetDeltas(exprShapes, ids), expressionFrom: a.face.count)
+        var weights: [String: Double] = [:], expression: [String: Double] = [:]
         for (i, t) in a.face.enumerated() { weights[t.name] = jsRound(r.weights[i] * 1000) / 1000 }
+        for (j, t) in exprShapes.enumerated() {
+            let v = jsRound(r.weights[a.face.count + j] * 1000) / 1000
+            if v > 0.02 { expression[t.name] = v }
+        }
         let sampled = sampleLook(px.data, w, h, pts)
         var fields: [String: JSONValue] = [
             "sex": .string(look.sex), "hair": .string(look.hair), "hairColor": .string(look.hairColor), "skin": .string(look.skin),
@@ -123,15 +130,21 @@ enum FaceMatching {
             if let f = hairFeatures(small, w, h, pts) {
                 hairAlpha = small.map { $0 > 127 ? 1 : 0 } // only for a hairstyle the photo showed
                 let pick = pickHair(f)
-                fields["hair"] = .string(pick.hair)
                 if let col = hairColour(px.data, small) { fields["hairColor"] = .string(col) }
-                hairNote = "Hairstyle: \(hairstyleName(pick.hair) ?? pick.hair) (\(Int(jsRound(pick.confidence * 100)))% sure; change it in Customize)."
+                let sure = Int(jsRound(pick.confidence * 100))
+                if pick.confidence >= 0.5 {
+                    fields["hair"] = .string(pick.hair)
+                    hairNote = "Hairstyle: \(hairstyleName(pick.hair) ?? pick.hair) (\(sure)% sure; change it in Customize)."
+                } else { // too unsure to switch it: the user picks (story 10.9)
+                    hairNote = "Hairstyle: not sure (best guess \(hairstyleName(pick.hair) ?? pick.hair), \(sure)%). Pick yours in Customize."
+                }
             }
         }
         let matched = cleanLook(.object(fields))
         // 1:1: the fitted head warped so every face point (0…467, no irises) lands on the photo's, then checked
         let ids468 = Array(ids.prefix(468)), first = Array(pts.prefix(468))
-        let fitted = morph(a, solveWeights(a, measurements, matched.sex), sex: matched.sex, face: matched.face)
+        // warped from the face wearing the photo's expression, so the 1:1 offsets hold only the face's own shape
+        let fitted = withShapes(morph(a, solveWeights(a, measurements, matched.sex), sex: matched.sex, face: matched.face), files.shapes, expression)
         let toModel = similarity(first, frontOf(fitted, ids468)), targets: [P2?] = first.map(toModel.apply)
         // a measured profile (story 9.8, the scan): each face point at its depth, as the web's free-server profile
         let depth: [Double?]? = depthPx.map { profileTargets($0, first, found.matrix, toModel.s, ids468.map { Double(fitted[$0 * 3 + 1]) }) }
@@ -140,7 +153,9 @@ enum FaceMatching {
         // the face itself, pixel for pixel, baked on the 1:1 shape and laid on the skin texture: from the photo at up to
         // 2048 pixels into a 2048 × 2048 face texture (story 9.8), the same points scaled to it
         let skin = files.textures["skin-\(matched.sex)"] ?? RGBAImage(w: 1, h: 1, data: [255, 255, 255, 255])
-        let pos = files.body(measurements, matched, exact: exact)
+        let neutralPos = files.body(measurements, matched, exact: exact)
+        // the photo is baked on the face as it was in the photo (its expression), then worn neutral
+        let pos = withShapes(neutralPos, files.shapes, expression)
         let tris = faceTriangles(pts)
         let layer: RGBAImage
         var extras = FaceExtras()
@@ -170,10 +185,11 @@ enum FaceMatching {
             extras.eyesFor = matched.eyes
         }
         extras.face = matched.face // what Reset the face goes back to
+        extras.expression = expression.isEmpty ? nil : expression
         // the person wearing it, front on, for the pixel check (no hair, as the web's check view)
         var bald = matched
         bald.hair = ""
-        let wearing = PersonScene.make(files, measurements: measurements, look: bald, face: (layer, exact, nil), id: 0, skinShading: false)
+        let wearing = PersonScene.make(files, measurements: measurements, look: bald, face: (layer, exact, nil), id: 0, skinShading: false, shapes: expression) // as in the photo
         let meshes: [RenderMesh] = wearing.meshes.map { $0.renderMesh }
         let render = renderMeshes(meshes, camera: faceCamera(pos), w: 768, h: 768)
         // the photo's points (green) and the matched face put back on the photo (orange)

@@ -20,6 +20,8 @@ struct PersonView: View {
     @State private var liveFace = LiveFace()
 
     @State private var builds = 0
+    /// The matched photo's own expression (story 10.9), if a face was matched with one.
+    private var photoExpression: [String: Double]? { person.face?.extras?.expression }
 
     /// What the person depends on: rebuilt when any of it changes.
     struct SceneKey: Equatable { let version: Int; let look: Look; let measurements: [String: Double]; let shapes: [String: Double]; let live: Bool }
@@ -46,10 +48,14 @@ struct PersonView: View {
                         HStack {
                             Picker("Expression", selection: $expression) {
                                 ForEach(EXPRESSIONS, id: \.id) { Text($0.name).tag($0.id) }
+                                if photoExpression != nil { Text("As in the photo").tag("photo") }
                                 Text("Custom").tag("custom")
                             }
                             .pickerStyle(.menu).accessibilityIdentifier("expression")
-                            .onChange(of: expression) { _, id in if let e = EXPRESSIONS.first(where: { $0.id == id }) { shapes = e.weights } }
+                            .onChange(of: expression) { _, id in
+                                if id == "photo", let x = photoExpression { shapes = x }
+                                else if let e = EXPRESSIONS.first(where: { $0.id == id }) { shapes = e.weights }
+                            }
                             Button("Face controls") { controls = true }.buttonStyle(.bordered).accessibilityIdentifier("face-controls")
                         }
                         if LiveFace.isSupported {

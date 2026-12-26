@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseAvatar, morph } from '../js/avatar.js';
-import { fitFace, frontOf, similarity, solve, headPose, sampleColour, sampleLook, REGIONS, GOOD, exactFace, applyExact, packExact, unpackExact, faceChecks } from '../js/facefit.js';
+import { parseAvatar, parseShapes, morph } from '../js/avatar.js';
+import { fitFace, frontOf, similarity, solve, headPose, sampleColour, sampleLook, REGIONS, GOOD, exactFace, applyExact, packExact, unpackExact, faceChecks, targetDeltas, withShapes, EXPRESSION_FIT } from '../js/facefit.js';
 
 const read = (f) => { const b = readFileSync(new URL(`../assets/${f}`, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
 const avatar = parseAvatar(read('avatar.bin'));
@@ -196,4 +196,24 @@ test('1:1: a folded warp fails the flipped-triangle and smoothness checks, a far
   const moved = Float32Array.from(pos); for (const i of [10, 152]) { moved[ids468[i] * 3] = crossed[i][0]; moved[ids468[i] * 3 + 2] = -crossed[i][1]; }
   const o = Object.fromEntries(faceChecks(pos, moved, avatar.indices, ids468, crossed).map((x) => [x.id, x]));
   assert.equal(o.outline.ok, false);
+});
+
+// story 10.9: a smiling photo's expression is fitted apart from the face's own shape, so it is not warped into it
+test('the expression is fitted apart from the face shape', () => {
+  const shapes = parseShapes(read('arkit.bin')), expr = shapes.filter((t) => EXPRESSION_FIT.some((p) => t.name.startsWith(p)));
+  const pos = morph(avatar, {}, { sex: 'female' }), smile = withShapes(pos, shapes, { mouthSmileLeft: 0.6, mouthSmileRight: 0.6, jawOpen: 0.3 });
+  const photo = frontOf(smile, ids).map(([x, y]) => [x * 900 + 400, y * 900 + 500]);
+  const faceD = avatar.face.map((t) => { const at = new Map(); t.ids.forEach((v, i) => at.set(v, i)); return ids.map((v) => (at.has(v) ? [t.deltas[at.get(v) * 3], -t.deltas[at.get(v) * 3 + 2]] : [0, 0])); });
+  const withExpr = fitFace({ points: photo }, frontOf(pos, ids), [...faceD, ...targetDeltas(expr, ids)], { expressionFrom: faceD.length });
+  const without = fitFace({ points: photo }, frontOf(pos, ids), faceD);
+  assert.ok(withExpr.after < without.after, `${withExpr.after} < ${without.after}`);
+  const got = Object.fromEntries(expr.map((t, j) => [t.name, withExpr.weights[faceD.length + j]]));
+  assert.ok(got.jawOpen > 0.1 && (got.mouthSmileLeft + got.mouthSmileRight) > 0.4, JSON.stringify(got));
+  for (const v of withExpr.weights.slice(faceD.length)) assert.ok(v >= 0 && v <= 1);
+});
+test('withShapes adds weighted shapes, clamped to 1, skipping missing and zero weights', () => {
+  const pos = new Float32Array(6), shapes = [{ name: 'a', ids: [0, 5], deltas: [1, 2, 3, 9, 9, 9] }, { name: 'b', ids: [1], deltas: [1, 1, 1] }];
+  assert.deepEqual([...withShapes(pos, shapes, { a: 2, b: 0 })], [1, 2, 3, 0, 0, 0]);
+  assert.deepEqual([...withShapes(pos, null, { a: 1 })], [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual([...withShapes(pos, shapes, null)], [0, 0, 0, 0, 0, 0]);
 });

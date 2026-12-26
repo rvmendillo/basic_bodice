@@ -17,9 +17,13 @@ public struct FaceExtras: Sendable, Equatable {
     /// The eye colour the match chose (the photo's eyes are worn while the look keeps it) and the matched face's
     /// own changes (what Reset the face goes back to).
     public var eyesFor: String?, face: [String: Double]?
+    /// The photo's own expression as ARKit shape weights (story 10.9): fitted apart from the face's shape, so a smile
+    /// is not warped into the neutral face; the 3D view can show it ("As in the photo").
+    public var expression: [String: Double]?
     public init(hair: RGBAImage? = nil, hairId: String? = nil, eyes: RGBAImage? = nil, scan: ScanSurface? = nil,
-                eyesFor: String? = nil, face: [String: Double]? = nil) {
+                eyesFor: String? = nil, face: [String: Double]? = nil, expression: [String: Double]? = nil) {
         self.hair = hair; self.hairId = hairId; self.eyes = eyes; self.scan = scan; self.eyesFor = eyesFor; self.face = face
+        self.expression = expression
     }
 }
 
@@ -177,7 +181,9 @@ public func packExtras(_ e: FaceExtras) -> [UInt8] {
     if let id = e.hairId { section(2, Array(id.utf8)) }
     if let i = e.eyes { section(3, image(i)) }
     if let c = e.eyesFor { section(5, Array(c.utf8)) }
-    if let f = e.face { section(6, Array(f.keys.sorted().map { "\($0)=\(f[$0]!)" }.joined(separator: ";").utf8)) }
+    func weights(_ f: [String: Double]) -> [UInt8] { Array(f.keys.sorted().map { "\($0)=\(f[$0]!)" }.joined(separator: ";").utf8) }
+    if let f = e.face { section(6, weights(f)) }
+    if let x = e.expression { section(7, weights(x)) } // older versions skip it
     if let s = e.scan {
         var b: [UInt8] = []
         for list in [s.points, s.anchors] { put32(UInt32(list.count), &b); for f in list { put32(f.bitPattern, &b) } }
@@ -217,14 +223,14 @@ public func unpackExtras(_ d: [UInt8]) -> FaceExtras? {
             guard pts.count % 3 == 0, anchors.count % 3 == 0, tri.count % 3 == 0, tri.allSatisfy({ Int($0) < pts.count / 3 }) else { return nil }
             e.scan = ScanSurface(points: pts, tri: tri, anchors: anchors)
         case 5: e.eyesFor = String(decoding: body, as: UTF8.self)
-        case 6:
+        case 6, 7:
             var f: [String: Double] = [:]
             for pair in String(decoding: body, as: UTF8.self).split(separator: ";") {
                 let kv = pair.split(separator: "=", maxSplits: 1)
                 guard kv.count == 2, let v = Double(kv[1]) else { return nil }
                 f[String(kv[0])] = v
             }
-            e.face = f
+            if tag == 6 { e.face = f } else { e.expression = f }
         default: continue // a later version's: skipped
         }
     }
@@ -262,6 +268,9 @@ public func arkitName(_ raw: String) -> String {
 }
 
 /// assets/arkit.bin (scripts/arkit-shapes.py, made in Blender): the 52 face shapes, as targets.
+/// The expression shapes the photo fit may use (story 10.9): mouth, jaw, cheeks, eye closing and brows.
+public let EXPRESSION_FIT = ["jaw", "mouth", "cheek", "eyeBlink", "eyeSquint", "eyeWide", "brow"]
+
 public func parseShapes(_ data: Data) throws -> [Target] {
     let f = try readChunks(data)
     return try ((f.header["shapes"] as? [[String: Any]]) ?? []).compactMap { s in

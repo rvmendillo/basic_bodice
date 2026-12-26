@@ -61,7 +61,7 @@ export function headPose(points, matrix) {
  * landmarks ([[x, -z] …], frontOf); `deltas`: per face target, its change at each landmark ([[dx, -dz] …]).
  * Returns { weights: [..], before, after, regions: { jaw, eyes, … }, pose, verdict, hints }.
  */
-export function fitFace(photo, base, deltas, { lambda = 0.02, rounds = 3 } = {}) {
+export function fitFace(photo, base, deltas, { lambda = 0.02, rounds = 3, expressionFrom = Infinity } = {}) {
   const K = deltas.length, L = base.length;
   let w = new Array(K).fill(0);
   const model = () => base.map((p, i) => { let x = p[0], y = p[1]; for (let k = 0; k < K; k++) { x += w[k] * deltas[k][i][0]; y += w[k] * deltas[k][i][1]; } return [x, y]; });
@@ -82,7 +82,8 @@ export function fitFace(photo, base, deltas, { lambda = 0.02, rounds = 3 } = {})
     }
     for (let k = 0; k < K; k++) for (let j = 0; j < k; j++) A[k][j] = A[j][k];
     const scale = A.reduce((s, row, i) => s + row[i], 0) / K || 1; // λ relative to the targets' own size
-    w = solve(A, b, lambda * scale).map((x) => Math.max(-1, Math.min(1, x)));
+    // face changes may go either way; expression shapes (from `expressionFrom` on, story 10.9) only 0..1, as ARKit's
+    w = solve(A, b, lambda * scale).map((x, k) => (k >= expressionFrom ? Math.max(0, Math.min(1, x)) : Math.max(-1, Math.min(1, x))));
     a = alignTo(model());
   }
   const m = model(), after = err(a, m, sel);
@@ -343,4 +344,22 @@ export function faceChecks(pos0, pos1, idx, ids, targets, depth = null) {
     { id: 'neck', label: 'Neck and back of the head unchanged', ok: far < 1e-4, detail: `moved at most ${mm(far)}` },
     ...profile,
   ];
+}
+
+/** The expression shapes the photo fit may use (story 10.9): mouth, jaw, cheeks, eye closing and brows. */
+export const EXPRESSION_FIT = ['jaw', 'mouth', 'cheek', 'eyeBlink', 'eyeSquint', 'eyeWide', 'brow'];
+/** Each target's change at the landmarks `ids`, front view ([dx, -dz]; [0, 0] where it does not move them). */
+export function targetDeltas(targets, ids) {
+  return targets.map((t) => { const at = new Map(); t.ids.forEach((v, i) => at.set(v, i)); return ids.map((v) => (at.has(v) ? [t.deltas[at.get(v) * 3], -t.deltas[at.get(v) * 3 + 2]] : [0, 0])); });
+}
+/** Body positions wearing ARKit shape `weights` ({ name: 0..1 }), as FaceKit's withShapes: a new Float32Array. */
+export function withShapes(pos, shapes, weights) {
+  const out = Float32Array.from(pos);
+  for (const t of shapes ?? []) {
+    const w = weights?.[t.name];
+    if (!(w > 0)) continue;
+    const c = Math.min(1, w);
+    t.ids.forEach((v, i) => { if (v * 3 + 2 < out.length) for (let k = 0; k < 3; k++) out[v * 3 + k] += c * t.deltas[i * 3 + k]; });
+  }
+  return out;
 }

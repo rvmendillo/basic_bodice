@@ -88,8 +88,11 @@ public struct FitResult: Sendable {
 }
 
 /// Each face target's change at the landmarks `ids`, front view: (dx, −dz), (0, 0) where it does not move them.
-public func faceDeltas(_ avatar: Avatar, _ ids: [Int]) -> [[P2]] {
-    avatar.face.map { t in
+public func faceDeltas(_ avatar: Avatar, _ ids: [Int]) -> [[P2]] { targetDeltas(avatar.face, ids) }
+
+/// The same for any targets, such as the ARKit expression shapes (story 10.9).
+public func targetDeltas(_ targets: [Target], _ ids: [Int]) -> [[P2]] {
+    targets.map { t in
         var at: [Int: Int] = [:]
         for (i, v) in t.ids.enumerated() { at[Int(v)] = i }
         return ids.map { v in at[v].map { P2(Double(t.deltas[$0 * 3]), -Double(t.deltas[$0 * 3 + 2])) } ?? P2(0, 0) }
@@ -98,7 +101,8 @@ public func faceDeltas(_ avatar: Avatar, _ ids: [Int]) -> [[P2]] {
 
 /// Fit face weights to a photo's landmarks (`points` in pixels; `matrix` MediaPipe's or nil); `base` the avatar's front
 /// landmarks (frontOf); `deltas` per face target, its change at each landmark.
-public func fitFace(points: [P2], matrix: [Double]?, base: [P2], deltas: [[P2]], lambda: Double = 0.02, rounds: Int = 3) -> FitResult {
+public func fitFace(points: [P2], matrix: [Double]?, base: [P2], deltas: [[P2]], lambda: Double = 0.02, rounds: Int = 3,
+                    expressionFrom: Int? = nil) -> FitResult {
     let K = deltas.count, L = base.count
     var w = [Double](repeating: 0, count: K)
     func model() -> [P2] {
@@ -132,7 +136,8 @@ public func fitFace(points: [P2], matrix: [Double]?, base: [P2], deltas: [[P2]],
         var tr = 0.0
         for i in 0..<K { tr += A[i][i] }
         let scale = or(tr / Double(K), 1) // λ relative to the targets' own size
-        w = solve(A, b, lambda * scale).map { jsClamp($0, -1, 1) }
+        // face changes may go either way; expression shapes (from `expressionFrom` on) only 0…1, as ARKit's
+        w = solve(A, b, lambda * scale).enumerated().map { k, v in k >= (expressionFrom ?? K) ? jsClamp(v, 0, 1) : jsClamp(v, -1, 1) }
         a = alignTo(model())
     }
     let m = model(), after = err(a, m, sel)
