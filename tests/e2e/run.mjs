@@ -988,7 +988,7 @@ try {
     for (const f of ['contents/studio.pub', 'git/ref/heads/studio']) provoked.add(`restore: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/rvmendillo/basic_bodice/${f}`); // not set up yet, no branch yet
     await rs.evaluate(() => document.querySelector('#studio-open').click()); await rs.waitForSelector('#sheet-studio[open]');
     ok('studio: says plainly it uploads the photos, sealed, and that nothing waits yet', (await rs.textContent('#sheet-studio')).includes('This uploads the photos') && (await rs.textContent('#studio-status')) === '');
-    await rs.setInputFiles('#studio-file', ['icons/icon-192.png', 'icons/apple-touch-icon.png']);
+    { const [fc] = await Promise.all([rs.waitForEvent('filechooser'), rs.click('#studio-pick')]); await fc.setFiles(['icons/icon-192.png', 'icons/apple-touch-icon.png']); } // through the button
     await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('Choose 3 to 22 photos'));
     await rs.setInputFiles('#studio-file', ['icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-1024.png']);
     await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('The studio is not set up'));
