@@ -13,10 +13,10 @@ function rgb(hex) {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => (v / 255).toFixed(3)).join(' ');
 }
-const pdfStr = (s) => '(' + toAscii(s).replace(/[\\()]/g, (c) => '\\' + c) + ')';
+const pdfStr = (s) => '(' + toAscii(String(s).replace(/•/g, '{{BULLET}}')).replace(/[\\()]/g, (c) => '\\' + c).replace(/\{\{BULLET\}\}/g, '\\225') + ')'; // • is in WinAnsi (149)
 const n = (v) => v.toFixed(2);
 
-const plain = (x, y, size, str, bold, color) => `BT ${rgb(color)} rg /${bold ? 'F2' : 'F1'} ${n(size)} Tf ${n(x)} ${n(y)} Td ${pdfStr(str)} Tj ET\n`;
+const plain = (x, y, size, str, bold, color) => `BT ${rgb(color)} rg /${bold === 'serif' ? 'F3' : bold ? 'F2' : 'F1'} ${n(size)} Tf ${n(x)} ${n(y)} Td ${pdfStr(str)} Tj ET\n`;
 /**
  * Text at (x, y) in points; size in pt; bold; color hex. The PDF's Helvetica (WinAnsi) has no peso sign, so ₱ is drawn:
  * a P with its two strokes, the width of a P (never a "?" or a missing-glyph box).
@@ -90,10 +90,13 @@ export function assemble(pages) {
   const pagesObj = add(null);
   const f1 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   const f2 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  const f3 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold /Encoding /WinAnsiEncoding >>');
   const kids = [];
   for (const pg of pages) {
     const c = add(`<< /Length ${pg.content.length} >>\nstream\n${pg.content}\nendstream`);
-    kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${n(pg.size[0])} ${n(pg.size[1])}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R >>`));
+    // images (JPEG bytes as a binary string): /Im1, /Im2 … in the page's content
+    const ims = (pg.images ?? []).map((im, i) => `/Im${i + 1} ${add(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.jpeg.length} >>\nstream\n${im.jpeg}\nendstream`)} 0 R`);
+    kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${n(pg.size[0])} ${n(pg.size[1])}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R /F3 ${f3} 0 R >>${ims.length ? ` /XObject << ${ims.join(' ')} >>` : ''} >> /Contents ${c} 0 R >>`));
   }
   objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R /ViewerPreferences << /PrintScaling /None >> >>`;
   objs[pagesObj - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
@@ -318,3 +321,19 @@ export function textPages(items, size = 'letter', brand = BRAND.name) {
 export function pdfText(items, size = 'letter') {
   return assemble(textPages(items, size));
 }
+
+// ---------------- drawing, for laid-out documents (the Studio's quotation, story 11.0 Appendix A) ----------------
+/** Text at (x, y) in points; bold: true, false or 'serif' (Times-Bold); align 'left' | 'center' | 'right' at x. */
+export function drawText(x, y, size, str, { bold = false, color = '#000000', align = 'left' } = {}) {
+  const w = textWidth(String(str), size * (bold === 'serif' ? 1.02 : 1), bold === true);
+  return text(align === 'center' ? x - w / 2 : align === 'right' ? x - w : x, y, size, str, bold, color);
+}
+export const textW = (str, size, bold = false) => textWidth(String(str), size, bold === true);
+/** A filled (and optionally stroked) rectangle. */
+export const drawRect = (x, y, w, h, fill, stroke = null) => `${rgb(fill)} rg ${stroke ? `${rgb(stroke)} RG 0.6 w ` : ''}${n(x)} ${n(y)} ${n(w)} ${n(h)} re ${stroke ? 'B' : 'f'}\n`;
+/** A line. */
+export const drawLine = (x1, y1, x2, y2, color = '#dddddd', width = 0.6) => `${rgb(color)} RG ${n(width)} w ${n(x1)} ${n(y1)} m ${n(x2)} ${n(y2)} l S\n`;
+/** Image /Im<k> drawn in the box (x, y, w, h). */
+export const drawImage = (k, x, y, w, h) => `q ${n(w)} 0 0 ${n(h)} ${n(x)} ${n(y)} cm /Im${k} Do Q\n`;
+/** Lines of text wrapped to a width. */
+export const wrapLines = (str, size, width, bold = false) => wrapText(str, size, width, bold);

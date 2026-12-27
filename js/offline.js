@@ -15,7 +15,7 @@ export const PACKAGES = Object.freeze([
   { id: 'styles', name: 'Styles', about: 'Every style beyond the basic blocks, and styles in 3D', mb: 0.2,
     files: ['js/styles/draft.js', 'js/styles/skirts.js', 'js/styles/skirts2.js', 'js/styles/bodice.js', 'js/styles/blazer.js', 'js/styles/sleeves.js', 'js/styles/collars.js', 'js/styles/pants.js', 'js/styles/bustier.js', 'js/styles/stretch.js', 'js/styles/kids.js', 'js/styles/variations.js', 'js/drapestyle.js'] },
   { id: 'studio', name: 'TDR Studio', about: 'Clients, costing, orders and accounts (your records stay on this device, encrypted)', mb: 0.05,
-    files: ['js/studio/ui.js', 'js/studio/money.js', 'js/studio/units.js', 'js/studio/costing.js', 'js/studio/inventory.js', 'js/studio/store.js', 'js/studio/roles.js', 'js/studio/sync.js', 'js/studio/ledger.js', 'js/studio/quote.js'] },
+    files: ['js/studio/ui.js', 'js/studio/money.js', 'js/studio/units.js', 'js/studio/costing.js', 'js/studio/inventory.js', 'js/studio/store.js', 'js/studio/roles.js', 'js/studio/sync.js', 'js/studio/ledger.js', 'js/studio/quote.js', 'js/studio/kit.js', 'js/studio/quotes-ui.js'] },
   { id: 'tour', name: 'Tour', about: 'The guided tour and How to use', mb: 0.01, files: ['js/tour.js', 'css/tour.css'] },
   { id: 'person', name: '3D person', about: 'The bodies (adults and children), 65 hairstyles, face shapes, teeth and textures for View in 3D', mb: 23.3,
     files: ['vendor/three/three.js', 'js/drape.js', 'js/drapeworker.js', 'assets/avatar.bin', 'assets/parts.bin', 'assets/face-landmarks.json', 'assets/skin-female.webp', 'assets/skin-male.webp',

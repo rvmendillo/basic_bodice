@@ -1328,26 +1328,67 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   await dm.selectOption('#st-costing [name=client]', { label: 'Made-up Client' }); await dm.fill('#st-costing [name=garment]', 'Evening gown');
   const [qpdf] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-quote')]);
   const qtext = readFileSync(await qpdf.path(), 'latin1');
-  ok('studio quotation: a PDF for the client, with the price and no internal costs or rates', /^Q-\d{4}-0001\.pdf$/.test(qpdf.suggestedFilename()) && qtext.includes('Made-up Client') && qtext.includes('12,205.47') && !qtext.includes('8,550') && !qtext.includes('312.50') && !qtext.includes('250'));
+  ok('studio quotation: made from the costing, the sample\'s layout (Appendix A), the price and no internal costs or rates', /^TDR-\d{4}-001\.pdf$/.test(qpdf.suggestedFilename()) && qtext.includes('(Made-up Client)') && qtext.includes('(12,205.47)')
+    && qtext.includes('(TDR ATELIER)') && qtext.includes('(PAYMENT SCHEDULE)') && qtext.includes('(Insert image)') && !qtext.includes('8,550') && !qtext.includes('312.50') && !qtext.includes('(250'), qpdf.suggestedFilename());
+  await Promise.all([dm.waitForEvent('download'), dm.click('.st-quote')]); // a second quotation, to decline
   await axe(dm, 'studio, costing');
   await stTab('orders');
-  await dm.click('#st-orders .nav-text'); await dm.waitForSelector('.st-order');
+  await dm.waitForFunction(() => document.querySelectorAll('.st-quote-row').length === 2);
+  await dm.click('.st-quote-row >> nth=0'); await dm.waitForSelector('.st-quote-decline');
+  await dm.click('.st-quote-decline'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('declined'));
+  ok('studio quotation: a declined one keeps its status and offers no order', (await dm.textContent('#st-quote-edit')).includes('declined') && !(await dm.$('.st-quote-order')) && !(await dm.$('.st-quote-approve')));
+  await dm.click('.st-quote-row:has-text("-001")'); await dm.waitForFunction(() => document.querySelector('#st-quote-edit .st-h')?.textContent.includes('-001'));
+  const qf = (k, v) => dm.fill(`#st-quote-form [name=${k}]`, v);
+  await qf('silhouette', 'A-line'); await qf('fabric', 'Duchess satin'); await qf('services', 'Veil 900'); await dm.click('.st-quote-save');
+  await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Name = amount'));
+  await qf('services', 'Veil = 900'); await qf('shares', '50/30'); await dm.click('.st-quote-save');
+  await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('add up to 100'));
+  await qf('shares', '50/30/20'); await qf('validDays', '0'); await dm.click('.st-quote-save');
+  await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('whole number of days'));
+  await qf('validDays', '10'); await dm.click('.st-photo-remove');
+  const [bad] = await Promise.all([dm.waitForEvent('filechooser'), dm.click('.st-photo')]);
+  await bad.setFiles({ name: 'not-a-photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not an image') });
+  await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('could not be read'));
+  const sketch = Buffer.from(await dm.evaluate(() => { const c = document.createElement('canvas'); c.width = 60; c.height = 90; const g = c.getContext('2d'); g.fillStyle = '#c9a'; g.fillRect(10, 10, 40, 70); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
+  const [fc] = await Promise.all([dm.waitForEvent('filechooser'), dm.click('.st-photo')]);
+  await fc.setFiles({ name: 'sketch.png', mimeType: 'image/png', buffer: sketch }); await dm.waitForSelector('.st-thumb img');
+  await dm.click('.st-quote-save'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Quotation saved'));
+  const [q2] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-quote-pdf')]);
+  const q2text = readFileSync(await q2.path(), 'latin1');
+  ok('studio quotation: edited before sending: garment details, a priced service, the design photo in the PDF, the schedule from the total', q2text.includes('(Silhouette: A-line)') && q2text.includes('(Veil)') && q2text.includes('(13,105.47)')
+    && q2text.includes('/Subtype /Image') && !q2text.includes('(Insert image)') && q2text.includes('(6,552.74)'));
+  ok('studio quotation: Email opens a message with the quotation\'s text', (await dm.getAttribute('.st-mail', 'href')).startsWith('mailto:') && decodeURIComponent(await dm.getAttribute('.st-mail', 'href')).includes('TOTAL QUOTATION: ₱13,105.47'));
+  const [sharedPdf] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-quote-share')]);
+  await dm.waitForFunction(() => document.querySelector('#st-quote-edit .footnote')?.textContent.includes('sent'));
+  ok('studio quotation: Share saves the PDF where sharing is not offered, and the quotation is then sent', sharedPdf.suggestedFilename().endsWith('-001.pdf'));
+  await qf('price', '12205.47'); await qf('details', 'Hand embellishment'); await dm.click('.st-quote-save');
+  await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('new version'));
+  ok('studio quotation: changing a sent quotation makes a new version and keeps the sent one', (await dm.$$('.st-quote-v')).length === 2 && (await dm.textContent('#st-quote-edit .st-h')).includes('-001-r1')
+    && (await dm.textContent('#st-quote-edit')).includes('sent'));
+  await dm.evaluate(() => { navigator.canShare = () => true; navigator.share = async () => { window.__shared = true; }; });
+  await dm.click('.st-quote-share'); await dm.waitForFunction(() => window.__shared && document.querySelector('.st-quote-approve') && !document.querySelector('.st-quote-sent'));
+  const popup = dm.waitForEvent('popup', { timeout: 5000 }).catch(() => null); await dm.click('.st-quote-print'); const pw = await popup; await pw?.close();
+  await dm.click('.st-quote-approve'); await dm.waitForSelector('.st-quote-order');
+  await dm.click('.st-quote-order'); await dm.waitForSelector('.st-order');
   await dm.selectOption('.st-order select', 'Fabric cutting'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Fabric cutting'));
-  ok('studio orders: the approved quotation becomes an order, moved through its stages', (await dm.textContent('#st-orders')).includes('O-') && await dm.$eval('.st-order select', (x) => x.value) === 'Fabric cutting');
+  ok('studio orders: the approved quotation becomes the production order, moved through its stages', (await dm.textContent('#st-orders')).includes('ORD-') && await dm.$eval('.st-order select', (x) => x.value) === 'Fabric cutting'
+    && (await dm.textContent('#st-quote-edit')).includes('Production order ORD-'));
+  ok('studio quotation: the owner sees the costing behind it, marked as never on the quotation', (await dm.textContent('.st-internal')).includes('never on the quotation'));
+  await axe(dm, 'studio, quotation editor');
   await stTab('money');
   await dm.fill('#st-pay-form [name=amount]', '-5'); await dm.click('#st-pay-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('cannot be negative'));
   await dm.fill('#st-pay-form [name=amount]', '0'); await dm.click('#st-pay-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Choose the order'));
   await dm.fill('#st-pay-form [name=amount]', '6102.74'); await dm.selectOption('#st-pay-form [name=method]', 'gcash'); await dm.click('#st-pay-form button');
   await dm.waitForFunction(() => document.querySelector('.st-ar')?.textContent.includes('partial'));
-  ok('studio money: a partial payment leaves the balance and says partial', (await dm.textContent('.st-ar')).includes('paid ₱6,102.74 · ₱6,102.73 left · partial'));
+  ok('studio money: a partial payment leaves the balance and says partial', (await dm.textContent('.st-ar')).includes('paid ₱6,102.74 · ₱7,002.73 left · partial'), await dm.textContent('.st-ar'));
   await dm.fill('#st-exp-form [name=amount]', 'x'); await dm.click('#st-exp-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('type a number'));
   await dm.fill('#st-exp-form [name=amount]', '8000'); await dm.click('#st-exp-form button'); await dm.waitForFunction(() => document.querySelector('#st-money').textContent.includes('₱8,000.00'));
   const money = await dm.textContent('#st-money');
-  ok('studio money: income statement, balance sheet and cash flow from the double-entry journal, with the accountant and BIR notes', money.includes('Sales₱12,205.47') && money.includes('Operating expenses₱8,000.00') && money.includes('BalancedYes')
+  ok('studio money: income statement, balance sheet and cash flow from the double-entry journal, with the accountant and BIR notes', money.includes('Sales₱13,105.47') && money.includes('Operating expenses₱8,000.00') && money.includes('BalancedYes')
     && money.includes('Philippine accountant') && money.includes('BIR'), money.slice(0, 400));
   await axe(dm, 'studio, money');
-  await stTab('today'); await dm.waitForFunction(() => document.querySelector('#st-today').textContent.includes('₱6,102.73')).catch(() => {});
-  ok('studio today: the dashboard counts what is there', (await dm.textContent('#st-today')).includes('Outstanding balances') && (await dm.textContent('#st-today')).includes('₱6,102.73'));
+  await stTab('today'); await dm.waitForFunction(() => document.querySelector('#st-today').textContent.includes('₱7,002.73')).catch(() => {});
+  ok('studio today: the dashboard counts what is there', (await dm.textContent('#st-today')).includes('Outstanding balances') && (await dm.textContent('#st-today')).includes('₱7,002.73'));
   ok('studio: tap targets >= 44px', (await dm.evaluate(smallTargets)).length === 0, (await dm.evaluate(smallTargets)).join(' '));
   // a seamstress (another role) sees only Today and Orders, and no money anywhere
   await dm.evaluate(() => { const r = JSON.parse(localStorage.getItem('bodice-studio-roles')); for (const k of Object.keys(r)) r[k] = 'seamstress'; r.boss = 'owner'; localStorage.setItem('bodice-studio-roles', JSON.stringify(r)); });

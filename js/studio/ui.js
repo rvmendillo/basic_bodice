@@ -1,40 +1,17 @@
 // The Studio's screens (story 11.0): Today, Clients, Costing, Orders and Money, loaded on demand when the Studio
 // layout opens. Built from DOM nodes (never HTML strings). Everything is kept in the encrypted store (store.js);
 // money is exact (money.js); each role sees only its tabs, and prices and costs only with finance access (roles.js).
-import { R, php, fixed, toJSON, fromJSON, sum, cmp, mul, ZERO } from './money.js';
+import { php, fixed, toJSON, fromJSON, sum, cmp, mul, ZERO } from './money.js';
 import { purchaseUnit, UNITS } from './units.js';
 import { materialLine, laborTotal, priceMethods, DEFAULT_RATES, DEFAULTS } from './costing.js';
 import { applyEvents, stockOf, lowStock } from './inventory.js';
 import { openStore, idbBackend, newScopeKey } from './store.js';
 import { ROLES, can } from './roles.js';
 import * as L from './ledger.js';
-import { quotationPdf, quoteNumber, DEFAULT_TERMS } from './quote.js';
 
-// ---------- small DOM helpers ----------
-const h = (tag, props = {}, ...kids) => {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v == null || v === false) continue;
-    if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v;
-    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v);
-  }
-  e.append(...kids.flat().filter((x) => x != null && x !== false).map((x) => (typeof x === 'string' ? document.createTextNode(x) : x)));
-  return e;
-};
-const field = (label, input) => h('label', { class: 'cell' }, h('span', { class: 'cell-label', text: label }), input);
-const input = (name, props = {}) => h('input', { name, type: 'text', autocomplete: 'off', ...props });
-const select = (name, options, value, label = null) => h('select', { name, 'aria-label': label }, ...options.map(([v, t]) => h('option', { value: v, selected: v === value }, t)));
-const group = (title, ...cells) => [title ? h('div', { class: 'group-title', text: title }) : null, h('div', { class: 'group' }, ...cells)];
-const button = (text, onclick, cls = 'cell cell-button') => h('button', { class: cls, type: 'button', onclick }, text);
-const valuesOf = (root) => Object.fromEntries([...root.querySelectorAll('[name]')].map((x) => [x.name, x.type === 'checkbox' ? x.checked : x.value.trim()]));
-const today = () => new Date().toISOString().slice(0, 10);
-/** A typed amount as an exact value ("1,250.50" → 2501/2); refused when not a number or negative. */
-export function amount(s, what = 'An amount') {
-  let r;
-  try { r = R(String(s || '0')); } catch { throw new Error(`${what}: type a number.`); }
-  if (cmp(r, ZERO) < 0) throw new Error(`${what} cannot be negative.`);
-  return r;
-}
+import { h, field, input, select, group, button, valuesOf, today, amount } from './kit.js';
+import { createQuote, quotesSection, latest } from './quotes-ui.js';
+export { amount };
 
 // ---------- measurement fields (story 11.0 §1C), with the drafting's own where they are the same ----------
 export const MEASURES = Object.freeze([
@@ -102,7 +79,7 @@ const TABS = {
     if (fin) {
       const quotes = await st.list('quotation'), state = await stockState(st), mats = await st.list('material');
       const pays = await st.list('payment'), owed = sum(orders.map((o) => L.receivable({ total: fromJSON(o.price), payments: pays.filter((p) => p.order === o.number).map((p) => ({ amount: fromJSON(p.amount) })) }).balance));
-      cards.push(['Current quotations', quotes.filter((q) => !q.approved).length], ['Pending approvals', quotes.filter((q) => !q.approved && !q.declined).length],
+      cards.push(['Current quotations', quotes.filter((q) => ['draft', 'sent'].includes(latest(q).status)).length], ['Pending approvals', quotes.filter((q) => latest(q).status === 'sent').length],
         ['Materials running low', lowStock(state, mats).length], ['Recent purchases', (await st.list('stock')).filter((e) => e.kind === 'purchase').length], ['Outstanding balances', php(owed)]);
     }
     root.replaceChildren(h('div', { class: 'st-cards' }, ...cards.map(([t, v]) => h('div', { class: 'st-card' }, h('div', { class: 'st-card-v', text: String(v) }), h('div', { class: 'st-card-t', text: t })))),
@@ -192,11 +169,11 @@ const TABS = {
     const saveQuote = async (m) => {
       const ex = { ...last.ex, ...valuesOf(extra) }, client = ex.client ? await st.get(ex.client) : null; // the client and garment as chosen now
       if (!client) { S.ctx.toast('Choose the client first.'); return; }
-      const n = (await st.list('quotation')).length + 1, q = { number: quoteNumber(new Date().getFullYear(), n), date: today(), client: client.id, clientName: client.name, garment: ex.garment || 'Custom garment',
-        method: m.id, price: toJSON(m.price), inputs: { material: toJSON(last.material), labor: toJSON(last.labor.cost), hours: toJSON(last.labor.hours), other: ex.other, overhead: ex.overhead, profit: ex.profit }, terms: { ...DEFAULT_TERMS }, services: ['Pattern drafted to measure'], completion: '' };
-      await st.create('quotation', q);
-      S.ctx.toast(`Quotation ${q.number} saved (${m.name}).`);
-      S.ctx.deliver(new Blob([quotationPdf({ ...q, price: m.price, client: { name: client.name }, completion: q.completion || 'to be agreed' })], { type: 'application/pdf' }), `${q.number}.pdf`); // the price exact, not its stored text
+      const rec = await createQuote(st, { client, garment: ex.garment, price: m.price, method: m.id,
+        inputs: { material: toJSON(last.material), labor: toJSON(last.labor.cost), hours: toJSON(last.labor.hours), other: ex.other, overhead: ex.overhead, profit: ex.profit } });
+      S.ctx.toast(`Quotation ${rec.number} made (${m.name}): edit and send it in Orders.`);
+      const { pdfOf } = await import('./quotes-ui.js');
+      S.ctx.deliver(pdfOf(rec), `${rec.number}.pdf`);
     };
     addLine(); addLabor();
     root.replaceChildren(...group('Materials in stock', ...(stockRows.length ? stockRows : [h('div', { class: 'cell muted', text: 'No materials yet.' })])), mform,
@@ -205,18 +182,12 @@ const TABS = {
   },
 
   async orders(root, { store: st, role }) {
-    const fin = ROLES[role].finance, quotes = fin ? await st.list('quotation') : [], orders = await st.list('order');
-    const qrows = quotes.filter((q) => !q.approved).map((q) => h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: `${q.number} · ${q.clientName}` }), h('span', { class: 'cell-value muted', text: php(fromJSON(q.price)) }),
-      button('Approved: make the order', async () => {
-        await st.update(q.id, { approved: today() });
-        await st.create('order', { number: q.number.replace(/^Q/, 'O').replace(/-r\d+$/, ''), quotation: q.number, client: q.client, clientName: q.clientName, garment: q.garment, price: q.price, date: today(), stage: STAGES[0] });
-        await TABS.orders(root, S);
-      }, 'nav-text')));
+    const fin = ROLES[role].finance, orders = await st.list('order');
     const orows = orders.map((o) => h('div', { class: 'cell st-order' }, h('span', { class: 'cell-label', text: `${o.number} · ${o.clientName} · ${o.garment}` }),
       select('stage', STAGES.map((s) => [s, s]), o.stage, `${o.number} stage`)));
     orows.forEach((row, i) => row.querySelector('select').addEventListener('change', async (e) => { await st.update(orders[i].id, { stage: e.target.value }); S.ctx.toast(`${orders[i].number}: ${e.target.value}.`); }));
-    root.replaceChildren(...(fin ? group('Quotations waiting for approval', ...(qrows.length ? qrows : [h('div', { class: 'cell muted', text: 'None.' })])) : []),
-      ...group('Orders and their stage', ...(orows.length ? orows : [h('div', { class: 'cell muted', text: 'No orders yet.' })])));
+    const ordersGroup = group('Orders and their stage', ...(orows.length ? orows : [h('div', { class: 'cell muted', text: 'No orders yet.' })]));
+    root.replaceChildren(...ordersGroup, ...(fin ? await quotesSection(S, () => TABS.orders(root, S), root.querySelector('#st-quote-edit')) : []));
   },
 
   async money(root, { store: st }) {
