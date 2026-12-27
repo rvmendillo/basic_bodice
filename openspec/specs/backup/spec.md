@@ -16,3 +16,9 @@ While the app is unlocked with Face ID, the app SHALL keep automatic encrypted b
 #### Scenario: Restore on another device
 - **WHEN** a saved Face ID backup is restored on another device with the same passkey
 - **THEN** Face ID SHALL open it without a passphrase
+
+### Requirement: Studio data in backups
+Backups (manual and automatic) SHALL include the Studio's encrypted records, files and keys wrapped for this device, and restore them.
+#### Scenario: Automatic backup
+- **WHEN** an automatic Face ID backup runs
+- **THEN** it contains the Studio records

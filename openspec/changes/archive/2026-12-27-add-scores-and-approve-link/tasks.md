@@ -4,4 +4,4 @@
 - [x] 1.3 Authenticator code off by default for new approvals
 - [x] 1.4 Approve link and QR code; e2e
 ## 2. Ship
-- [ ] 2.1 Gate green, deployed, Lighthouse on the live site
+- [x] 2.1 Gate green, deployed, Lighthouse on the live site

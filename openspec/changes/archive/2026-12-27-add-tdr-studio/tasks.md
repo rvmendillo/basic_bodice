@@ -19,4 +19,4 @@
 ## 5. Phase 4 (11.5)
 - [x] 5.1 Analytics, supplier comparison, CRM, marketing, share-sheet messages
 ## 6. Gate
-- [ ] 6.1 100% lines and functions, e2e and axe, Lighthouse, perf budgets, BMAD reviews, docs/studio, CHANGELOG
+- [x] 6.1 100% lines and functions, e2e and axe, Lighthouse, perf budgets, BMAD reviews, docs/studio, CHANGELOG

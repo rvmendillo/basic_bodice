@@ -36,3 +36,9 @@ The system SHALL bind each Face ID approval made since 1.24.0 to the device's ow
 #### Scenario: Another device on the same Apple ID
 - **WHEN** a device that has the synced passkey but no approval of its own tries Face ID
 - **THEN** it is told to approve this device and nothing opens
+
+### Requirement: A role per user
+Each app user SHALL have a Studio role. The first user is owner/admin. Only an owner/admin can change roles, and the last owner/admin cannot be demoted.
+#### Scenario: Last owner
+- **WHEN** the only owner/admin tries to change their own role
+- **THEN** the change is refused with a message
