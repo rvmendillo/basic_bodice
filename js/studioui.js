@@ -10,13 +10,13 @@ function db() {
   return new Promise((ok, no) => {
     const r = indexedDB.open(DB, 1);
     r.onupgradeneeded = () => r.result.createObjectStore(STORE);
-    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+    r.onsuccess = r.onerror = () => (r.error ? no(r.error) : ok(r.result));
   });
 }
 async function store(mode, fn) {
   const d = await db();
   try {
-    return await new Promise((ok, no) => { const t = d.transaction(STORE, mode), r = fn(t.objectStore(STORE)); t.oncomplete = () => ok(r?.result); t.onerror = () => no(t.error); });
+    return await new Promise((ok, no) => { const t = d.transaction(STORE, mode), r = fn(t.objectStore(STORE)); t.oncomplete = t.onerror = () => (t.error ? no(t.error) : ok(r?.result)); });
   } finally { d.close(); }
 }
 export const pending = () => store('readonly', (s) => s.get('render'));
