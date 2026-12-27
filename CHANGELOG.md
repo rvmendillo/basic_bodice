@@ -2,6 +2,14 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.51.0 (27 Dec)
+- **Class notes: pages for the newer styles.** The book adds a chapter per new family (Pants, Bustier, Stretch, Kids), with a page per style. Each page lists the app's own drafting steps, and app variations are marked as not from the notes. They are made in the app from its own drafting, so nothing private is sealed or committed.
+- **Studio render progress:** while the sheet is open it shows the GitHub job's step ("Step 3 of 4: Render"), waiting, failed or finishing, and checks again every 20 seconds. This needs the token to read Actions; without that, the usual time is shown.
+- **Sample quotations:** `docs/studio/sample-quotation.pdf` and `sample-quotation-with-photo.pdf` (made-up client).
+
+## 1.50.2 (27 Dec)
+- **Studio render uses the shared GitHub token too:** the same token as Publishing, your own or the one shared in the users file (after the class notes are opened once this session).
+
 ## 1.50.1 (27 Dec)
 - **Studio sync uses the shared GitHub token** after the class notes have been opened once this session. Before, it found the token only while the notes were open.
 - **BMAD review fixes** (`_bmad-output/review-1-50-0.md`):

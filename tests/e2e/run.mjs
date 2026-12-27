@@ -648,7 +648,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.50.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.51.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -712,7 +712,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.50.1).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.51.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -726,7 +726,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.50.1 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.51.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -991,11 +991,13 @@ try {
     await rs.route('https://api.github.com/**', async (r) => {
       const req = r.request(), u = new URL(req.url()), path = u.pathname.replace('/repos/rvmendillo/basic_bodice', '');
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, accept', 'access-control-allow-methods': 'GET, PUT, POST, DELETE' };
-      if (!/^\/(contents\/(studio\.pub|requests|results)|git\/)/.test(path) && path !== '') return r.fallback();
+      if (!/^\/(contents\/(studio\.pub|requests|results)|git\/|actions\/)/.test(path) && path !== '') return r.fallback();
       if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
       const json = (status, body) => r.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
       st.calls.push(`${req.method()} ${path}`);
       if (path === '') return json(200, { default_branch: 'claude/main' });
+      if (path.startsWith('/actions/workflows/')) return st.run ? json(200, { workflow_runs: [st.run] }) : json(403, {}); // a token without Actions: Read
+      if (path.startsWith('/actions/runs/')) return st.steps ? json(200, { jobs: [{ steps: st.steps }] }) : json(404, {});
       if (path.startsWith('/git/ref/heads/')) { const b = decodeURIComponent(path.slice(15)); return st.refs[b] ? json(200, { object: { sha: st.refs[b] } }) : json(404, {}); }
       if (path === '/git/refs') { st.refs[JSON.parse(req.postData()).ref.slice(11)] = 'b'.repeat(40); return json(201, {}); }
       if (path.startsWith('/git/blobs/')) { const f = Object.values(st.files).find((x) => x.sha === path.slice(11)); return f ? json(200, { content: f.content }) : json(404, {}); }
@@ -1034,6 +1036,20 @@ try {
     await rs.setInputFiles('#studio-file', ['icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-1024.png']);
     await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('A render is already on its way'));
     await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('Your render is being made'));
+    ok('studio render: without Actions access it gives the usual time', (await rs.textContent('#studio-status')).includes('about 10–20 minutes'));
+    st.run = { id: 7, status: 'queued', created_at: new Date().toISOString() };
+    await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.includes('Waiting for a GitHub runner'));
+    st.run = { id: 7, status: 'in_progress', run_started_at: new Date().toISOString() };
+    st.steps = [{ name: 'Set up job', status: 'completed' }, { name: 'Tools', status: 'completed' }, { name: 'Render', status: 'in_progress' }, { name: 'Leave the renders', status: 'queued' }];
+    await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.includes('Step 3 of 4: Render.'));
+    ok('studio render: shows the job\'s progress, step by step, and keeps checking while the sheet is open', (await rs.textContent('#studio-status')).includes('updates by itself'));
+    st.steps = null; st.run = { id: 7, status: 'completed', conclusion: 'failure' };
+    await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.includes('The studio job failed'));
+    st.run = { id: 7, status: 'completed', conclusion: 'success' };
+    await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.includes('Finishing'));
+    st.run = null;
+    provoked.add('restore: Failed to load resource: the server responded with a status of 403 (Forbidden) @ /repos/rvmendillo/basic_bodice/actions/workflows/studio.yml/runs'); // a token without Actions: Read
+    provoked.add('restore: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/rvmendillo/basic_bodice/actions/runs/7/jobs');
     // the job (scripts/studio: seal.py, job.py pack), with the secret pasted as STUDIO_KEY: opens the request, seals a render back
     const jobOut = mkdtempSync(join(tmpdir(), 'studio-'));
     for (const [f, b] of [['front.png', readFileSync('icons/icon-192.png')], ['turn.mp4', Buffer.from('not really a clip')]]) writeFileSync(join(jobOut, f), b);
@@ -2134,10 +2150,12 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   const bookState = () => vp.evaluate(() => ({ title: document.getElementById('book-title').textContent, n: document.getElementById('book-n').textContent,
     art: !document.getElementById('book-art').hidden, svg: !!document.querySelector('#book-svg svg'), play: !document.getElementById('book-play').disabled }));
   let bs = await bookState();
-  ok('book: opens on the first page; no drawing or voice for a text page', bs.title === 'Introduction' && bs.n === '1 of 4' && !bs.art && !bs.play, JSON.stringify(bs));
+  ok('book: opens on the first page; no drawing or voice for a text page', bs.title === 'Introduction' && /^1 of (4|\d\d)$/.test(bs.n) && !bs.art && !bs.play, JSON.stringify(bs));
   await vp.click('#book-toc-btn');
   const toc = await vp.$$eval('#book-toc .toc-item', (b) => b.map((x) => x.textContent));
-  ok('book: the contents list every page by chapter, with the app step titles', toc.join('|') === 'Introduction|Step 1: Square|Step 2: New Center Back|Extra', toc.join('|'));
+  ok('book: the contents list every page by chapter, with the app step titles', toc.join('|').startsWith('Introduction|Step 1: Square|Step 2: New Center Back|Extra'), toc.join('|'));
+  await vp.waitForFunction(() => document.querySelector('#book-toc').textContent.includes('Pleated pants'));
+  ok('book: the newer families\' pages, made from the app\'s own drafting, follow the notes', (await vp.textContent('#book-toc')).includes('Kids (from the app\'s drafting)') && (await vp.textContent('#book-toc')).includes('Bustier I: contour fit'));
   await vp.click('#book-toc .toc-item >> nth=1');
   bs = await bookState();
   const anims = await vp.evaluate(() => document.getAnimations().length);
@@ -2145,7 +2163,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     && await vp.isHidden('#book-toc') && (await vp.getAttribute('#book-toc .toc-item >> nth=1', 'aria-current')) === 'page', JSON.stringify({ bs, anims }));
   await vp.click('#book-play');
   const ended = await vp.waitForFunction(() => document.getElementById('book-title').textContent === 'Step 2: New Center Back', null, { timeout: 8000 }).then(() => true, () => false);
-  ok('book: the voice plays, then the next page follows (Read on)', ended && (await vp.textContent('#book-n')) === '3 of 4');
+  ok('book: the voice plays, then the next page follows (Read on)', ended && (await vp.textContent('#book-n')).startsWith('3 of '));
   ok('book: a page without its voice cannot play', await vp.isDisabled('#book-play'));
   await vp.click('#book-prev');
   await vp.evaluate(() => { const real = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { HTMLMediaElement.prototype.play = real; return Promise.reject(new DOMException('no', 'NotAllowedError')); }; });
@@ -2162,9 +2180,12 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   await vp.evaluate(() => { const a = document.getElementById('book-audio'); a.removeAttribute('src'); a.dispatchEvent(new Event('error')); });
   await vp.click('#book-next');
   await vp.keyboard.press('ArrowRight');
-  ok('book: arrow keys turn pages; the last page has no Next', (await vp.textContent('#book-title')) === 'Extra' && await vp.isDisabled('#book-next'));
+  const atExtra = (await vp.textContent('#book-title')) === 'Extra';
+  await vp.click('#book-toc-btn'); await vp.click('#book-toc .toc-item >> nth=-1');
+  const lastN = await vp.textContent('#book-n');
+  ok('book: arrow keys turn pages; the last page has no Next', atExtra && await vp.isDisabled('#book-next') && lastN.split(' of ')[0] === lastN.split(' of ')[1]);
   await vp.click('#book-prev');
-  ok('book: Previous', (await vp.textContent('#book-title')) === 'Step 2: New Center Back');
+  ok('book: Previous', (await vp.textContent('#book-n')).split(' of ')[0] === String(Number(lastN.split(' of ')[0]) - 1));
   await vp.setViewportSize({ width: 844, height: 390 });
   await axe(vp, 'class notes book (landscape)');
   ok('book: tap targets >= 44px', (await vp.evaluate(smallTargets)).length === 0, (await vp.evaluate(smallTargets)).join(' '));

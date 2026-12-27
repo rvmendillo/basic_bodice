@@ -103,3 +103,14 @@ export function withPages(items, fileName, b64) {
   const caption = name.replace(/\.[^.]+$/, '').replace(/^\d+[\s._-]*/, '').trim() || name;
   return [...items.filter((it) => it.name !== name), { name, caption, type: 'text/markdown', data: b64 }];
 }
+
+/**
+ * The newer families' pages, made by the app from its own drafting (never copied from the notes): a chapter per
+ * family, a page per style with each step as the app shows it. `styles`: [{ id, family, familyName, name, fromNotes, steps }].
+ */
+export function styleChapters(styles) {
+  const fams = [...new Set(styles.map((s) => s.familyName))];
+  return fams.map((f) => ({ title: `${f} (from the app's drafting)`, garment: null, generated: true,
+    pages: styles.filter((s) => s.familyName === f).map((s) => ({ id: `app-${s.id}`, title: s.name, step: null, garment: null,
+      md: [`### ${s.name}`, s.fromNotes ? '' : '*A variation the app adds; not in the class notes.*', ...s.steps.map((st) => `**${st.n}. ${st.title}.** ${st.text}`)].filter(Boolean).join('\n\n') })) }));
+}

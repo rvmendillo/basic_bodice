@@ -1,7 +1,7 @@
 import './tt.js'; // first: the Trusted Types policy must exist before any innerHTML
 import { cadReport } from './cad.js';
 import { OFFLINE_FILES, OFFLINE_MB, PACKAGES, downloadAll, offlineStatus, removeFiles, autoDownload } from './offline.js';
-import { bookChapters, bookPages, voiceName, VOICE_TYPE, VOICE_UNSUPPORTED, voiceUnsupported, comicVoiceName, comicName, COMIC_TYPE } from './ebook.js';
+import { bookChapters, bookPages, styleChapters, voiceName, VOICE_TYPE, VOICE_UNSUPPORTED, voiceUnsupported, comicVoiceName, comicName, COMIC_TYPE } from './ebook.js';
 import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
 import { computeSkirt } from './skirt.js';
 import { STYLES, FAMILIES, styleById, styleFields, loadStyles, garmentOf } from './styles/index.js';
@@ -559,7 +559,7 @@ function bindLook() {
   $('#face-pick').onclick = () => $('#face-file').click();
   $('#studio-open').onclick = async () => { // the Studio render (story 10.7), loaded on demand
     const ui = await import('./studioui.js'), P0 = await publisher();
-    if (!studioBound) { studioBound = true; ui.setup({ token: async () => (await publisher()).loadToken(tokenOwner()), repo: () => P0.repoOf(), look: currentLook, confirm: (t) => window.confirm(t) }); }
+    if (!studioBound) { studioBound = true; ui.setup({ token: () => studioCtx().token(), repo: () => P0.repoOf(), look: currentLook, confirm: (t) => window.confirm(t) }); }
     openSheet('#sheet-studio'); ui.check();
   };
   $('#face-file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) (await faceMatcher()).matchFace(f); };
@@ -1969,6 +1969,22 @@ function prepareBook(texts, items) {
     comic: new Map(items.filter((it) => it.type === COMIC_TYPE).map((it) => [it.name, it.data])),
     need: new Set(Object.keys(notesParts ?? {}).filter((n) => n !== 'notes')) }; // v4: the voice and the comic load when first used
   $('#book-open-g').hidden = !book.pages.length;
+  drawToc();
+  addStylePages(book); // the newer families' pages, from the app's own drafting (not sealed: nothing private in them)
+}
+const NEW_FAMILIES = ['pants', 'bustier', 'stretch', 'kids'];
+async function addStylePages(b) {
+  const lib = await loadStyles().catch(() => null), list = [];
+  if (!lib) return; // offline before the styles were stored: the pages come with them
+  for (const s of STYLES.filter((x) => NEW_FAMILIES.includes(x.family) && !x.block)) {
+    try { list.push({ ...s, familyName: FAMILIES.find(([k]) => k === s.family)[1], steps: lib.draftStyle(s.id, { ...DEFAULTS }, {}).steps }); } catch { /* a style that needs measurements it cannot have here */ }
+  }
+  if (book !== b || !list.length) return; // the notes closed meanwhile
+  b.chapters = [...b.chapters.filter((c) => !c.generated), ...styleChapters(list)];
+  b.pages = bookPages(b.chapters); drawToc();
+}
+function drawToc() {
+  const chapters = book.chapters;
   $('#book-toc').replaceChildren(...chapters.map((ch, ci) => elem('section', [elem('h3', [txt(ch.title)]),
     elem('ol', book.pages.map((p, i) => [p, i]).filter(([p]) => p.chapter === ci).map(([p, i]) => {
       const b = elem('button', [txt(p.title)], 'toc-item');
@@ -1976,6 +1992,7 @@ function prepareBook(texts, items) {
       return elem('li', [b]);
     }))])));
 }
+
 /** The step's drawing, its new lines drawn in (stroke animation) and its new labels faded in; still if reduced motion is asked. */
 function drawBookArt(p) {
   const c = p.step && draftFor(p.garment);

@@ -38,7 +38,7 @@ export async function asJpeg(file, max = 1600) {
 
 let deps = null, urls = [];
 const say = (t) => { $('#studio-status').textContent = t; };
-const auth = async () => { const t = await deps.token(); if (!t) throw new Error('Keep a GitHub token for this repository first (About › Publishing).'); return { token: t, repo: deps.repo() }; };
+const auth = async () => { const t = await deps.token(); if (!t) throw new Error('Keep a GitHub token first (About › Publishing), or open the class notes once to use the shared one.'); return { token: t, repo: deps.repo() }; };
 
 function show(files) {
   for (const u of urls) URL.revokeObjectURL(u);
@@ -55,14 +55,21 @@ function show(files) {
   box.hidden = false;
 }
 
-export async function check() {
+let timer = 0;
+/** Check again every 20 seconds while the sheet is open and a render is on its way. */
+function watch() { clearTimeout(timer); timer = setTimeout(check, 20000, true); }
+export async function check(auto = false) {
+  if (auto && !$('#sheet-studio')?.open) return false; // the sheet was closed: stop watching
   const p = await pending();
   if (!p) return false;
   try {
     const got = await S.fetchRender(p.id, p.reply, await auth());
     if (!got) {
       if (Date.now() - p.at > EXPIRES) { await drop(); say('That render was not fetched within a day and has expired: send the photos again.'); return false; }
-      say(`Your render is being made (sent ${new Date(p.at).toLocaleTimeString()}). It takes about 10–20 minutes; check again later.`); return false;
+      const pr = await S.renderProgress(await auth()).catch(() => null), mins = Math.max(0, Math.round((Date.now() - p.at) / 60000));
+      const where = !pr ? 'It takes about 10–20 minutes.' : pr.status === 'queued' ? 'Waiting for a GitHub runner to start.'
+        : pr.status === 'in_progress' ? `Step ${Math.min(pr.done + 1, pr.steps)} of ${pr.steps}: ${pr.step}.` : pr.conclusion === 'failure' ? 'The studio job failed: see Actions › studio on GitHub.' : 'Finishing: the render is being saved.';
+      say(`Your render is being made (sent ${mins} min ago). ${where} This updates by itself while this sheet is open.`); watch(); return false;
     }
     await drop(); show(got.files);
     say(got.deleted ? 'Your render is here. It was deleted from GitHub when it came; save what you want to keep.' : 'Your render is here, but GitHub did not delete it: delete results/ on the studio branch, or it goes within a day.');
