@@ -2,6 +2,9 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.53.1 (27 Dec)
+- **The 3D view opens as fast as before:** the children's bodies are now in their own file (`assets/avatar-kids.bin`, 484 KB), loaded only when a Kids style is shown. `assets/avatar.bin` is back to its reviewed bytes. The 3D view had gone over its performance budget in CI, which held deploys at 1.50.0.
+
 ## 1.53.0 (27 Dec)
 - **One list of clients:** the Dressmaker's clients and the Studio's clients are the same people.
   - A client added in either place shows in both, and the name follows the Dressmaker profile.

@@ -35,14 +35,8 @@ export function parseAvatar(buf) {
   const { map, uv, tri } = chunks;
   const targets = { female: [], male: [] };
   for (const t of header.targets) targets[t.body].push({ name: t.name, effect: t.effect, ...target(chunks, `${t.body}.${t.name}`, t.scale) });
-  // children's bodies (scripts/avatar-age.py): the same mesh at a child's age, for the Kids styles
-  const kids = {};
-  for (const [sex, groups] of Object.entries(header.kids ?? {})) {
-    kids[sex] = {};
-    for (const g of Object.keys(groups)) kids[sex][g] = Float32Array.from(chunks[`kid.${sex}.${g}`], (q, i) => lo[i % 3] + ((q + 32767) / 65534) * (hi[i % 3] - lo[i % 3]));
-  }
   return {
-    header, base: { female, male }, kids, arm: chunks.arm, indices: Uint32Array.from(tri, (r) => map[r]),
+    header, base: { female, male }, kids: null, arm: chunks.arm, indices: Uint32Array.from(tri, (r) => map[r]),
     render: { map, uv: Float32Array.from(uv, (u) => u / 65535), tri },
     targets, face: header.face.map((f) => ({ name: f.name, ...target(chunks, `face.${f.name}`, f.scale) })), vertices: V,
   };
@@ -103,6 +97,20 @@ export function morph(avatar, weights, { sex = 'female', face = {}, exact = null
 }
 
 /** assets/arkit.bin (scripts/arkit-shapes.py, made in Blender): the 52 ARKit face shapes, [{ name, ids, deltas }]. */
+/**
+ * assets/avatar-kids.bin (scripts/avatar-age.py): the children's bodies, the same mesh at a child's age, for the Kids
+ * styles. Kept apart so the 3D view opens as fast as before; loaded when a Kids style is first shown. Adds
+ * avatar.kids[sex][group] (positions) and avatar.header.kids.
+ */
+export function addKids(avatar, buf) {
+  const { header, chunks } = readChunks(buf), [lo, hi] = header.box, kids = {};
+  for (const [sex, groups] of Object.entries(header.kids)) {
+    kids[sex] = {};
+    for (const g of Object.keys(groups)) kids[sex][g] = Float32Array.from(chunks[`kid.${sex}.${g}`], (q, i) => lo[i % 3] + ((q + 32767) / 65534) * (hi[i % 3] - lo[i % 3]));
+  }
+  avatar.kids = kids; avatar.header = { ...avatar.header, kids: header.kids };
+  return avatar;
+}
 export function parseFaceExtra(buf) { // assets/face-extra.bin (story 10.6): every other face change, for the sliders
   const { header, chunks } = readChunks(buf);
   return header.face.map((f) => ({ name: f.name, ...target(chunks, `face.${f.name}`, f.scale) }));

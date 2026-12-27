@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DEFAULTS, compute } from '../js/calc.js';
 import { computeSkirt } from '../js/skirt.js';
-import { parseAvatar, solveWeights, morph, bodyInfo } from '../js/avatar.js';
+import { parseAvatar, solveWeights, morph, bodyInfo, addKids } from '../js/avatar.js';
 import { kidGroupOf } from '../js/styles/kids.js';
 import { drape, bodyField } from '../js/drape.js';
 import { drapeStyle, prepare, tiersOf } from '../js/drapestyle.js';
@@ -14,6 +14,9 @@ import { draftStyle } from '../js/styles/draft.js';
 
 const file = readFileSync(new URL('../assets/avatar.bin', import.meta.url));
 const avatar = parseAvatar(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
+const kidsFile = readFileSync(new URL('../assets/avatar-kids.bin', import.meta.url));
+assert.equal(avatar.kids, null, 'the children are not in the adult file');
+addKids(avatar, kidsFile.buffer.slice(kidsFile.byteOffset, kidsFile.byteOffset + kidsFile.length));
 const body = { positions: morph(avatar, solveWeights(avatar, { ...DEFAULTS })), indices: avatar.indices, arm: avatar.arm, landmarks: bodyInfo(avatar).landmarks };
 const field = bodyField(body.positions, body.indices);
 const kidBodies = {};

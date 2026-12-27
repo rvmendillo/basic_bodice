@@ -5,7 +5,7 @@
 // { error }. The body file is read once and kept.
 import { compute } from './calc.js';
 import { computeSkirt } from './skirt.js';
-import { parseAvatar, parseFaceExtra, solveWeights, morph, bodyInfo } from './avatar.js';
+import { parseAvatar, parseFaceExtra, solveWeights, morph, bodyInfo, addKids } from './avatar.js';
 import { drape } from './drape.js';
 import { drapeStyle } from './drapestyle.js';
 import { styleById, draftStyle } from './styles/index.js';
@@ -31,6 +31,7 @@ self.onmessage = async ({ data }) => {
     const st = styleById(data.style), styled = st && !st.block;
     const c = styled ? null : (data.garment === 'skirt' ? computeSkirt : compute)(data.m, data.opts);
     const kid = st?.family === 'kids' ? kidGroupOf(st.id) : null; // a Kids style: on a child of its size's age
+    if (kid && !avatar.kids) addKids(avatar, await (await fetch(new URL('../assets/avatar-kids.bin', import.meta.url))).arrayBuffer());
     const weights = kid ? {} : solveWeights(avatar, data.m, sex), pos = morph(avatar, weights, { sex, face: data.face ?? {}, exact: kid ? null : data.exact ?? null, kid });
     const body = { positions: pos, indices: avatar.indices, arm: avatar.arm, landmarks: bodyInfo(avatar, sex, kid).landmarks };
     let garment;

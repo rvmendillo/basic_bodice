@@ -59,10 +59,13 @@ for sex, g in BODIES.items():
         chunks.append((f'kid.{sex}.{group}', q(v).reshape(-1)))
         print(sex, group, f'{years} y', f'{H:.3f} m', f'anny age {a:.3f}')
 
-head['chunks'] = [{'name': n, 'type': str(a.dtype), 'count': int(a.size)} for n, a in chunks]
-h = json.dumps(head, separators=(',', ':')).encode(); h += b' ' * (-(len(h) + 4) % 4)
-with open(PATH, 'wb') as fh:
+kid_chunks = [(n, a) for n, a in chunks if n.startswith('kid.')]
+out = {'v': 1, 'source': head['source'], 'units': 'm', 'box': head['box'], 'vertices': head['vertices'], 'kids': head['kids'],
+       'chunks': [{'name': n, 'type': str(a.dtype), 'count': int(a.size)} for n, a in kid_chunks]}
+h = json.dumps(out, separators=(',', ':')).encode(); h += b' ' * (-(len(h) + 4) % 4)
+KIDS = os.path.join(OUT, 'avatar-kids.bin')
+with open(KIDS, 'wb') as fh:
     fh.write(struct.pack('<I', len(h)) + h)
-    for _, a in chunks:
+    for _, a in kid_chunks:
         b = a.tobytes(); fh.write(b + b'\0' * (-len(b) % 4))
-print(PATH, os.path.getsize(PATH) // 1024, 'KB')
+print(KIDS, os.path.getsize(KIDS) // 1024, 'KB')

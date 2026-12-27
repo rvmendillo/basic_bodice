@@ -258,7 +258,8 @@ test('the files of the person are the reviewed export (scripts/avatar.py, script
     'assets/teeth.webp': '8433ab25c68f9d405f60eaa06d887f42f9da67b0da0d95fe27e05d5777563e0f', // story 10.6 (scripts/avatar-extra.py)
     'assets/tongue.webp': 'f720c3fdb5aeb92e5fb03c681132750f6e81b9d708f259a0ec94f6e00cfa8d99', // story 10.6 (scripts/avatar-extra.py)
     'assets/arkit.bin': '7b31b48bfc4dd76f330c653395192f7792f73f5397759476cf33169cb024c4e4', // scripts/arkit-shapes.py (Blender), story 10.5
-    'assets/avatar.bin': 'a27dfbbe258eff5e94de5cddc49ef3f37c49bd31e4e3391dbbfdb6f93a678005', // + the children's bodies, scripts/avatar-age.py (story 10.8)
+    'assets/avatar.bin': '0d08986aa413427bc98de83608d14b10190e6c127b820110849cc0fe7622855e',
+    'assets/avatar-kids.bin': '6bb095adf73e99c30f7a57bc41b419c35c25b0bd9a8dbe79df7bcac8c4c46d3a', // the children's bodies, scripts/avatar-age.py (story 10.8)
     'assets/eyebrows.webp': 'cbd620c48ce025319825513e3d93e4bcb3e124703cb5b72185bcf3e991a0b4ce',
     'assets/eyelashes.webp': '14c85c0673c7373296fbdf54b153c2b4ec91dc2cacfc20a25904e917d6355c54',
     'assets/eyes.webp': '100863d89aafecd63058d625d994cb169d00f684753fea89d11bd96ac590ac5b',
