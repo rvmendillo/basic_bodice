@@ -10,3 +10,19 @@ A revision SHALL make a new version and keep the earlier versions with their ori
 #### Scenario: Price changes after quoting
 - **WHEN** a material's price changes after a quotation was saved
 - **THEN** the saved quotation and its calculation are unchanged
+
+### Requirement: Quotation editor
+The Studio SHALL generate a quotation from a costing. Before sending, the owner edits the garment details, adds or removes services and inclusions, prices additional services, sets the validity and the payment schedule, and adds a reference photo or sketch (redrawn without metadata, stored encrypted).
+#### Scenario: Payment schedule
+- **WHEN** the total is ₱27,171.00 with 50/30/20
+- **THEN** the schedule reads ₱13,585.50, ₱8,151.30 and ₱5,434.20
+
+#### Scenario: Status and sharing
+- **WHEN** a quotation is saved, sent, approved or declined
+- **THEN** its status is kept with each version, and Print, Email and Share (Messenger through the share sheet) are offered
+
+### Requirement: Appendix A layout
+The quotation PDF SHALL follow story 11.0 Appendix A, with TDR Atelier branding, the garment image and the total highlighted, and SHALL print the peso sign correctly.
+#### Scenario: The peso sign
+- **WHEN** a quotation PDF is made
+- **THEN** every amount shows ₱, never a missing-glyph box or a question mark

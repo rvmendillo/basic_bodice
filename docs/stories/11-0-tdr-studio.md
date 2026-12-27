@@ -229,3 +229,44 @@ The owner keeps access to the source code (the repository), the admin account (t
 - **11.4** Phase 3: payments, AR/AP, expenses, double-entry accounting, the 9 reports.
 - **11.5** Phase 4: analytics, supplier comparison, CRM, marketing, Messenger (share-sheet now; API later).
 - No native iOS work: the Studio is in the PWA only (owner, 27 Dec: "skip native ipa all goes to pwa"). On iPad and iPhone it runs from the Home Screen.
+
+## Appendix A — Client Quotation Output Sample (owner, 27 Dec 2026)
+The owner's sample (a made-up client) defines the client quotation. The file itself is not kept in the repository; its layout and content are transcribed here.
+
+**Layout:**
+- **Header:**
+  - "TDR ATELIER" (serif, rose, centred), with the tagline "CUSTOM COUTURE • MADE WITH CARE";
+  - "QUOTATION";
+  - quotation no. (e.g. TDR-2027-001).
+- **Prepared for:** the client's name and contact. Beside it: the quotation date and "Valid until" (e.g. 10 days).
+- **Garment details:**
+  - a design photo or sketch box (left);
+  - the garment's name in capitals, then silhouette, neckline, fabric, details, length and "Includes".
+- **Price summary:** "Garment design and construction", "Additional services", and **TOTAL QUOTATION**, highlighted.
+- **Payment schedule** (a table):
+  - 50% Reservation / deposit;
+  - 30% During production;
+  - 20% Before release.
+  - Amounts to the centavo (e.g. 27,171.00 → 13,585.50 / 8,151.30 / 5,434.20).
+- **Inclusions** (bullets): e.g. two fitting sessions; standard alterations within the approved design; final inspection and pressing.
+- **Terms and conditions** (bullets):
+  - production begins on confirmation and the deposit;
+  - design changes may incur charges;
+  - the completion date is confirmed on approval;
+  - the final balance is settled before release.
+- **Footer:** "Thank you for choosing TDR Atelier." "We look forward to creating something beautiful for you."
+
+**The peso sign:** the sample's font shows "■" in place of ₱. The app must print ₱ correctly, as a drawn glyph or a font that has it, never a missing-glyph box.
+
+**Quotation features (owner's recommendation):**
+1. Generate a quotation automatically from the approved garment costing.
+2. Add or remove services and inclusions.
+3. Insert a garment reference photograph or sketch.
+4. Calculate deposits and balances automatically.
+5. Generate a PDF with TDR Atelier branding (as above).
+6. Edit before sending.
+7. Save quotation versions and approval status.
+8. Convert an approved quotation into a production order.
+9. Print, email or share through Messenger (the share sheet; no Messenger API).
+
+**Rule:** the client sees only the final price and what is included. Never what was paid for fabric, the hours worked, the rates or the profit.
