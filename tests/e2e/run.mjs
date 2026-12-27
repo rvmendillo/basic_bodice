@@ -683,11 +683,31 @@ try {
     for (let i = 0; i < 40 && !n; i++) { document.dispatchEvent(new Event('visibilitychange')); await new Promise((r) => setTimeout(r, 50)); }
     return n; });
   ok('back in the foreground: checks for an update', updateChecks > 0);
+  // a worker replaced under the same version (a redeploy, a browser clean-up) is not an update: nothing is said
+  await pg.evaluate(() => { document.querySelector('#toast .toast-close')?.click(); navigator.serviceWorker.dispatchEvent(new Event('controllerchange')); });
+  await pg.waitForTimeout(800);
+  ok('same version under a new worker: no update offered', await pg.$eval('#toast', (t) => t.hidden || !/ready/.test(t.textContent)));
+  const newerWorker = () => pg.evaluate(() => { const c = navigator.serviceWorker.controller; c.postMessage = (m, ports) => ports[0].postMessage('9.9.9'); }); // the worker says it is newer
+  await newerWorker();
   await pg.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange')));
-  ok('new version: a Reload toast that stays', (await pg.textContent('#toast .toast-msg')) === 'A new version is ready.' && (await pg.textContent('.toast-action')) === 'Reload');
+  await pg.waitForFunction(() => /ready/.test(document.querySelector('#toast .toast-msg')?.textContent ?? ''));
+  ok('new version: a Reload toast that stays, with the version', (await pg.textContent('#toast .toast-msg')) === 'Version 9.9.9 is ready.' && (await pg.textContent('.toast-action')) === 'Reload');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('.toast-action')]);
   ok('Reload reloads the app', !(await pg.evaluate(() => window.__old)));
+  // with Download and update automatically: no button; it restarts into the new version once nothing is open
+  await pg.evaluate(() => localStorage.setItem('bodice-offline-auto', JSON.stringify({ on: true, version: 'kept' })));
+  await pg.waitForFunction(() => !!navigator.serviceWorker.controller); await newerWorker();
+  await pg.click('#btn-about'); await pg.evaluate(() => { window.__old = true; navigator.serviceWorker.dispatchEvent(new Event('controllerchange')); });
+  await pg.waitForTimeout(500);
+  await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await pg.waitForTimeout(300);
+  ok('auto update: waits while a sheet is open, with no button', (await pg.evaluate(() => window.__old)) === true && await pg.$eval('#toast', (t) => t.hidden || !/ready/.test(t.textContent)));
+  await pg.click('#sheet-about [data-close]');
+  await Promise.all([pg.waitForEvent('load'), pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))]);
+  await pg.waitForFunction(() => (document.querySelector('#toast .toast-msg')?.textContent ?? '') === 'Updated to version 9.9.9.');
+  ok('auto update: restarts by itself once nothing is open, and says so', !(await pg.evaluate(() => window.__old)));
+  await pg.evaluate(() => localStorage.removeItem('bodice-offline-auto'));
   // Check for updates (About): online the same version, a newer one, then offline; every outcome offers Reload
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
@@ -756,8 +776,8 @@ try {
     .every((r) => / · not stored$/.test(r.querySelector('.pkg-sub').textContent)))) && !(await pg.textContent('#offline-state')).startsWith('Everything'), await pg.$$eval('#pkg-list .pkg-sub', (n) => n.map((x) => x.textContent).join(' | ')));
   // auto-download and auto-update (story 10.8 follow-up): switched on, it fills in what is missing on its own
   await pg.check('#offline-auto');
-  const auto = await pg.waitForFunction(() => /^Stored for offline: \d+ updated file/.test(document.querySelector('.toast-msg')?.textContent ?? ''), null, { timeout: 180000 }).then(() => true, () => false);
-  ok('offline: Download and update automatically fetches the missing files and is kept', auto && (await pg.evaluate(() => JSON.parse(localStorage.getItem('bodice-offline-auto') ?? 'null')?.on)) === true);
+  const auto = await pg.waitForFunction(() => JSON.parse(localStorage.getItem('bodice-offline-auto') ?? 'null')?.version === (document.querySelector('#about-version')?.textContent ?? '').slice(8), null, { timeout: 180000 }).then(() => true, () => false);
+  ok('offline: Download and update automatically fetches the missing files quietly and is kept', auto && !/^Stored for offline: version/.test(await pg.textContent('#toast')) && (await pg.evaluate(() => JSON.parse(localStorage.getItem('bodice-offline-auto') ?? 'null')?.on)) === true);
   await pg.uncheck('#offline-auto');
   await pg.click('#offline-get');
   const stored = await pg.waitForFunction(() => document.querySelector('.toast-msg')?.textContent.startsWith('Stored for offline: everything'), null, { timeout: 180000 }).then(() => true, () => false);

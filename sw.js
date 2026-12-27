@@ -26,6 +26,9 @@ self.addEventListener('install', (e) => {
     }
   }).then(() => self.skipWaiting()));
 });
+// The app asks which version this worker is, so it says "new version" only when there is one (a worker replaced
+// with the same version, after a redeploy or a browser clean-up, is not an update).
+self.addEventListener('message', (e) => { if (e.data?.type === 'version') e.ports[0]?.postMessage(VERSION); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== ENGINES && k !== DOWNLOADS).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });

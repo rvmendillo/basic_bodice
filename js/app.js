@@ -374,10 +374,11 @@ const autoStore = { get: () => readJSON(AUTO_KEY), set: (v) => writeJSON(AUTO_KE
 let autoBusy = false;
 async function runAutoDownload() {
   if (autoBusy || !navigator.onLine) return;
+  const was = autoStore.get()?.version; // first run after turning it on: no "version" toast
   autoBusy = true;
   try {
     const r = await autoDownload(location.href, VERSION, { store: autoStore });
-    if (r?.count && r.ok) toast(`Stored for offline: ${r.count} updated file${r.count === 1 ? '' : 's'}.`);
+    if (r?.count && r.ok && r.updated && was) toast(`Stored for offline: version ${VERSION}.`); // filling in missing files stays quiet
   } catch { /* tried again next time */ } finally { autoBusy = false; }
 }
 function bindAutoDownload() {
@@ -2345,12 +2346,14 @@ const sharedIn = (text) => { try { return !!JSON.parse(text)?.publish?.data; } c
 /** Publishing from here: split notes (only the small users file changes) and a token: the person's own, or one shared. */
 const canPublish = () => !!notesParts && ((!!tokenOwner() && tokenKept(lockRec.id)) || sharedIn(notesText) || sharedIn(notesBase));
 let publishing = Promise.resolve(null); // one publish at a time: each starts from the file the one before published
+let publishBusy = 0; // publishes queued or running: an update waits for them
 /**
  * Publish the users file as changed here (story 10.9). Resolves to null once published (or nothing new to publish), or
  * to why it was not. A change made meanwhile waits for the next publish; a publish for notes since closed changes nothing.
  */
 function publishHere() {
   const run = notesRun;
+  publishBusy++;
   publishing = publishing.then(async () => {
     const text = notesText;
     if (run !== notesRun || text === notesBase) return null; // the notes closed meanwhile, or nothing new since the last publish
@@ -2363,7 +2366,7 @@ function publishHere() {
     publishedUsers = text;
     if (run === notesRun) { notesBase = text; notesPending = notesText !== text; }
     return null;
-  });
+  }).finally(() => { publishBusy--; });
   return publishing;
 }
 /** With "Also need an authenticator code": the first tap makes the code-server entry and shows it; the next, with a code, approves. */
@@ -2796,21 +2799,51 @@ async function checkUpdates() {
   }
 }
 
+let updateWaiting = null; // a newer version, installed and waiting for a safe moment to start
+const UPDATED_KEY = 'bodice-updated';
+/** The version a service worker serves (it answers a message), or null if it does not say within 3 s. */
+function workerVersion(w) {
+  return new Promise((ok) => {
+    if (!w) { ok(null); return; }
+    const ch = new MessageChannel(), t = setTimeout(() => ok(null), 3000);
+    ch.port1.onmessage = (e) => { clearTimeout(t); ok(String(e.data ?? '') || null); };
+    w.postMessage({ type: 'version' }, [ch.port2]);
+  });
+}
+/** Safe to restart into the new version: nothing open (a sheet, the notes) and no publish running. */
+const safeToReload = () => !document.querySelector('dialog[open]') && !notesKey && !publishBusy;
+function applyUpdateWhenSafe() {
+  if (!updateWaiting || !safeToReload()) return false;
+  save();
+  sessionStorage.setItem(UPDATED_KEY, updateWaiting);
+  location.reload();
+  return true;
+}
 function registerWorker() {
   if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
   const sw = navigator.serviceWorker;
   const hadController = !!sw.controller; // the first install also fires controllerchange: that is not an update
-  sw.addEventListener('controllerchange', () => {
-    if (hadController) toast('A new version is ready.', 'Reload', () => location.reload(), 0);
+  sw.addEventListener('controllerchange', async () => {
+    if (!hadController) return;
+    const v = await workerVersion(sw.controller);
+    if (!v || v === VERSION) return; // the same version under a new worker: not an update
+    updateWaiting = v;
+    if (autoStore.get()?.on) applyUpdateWhenSafe(); // Download and update automatically: no button to tap
+    else toast(`Version ${v} is ready.`, 'Reload', () => location.reload(), 0);
   });
   sw.register('sw.js').then((reg) => {
     swReg = reg;
     // Installed apps stay open for days: look for updates whenever the app comes back to the front.
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg?.update().catch(() => {}); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!applyUpdateWhenSafe()) reg?.update().catch(() => {});
+    });
   }).catch(() => {});
 }
 
 function init() {
+  const updated = sessionStorage.getItem(UPDATED_KEY); // restarted into a new version by itself (Download and update automatically)
+  if (updated) { sessionStorage.removeItem(UPDATED_KEY); setTimeout(() => toast(`Updated to version ${updated}.`), 500); }
   load();
   buildFields();
   buildCurves();

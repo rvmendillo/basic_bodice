@@ -65,7 +65,7 @@ export async function autoDownload(base, version, { store, connection = globalTh
   for (const f of OFFLINE_FILES) if (was.version !== version || !(await cachesApi.match(new URL(f, base).href, { ignoreSearch: true }))) files.push(f);
   const r = await downloadAll(base, { fetchFn, files });
   if (r.ok) store.set({ ...was, version });
-  return { ...r, count: files.length };
+  return { ...r, count: files.length, updated: was.version !== version }; // updated: a new version's files, not just missing ones
 }
 
 /** How many of the files (all, or a package's) are stored: { stored, total }. */
