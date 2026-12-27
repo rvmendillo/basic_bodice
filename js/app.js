@@ -467,7 +467,8 @@ async function savedFace() {
 }
 async function showLookPanel() {
   buildFaceControls();
-  const lk = currentLook();
+  const lk = currentLook(), kid = styleById(state.style)?.family === 'kids'; // a Kids style is shown on a child (story 10.8)
+  $('#seg-sex [data-v=female]').textContent = kid ? 'Girl' : 'Female'; $('#seg-sex [data-v=male]').textContent = kid ? 'Boy' : 'Male';
   pressOnly('#seg-sex', lk.sex);
   $('#hair-styles').replaceChildren(...[['', 'None'], ...Object.entries(HAIRSTYLES)].map(([v, name]) => {
     const b = elem('button', [txt(name)]); b.dataset.v = v; b.type = 'button'; b.setAttribute('aria-pressed', String(v === lk.hair)); return b;

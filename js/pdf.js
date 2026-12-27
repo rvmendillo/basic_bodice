@@ -16,9 +16,24 @@ function rgb(hex) {
 const pdfStr = (s) => '(' + toAscii(s).replace(/[\\()]/g, (c) => '\\' + c) + ')';
 const n = (v) => v.toFixed(2);
 
-/** Text at (x, y) in points; size in pt; bold; color hex. */
+const plain = (x, y, size, str, bold, color) => `BT ${rgb(color)} rg /${bold ? 'F2' : 'F1'} ${n(size)} Tf ${n(x)} ${n(y)} Td ${pdfStr(str)} Tj ET\n`;
+/**
+ * Text at (x, y) in points; size in pt; bold; color hex. The PDF's Helvetica (WinAnsi) has no peso sign, so ₱ is drawn:
+ * a P with its two strokes, the width of a P (never a "?" or a missing-glyph box).
+ */
 function text(x, y, size, str, bold = false, color = '#000000') {
-  return `BT ${rgb(color)} rg /${bold ? 'F2' : 'F1'} ${n(size)} Tf ${n(x)} ${n(y)} Td ${pdfStr(str)} Tj ET\n`;
+  if (!String(str).includes('₱')) return plain(x, y, size, str, bold, color);
+  let out = '', cx = x;
+  for (const part of String(str).split(/(₱)/)) {
+    if (!part) continue;
+    if (part === '₱') {
+      const w = textWidth('P', size, bold), lw = size * (bold ? 0.09 : 0.06);
+      out += plain(cx, y, size, 'P', bold, color);
+      for (const h of [0.5, 0.62]) out += `${rgb(color)} RG ${n(lw)} w ${n(cx - size * 0.08)} ${n(y + size * h)} m ${n(cx + w * 0.92)} ${n(y + size * h)} l S\n`;
+      cx += w;
+    } else { out += plain(cx, y, size, part, bold, color); cx += textWidth(part, size, bold); }
+  }
+  return out;
 }
 /** Brand mark: blue rounded tile with the white bodice, `sz` points square, lower-left corner at (x, y). */
 export function logo(x, y, sz) {

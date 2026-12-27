@@ -35,15 +35,21 @@ export function parseAvatar(buf) {
   const { map, uv, tri } = chunks;
   const targets = { female: [], male: [] };
   for (const t of header.targets) targets[t.body].push({ name: t.name, effect: t.effect, ...target(chunks, `${t.body}.${t.name}`, t.scale) });
+  // children's bodies (scripts/avatar-age.py): the same mesh at a child's age, for the Kids styles
+  const kids = {};
+  for (const [sex, groups] of Object.entries(header.kids ?? {})) {
+    kids[sex] = {};
+    for (const g of Object.keys(groups)) kids[sex][g] = Float32Array.from(chunks[`kid.${sex}.${g}`], (q, i) => lo[i % 3] + ((q + 32767) / 65534) * (hi[i % 3] - lo[i % 3]));
+  }
   return {
-    header, base: { female, male }, arm: chunks.arm, indices: Uint32Array.from(tri, (r) => map[r]),
+    header, base: { female, male }, kids, arm: chunks.arm, indices: Uint32Array.from(tri, (r) => map[r]),
     render: { map, uv: Float32Array.from(uv, (u) => u / 65535), tri },
     targets, face: header.face.map((f) => ({ name: f.name, ...target(chunks, `face.${f.name}`, f.scale) })), vertices: V,
   };
 }
 
-/** The body's own measurements and landmark heights (female or male). */
-export const bodyInfo = (avatar, sex = 'female') => avatar.header.bodies[sex];
+/** The body's own measurements and landmark heights (female or male; a child's with `kid`: toddler, children or junior). */
+export const bodyInfo = (avatar, sex = 'female', kid = null) => (kid ? avatar.header.kids[sex][kid] : avatar.header.bodies[sex]);
 
 const pick = (avatar, sex, key, x) => avatar.targets[sex].find((t) => t.name === `${key}${x > 0 ? '+' : '-'}`);
 /** Every measurement (cm) the body has with these signed weights ({ bust: 0.4, weight: -0.2, … }). */
@@ -86,9 +92,10 @@ const add = (out, t, w) => { for (let i = 0; i < t.ids.length; i++) { const v = 
  * The body's positions with measurement weights and face weights ({ name: -1..1 }); then, last, the 1:1 face offsets
  * `exact` ({ ids, dx, dz, dy? }, js/facefit.js exactFace) if given.
  */
-export function morph(avatar, weights, { sex = 'female', face = {}, exact = null } = {}) {
-  const out = Float32Array.from(avatar.base[sex]);
-  for (const [key, x] of Object.entries(weights)) if (x) add(out, pick(avatar, sex, key, x), Math.abs(x));
+export function morph(avatar, weights, { sex = 'female', face = {}, exact = null, kid = null } = {}) {
+  if (kid && !avatar.kids?.[sex]?.[kid]) throw new RangeError(`No ${kid} body.`);
+  const out = Float32Array.from(kid ? avatar.kids[sex][kid] : avatar.base[sex]);
+  if (!kid) for (const [key, x] of Object.entries(weights)) if (x) add(out, pick(avatar, sex, key, x), Math.abs(x)); // the adult's measurements (a child is the size's own body)
   for (const t of avatar.face) if (face[t.name]) add(out, t, face[t.name]);
   for (const t of avatar.faceExtra ?? []) if (face[t.name]) add(out, t, face[t.name]); // the sliders' other face changes (story 10.6)
   if (exact) for (let i = 0; i < exact.ids.length; i++) { out[exact.ids[i] * 3] += exact.dx[i]; out[exact.ids[i] * 3 + 1] += exact.dy?.[i] ?? 0; out[exact.ids[i] * 3 + 2] += exact.dz[i]; }

@@ -12,6 +12,7 @@ All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) 
   - Payments (cash, bank, GCash, Maya), receivables, expenses, and the income statement, balance sheet and cash flow from a double-entry journal, with the Philippine-accountant and BIR notes.
   - Everything is encrypted on the device, and the finance key is withheld from roles without finance access.
   - Not built yet: sync between devices on the screens, the Studio's backup and export, the other Phase 1–4 screens, and the owner assigning roles in the app.
+- **Kids styles on a child's body:** in 3D, a Kids style is shown on a girl (or a boy) of its size's age: toddler (2, 86 cm), children (7, 122 cm), junior (12, 151 cm). They are made by `scripts/avatar-age.py` from the same Anny model as the adult bodies, with the same mesh, so matched faces and hair still fit. The Body switch reads Girl and Boy.
 - **Approved devices, decluttered:** each device is one row (name, one summary line); tap it for its actions. Approve this device shows Name and the button, with the rest under More options.
 - **New pattern families from the class notes** (story 10.8), drafted from the client's measurements, in the web and iPhone apps (the iPhone's equal to the web's, tested):
   - **Pants:** pleated pants, jeans (stretch), bootleg and low-waist jeans, and the jumpsuit (the basic bodice to 2 below the waist on the pleated pants, 2 shorter), with the pocket bag, pocket facing, fly and belt-loop marks. New measurements: riser, waist to knee and to hem, knee and hem, 1st hip level.

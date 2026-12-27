@@ -9,6 +9,7 @@ import { parseAvatar, parseFaceExtra, solveWeights, morph, bodyInfo } from './av
 import { drape } from './drape.js';
 import { drapeStyle } from './drapestyle.js';
 import { styleById, draftStyle } from './styles/index.js';
+import { kidGroupOf } from './styles/kids.js';
 
 /** Why a draped style cannot be shown ('' when it can): AC5's checks. */
 export function styleProblem(g) {
@@ -29,8 +30,9 @@ self.onmessage = async ({ data }) => {
     const sex = data.sex === 'male' ? 'male' : 'female';
     const st = styleById(data.style), styled = st && !st.block;
     const c = styled ? null : (data.garment === 'skirt' ? computeSkirt : compute)(data.m, data.opts);
-    const weights = solveWeights(avatar, data.m, sex), pos = morph(avatar, weights, { sex, face: data.face ?? {}, exact: data.exact ?? null });
-    const body = { positions: pos, indices: avatar.indices, arm: avatar.arm, landmarks: bodyInfo(avatar, sex).landmarks };
+    const kid = st?.family === 'kids' ? kidGroupOf(st.id) : null; // a Kids style: on a child of its size's age
+    const weights = kid ? {} : solveWeights(avatar, data.m, sex), pos = morph(avatar, weights, { sex, face: data.face ?? {}, exact: kid ? null : data.exact ?? null, kid });
+    const body = { positions: pos, indices: avatar.indices, arm: avatar.arm, landmarks: bodyInfo(avatar, sex, kid).landmarks };
     let garment;
     if (styled) {
       try {

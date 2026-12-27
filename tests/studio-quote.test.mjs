@@ -22,3 +22,10 @@ test('a revision is a new version; the earlier stays as it was', () => {
   assert.equal(v[0].price, '19001.25'); assert.equal(v[1].number, 'Q-2026-0007-r1'); assert.equal(v[1].revisedFrom, 'Q-2026-0007');
   assert.equal(v2[2].number, 'Q-2026-0007-r2'); assert.equal(v2[2].price, '20500'); assert.equal(quoteNumber(2027, 12, 3), 'Q-2027-0012-r3');
 });
+
+test('the peso sign is drawn in the PDF: never a question mark or a missing-glyph box (Appendix A)', () => {
+  const pdf = new TextDecoder('latin1').decode(quotationPdf(q));
+  assert.ok(!/\?\d/.test(pdf) && !pdf.includes('(?'), 'no "?" where ₱ was');
+  assert.ok(/\(P\) Tj ET\n[\d. ]+RG [\d.]+ w [\d. ]+ m [\d. ]+ l S/.test(pdf), 'a P with its strokes');
+  assert.ok(pdf.includes('(19,001.25) Tj') || pdf.includes('19,001.25'), 'the amount after it');
+});

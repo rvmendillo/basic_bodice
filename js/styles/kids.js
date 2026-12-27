@@ -238,3 +238,10 @@ export const KIDS_STYLES = Object.freeze([
   { id: 'kids-pants', name: 'Pants block: Size 2', base: 'skirt-basic', fromNotes: true, units: 'cm', fields: Object.entries(KID_PANTS).map(([k, d]) => [`p${k[0].toUpperCase()}${k.slice(1)}`, `${LABELS[k]} (cm)`, d]), make: (c, m) => kidPants(m) },
   { id: 'kids-sleeve', name: 'Sleeve block: all sizes', base: 'kids-bodice-junior', fromNotes: true, units: 'cm', fields: [['sArmhole', 'Total armhole (cm)', 37.6], ['sPahd', 'Pattern armhole depth (cm)', 16.1], ['sLength', 'Sleeve length (cm)', 48.5], ['sCuff', 'Cuff (cm)', 15], ['sDrop', 'Crown halfway drop (cm)', 1]], make: (c, m) => kidSleeve(m) },
 ]);
+
+/** The child a Kids style is made for (its 3D body): toddler (2), children (5–9) or junior (10–18). */
+export function kidGroupOf(id) {
+  if (/toddler|kids-pants/.test(id)) return 'toddler'; // the pants block is the notes' Size 2
+  if (/junior/.test(id)) return 'junior';
+  return 'children';
+}

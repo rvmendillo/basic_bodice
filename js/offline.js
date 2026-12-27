@@ -17,7 +17,7 @@ export const PACKAGES = Object.freeze([
   { id: 'studio', name: 'TDR Studio', about: 'Clients, costing, orders and accounts (your records stay on this device, encrypted)', mb: 0.05,
     files: ['js/studio/ui.js', 'js/studio/money.js', 'js/studio/units.js', 'js/studio/costing.js', 'js/studio/inventory.js', 'js/studio/store.js', 'js/studio/roles.js', 'js/studio/sync.js', 'js/studio/ledger.js', 'js/studio/quote.js'] },
   { id: 'tour', name: 'Tour', about: 'The guided tour and How to use', mb: 0.01, files: ['js/tour.js', 'css/tour.css'] },
-  { id: 'person', name: '3D person', about: 'The body, 65 hairstyles, face shapes, teeth and textures for View in 3D', mb: 22.8,
+  { id: 'person', name: '3D person', about: 'The bodies (adults and children), 65 hairstyles, face shapes, teeth and textures for View in 3D', mb: 23.3,
     files: ['vendor/three/three.js', 'js/drape.js', 'js/drapeworker.js', 'assets/avatar.bin', 'assets/parts.bin', 'assets/face-landmarks.json', 'assets/skin-female.webp', 'assets/skin-male.webp',
       'assets/eyes.webp', 'assets/eyebrows.webp', 'assets/eyelashes.webp',
       'assets/arkit.bin', 'assets/face-extra.bin', 'assets/mouth.bin', 'assets/teeth.webp', 'assets/tongue.webp', 'js/facelive.js', 'js/studio.js', 'js/studioui.js', ...Object.keys(HAIRSTYLES).flatMap((h) => [`assets/hair-${h}.bin`, `assets/hair-${h}.webp`])] },
@@ -31,7 +31,7 @@ export const PACKAGES = Object.freeze([
 ]);
 export const OFFLINE_FILES = Object.freeze(PACKAGES.flatMap((p) => p.files));
 /** About how much space everything takes, in MB (the packages added up; checked against the files by the tests). */
-export const OFFLINE_MB = 114; // keep `about N MB` in index.html and the user guide in step
+export const OFFLINE_MB = 115; // keep `about N MB` in index.html and the user guide in step
 
 /**
  * Fetch every file (through the service worker, which stores it), `parallel` at a time (6: the browsers' connections
