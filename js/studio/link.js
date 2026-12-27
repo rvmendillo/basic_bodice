@@ -6,7 +6,7 @@
 // records as sealed, with the keys wrapped under a passphrase the owner keeps: nothing in it is readable without it.
 import { remote } from './sync.js';
 import { wrapFor, unwrapMine, removeDevice, publicOf, ROLES } from './roles.js';
-import { openFields, sealFields } from './store.js';
+import { openFields, sealFields, newScopeKey } from './store.js';
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
@@ -95,7 +95,7 @@ export async function join({ rem, device, pair, user, keys }) {
     return { state: 'owner', keys, role: 'owner' };
   }
   const mine = await unwrapMine(got.json, device, pair);
-  if (mine) return { state: 'member', keys: mine, role: got.json.devices[device].role };
+  if (mine) return { state: 'member', keys: mine, role: got.json.devices[device].role, gen: got.json.gen ?? 0 };
   if (!got.json.requests?.[device]) {
     const file = { ...got.json, requests: { ...(got.json.requests ?? {}), [device]: { pub: b64(pair.publicRaw), user, at: new Date().toISOString() } } };
     await rem.putJSON(KEYS_PATH, file, got.sha, `Studio: ${device} asks to join`);
@@ -124,6 +124,18 @@ export async function dismiss(rem, device) {
   await rem.putJSON(KEYS_PATH, file, got.sha, `Studio: ${device} taken out`);
 }
 
+/**
+ * A new key for a scope (after a lost device is taken out): wrapped again for each device still in, by its role.
+ * Returns the new keys; the owner then re-seals its records and sends them again, so devices still in can read them.
+ */
+export async function rotate(rem, keys, scope = 'finance') {
+  const got = await rem.getJSON(KEYS_PATH), next = { ...keys, [scope]: await newScopeKey() };
+  let file = { ...got.json, studio: {}, finance: {} };
+  for (const [d, x] of Object.entries(got.json.devices ?? {})) file = { ...(await wrapFor(file, next, { device: d, publicRaw: publicOf(got.json, d), user: x.user, role: x.role })), requests: got.json.requests ?? {} };
+  file.gen = (got.json.gen ?? 0) + 1;
+  await rem.putJSON(KEYS_PATH, file, got.sha, `Studio: a new ${scope} key`);
+  return next;
+}
 /** Re-seal every local record from the old keys to the new (a device joining adopts the Studio's keys). */
 export async function rekey(backend, from, to) {
   let n = 0;

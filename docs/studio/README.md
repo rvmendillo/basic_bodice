@@ -35,7 +35,7 @@ TDR Studio is the atelier's management and accounting system, inside the Basic B
 
 ## Not built yet
 - Replying to Messenger from the app (Phase 4E; sharing works now through the share sheet).
-- Re-keying the finance scope after a device is taken out (it gets nothing new from the branch it can no longer open only once the keys change; today a removed device keeps the keys it had).
+- Taking a device out also gives money a new key: the devices still in get it at their next sync; the device taken out keeps only what it already had.
 
 ## Important notes
 - Have a qualified Philippine accountant review the accounting before relying on it for tax or regulatory reporting.

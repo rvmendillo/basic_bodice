@@ -96,6 +96,15 @@ test('two devices: the owner lets the tablet in as a seamstress; edits made offl
   await K.admit(own.rem, own.keys, 'tablet', 'seamstress'); // a role change re-wraps
   assert.ok(!(await K.join({ rem: tab.rem, device: 'tablet', pair: tab.pair, user: 'ana', keys: tab.keys })).keys.finance);
   assert.equal(await K.rekey(tab.backend, { studio: tab.keys.studio }, {}), 0, 'nothing to re-seal without the new key');
+  // a new money key after a device is out: the devices still in get it, with a new generation
+  await K.admit(own.rem, own.keys, 'tablet', 'accounting');
+  const before = await K.join({ rem: tab.rem, device: 'tablet', pair: tab.pair, user: 'ana', keys: tab.keys });
+  const next = await K.rotate(own.rem, own.keys, 'finance');
+  const after = await K.join({ rem: tab.rem, device: 'tablet', pair: tab.pair, user: 'ana', keys: tab.keys });
+  assert.equal(after.gen, before.gen + 1); assert.equal(after.role, 'accounting');
+  const probe = await K.sealChanges(next.finance, 'finance', [{ ok: 1 }]);
+  assert.deepEqual(await K.openChanges(after.keys, probe), [{ ok: 1 }], 'the new key reached her');
+  await assert.rejects(K.openChanges(before.keys, probe), 'the old key does not open what comes after');
 });
 
 test('backup: the records stay sealed, the keys open only with the passphrase; restoring keeps what is newer', async () => {

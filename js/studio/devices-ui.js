@@ -15,9 +15,10 @@ export async function syncNow(S) {
   const rem = K.remote({ token, repo });
   const j = await K.join({ rem, device: S.device, pair: S.pair, user: S.user, keys: S.keys });
   if (j.state === 'asked') return { state: 'asked' };
-  if (j.state === 'member' && !(await S.box.get('joined'))) { // first time in: this device's records move to the Studio's keys
+  const fresh = j.state === 'member' && (await S.box.get('gen') ?? 0) !== j.gen; // keys changed since (a device was taken out)
+  if (j.state === 'member' && (!(await S.box.get('joined')) || fresh)) { // first time in: this device's records move to the Studio's keys
     await K.rekey(S.store.backend, S.keys, j.keys); await S.saveKeys(j.keys); await S.box.put('outbox', []);
-    await S.box.put('joined', true); S.setRole(j.role); await S.reopen(j.keys);
+    await S.box.put('joined', true); await S.box.put('gen', j.gen); S.setRole(j.role); await S.reopen(j.keys);
     for (const r of await S.store.backend.all()) await S.requeue(r); // what was made here before joining goes to the others
   } else if (j.state === 'owner') await S.box.put('joined', true);
   return { state: j.state, ...(await K.syncRound({ rem, box: S.box, store: S.store, keys: S.keys, device: S.device })) };
@@ -79,7 +80,12 @@ async function drawDevices(S, box) {
     return h('div', { class: 'cell st-member' }, h('span', { class: 'cell-label', text: `${x.user}${d === S.device ? ' (this device)' : ''}` }), role,
       d === S.device ? null : button('Take out', async () => {
         if (!confirm(`Take ${x.user}'s device out of the Studio? It keeps what it has, but gets nothing new.`)) return;
-        await K.dismiss(rem, d); S.ctx.toast(`${x.user}'s device is out.`); await redraw();
+        await K.dismiss(rem, d);
+        // a new money key, so what is added from now on stays closed to the device taken out
+        const next = await K.rotate(rem, S.all, 'finance');
+        await K.rekey(S.store.backend, S.all, next); await S.saveKeys(next); await S.reopen(next);
+        for (const r of await S.store.backend.all()) if (r.scope === 'finance') await S.requeue(r); // sent again under the new key
+        await redraw(); S.ctx.toast(`${x.user}'s device is out; money has a new key (sync to send it).`);
       }, 'nav-text danger st-dismiss'));
   });
   box.replaceChildren(...group('Asking to join', ...(asking.length ? asking : [empty('No one is asking.')])), ...group('In the Studio', ...(ins.length ? ins : [empty('Sync once to put this device in.')])));
