@@ -685,7 +685,7 @@
     <div class="look-row"><label class="look-label" for="look-expr">Expression</label><select id="look-expr"><option value="neutral">Neutral</option><option value="smile">Smile</option><option value="laugh">Laugh</option><option value="surprised">Surprised</option><option value="frown">Frown</option><option value="angry">Angry</option><option value="wink">Wink</option><option value="pout">Pout</option><option value="custom" hidden>Custom</option></select><button class="look-toggle" id="face-live" aria-pressed="false">Copy my face live</button></div>
     <details class="face-controls" id="face-shape"><summary>Face shape (<span id="face-shape-count">81</span> changes)</summary><div id="face-shape-sliders"></div><button class="look-toggle" id="face-shape-reset">Reset the face shape</button></details>
     <details class="face-controls" id="face-controls"><summary>Face controls (52, as in Blender and ARKit)</summary><div id="face-sliders"></div><button class="look-toggle" id="face-controls-reset">Reset the face</button></details>
-    <div class="look-row"><button class="look-toggle" id="face-pick">Match my face from a photo</button><input type="file" id="face-file" accept="image/*" hidden><button class="look-toggle" id="face-delete" hidden>Delete face</button></div>
+    <div class="look-row"><button class="look-toggle" id="face-pick">Match my face from a photo</button><input type="file" id="face-file" accept="image/*" hidden><button class="look-toggle" id="face-delete" hidden>Delete face</button><button class="look-toggle" id="studio-open">Studio render…</button></div>
     <p class="footnote">The photo stays on this phone: it is read here, never uploaded or saved, and let go once matched. Kept: the face shape, hairstyle and colours, and, if you choose, the face made from it, encrypted on this phone only (Delete face removes it).</p>
   </div>
   <p class="footnote view3d-note">Hairstyles from the MakeHuman community asset packs: CC0, and CC-BY 4.0 by elvs, culturalibre, grinsegold, o4saken and punkduck (assets/hair.json). The body is shaped to your bust, waist, hip and back waist length; the pattern is sewn and draped on it. Drag to turn, pinch to zoom. A quick look: for fabric and fit studies, use the DXF in CLO3D or Style3D.</p>
@@ -713,6 +713,24 @@
     <p class="footnote">The match above is made on this phone, from the front: one photo cannot show depth, so the profile (nose, brow, chin) is estimated. For a closer profile, a free public research server (Pixel3DMM on Hugging Face, for personal, non-commercial use) can make a 3D face from the photo. <strong>This uploads the photo:</strong> Hugging Face and the server's author receive it and may keep it. Nothing is sent unless you tap the button and confirm, each time; the photo goes without its location or other details. The free server needs a free Hugging Face account: paste an access token (huggingface.co › Settings › Access Tokens; Read is enough). It is kept on this phone only if you choose.</p>
   </div>
   <div class="group"><button class="cell cell-button" id="face-again">Try another photo <span class="chev">›</span></button></div>
+</dialog>
+
+<dialog class="sheet" id="sheet-studio" aria-labelledby="ttl-studio">
+  <div class="sheet-head"><span></span><h2 id="ttl-studio">Studio render</h2><button class="nav-text" data-close>Done</button></div>
+  <p class="footnote">A photo-real render of you, made from 3 to 22 photos of your face: three stills and a turn. It is made off this phone, by this app's own GitHub repository (Blender), not by anyone else's server. <strong>This uploads the photos</strong>, redrawn without location or other details, and sealed so that only the repository's studio job can open them; the render comes back sealed to a key that stays on this phone. Both are deleted from GitHub when done. Needs a GitHub token kept in About › Publishing.</p>
+  <p class="face-status" id="studio-status" role="status"></p>
+  <div class="group">
+    <button class="cell cell-button" id="studio-pick">Choose photos and render… <span class="chev">›</span></button>
+    <input type="file" id="studio-file" accept="image/*" multiple hidden>
+    <button class="cell cell-button" id="studio-check">Check for my render <span class="chev">›</span></button>
+  </div>
+  <div class="studio-result" id="studio-result" hidden></div>
+  <div class="group-title">Once, for the repository</div>
+  <div class="group"><button class="cell cell-button" id="studio-setup">Set up the studio… <span class="chev">›</span></button></div>
+  <div class="group" id="studio-secret-group" hidden>
+    <label class="cell"><span class="cell-label">STUDIO_KEY</span><input type="text" id="studio-secret" readonly autocomplete="off" spellcheck="false"></label>
+    <button class="cell cell-button" id="studio-copy">Copy the secret <span class="chev">›</span></button>
+  </div>
 </dialog>
 
 <div class="face-check" id="face-check" aria-hidden="true"></div>

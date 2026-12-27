@@ -38,3 +38,89 @@ test('a request packs 3 to 22 photos, the look and the reply key; the job unpack
   assert.throws(() => packRequest(photos.slice(0, 2), {}, me.publicRaw), /3 to 22/);
   assert.throws(() => packRequest(Array(23).fill(new Uint8Array(1)), {}, me.publicRaw), /3 to 22/);
 });
+
+// The way there and back (story 10.7): a fake GitHub, the app's side (js/studio.js) and the job's (job.py pack, seal.py).
+import { makeStudioKey, publishStudioKey, studioKey, submitRender, fetchRender, unpackFiles, BRANCH } from '../js/studio.js';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+function fakeGitHub({ fail = null } = {}) {
+  const g = { files: {}, refs: { main: 'a'.repeat(40) }, calls: [] };
+  g.fetch = async (url, init = {}) => {
+    const u = new URL(url), path = u.pathname.replace('/repos/me/app', ''), m = init.method ?? 'GET';
+    g.calls.push({ m, path, auth: init.headers.Authorization, branch: init.body && JSON.parse(init.body).branch });
+    const res = (status, body = {}) => ({ ok: status < 300, status, json: async () => body });
+    if (fail && fail(m, path)) return res(500);
+    if (path === '') return res(200, { default_branch: 'main' });
+    if (path.startsWith('/git/ref/heads/')) { const b = decodeURIComponent(path.slice(15)); return g.refs[b] ? res(200, { object: { sha: g.refs[b] } }) : res(404); }
+    if (path === '/git/refs') { const b = JSON.parse(init.body); g.refs[b.ref.slice(11)] = b.sha; return res(201); }
+    if (path.startsWith('/git/blobs/')) { const f = Object.values(g.files).find((x) => x.sha === path.slice(11)); return f ? res(200, { content: f.content }) : res(404); }
+    const file = path.slice(10);
+    if (m === 'GET') return g.files[file] ? res(200, { sha: g.files[file].sha, content: g.files[file].content }) : res(404);
+    if (m === 'DELETE') { delete g.files[file]; return res(200); }
+    const body = JSON.parse(init.body);
+    g.files[file] = { content: body.content, sha: String(Object.keys(g.files).length + 1).padStart(40, '0'), branch: body.branch, had: body.sha };
+    return res(201);
+  };
+  return g;
+}
+const repo = { owner: 'me', repo: 'app' }, token = 'github_pat_madeup';
+
+test('studio: set up, send, the job renders, fetch: sealed both ways, opened only here, deleted once fetched', async () => {
+  const g = fakeGitHub(), a = { token, repo, fetchFn: g.fetch };
+  assert.equal(await studioKey(a), null, 'not set up yet');
+  const k = await makeStudioKey();
+  await publishStudioKey(k.publicRaw, a);
+  await publishStudioKey(k.publicRaw, a); // again: replaces it (with the old file's sha)
+  assert.equal(g.files['studio.pub'].branch, 'main');
+  assert.ok(g.files['studio.pub'].had, 'the second publish names the file it replaces');
+  assert.deepEqual([...await studioKey(a)], [...k.publicRaw]);
+  const photos = [1, 2, 3].map((n) => new Uint8Array([0xff, 0xd8, 0xff, n]));
+  const { id, reply } = await submitRender(photos, { sex: 'female' }, { studioRaw: k.publicRaw, ...a, id: 'r1' });
+  assert.ok(g.refs[BRANCH], 'the studio branch is made from the default branch');
+  assert.equal(g.files['requests/r1.json'].branch, BRANCH);
+  assert.ok(g.calls.every((c) => c.auth === `Bearer ${token}`));
+  await submitRender(photos, {}, { studioRaw: k.publicRaw, ...a, id: 'r2' }); // the branch is there now: not made again
+  assert.equal(g.calls.filter((c) => c.path === '/git/refs').length, 1);
+  assert.equal(await fetchRender(id, reply, a), null, 'not rendered yet');
+  // the job, with the secret as STUDIO_KEY: opens the request, checks it, seals a render back
+  const dir = mkdtempSync(join(tmpdir(), 'studio-'));
+  writeFileSync(join(dir, 'front.png'), 'png!'); writeFileSync(join(dir, 'turn.mp4'), 'mp4!');
+  const reqText = Buffer.from(g.files['requests/r1.json'].content, 'base64').toString();
+  const sealed = execFileSync('python3', ['-c', `import sys, os; sys.path.insert(0, 'scripts/studio'); from seal import *; import job
+look, reply, photos = unpack_request(open_(sys.stdin.read(), private_from_b64(os.environ['K']), 'request'))
+assert look == {'sex': 'female'} and [p[3] for p in photos] == [1, 2, 3]
+print(seal(reply, job.pack(sys.argv[1]), 'result'))`, dir], { input: reqText, encoding: 'utf8', env: { ...process.env, K: k.secret } }).trim();
+  g.files['results/r1.json'] = { content: Buffer.from(sealed).toString('base64'), sha: 'f'.repeat(40) };
+  const files = await fetchRender(id, reply, a);
+  assert.deepEqual(Object.keys(files), ['front.png', 'turn.mp4']);
+  assert.equal(new TextDecoder().decode(files['turn.mp4']), 'mp4!');
+  assert.ok(!g.files['results/r1.json'], 'deleted from GitHub once fetched');
+  const other = await newKeyPair();
+  g.files['results/r1.json'] = { content: Buffer.from(sealed).toString('base64'), sha: 'f'.repeat(40) };
+  await assert.rejects(fetchRender(id, other, { ...a, remove: false }), 'another key cannot open it');
+  assert.ok(g.files['results/r1.json'], 'kept when asked');
+});
+
+test('studio: failures say what failed, never what was sent', async () => {
+  const k = await makeStudioKey(), photos = [1, 2, 3].map(() => new Uint8Array([1]));
+  const down = fakeGitHub({ fail: (m, p) => p === '/contents/requests/r.json' });
+  await assert.rejects(submitRender(photos, {}, { studioRaw: k.publicRaw, token, repo, fetchFn: down.fetch, id: 'r' }), /sending the render failed \(GitHub 500\)/);
+  const g = fakeGitHub();
+  g.files['studio.pub'] = { content: Buffer.from('AAAA').toString('base64'), sha: '1' };
+  await assert.rejects(studioKey({ token, repo, fetchFn: g.fetch }), /not a key/);
+  g.files['results/x.json'] = { content: Buffer.from(JSON.stringify({ error: 'the render could not be made (ValueError)' })).toString('base64'), sha: 'e'.repeat(40) };
+  await assert.rejects(fetchRender('x', await newKeyPair(), { token, repo, fetchFn: g.fetch }), /the render failed: the render could not be made \(ValueError\)/);
+  const noRepo = fakeGitHub({ fail: (m, p) => p === '' });
+  await assert.rejects(publishStudioKey(k.publicRaw, { token, repo, fetchFn: noRepo.fetch }), /reading the repository failed/);
+});
+
+test('studio: the job\'s pack is what the app unpacks', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'studio-'));
+  writeFileSync(join(dir, 'side.png'), 'side'); writeFileSync(join(dir, 'front.png'), 'front'); writeFileSync(join(dir, 'other.txt'), 'not sent');
+  const hex = execFileSync('python3', ['-c', 'import sys; sys.path.insert(0, "scripts/studio"); import job; print(job.pack(sys.argv[1]).hex())', dir], { encoding: 'utf8' }).trim();
+  const files = unpackFiles(Uint8Array.from(Buffer.from(hex, 'hex')));
+  assert.deepEqual(Object.keys(files), ['front.png', 'side.png'], 'in the job\'s order, only the render\'s files');
+  assert.equal(new TextDecoder().decode(files['side.png']), 'side');
+});

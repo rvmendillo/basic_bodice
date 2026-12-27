@@ -7,7 +7,22 @@ Inches unless "cm". Values are the notes' standard (model size 8); each drafts f
 own measurements where a formula is given.
 
 ## a. Stretch: bias bodice block, fitted sleeve, swimsuit, butterfly sleeve
-Transcribed in the session summary (story 10.7 notes); move here when built.
+Bias bodice block (size 8, exact: bust 35 4/8, waist 28, hip 37 4/8; no allowance for movement).
+Adjust: FWL 13 4/8 − 1 = 12 4/8; BWL 14 2/8 − 4/8 = 13 6/8; neckline 15 4/8 − 4/8 = 15; bust point 9 4/8 − 2/8 = 9 2/8; waist–hip level 8 4/8 − 4/8 = 8.
+Fixed: front chest 13, back chest 14, bust distance 7, shoulder length 4 6/8. Quarters: bust F 9 1/8, B 8 5/8; waist F 7 2/8, B 6 6/8; hip F 9 1/8, B 9 5/8.
+Procedure: hip and waist lines; BWL/FWL; front neck width 2 7/8, height 2 4/8 (3/8 guide); front shoulder level 1; shoulder 4 6/8 (3/8 guide);
+bust line (½ bust distance 3 4/8, bust point 9 2/8, back bust 8 5/8, front bust 9 1/8); back neck width 3 1/8, height 1 5/8; chest line halfway
+BWL–bust (½ back chest 7, ½ front chest 6 4/8); back shoulder level 3 7/8 from BC, 4 6/8 long; USL 7 4/8 (angular above the bust, 3/8 guide);
+reshape the waist; armhole curve.
+Fitted sleeve: armhole 15, AAHD 6, width 7/10 × armhole = 10 4/8, long sleeve 22; square in 4; 3/8 in at the side seams along AAHD; elbow crown
+⅔ AAHD = 4 (halfway 3/8), armbend crown ½ AAHD = 3 (halfway 4/8); centre crown 6/8 both sides; cuff 6 4/8 joined to AAHD, or a zipper at the cuff.
+One-piece swimsuit (on the bias block): in 4/8 at the side seams, redraft USL and side hip; cut line 4 from the side seam at the waist; crotch length
+9 4/8 from the centre at the waist (X); new front hip 8 1/8 (the photo reads 8 1/8 or 8 5/8), new back hip 9 1/8; front crotch ¼ new front hip (2)
+down from X (Y); crotch width 1 2/8 (A); back crotch ½ new back hip (4 4/8, B); C up 2 from the centre at the hip, ½ front hip (4 2/8) right;
+D ¼ front hip (2 1/8) from CF hip, A–D straight, cut line–C–D curved; E ½ back hip (4 4/8) from CB hip; F (1 5/8), B–F straight, cut–E–F curved.
+Backs: full (1 6/8, 1 2/8), cheeky (cut line 3, F 1, B 6/8), Brazilian (2/8–4/8 and 4/8–6/8).
+Butterfly sleeve (Filipiniana): oval 7 × 6 cm on paper folded in 4; armhole over 16 (size 8); height 3, 2 4/8 below the armhole, another 3, square
+down to the hem; allowances armhole/crown 4/8, side 4/8, hem 1 2/8; cut 2 self, 2 lining (optional), 2 fuse, 1 canamaso.
 
 ## b. Bustier I: contour fit (base: Style 4, princess from the shoulder)
 1. Circle around the bust point: radius 2 4/8 (model), 3 4/8 to 4 (plus size). Notes header says "3 in circumference".

@@ -352,6 +352,12 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 - 3D › **Photo** (on iPhone: Expression › **As in the photo**) shows the face as in your photo: its expression and its own colours and light.
 - If the match is unsure of your hairstyle, pick it in Customize › Hair.
 
+**Studio render (1.49.0, optional).**
+- 3D › Customize › **Studio render…**: a photo-real render of you, made from 3 to 22 photos of your face (front, turned a little either way, profile): three stills and a turning clip.
+- Once, for the repository: **Set up the studio…** makes the studio key. Copy the secret it shows into GitHub (repository › Settings › Secrets and variables › Actions › New repository secret, named `STUDIO_KEY`). It is shown once only.
+- **Choose photos and render…**, confirm, and come back in 10 to 20 minutes: the sheet checks for your render when you open it. Save the stills and the clip you want to keep.
+- It needs your GitHub token (About › Publishing). The photos are uploaded, sealed so that only the repository's studio job can open them, and deleted once rendered.
+
 **Downloads (1.49.0).** About › Downloads › **Download and update automatically**: the app keeps its offline copy whole by itself after each update, but not on a metered or 2G connection.
 
 **Hair and face shape (1.48.0, native 1.8.0).**

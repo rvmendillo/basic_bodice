@@ -18,7 +18,7 @@ export const PACKAGES = Object.freeze([
   { id: 'person', name: '3D person', about: 'The body, 65 hairstyles, face shapes, teeth and textures for View in 3D', mb: 22.8,
     files: ['vendor/three/three.js', 'js/drape.js', 'js/drapeworker.js', 'assets/avatar.bin', 'assets/parts.bin', 'assets/face-landmarks.json', 'assets/skin-female.webp', 'assets/skin-male.webp',
       'assets/eyes.webp', 'assets/eyebrows.webp', 'assets/eyelashes.webp',
-      'assets/arkit.bin', 'assets/face-extra.bin', 'assets/mouth.bin', 'assets/teeth.webp', 'assets/tongue.webp', 'js/facelive.js', 'js/studio.js', ...Object.keys(HAIRSTYLES).flatMap((h) => [`assets/hair-${h}.bin`, `assets/hair-${h}.webp`])] },
+      'assets/arkit.bin', 'assets/face-extra.bin', 'assets/mouth.bin', 'assets/teeth.webp', 'assets/tongue.webp', 'js/facelive.js', 'js/studio.js', 'js/studioui.js', ...Object.keys(HAIRSTYLES).flatMap((h) => [`assets/hair-${h}.bin`, `assets/hair-${h}.webp`])] },
   { id: 'face', name: 'Match my face', about: 'The face model, on this device only', mb: 18,
     files: ['js/facematch.js', 'js/facefit.js', 'js/facetex.js', 'js/facestore.js', 'js/faceworker.js', 'js/facecloud.js', 'vendor/mediapipe/vision.js', 'vendor/mediapipe/vision_wasm_internal.js',
       'vendor/mediapipe/vision_wasm_internal.wasm', 'vendor/mediapipe/face_landmarker.task', 'vendor/mediapipe/hair_segmenter.task'] },

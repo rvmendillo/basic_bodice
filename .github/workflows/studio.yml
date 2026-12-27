@@ -1,0 +1,67 @@
+# Studio render (story 10.7): renders the sealed requests the app leaves on the `studio` branch (js/studio.js).
+# Opt-in, from the app only. The photos are sealed to the studio key (the STUDIO_KEY secret, which only this job can
+# read); each render goes back sealed to a one-time key that stays on the phone. Photos and renders exist only in the
+# runner's temporary folder during the job. Logs say counts and times only.
+name: studio
+
+on:
+  push:
+    branches: [studio]
+    paths: ['requests/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # to leave the sealed render on the studio branch and delete the request
+    steps:
+      - name: The studio key is set
+        env:
+          STUDIO_KEY: ${{ secrets.STUDIO_KEY }}
+        run: |
+          if [ -z "$STUDIO_KEY" ]; then echo "::error::Set the STUDIO_KEY secret first (the app: Studio › Set up the studio)."; exit 1; fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: app
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: studio
+          path: studio
+          fetch-depth: 50
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Tools (Chromium for the face fit; Blender as a Python module; ffmpeg)
+        working-directory: app
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libsm6 libxkbcommon0 >/dev/null
+          pip install -q uv
+          uv venv -q -p 3.13 "$RUNNER_TEMP/bpy"
+          uv pip install -q -p "$RUNNER_TEMP/bpy/bin/python" bpy==5.3.1
+          pip install -q cryptography
+      - name: Render
+        env:
+          STUDIO_KEY: ${{ secrets.STUDIO_KEY }}
+        run: BLENDER="$RUNNER_TEMP/bpy/bin/python" python3 app/scripts/studio/job.py studio
+      - name: Leave the renders, delete the requests
+        working-directory: studio
+        run: |
+          git config user.name "studio"
+          git config user.email "studio@users.noreply.github.com"
+          git add -A requests results
+          if git diff --cached --quiet; then echo "nothing to do"; exit 0; fi
+          git commit -qm "Studio: renders made, requests deleted"
+          for i in 1 2 3; do git pull -q --rebase origin studio && git push -q origin HEAD:studio && break; sleep 5; done

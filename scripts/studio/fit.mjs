@@ -4,7 +4,7 @@
 // Writes, for scripts/studio/render.py: scene.json (look, hair), meshes.bin (the person's meshes, placed) and skin.png.
 // Nothing here is logged or kept: the folder is the job's own, deleted with the runner.
 // Usage: node scripts/studio/fit.mjs <photosDir> <outDir> [--test]   (--test: three views of the avatar's test face)
-import { mkdirSync, writeFileSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readdirSync, readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { chromium } from 'playwright';
@@ -14,6 +14,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const [inDir, out] = process.argv.slice(2), TEST = process.argv.includes('--test');
 if (!out) { console.error('usage: node scripts/studio/fit.mjs <photosDir> <outDir> [--test]'); process.exit(2); }
 mkdirSync(out, { recursive: true });
+// the look sent with the photos (body, colours), if any: the match fills in the rest
+const given = !TEST && existsSync(join(inDir, 'look.json')) ? JSON.parse(readFileSync(join(inDir, 'look.json'), 'utf8')) : {};
 const photos = TEST ? [] : readdirSync(inDir).filter((f) => /\.(jpe?g|png|webp|heic)$/i.test(f)).sort().map((f) => readFileSync(join(inDir, f)).toString('base64'));
 const srv = await serve(ROOT);
 const browser = await chromium.launch();
@@ -21,7 +23,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 600, height: 800 }, deviceScaleFactor: 1 });
   page.on('pageerror', (e) => console.error('page error:', e.message));
   await page.goto(srv.url);
-  const res = await page.evaluate(async ({ photos, test }) => {
+  const res = await page.evaluate(async ({ photos, test, given }) => {
     const A = await import('./js/avatar.js'), F = await import('./js/facefit.js'), T = await import('./js/facetex.js'), L = await import('./js/look.js'), C = await import('./js/calc.js');
     const bin = async (f) => (await fetch(`./assets/${f}`)).arrayBuffer();
     const av = A.parseAvatar(await bin('avatar.bin')), parts = A.parseParts(await bin('parts.bin')), mouth = A.parseParts(await bin('mouth.bin'));
@@ -44,7 +46,7 @@ try {
     }
     const worker = new Worker(new URL('./js/faceworker.js', location.href));
     const detect = (bitmap) => new Promise((ok) => { worker.onmessage = (e) => ok(e.data); worker.postMessage({ image: bitmap, hair: true }, [bitmap]); });
-    const measurements = { ...C.DEFAULTS }, lk = L.cleanLook(L.DEFAULT_LOOK);
+    const measurements = { ...C.DEFAULTS }, lk = L.cleanLook({ ...L.DEFAULT_LOOK, ...given });
     const base = A.morph(av, A.solveWeights(av, measurements, lk.sex), { sex: lk.sex }), P0 = F.frontOf(base, faceIds);
     const deltas = av.face.map((t) => { const at = new Map(); t.ids.forEach((v, i) => at.set(v, i)); return faceIds.map((v) => (at.has(v) ? [t.deltas[at.get(v) * 3], -t.deltas[at.get(v) * 3 + 2]] : [0, 0])); });
     const views = [];
@@ -98,7 +100,7 @@ try {
     if (look.hair) { const hp = Object.values(A.parseParts(await bin(`hair-${look.hair}.bin`)))[0]; meshes.push({ name: 'hair', pos: A.placePart(hp, pos), uv: hp.uv, tri: hp.tri }); }
     const enc = meshes.map((m) => ({ name: m.name, pos: b64(new Uint8Array(Float32Array.from(m.pos).buffer)), uv: b64(new Uint8Array(Float32Array.from(m.uv).buffer)), tri: b64(new Uint8Array(Uint32Array.from(m.tri).buffer)) }));
     return { look, png, meshes: enc, views: views.length, frontTurn: front.turn };
-  }, { photos, test: TEST });
+  }, { photos, test: TEST, given });
   if (res.error) throw new Error(res.error);
   writeFileSync(join(out, 'skin.png'), Buffer.from(res.png, 'base64'));
   writeFileSync(join(out, 'meshes.json'), JSON.stringify(res.meshes));

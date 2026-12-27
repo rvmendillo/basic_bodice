@@ -25,7 +25,12 @@ and is dropped once matched (or when Match my face closes). The one exception is
 optional higher-quality profile sends that one photo, re-encoded without its metadata, to the named free public server
 (Pixel3DMM on Hugging Face) only after a confirmation that says Hugging Face and the server's author receive it and may
 keep it; never automatically, never in the background, and with nothing else (no measurements, names or notes). The
-server's answer (a 3D head) is used on the device and dropped; only the fitted shape is kept, as below. Kept: the fitted numbers (face weights, colours, hairstyle) in the profile, and, if the
+server's answer (a 3D head) is used on the device and dropped; only the fitted shape is kept, as below. A second exception, also the
+person's own choice each time: the optional Studio render sends 3 to 22 face photos, re-encoded without metadata, with
+the look, sealed (X25519, HKDF-SHA-256, AES-256-GCM) to this repository's own studio key, whose private half exists only
+as the repository's `STUDIO_KEY` Actions secret; only that job opens them, on a temporary runner, and the render comes back
+sealed to a one-time key that never leaves the device. Requests and renders are deleted from GitHub when done; logs carry
+counts and times only. Kept: the fitted numbers (face weights, colours, hairstyle) in the profile, and, if the
 user chooses, the face texture made from the photo, encrypted (AES-GCM) under this device's non-extractable key in this
 device's IndexedDB (in the native app: under a key derived from this iPhone's Secure Enclave, in its own storage, excluded
 from backups), never synced, exported, backed up or uploaded, and deleted with "Delete face". Tests, demos and
@@ -42,4 +47,4 @@ store assets never use a real person's face: they use faces rendered from the av
 
 Version in 4 places (`js/version.js`, `sw.js`, `package.json`, `tests/e2e/run.mjs`); CHANGELOG and decisions updated; privacy checks (no images outside `icons/`, `store/` and the CC0 3D textures in `assets/`, no passphrase in the repository); then commit, push, deploy to `gh-pages` and check the live version.
 
-**Version**: 1.3.1 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-23 (VI: the native app's face store; 2026-12-22: the opt-in free server for the profile, confirmed each time; I: vault v4)
+**Version**: 1.4.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-27 (VI: the opt-in Studio render, sealed to the repository's own job; 2026-12-23 VI: the native app's face store; 2026-12-22: the opt-in free server for the profile, confirmed each time; I: vault v4)

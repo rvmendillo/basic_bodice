@@ -577,3 +577,8 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 #lb-family button, #seg-family button { flex: 0 0 auto; min-width: 72px; scroll-snap-align: start; }
 /* the 3D turn buttons (five with Photo) stay compact beside the view in landscape */
 @media (orientation: landscape) { #seg-look button { padding-inline: 6px; font-size: 14px; } }
+
+/* Studio render (story 10.7) */
+.studio-result { display: grid; gap: 8px; padding: 0 16px 16px; }
+.studio-shot { width: 100%; border-radius: 12px; background: #222; }
+.studio-save { font-size: 15px; min-height: 44px; display: inline-flex; align-items: center; }

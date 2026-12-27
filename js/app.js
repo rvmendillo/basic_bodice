@@ -549,11 +549,17 @@ function bindFaceControls() {
   };
   $('#sheet-3d').addEventListener('close', async () => { if (liveShapes) { (await import('./facelive.js')).stopLive(); liveShapes = null; $('#face-live').setAttribute('aria-pressed', 'false'); } });
 }
+let studioBound = false;
 function bindLook() {
   bindFaceControls(); bindFaceShape();
   $('#sheet-face').addEventListener('close', () => { const c = $('#face-canvas'); c.width = 0; c.height = 0; faceUi?.clear(); }); // the photo is let go, however the sheet closes (Done, Esc, backdrop)
   $('#face-cloud').onclick = async () => (await faceMatcher()).improveProfile();
   $('#face-pick').onclick = () => $('#face-file').click();
+  $('#studio-open').onclick = async () => { // the Studio render (story 10.7), loaded on demand
+    const ui = await import('./studioui.js'), P0 = await publisher();
+    if (!studioBound) { studioBound = true; ui.setup({ token: async () => (await publisher()).loadToken(tokenOwner()), repo: () => P0.repoOf(), look: currentLook, confirm: (t) => window.confirm(t) }); }
+    openSheet('#sheet-studio'); ui.check();
+  };
   $('#face-file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) (await faceMatcher()).matchFace(f); };
   $('#face-again').onclick = () => $('#face-file').click();
   $('#face-use').onclick = async () => {

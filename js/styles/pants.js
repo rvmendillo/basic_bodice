@@ -5,6 +5,9 @@
 // then laid out as two pieces.
 import { P, dist, smooth } from './ops.js';
 import { step, fmtIn, BACK, FRONT } from './skirts.js';
+import { blockEdges, makePiece, BODICE_ALLOWANCES } from './bodice.js';
+import { band } from './bustier.js';
+import { compute } from '../calc.js';
 
 const A = (o) => Object.freeze(o);
 /** The notes' allowances: pleated pants (and all pants) waist 2/8, inseam and outseam 4/8, hem 1 2/8; jeans waist 3/8. */
@@ -165,6 +168,11 @@ export function jeans(m, opt = {}) {
   const facing = pieceOf('Pocket facing', [['side', [P(0, 0), P(1.5, 0), P(1.5, -7), P(0, -7)]]], 'Cut 4 self fabric', FRONT);
   const fly = pieceOf('Fly', [['side', [P(0, 0), P(1.5, 0), P(1.5, -5), ...curve(P(1.5, -5), P(1.1, -5.8), P(0, -6)).slice(1)]]], 'Cut 2 (folded and single)', FRONT);
   for (const pc of [pocket, facing, fly]) pc.inner = true; // inside the jeans: not draped in 3D
+  // belt loops, marked at the waist: front halfway of inseam and outseam, at the side seam, back 1 4/8 from the back inseam
+  const drop = opt.lowWaist ? -3 : 0, tick = (q) => [P(q.x, q.y + drop), P(q.x, q.y + drop - 5 / 8)];
+  const bl = dist(bWaistIn, bWaistOut), backLoop = P(bWaistIn.x + (bWaistOut.x - bWaistIn.x) * 1.5 / bl, bWaistIn.y + (bWaistOut.y - bWaistIn.y) * 1.5 / bl - 0.1);
+  front.lines = [tick(P((waistIn.x + waistOutTop.x) / 2, 0)), tick(P(waistOutTop.x + 2 / 8, 0))];
+  back.lines = [tick(backLoop)];
   steps.push(step('J8', 'Pocket, facing, fly, belt loops', 'Pocket: square riser outseam–crease by waist–hip level, the lower edge on the fold; entry A 1 in from the waist outseam, B 2 up from the hip outseam, straight or curved. Facing 1 4/8 × 7, self fabric. Fly 1 4/8 × 6. Belt loops: front halfway of inseam and outseam, at the side seam, back 1 4/8 from the back inseam.'));
   return { pieces: [back, front, pocket, facing, fly], steps, allowances: PANTS_ALLOWANCES.jeans, numbers: { riserIn: r, waistIn: wIn, waistOut: wOutLen, hipIn: hipIn.x, knee, hem, firstHipIn: firstIn.x, backWaistOut: W / 4 - 3 / 8 } };
 }
@@ -181,9 +189,23 @@ function lowerTop(pc, y) {
 }
 
 const fields = PANTS_FIELDS.map((f) => [...f]);
+/**
+ * Jumpsuit (the notes: base pleated pants): the basic bodice reaching 2 below the waist, the pants 2 shorter, the two
+ * sewn at the bodice's lower edge (its "join"); side and centre seams adjusted to meet.
+ */
+export function jumpsuit(m) {
+  const pants = pleatedPants({ ...m, waistHem: val(m, 'waistHem') - 2 });
+  const e = blockEdges(compute(m, { pattern: 1 })), below = () => -2;
+  const top = (pc) => { const b = band(pc, () => 1e9, below); return { ...b, kinds: b.kinds.map((k) => (k === 'hem' ? 'join' : k)) }; };
+  const pieces = [top(makePiece('Jumpsuit bodice back', e.back, 'Cut 2', BACK)), top(makePiece('Jumpsuit bodice front', e.front, 'Cut 1 on fold', FRONT)), ...pants.pieces];
+  const steps = [...pants.steps, step('P9', 'Jumpsuit', `On the basic bodice: extend 2 below the waist (the join). Pants: the length 2 shorter (${fmtIn(val(m, 'waistHem') - 2)}). Sew the bodice's join to the pants' waist; adjust the side and centre seams to meet.`)];
+  return { pieces, steps, allowances: { ...BODICE_ALLOWANCES, ...PANTS_ALLOWANCES.pants, join: 4 / 8 }, numbers: pants.numbers };
+}
+
 export const PANTS_STYLES = Object.freeze([
   { id: 'pants-pleated', name: 'Pleated pants', base: 'skirt-basic', fromNotes: true, fields, make: (b, m) => pleatedPants(m) },
   { id: 'pants-jeans', name: 'Jeans (stretch)', base: 'skirt-basic', fromNotes: true, fields, make: (b, m) => jeans(m) },
   { id: 'pants-bootleg', name: 'Bootleg jeans', base: 'pants-jeans', fromNotes: true, fields, make: (b, m) => jeans(m, { bootleg: true }) },
+  { id: 'pants-jumpsuit', name: 'Jumpsuit', base: 'pants-pleated', fromNotes: true, fields, make: (b, m) => jumpsuit(m) },
   { id: 'pants-low-waist', name: 'Low-waist jeans', base: 'pants-jeans', fromNotes: true, fields, make: (b, m) => jeans(m, { lowWaist: true }) },
 ]);

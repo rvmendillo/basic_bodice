@@ -3,6 +3,7 @@
 // COV_DIR=dir also writes the V8 coverage of js/*.js from every page there, for c8 (npm run coverage).
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, statSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { glb as glbOf, head as madeHead } from '../helpers/glb.mjs';
 import { tmpdir } from 'node:os';
@@ -964,6 +965,69 @@ try {
     ok('publishing: one publish at a time; a second tap with nothing new writes nothing more', gh.calls.filter((c) => c.m === 'PUT').length === 6
       && JSON.parse(gh.remote['claude/main']).recipients.find((r) => r.name === 'Ana phone')?.owner === 'Ana P' && await rs.isHidden('#vault-pending'));
     pub = gh.remote['gh-pages']; await rs.click('#sheet-notes [data-close]');
+    // Studio render (story 10.7): set up, send three pictures sealed, the job's render back sealed, opened here only.
+    const st = { files: {}, refs: { 'claude/main': 'a'.repeat(40) }, calls: [] };
+    await rs.route('https://api.github.com/**', async (r) => {
+      const req = r.request(), u = new URL(req.url()), path = u.pathname.replace('/repos/rvmendillo/basic_bodice', '');
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, accept', 'access-control-allow-methods': 'GET, PUT, POST, DELETE' };
+      if (!/^\/(contents\/(studio\.pub|requests|results)|git\/)/.test(path) && path !== '') return r.fallback();
+      if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+      const json = (status, body) => r.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+      st.calls.push(`${req.method()} ${path}`);
+      if (path === '') return json(200, { default_branch: 'claude/main' });
+      if (path.startsWith('/git/ref/heads/')) { const b = decodeURIComponent(path.slice(15)); return st.refs[b] ? json(200, { object: { sha: st.refs[b] } }) : json(404, {}); }
+      if (path === '/git/refs') { st.refs[JSON.parse(req.postData()).ref.slice(11)] = 'b'.repeat(40); return json(201, {}); }
+      if (path.startsWith('/git/blobs/')) { const f = Object.values(st.files).find((x) => x.sha === path.slice(11)); return f ? json(200, { content: f.content }) : json(404, {}); }
+      const file = path.slice(10);
+      if (req.method() === 'GET') return st.files[file] ? json(200, { sha: st.files[file].sha, content: st.files[file].content }) : json(404, {});
+      if (req.method() === 'DELETE') { delete st.files[file]; return json(200, {}); }
+      const body = JSON.parse(req.postData());
+      st.files[file] = { content: body.content, sha: createHash('sha1').update(body.content).digest('hex'), branch: body.branch };
+      return json(201, {});
+    });
+    for (const f of ['contents/studio.pub', 'git/ref/heads/studio']) provoked.add(`restore: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/rvmendillo/basic_bodice/${f}`); // not set up yet, no branch yet
+    await rs.evaluate(() => document.querySelector('#studio-open').click()); await rs.waitForSelector('#sheet-studio[open]');
+    ok('studio: says plainly it uploads the photos, sealed, and that nothing waits yet', (await rs.textContent('#sheet-studio')).includes('This uploads the photos') && (await rs.textContent('#studio-status')) === '');
+    await rs.setInputFiles('#studio-file', ['icons/icon-192.png', 'icons/apple-touch-icon.png']);
+    await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('Choose 3 to 22 photos'));
+    await rs.setInputFiles('#studio-file', ['icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-1024.png']);
+    await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('The studio is not set up'));
+    ok('studio: before the studio is set up, nothing is sent', !Object.keys(st.files).length);
+    await rs.click('#studio-setup'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('The studio key is made'));
+    const secret = await rs.inputValue('#studio-secret');
+    ok('studio: set up publishes the public half only; the secret is shown once to paste into GitHub', /^[A-Za-z0-9_-]{43}$/.test(secret) && !!st.files['studio.pub'] && st.files['studio.pub'].branch === 'claude/main'
+      && !Buffer.from(st.files['studio.pub'].content, 'base64').toString().includes(secret) && await rs.evaluate((x) => !JSON.stringify({ ...localStorage }).includes(x), secret));
+    await rs.click('#studio-copy'); await rs.waitForTimeout(100);
+    await axe(rs, 'studio');
+    rs.once('dialog', (d) => d.dismiss());
+    await rs.setInputFiles('#studio-file', ['icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-1024.png']); await rs.waitForTimeout(300);
+    ok('studio: nothing is sent unless confirmed', !Object.keys(st.files).some((f) => f.startsWith('requests/')));
+    rs.once('dialog', (d) => d.accept());
+    await rs.setInputFiles('#studio-file', ['icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-1024.png']);
+    await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('Sent.'));
+    const reqName = Object.keys(st.files).find((f) => f.startsWith('requests/'));
+    provoked.add(`restore: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/rvmendillo/basic_bodice/contents/results/${reqName.slice(9)}`); // not rendered yet
+    const reqText = Buffer.from(st.files[reqName].content, 'base64').toString();
+    ok('studio: the request goes to the studio branch, sealed: no picture or look in the clear', st.files[reqName].branch === 'studio' && st.refs.studio && Object.keys(JSON.parse(reqText)).join() === 'v,epk,iv,ct' && !Buffer.from(JSON.parse(reqText).ct, 'base64url').includes('"look"'));
+    rs.once('dialog', (d) => d.accept());
+    await rs.setInputFiles('#studio-file', ['icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-1024.png']);
+    await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('A render is already on its way'));
+    await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('Your render is being made'));
+    // the job (scripts/studio: seal.py, job.py pack), with the secret pasted as STUDIO_KEY: opens the request, seals a render back
+    const jobOut = mkdtempSync(join(tmpdir(), 'studio-'));
+    for (const [f, b] of [['front.png', readFileSync('icons/icon-192.png')], ['turn.mp4', Buffer.from('not really a clip')]]) writeFileSync(join(jobOut, f), b);
+    const sealed = execFileSync('python3', ['-c', `import sys, os; sys.path.insert(0, 'scripts/studio'); from seal import *; import job
+look, reply, photos = unpack_request(open_(sys.stdin.read(), private_from_b64(os.environ['K']), 'request'))
+assert len(photos) == 3 and all(p[:3] == bytes([0xff, 0xd8, 0xff]) for p in photos), 'three JPEG photos'
+print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText, encoding: 'utf8', env: { ...process.env, K: secret } }).trim();
+    delete st.files[reqName];
+    st.files[`results/${reqName.slice(9)}`] = { content: Buffer.from(sealed).toString('base64'), sha: 'c'.repeat(40), branch: 'studio' };
+    await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('Your render is here'));
+    ok('studio: the render opens here, is shown, and is deleted from GitHub', await rs.locator('#studio-result img').count() === 1 && await rs.locator('#studio-result video').count() === 1
+      && !Object.keys(st.files).some((f) => f.startsWith('results/')) && st.calls.some((c) => c.startsWith('DELETE /contents/results/')));
+    await rs.click('#studio-check'); await rs.waitForTimeout(200);
+    await rs.click('#sheet-studio [data-close]'); await rs.waitForTimeout(200);
+    ok('studio: closing lets the render and the secret go', (await rs.inputValue('#studio-secret')) === '' && await rs.locator('#studio-result > *').count() === 0);
     await rs.click('#btn-about'); await rs.click('#gh-token-forget'); await toastIs('Token forgotten on this device.');
     ok('publishing: Forget my token removes it from this device', await rs.evaluate(() => localStorage.getItem('bodice.ghToken.v1') === null) && await rs.isHidden('#gh-token-forget'));
     await rs.click('#sheet-about [data-close]');

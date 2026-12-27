@@ -154,8 +154,28 @@ enum Pants {
         let pocket = pieceOf("Pocket bag", [("side", [P(0, 0), P(pocketW, 0), P(pocketW, -pocketH)]), ("fold", [P(pocketW, -pocketH), P(0, -pocketH)]), ("side", [P(0, -pocketH), P(0, 0)])], "Cut 2 pocket fabric (on fold)", "front")
         let facing = pieceOf("Pocket facing", [("side", [P(0, 0), P(1.5, 0), P(1.5, -7), P(0, -7)])], "Cut 4 self fabric", "front")
         let fly = pieceOf("Fly", [("side", [P(0, 0), P(1.5, 0), P(1.5, -5)] + Array(curve(P(1.5, -5), P(1.1, -5.8), P(0, -6)).dropFirst()))], "Cut 2 (folded and single)", "front")
+        // belt loops, marked at the waist: front halfway of inseam and outseam, at the side seam, back 1 4/8 from the back inseam
+        let drop = lowWaist ? -3.0 : 0
+        func tick(_ q: Pt) -> [Pt] { [P(q.x, q.y + drop), P(q.x, q.y + drop - 5.0 / 8)] }
+        let bl = dist(bWaistIn, bWaistOut), backLoop = P(bWaistIn.x + (bWaistOut.x - bWaistIn.x) * 1.5 / bl, bWaistIn.y + (bWaistOut.y - bWaistIn.y) * 1.5 / bl - 0.1)
+        front.lines = [tick(P((waistIn.x + waistOutTop.x) / 2, 0)), tick(P(waistOutTop.x + 2.0 / 8, 0))]
+        back.lines = [tick(backLoop)]
         steps.append(step("J8", "Pocket, facing, fly, belt loops", "Pocket: square riser outseam–crease by waist–hip level, the lower edge on the fold; entry A 1 in from the waist outseam, B 2 up from the hip outseam, straight or curved. Facing 1 4/8 × 7, self fabric. Fly 1 4/8 × 6. Belt loops: front halfway of inseam and outseam, at the side seam, back 1 4/8 from the back inseam."))
         return StyleMake(pieces: [back, front, pocket, facing, fly], steps: steps, allowances: ALLOWANCES["jeans"]!)
+    }
+    /// Jumpsuit (base pleated pants): the basic bodice 2 below the waist (its "join"), the pants 2 shorter.
+    static func jumpsuit(_ m: Measurements) throws -> StyleMake {
+        var mm = m
+        mm.extra = (m.extra ?? [:]).merging(["waistHem": val(m, "waistHem") - 2]) { $1 }
+        let pants = try pleated(mm)
+        var o = DraftOptions()
+        o.pattern = 1
+        let e = BodiceStyles.blockEdges(try Bodice.compute(m, o))
+        func top(_ pc: StylePiece) -> StylePiece { var b = Bustier.band(pc, { _ in 1e9 }, { _ in -2 }); b.kinds = b.kinds.map { $0 == "hem" ? "join" : $0 }; return b }
+        let pieces = [top(BodiceStyles.makePiece("Jumpsuit bodice back", e.back, "Cut 2", "back")), top(BodiceStyles.makePiece("Jumpsuit bodice front", e.front, "Cut 1 on fold", "front"))] + pants.pieces
+        let steps = pants.steps + [step("P9", "Jumpsuit", "On the basic bodice: extend 2 below the waist (the join). Pants: the length 2 shorter (\(fmtIn(val(m, "waistHem") - 2))). Sew the bodice's join to the pants' waist; adjust the side and centre seams to meet.")]
+        let allowances = BodiceStyles.ALLOWANCES.merging(ALLOWANCES["pants"]!) { $1 }.merging(["join": 4.0 / 8]) { $1 }
+        return StyleMake(pieces: pieces, steps: steps, allowances: allowances)
     }
     /// A piece's points above y cut away at y (its top lowered), kinds kept.
     static func lowerTop(_ pc: StylePiece, _ y: Double) -> StylePiece {
@@ -177,6 +197,7 @@ enum Pants {
         case "pants-jeans": return try jeans(m)
         case "pants-bootleg": return try jeans(m, bootleg: true)
         case "pants-low-waist": return try jeans(m, lowWaist: true)
+        case "pants-jumpsuit": return try jumpsuit(m)
         default: return nil
         }
     }

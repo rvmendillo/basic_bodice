@@ -4,7 +4,7 @@ All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) 
 
 ## 1.49.0 and native 1.9.0 (26 Dec)
 - **New pattern families from the class notes** (story 10.8), drafted from the client's measurements, in the web and iPhone apps (the iPhone's equal to the web's, tested):
-  - **Pants:** pleated pants, jeans (stretch), bootleg and low-waist jeans, with the pocket bag, pocket facing and fly. New measurements: riser, waist to knee and to hem, knee and hem, 1st hip level.
+  - **Pants:** pleated pants, jeans (stretch), bootleg and low-waist jeans, and the jumpsuit (the basic bodice to 2 below the waist on the pleated pants, 2 shorter), with the pocket bag, pocket facing, fly and belt-loop marks. New measurements: riser, waist to knee and to hem, knee and hem, 1st hip level.
   - **Stretch:** the bias bodice block (exact measurements, no allowance for movement), the fitted sleeve, the one-piece swimsuit (full, cheeky and Brazilian backs) and the butterfly (Filipiniana) sleeve.
   - **Bustier:** contour fit on Style 4, and with cup (upper and lower cup pieces).
   - **Kids** (in centimetres): the skirt block for toddlers, children and junior girls, graded one size up, with gathered, prairie, circle and bubble skirts; the junior girls' bodice block with the loose and jacket enlargements; the pants block (Size 2); the sleeve block for all sizes.
@@ -16,6 +16,7 @@ All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) 
 - **iPhone 3D face:** the eyes are no longer black, the teeth no longer show through the lips on a scanned face, and the hair and lashes are no longer broken up.
 - **Downloads:** About › Downloads › **Download and update automatically** keeps the offline copy whole on its own, after each update and off a metered or 2G connection. Downloads fetch 6 files at a time.
 - The style family rows scroll sideways (ten families now).
+- **Studio render** (opt-in, story 10.7): 3D › Customize › Studio render. Send 3 to 22 photos of your face and get back a photo-real render (Blender Cycles): front, three-quarter and side stills and a turn. It is made by this app's own GitHub repository (Actions), not by anyone else's server. The photos go sealed to the repository's studio key; the render comes back sealed to a key that never leaves the phone. Both are deleted from GitHub when done. Set up once: Studio › Set up the studio, then paste the secret it shows as the repository's `STUDIO_KEY`.
 
 ## 1.48.0 and native 1.8.0 (26 Dec)
 - **Every hairstyle:** 65 hairstyles, for both bodies (it was 9). They come from the MakeHuman community asset packs: 35 CC0, and 30 CC-BY 4.0 credited in the app and in `assets/avatar.LICENSE`. The hair has a stretched highlight along the strands. Five styles were left out because their textures are damaged in the packs.

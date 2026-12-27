@@ -1,0 +1,99 @@
+// The Studio render's sheet (story 10.7): set up the studio, send photos, and get the render back. Loaded on demand.
+// The photos are redrawn as JPEG here (no location or other details), sealed to the studio key and sent to the
+// repository's studio branch; the render comes back sealed to a one-time key that never leaves this phone and is
+// deleted from GitHub once fetched. The one-time key waits in IndexedDB (not extractable) until the render is back.
+import * as S from './studio.js';
+
+const $ = (s) => document.querySelector(s);
+const DB = 'bodice-studio', STORE = 'pending';
+function db() {
+  return new Promise((ok, no) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+}
+async function store(mode, fn) {
+  const d = await db();
+  try {
+    return await new Promise((ok, no) => { const t = d.transaction(STORE, mode), r = fn(t.objectStore(STORE)); t.oncomplete = () => ok(r?.result); t.onerror = () => no(t.error); });
+  } finally { d.close(); }
+}
+export const pending = () => store('readonly', (s) => s.get('render'));
+const keep = (v) => store('readwrite', (s) => s.put(v, 'render'));
+const drop = () => store('readwrite', (s) => s.delete('render'));
+
+/** A photo as JPEG bytes, at most 2048 px: redrawn, so nothing but the picture goes (no location, no camera details). */
+export async function asJpeg(file, max = 2048) {
+  const bm = await createImageBitmap(file), k = Math.min(1, max / Math.max(bm.width, bm.height));
+  const c = new OffscreenCanvas(Math.round(bm.width * k), Math.round(bm.height * k));
+  c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); bm.close?.();
+  return new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 })).arrayBuffer());
+}
+
+let deps = null, urls = [];
+const say = (t) => { $('#studio-status').textContent = t; };
+const auth = async () => { const t = await deps.token(); if (!t) throw new Error('Keep a GitHub token for this repository first (About › Publishing).'); return { token: t, repo: deps.repo() }; };
+
+function show(files) {
+  for (const u of urls) URL.revokeObjectURL(u);
+  urls = [];
+  const box = $('#studio-result'); box.replaceChildren();
+  for (const [name, bytes] of Object.entries(files)) {
+    const u = URL.createObjectURL(new Blob([bytes], { type: name.endsWith('.mp4') ? 'video/mp4' : 'image/png' })); urls.push(u);
+    const el = document.createElement(name.endsWith('.mp4') ? 'video' : 'img');
+    el.src = u; el.className = 'studio-shot';
+    if (el.tagName === 'VIDEO') { el.controls = true; el.loop = true; el.muted = true; el.playsInline = true; el.setAttribute('aria-label', 'The render, turning'); } else el.alt = `The render: ${name.replace('.png', '').replace('-', ' ')}`;
+    const a = document.createElement('a'); a.href = u; a.download = `studio-${name}`; a.textContent = `Save ${name}`; a.className = 'studio-save';
+    box.append(el, a);
+  }
+  box.hidden = false;
+}
+
+export async function check() {
+  const p = await pending();
+  if (!p) return false;
+  try {
+    const files = await S.fetchRender(p.id, p.reply, await auth());
+    if (!files) { say(`Your render is being made (sent ${new Date(p.at).toLocaleTimeString()}). It takes about 10–20 minutes; check again later.`); return false; }
+    await drop(); show(files); say('Your render is here. It was deleted from GitHub when it came; save what you want to keep.');
+    return true;
+  } catch (e) { say(e.message); return false; }
+}
+
+export async function setUp() {
+  try {
+    const a = await auth(), k = await S.makeStudioKey();
+    await S.publishStudioKey(k.publicRaw, a);
+    $('#studio-secret').value = k.secret; $('#studio-secret-group').hidden = false;
+    say('The studio key is made. Copy the secret below into the repository (Settings › Secrets and variables › Actions › New repository secret, named STUDIO_KEY). It is shown once and not kept on this phone.');
+  } catch (e) { say(e.message); }
+}
+
+export async function send(files) {
+  try {
+    if (files.length < 3 || files.length > 22) throw new RangeError('Choose 3 to 22 photos of your face: front, turned a little either way, and in profile.');
+    if (await pending()) throw new Error('A render is already on its way: check for it first.');
+    const a = await auth(), studioRaw = await S.studioKey(a);
+    if (!studioRaw) throw new Error(S.NO_KEY);
+    if (!deps.confirm(`Send ${files.length} photos to the studio? They go to GitHub, sealed so that only this repository's studio job can open them, and are deleted once rendered.`)) return;
+    say('Preparing the photos…');
+    const photos = [];
+    for (const f of files) photos.push(await asJpeg(f));
+    say('Sending…');
+    const { id, reply } = await S.submitRender(photos, deps.look(), { studioRaw, ...a });
+    await keep({ id, reply, at: Date.now() });
+    say('Sent. Your render takes about 10–20 minutes; this sheet checks for it when you open it.');
+  } catch (e) { say(e.message); }
+}
+
+/** Wire the sheet: deps { openSheet, token(), repo(), look(), confirm(text) }. */
+export function setup(d) {
+  deps = d;
+  $('#studio-setup').onclick = () => setUp();
+  $('#studio-copy').onclick = async () => { try { await navigator.clipboard.writeText($('#studio-secret').value); say('Copied. Paste it as the STUDIO_KEY secret.'); } catch { $('#studio-secret').select(); } };
+  $('#studio-pick').onclick = () => $('#studio-file').click();
+  $('#studio-file').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) send(f); };
+  $('#studio-check').onclick = () => check();
+  $('#sheet-studio').addEventListener('close', () => { $('#studio-secret').value = ''; $('#studio-secret-group').hidden = true; for (const u of urls) URL.revokeObjectURL(u); urls = []; $('#studio-result').replaceChildren(); $('#studio-result').hidden = true; });
+}

@@ -12,7 +12,7 @@ import { area } from './styles/ops.js';
 
 const M = 0.0254; // metres per inch
 /** Edge kinds that are not side seams: hems, the waist, the neck, armholes, shoulders, collar and lapel edges, a yoke line. */
-const FREE = new Set(['hem', 'waist', 'neck', 'armhole', 'shoulder', 'collar', 'lapel', 'yoke', 'mouth']);
+const FREE = new Set(['hem', 'waist', 'neck', 'armhole', 'shoulder', 'collar', 'lapel', 'yoke', 'mouth', 'join']); // join: a jumpsuit bodice's lower edge
 /** Runs of their own, each sewn to one partner: inseams, the two legs of a godet, the slit a godet is set into. */
 const OWN = new Set(['inseam', 'godet', 'godet2', 'slit']);
 /** Seam kinds sewn to the piece's own other half (cut 2 or on the fold). */
@@ -207,7 +207,7 @@ export function tiersOf(pieces, family, halfWaist) {
     return tiers;
   }
   const top = with_((p) => has(p, 'shoulder') || has(p, 'armhole')); // bodice and blazer panels (a princess side panel: the armhole only)
-  const shoulder = top.length ? make('shoulder', 'hem', top) : null;
+  const shoulder = top.length ? make('shoulder', top.some((i) => has(pieces[i], 'hem')) ? 'hem' : 'join', top) : null;
   const collars = with_((p) => has(p, 'neck'));
   if (collars.length && shoulder) make('neck', 'neck', collars, { parent: shoulder, parentKind: 'neck' }); // a collar: on a bodice's neckline
   let cur = null, list = [], layer = 0, prev = null;
@@ -307,7 +307,7 @@ export function drapeStyle(c, body, { waistZ = body.landmarks.waist, steps = 220
   }
   const shoulders = [], necks = [];
   for (const t of tiers.filter((x) => x.type === 'shoulder')) {
-    const sl = t.sides[1], L = sl.map((s) => ref(s.pi, 'hem', s.fwd).len), S = L.reduce((a, b) => a + b, 0);
+    const sl = t.sides[1], L = sl.map((s) => ref(s.pi, t.ref, s.fwd).len), S = L.reduce((a, b) => a + b, 0);
     let off = 0;
     const withS = sl.map((s, i) => { const o = off; off += L[i]; return { ...s, back: o + L[i] / 2 < S / 2 }; }).filter((s) => own(s.pi, 'shoulder') >= 0);
     const backs = withS.filter((s) => s.back), fronts = withS.filter((s) => !s.back).reverse();
@@ -353,12 +353,12 @@ export function drapeStyle(c, body, { waistZ = body.landmarks.waist, steps = 220
     for (const s of t.whole ? [1] : [1, -1]) {
       const sl = t.sides[s];
       if (t.type === 'shoulder') {
-        const L = sl.map((x) => ref(x.pi, 'hem', x.fwd).len), S = L.reduce((a, b) => a + b, 0);
-        const H = Math.max(...sl.map((x) => shoulderTop(pieces[x.pi]) - avgY(ref(x.pi, 'hem', x.fwd).poly))); // hem to the neck point
+        const L = sl.map((x) => ref(x.pi, t.ref, x.fwd).len), S = L.reduce((a, b) => a + b, 0);
+        const H = Math.max(...sl.map((x) => shoulderTop(pieces[x.pi]) - avgY(ref(x.pi, t.ref, x.fwd).poly))); // hem to the neck point
         const hemZ = body.landmarks.nape + 0.06 - H * M;
         let off = 0;
         for (const [i, x] of sl.entries()) {
-          const tv = tVals(x.pi, 'hem', x.fwd), hy = avgY(ref(x.pi, 'hem', x.fwd).poly), o = off, back = o + L[i] / 2 < S / 2;
+          const tv = tVals(x.pi, t.ref, x.fwd), hy = avgY(ref(x.pi, t.ref, x.fwd).poly), o = off, back = o + L[i] / 2 < S / 2;
           got[s].push(add(x.pi, name(x.pi, s), (q, k) => {
             const sg = (o + tv[k].t) * M, z = hemZ + (q.y - hy) * M;
             const th = back ? Math.PI / 2 - s * sg / 0.175 : -Math.PI / 2 + s * (S * M - sg) / 0.175, r = R(th, z) + 0.03;
@@ -496,7 +496,7 @@ export function drapeStyle(c, body, { waistZ = body.landmarks.waist, steps = 220
   }
   /** A neck run's points, the end at the shoulder last. */
   function toShoulder(cp, pi) { const r = own(pi, 'neck'), ids = meshes[pi].run[r]; return cp.ids(runs[pi][(r + 1) % runs[pi].length].kind === 'shoulder' ? ids : [...ids].reverse()); }
-  function byT(cp, slot, K, asc) { const tv = tVals(cp.pi, 'hem', slot.fwd), ids = meshes[cp.pi].run[own(cp.pi, K)]; const l = tv[ids[0]].t <= tv[ids.at(-1)].t === asc ? ids : [...ids].reverse(); return cp.ids(l); }
+  function byT(cp, slot, K, asc) { const tv = tVals(cp.pi, has(pieces[cp.pi], 'hem') ? 'hem' : 'join', slot.fwd), ids = meshes[cp.pi].run[own(cp.pi, K)]; const l = tv[ids[0]].t <= tv[ids.at(-1)].t === asc ? ids : [...ids].reverse(); return cp.ids(l); }
   /** A tier's run of kind K round the body (both halves, CB to CF and back) as [{ v, f }], f: 0..1 round, 0 at CB. */
   function ringOf(got, t, K) {
     const out = [];

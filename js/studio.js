@@ -8,13 +8,14 @@
 
 const enc = new TextEncoder();
 const INFO = enc.encode('Basic Bodice Block studio v1');
-export const url64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64 = (b) => { const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); }; // in parts: photos are MBs
+export const url64 = (b) => b64(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 export const from64 = (s) => { const b = atob(String(s).replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (String(s).length % 4)) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
 const X = { name: 'X25519' };
 
 /** A new X25519 key pair: { privateKey (CryptoKey), publicRaw (32 bytes) }. */
 export async function newKeyPair() {
-  const k = await crypto.subtle.generateKey(X, true, ['deriveBits']);
+  const k = await crypto.subtle.generateKey(X, false, ['deriveBits']); // the private half never leaves (IndexedDB keeps it as is)
   return { privateKey: k.privateKey, publicRaw: new Uint8Array(await crypto.subtle.exportKey('raw', k.publicKey)) };
 }
 async function aesKey(priv, peerRaw, saltA, saltB) {
@@ -63,4 +64,71 @@ export function unpackRequest(bytes) {
   let at = 4 + n;
   const photos = head.photos.map((len) => { const p = bytes.subarray(at, at + len); at += len; return p; });
   return { look: head.look, reply: from64(head.reply), photos };
+}
+
+/** The render's files (front.png, three-quarter.png, side.png, turn.mp4), packed as the job packs them (job.py pack). */
+export function unpackFiles(bytes) {
+  const n = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0), head = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + n)));
+  let at = 4 + n;
+  return Object.fromEntries(head.files.map(([name, len]) => { const f = bytes.subarray(at, at + len); at += len; return [name, f]; }));
+}
+
+// The way there and back: a `studio` branch of the repository, through the GitHub API with the app's own token.
+// requests/<id>.json: the request sealed to the studio key; results/<id>.json: the render sealed to the one-time key.
+export const BRANCH = 'studio';
+export const NO_KEY = 'The studio is not set up: make its key first (Studio › Set up the studio).';
+const gh = (token, fetchFn) => async (repo, path, init = {}) => {
+  const r = await fetchFn(`https://api.github.com/repos/${repo.owner}/${repo.repo}${path}`, { ...init, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) } });
+  return r;
+};
+const ok = async (r, what) => { if (!r.ok) throw new Error(`Studio: ${what} failed (GitHub ${r.status}).`); return r.json(); };
+
+/**
+ * Set up the studio: a new key pair. The private key (base64url) goes, by the user, into the repository's Actions
+ * secret STUDIO_KEY, and is shown once and never kept here; the public key is published as studio.pub.
+ */
+export async function makeStudioKey() {
+  const k = await crypto.subtle.generateKey(X, true, ['deriveBits']);
+  const jwk = await crypto.subtle.exportKey('jwk', k.privateKey);
+  return { secret: jwk.d, publicRaw: new Uint8Array(await crypto.subtle.exportKey('raw', k.publicKey)) };
+}
+export async function publishStudioKey(publicRaw, { token, repo, fetchFn = (...a) => fetch(...a) }) {
+  const call = gh(token, fetchFn), info = await ok(await call(repo, ''), 'reading the repository');
+  const cur = await call(repo, `/contents/studio.pub?ref=${encodeURIComponent(info.default_branch)}`);
+  const sha = cur.ok ? (await cur.json()).sha : undefined;
+  await ok(await call(repo, '/contents/studio.pub', { method: 'PUT', body: JSON.stringify({ message: 'Studio: the studio key (public half)', content: btoa(url64(publicRaw) + '\n'), branch: info.default_branch, ...(sha ? { sha } : {}) }) }), 'publishing the studio key');
+}
+export async function studioKey({ token, repo, fetchFn = (...a) => fetch(...a) }) {
+  const r = await gh(token, fetchFn)(repo, '/contents/studio.pub');
+  if (r.status === 404) return null;
+  const raw = from64(atob((await ok(r, 'reading the studio key')).content.replace(/\s/g, '')).trim());
+  if (raw.length !== 32) throw new Error('Studio: studio.pub is not a key.');
+  return raw;
+}
+
+/** Send a render: the photos (JPEG bytes) and the look, sealed to the studio key. Returns { id, reply } (keep reply). */
+export async function submitRender(photos, look, { studioRaw, token, repo, fetchFn = (...a) => fetch(...a), id = url64(crypto.getRandomValues(new Uint8Array(9))) }) {
+  const call = gh(token, fetchFn), reply = await newKeyPair();
+  const sealed = await seal(studioRaw, packRequest(photos, look, reply.publicRaw), 'request');
+  let br = await call(repo, `/git/ref/heads/${BRANCH}`);
+  if (br.status === 404) { // the studio branch: made once, from the default branch
+    const info = await ok(await call(repo, ''), 'reading the repository'), head = await ok(await call(repo, `/git/ref/heads/${encodeURIComponent(info.default_branch)}`), 'reading the default branch');
+    br = await call(repo, '/git/refs', { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${BRANCH}`, sha: head.object.sha }) });
+  }
+  await ok(br, 'making the studio branch');
+  await ok(await call(repo, `/contents/requests/${id}.json`, { method: 'PUT', body: JSON.stringify({ message: `Studio: render ${id}`, content: btoa(sealed), branch: BRANCH }) }), 'sending the render');
+  return { id, reply };
+}
+
+/** The render, once the job has made it: its files ({ 'front.png': bytes, …, 'turn.mp4': bytes }), or null if not yet. */
+export async function fetchRender(id, reply, { token, repo, fetchFn = (...a) => fetch(...a), remove = true }) {
+  const call = gh(token, fetchFn), meta = await call(repo, `/contents/results/${id}.json?ref=${BRANCH}`);
+  if (meta.status === 404) return null;
+  const { sha } = await ok(meta, 'reading the render');
+  const blob = await ok(await call(repo, `/git/blobs/${sha}`), 'fetching the render'); // the blob API: up to 100 MB
+  const text = new TextDecoder().decode(from64(blob.content.replace(/\s/g, '').replace(/\+/g, '-').replace(/\//g, '_')));
+  if (text.startsWith('{"error"')) throw new Error(`Studio: the render failed: ${JSON.parse(text).error}`);
+  const files = unpackFiles(await open(text, reply.privateKey, reply.publicRaw, 'result'));
+  if (remove) await call(repo, `/contents/results/${id}.json`, { method: 'DELETE', body: JSON.stringify({ message: `Studio: render ${id} fetched`, sha, branch: BRANCH }) });
+  return files;
 }

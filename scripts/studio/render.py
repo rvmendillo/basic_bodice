@@ -1,0 +1,195 @@
+"""Studio render, step 2 (story 10.7): the person fitted by scripts/studio/fit.mjs, rendered in Blender's Cycles.
+
+Reads <in>/scene.json, meshes.json and skin.png (fit.mjs) and the repository's own textures (assets/), and writes
+<out>/front.png, three-quarter.png, side.png and turn.mp4 (a turntable). Nothing is logged but counts and times.
+Runs under Blender (blender -b -P render.py -- <in> <out> [--quick]) or the bpy module (python render.py <in> <out>).
+--quick: small and few samples, for the tests.
+"""
+import base64, json, math, os, struct, sys, time
+
+import bpy
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
+QUICK = '--quick' in args
+args = [a for a in args if not a.startswith('--')]
+if len(args) < 2:
+    sys.exit('usage: render.py <in> <out> [--quick]')
+IN, OUT = args[0], args[1]
+os.makedirs(OUT, exist_ok=True)
+
+
+def floats(s, fmt='f'):
+    b = base64.b64decode(s)
+    return struct.unpack('<%d%s' % (len(b) // 4, fmt), b)
+
+
+def srgb(hexa):
+    """'#rrggbb[aa]' as linear RGBA, as Blender wants a colour."""
+    def lin(c):
+        c /= 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    return (*(lin(int(hexa[i:i + 2], 16)) for i in (1, 3, 5)), 1.0)
+
+
+def image(path):
+    img = bpy.data.images.load(path)
+    return img
+
+
+def material(name, tex=None, colour=(0.8, 0.8, 0.8, 1), rough=0.5, alpha=False, skin=False, eye=False):
+    m = bpy.data.materials.new(name)
+    if not m.node_tree: m.use_nodes = True  # Blender 5: materials have nodes already
+    nt = m.node_tree
+    bsdf = nt.nodes['Principled BSDF']
+    bsdf.inputs['Roughness'].default_value = rough
+    if tex:
+        t = nt.nodes.new('ShaderNodeTexImage')
+        t.image = image(tex)
+        if colour != (0.8, 0.8, 0.8, 1):  # a tint over the texture (the hair's colour)
+            mix = nt.nodes.new('ShaderNodeMix')
+            mix.data_type = 'RGBA'
+            mix.blend_type = 'MULTIPLY'
+            mix.inputs['Factor'].default_value = 1
+            nt.links.new(t.outputs['Color'], mix.inputs['A'])
+            mix.inputs['B'].default_value = colour
+            nt.links.new(mix.outputs['Result'], bsdf.inputs['Base Color'])
+        else:
+            nt.links.new(t.outputs['Color'], bsdf.inputs['Base Color'])
+        if alpha:
+            nt.links.new(t.outputs['Alpha'], bsdf.inputs['Alpha'])
+            m.surface_render_method = 'DITHERED'
+    else:
+        bsdf.inputs['Base Color'].default_value = colour
+    if skin:  # light through skin: subsurface, red reaching furthest
+        bsdf.inputs['Subsurface Weight'].default_value = 0.25
+        bsdf.inputs['Subsurface Radius'].default_value = (1.0, 0.35, 0.2)
+        bsdf.inputs['Subsurface Scale'].default_value = 0.004
+    if eye:
+        bsdf.inputs['Coat Weight'].default_value = 1
+        bsdf.inputs['Coat Roughness'].default_value = 0.02
+    return m
+
+
+def mesh(name, pos, uv, tri, mat):
+    me = bpy.data.meshes.new(name)
+    n = len(pos) // 3
+    verts = [(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) for i in range(n)]
+    faces = [(tri[i], tri[i + 1], tri[i + 2]) for i in range(0, len(tri), 3)]
+    me.from_pydata(verts, [], faces)
+    layer = me.uv_layers.new(name='uv')
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            v = me.loops[li].vertex_index
+            layer.data[li].uv = (uv[v * 2], uv[v * 2 + 1])
+    me.shade_smooth() if hasattr(me, 'shade_smooth') else [setattr(p, 'use_smooth', True) for p in me.polygons]
+    me.materials.append(mat)
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    return ob
+
+
+t0 = time.time()
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+look = json.load(open(os.path.join(IN, 'scene.json')))['look']
+meshes = json.load(open(os.path.join(IN, 'meshes.json')))
+A = lambda f: os.path.join(ROOT, 'assets', f)
+mats = {
+    'skin': material('skin', os.path.join(IN, 'skin.png'), rough=0.45, skin=True),
+    'eyes': material('eyes', A('eyes.webp'), rough=0.1, eye=True),
+    'eyebrows': material('brows', A('eyebrows.webp'), colour=srgb(look.get('browColor') or look.get('hairColor') or '#3b2a20'), alpha=True, rough=0.6),
+    'eyelashes': material('lashes', A('eyelashes.webp'), alpha=True, rough=0.6),
+    'teeth': material('teeth', colour=srgb('#e9e2d4'), rough=0.3),
+    'tongue': material('tongue', colour=srgb('#b05a5a'), rough=0.4, skin=True),
+}
+if look.get('hair'):
+    mats['hair'] = material('hair', A('hair-%s.webp' % look['hair']), colour=srgb(look.get('hairColor') or '#3b2a20'), alpha=True, rough=0.35)
+lo, hi = [1e9] * 3, [-1e9] * 3
+for m in meshes:
+    pos = floats(m['pos'])
+    if m['name'] == 'skin':
+        for i in range(0, len(pos), 3):
+            for k in range(3):
+                lo[k], hi[k] = min(lo[k], pos[i + k]), max(hi[k], pos[i + k])
+    mesh(m['name'], pos, floats(m['uv']), floats(m['tri'], 'I'), mats.get(m['name'], mats['skin']))
+
+# the head and shoulders: framed from the top of the body down a third of its height
+top, height = hi[2], hi[2] - lo[2]
+cx, cy, cz = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, top - height * 0.11
+pivot = bpy.data.objects.new('pivot', None)
+scene.collection.objects.link(pivot)
+pivot.location = (cx, cy, cz)
+cam_data = bpy.data.cameras.new('cam')
+cam_data.lens = 85
+cam = bpy.data.objects.new('cam', cam_data)
+scene.collection.objects.link(cam)
+cam.parent = pivot
+dist = height * 0.55
+# the front of the body faces −y (the avatar's own convention)
+cam.location = (0, -dist, 0)
+cam.rotation_euler = (math.pi / 2, 0, 0)
+scene.camera = cam
+
+# light: a soft key, a fill and a rim, and a grey studio world
+def light(name, kind, energy, at, size):
+    d = bpy.data.lights.new(name, kind)
+    d.energy = energy
+    if kind == 'AREA':
+        d.size = size
+    ob = bpy.data.objects.new(name, d)
+    ob.parent = pivot
+    ob.location = at
+    track = ob.constraints.new('TRACK_TO')
+    track.target = pivot
+    scene.collection.objects.link(ob)
+    return ob
+
+light('key', 'AREA', 60, (-0.7, -1.0, 0.5), 0.9)
+light('fill', 'AREA', 20, (0.9, -0.8, 0.1), 1.2)
+light('rim', 'AREA', 35, (0.3, 0.9, 0.6), 0.6)
+world = bpy.data.worlds.new('studio')
+if not world.node_tree: world.use_nodes = True
+world.node_tree.nodes['Background'].inputs['Color'].default_value = (0.18, 0.18, 0.19, 1)
+world.node_tree.nodes['Background'].inputs['Strength'].default_value = 0.6
+scene.world = world
+
+scene.render.engine = 'CYCLES'
+scene.cycles.device = 'CPU'
+scene.cycles.samples = 8 if QUICK else 128
+scene.cycles.use_denoising = True
+scene.render.resolution_x, scene.render.resolution_y = (240, 300) if QUICK else (1080, 1350)
+scene.render.film_transparent = False
+scene.view_settings.view_transform = 'AgX'
+
+stills = [('front', 0), ('three-quarter', 35), ('side', 80)]
+for name, deg in stills:
+    pivot.rotation_euler = (0, 0, math.radians(deg))
+    scene.render.image_settings.file_format = 'PNG'
+    scene.render.filepath = os.path.join(OUT, name + '.png')
+    bpy.ops.render.render(write_still=True)
+
+# the turntable: once round, 3 seconds
+frames = 12 if QUICK else 72
+scene.frame_start, scene.frame_end = 1, frames
+scene.render.fps = 24
+pivot.rotation_euler = (0, 0, 0)
+pivot.keyframe_insert('rotation_euler', index=2, frame=1)
+pivot.rotation_euler = (0, 0, 2 * math.pi * (frames - 1) / frames)
+pivot.keyframe_insert('rotation_euler', index=2, frame=frames)
+for fc in (pivot.animation_data.action.fcurves if hasattr(pivot.animation_data.action, 'fcurves') else []):
+    for k in fc.keyframe_points:
+        k.interpolation = 'LINEAR'
+if QUICK:
+    scene.cycles.samples = 4
+frames_dir = os.path.join(OUT, 'frames')
+os.makedirs(frames_dir, exist_ok=True)
+scene.render.image_settings.file_format = 'PNG'
+scene.render.filepath = os.path.join(frames_dir, 'f')
+bpy.ops.render.render(animation=True)
+# frames to a clip with ffmpeg (Blender 5 writes video only through its media types; ffmpeg is on the runner)
+import shutil, subprocess
+subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-framerate', '24', '-i', os.path.join(frames_dir, 'f%04d.png'),
+                '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-movflags', '+faststart', os.path.join(OUT, 'turn.mp4')], check=True)
+shutil.rmtree(frames_dir)
+print('studio render: %d stills and a %d-frame turn in %.0f s' % (len(stills), frames, time.time() - t0))
