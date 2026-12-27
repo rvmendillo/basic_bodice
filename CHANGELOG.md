@@ -2,6 +2,9 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.52.0 (27 Dec)
+- **Studio roles on a shared phone:** Today › People on this phone. The owner sets each app user's role, and the only owner can't step down. Each person who signs in opens the Studio with their own role. Before, the Studio kept the first person's role until the app reloaded.
+
 ## 1.51.0 (27 Dec)
 - **Class notes: pages for the newer styles.** The book adds a chapter per new family (Pants, Bustier, Stretch, Kids), with a page per style. Each page lists the app's own drafting steps, and app variations are marked as not from the notes. They are made in the app from its own drafting, so nothing private is sealed or committed.
 - **Studio render progress:** while the sheet is open it shows the GitHub job's step ("Step 3 of 4: Render"), waiting, failed or finishing, and checks again every 20 seconds. This needs the token to read Actions; without that, the usual time is shown.

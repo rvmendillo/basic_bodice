@@ -1413,7 +1413,7 @@ const FIRST = { dressmaker: 'view-measure', designer: 'view-styles', studio: 'vi
 /** Show the tabs of the current layout (Dressmaker | Designer) and fit the back buttons to it. */
 /** The TDR Studio (story 11.0), loaded on demand: its tab, drawn for the app's current user and their role. */
 const studio = () => import('./studio/ui.js');
-const studioCtx = () => ({ user: lockRec?.id ?? 'owner', toast: (t) => toast(t), deliver, repo: async () => (await publisher()).repoOf(), // sync through the app's GitHub token (story 11.0 G2)
+const studioCtx = () => ({ user: lockRec?.id ?? 'owner', people: () => users.map((u) => ({ id: u.id, name: u.name })), toast: (t) => toast(t), deliver, repo: async () => (await publisher()).repoOf(), // sync through the app's GitHub token (story 11.0 G2)
   draft: (name, m) => { setLayout('dressmaker'); const p = addProfile(name, { ...DEFAULTS, ...m }); showView('view-measure'); toast(`Drafting for ${p.name}: the client's measurements are in Measure.`); }, // story 11.0 2B
   token: async () => { const P = await publisher(); return (await P.loadToken(tokenOwner())) ?? (notesKey ? (await P.sharedToken(notesText, notesKey)) ?? P.sharedToken(notesBase, notesKey) : null) ?? sharedTok; } });
 async function renderStudio(tab) {

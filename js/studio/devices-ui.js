@@ -2,7 +2,7 @@
 // this device's sealed changes and takes the others'; a new device asks to join, and the owner lets it in with a role
 // (the role decides which keys it receives), changes a role, or takes a lost device out. The owner can save a backup
 // (the records as sealed, the keys under a passphrase) and restore one.
-import { ROLES } from './roles.js';
+import { ROLES, setRole } from './roles.js';
 import * as K from './link.js';
 import { h, field, input, select, group, button, empty } from './kit.js';
 
@@ -37,6 +37,17 @@ export async function devicesSection(S, redraw) {
       await redraw();
     }, 'cell cell-button st-sync'))];
   if (!ROLES[S.role].manage) return out;
+  const people = S.ctx.people?.() ?? [];
+  if (people.length > 1) { // a phone several people share: the owner gives each their role
+    const rows = people.map((p) => {
+      const sel = select('role', roleOptions, S.roles[p.id] ?? 'seamstress', `Role for ${p.name}`);
+      sel.addEventListener('change', async () => {
+        try { S.roles = S.saveRoles(setRole(S.roles, p.id, sel.value, S.user)); await redraw(); S.ctx.toast(`${p.name} is now ${ROLES[sel.value].name}.`); } catch (e) { sel.value = S.roles[p.id] ?? 'seamstress'; S.ctx.toast(e.message); }
+      });
+      return h('div', { class: 'cell st-person' }, h('span', { class: 'cell-label', text: `${p.name}${p.id === S.user ? ' (you)' : ''}` }), sel);
+    });
+    out.push(...group('People on this phone', ...rows), h('p', { class: 'footnote', text: 'Each person opens the Studio with their role. On a shared phone the money key is on the phone itself: a role without money sees no prices here, but for money kept apart give that person their own phone (Devices and roles).' }));
+  }
   const box = h('div', { id: 'st-devices' });
   out.push(...group('Devices and roles', button('Show the devices in the Studio', () => drawDevices(S, box).catch((e) => S.ctx.toast(e.message)), 'cell cell-button st-devices-show')), box);
   const pass = input('pass', { type: 'password', autocomplete: 'new-password', 'aria-label': 'Backup passphrase' });

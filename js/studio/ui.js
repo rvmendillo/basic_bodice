@@ -55,19 +55,20 @@ export function rolesFor(user, storage = globalThis.localStorage, key = ROLES_KE
 
 let S = null; // { store, role, user, ctx, box, device, pair, keys, … }
 async function boot(ctx) {
-  if (S) return S;
+  if (S && S.user === (ctx.user || 'owner') && S.space === (ctx.space ?? '')) return S; // another person signed in: their own role and keys
   const space = ctx.space ?? '', user = ctx.user || 'owner', roles = rolesFor(user, localStorage, ROLES_KEY + space), role = roles[user] ?? 'seamstress';
   const box = kv(`bodice-studio-sync${space}`);
   let device = await box.get('device'), pair = await box.get('pair');
   if (!device) { device = crypto.randomUUID().slice(0, 8); await box.put('device', device); }
   if (!pair) { pair = await deviceKeys(); await box.put('pair', pair); }
   const all = await localKeys(`bodice-studio-keys${space}`), clock = hlcClock(device);
-  S = { role, user, roles, ctx, box, device, pair };
+  S = { role, user, roles, ctx, box, device, pair, space };
   S.reopen = async (keys) => {
     S.all = keys; S.keys = ROLES[S.role].finance ? keys : { studio: keys.studio }; // a role without finance access is not given the finance key, even here
     S.store = openStore({ backend: idbBackend(`bodice-studio-data${space}`), keys: S.keys, user, device, clock, onWrite: (c) => queue(box, S.keys, scopeOf(c.type), c) });
   };
   S.saveKeys = (keys) => localKeys(`bodice-studio-keys${space}`, keys);
+  S.saveRoles = (r) => { localStorage.setItem(ROLES_KEY + space, JSON.stringify(r)); return { ...r }; };
   S.setRole = (r) => { const all2 = JSON.parse(localStorage.getItem(ROLES_KEY + space) ?? '{}'); all2[user] = r; localStorage.setItem(ROLES_KEY + space, JSON.stringify(all2)); S.role = r; };
   S.requeue = async (r) => { // a record made here before joining, sent as a change
     if (!S.keys[r.scope]) return;

@@ -648,7 +648,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.51.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.52.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -712,7 +712,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.51.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.52.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -726,7 +726,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.51.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.52.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -1487,6 +1487,21 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   const [fc2] = await Promise.all([dm.waitForEvent('filechooser'), dm.click('.st-restore')]); await fc2.setFiles(bkPath); await toastHas('Restored 0 records');
   ok('studio backup: restoring keeps what is here and newer', (await dm.evaluate(() => window.__toasts.at(-1))).includes('newer ones here kept'));
   await axe(dm, 'studio, devices and backup');
+  // a phone several people share: the owner gives each their role (and each opens the Studio with it)
+  await dm.evaluate(async () => {
+    const owner = Object.keys(JSON.parse(localStorage.getItem('bodice-studio-roles'))).find((k) => JSON.parse(localStorage.getItem('bodice-studio-roles'))[k] === 'owner');
+    window.__people = () => [{ id: owner, name: 'Made-up Owner' }, { id: 'made-up-helper', name: 'Made-up Helper' }];
+    window.__owner = owner;
+    await window.__A.render('today', document.querySelector('#st-today'), { ...window.__ctx(owner, ''), people: window.__people });
+  });
+  await dm.waitForSelector('.st-person select');
+  await dm.selectOption('.st-person:has-text("Made-up Helper") select', 'accounting'); await toastHas('Made-up Helper is now Accounting staff');
+  await dm.selectOption('.st-person:has-text("Made-up Owner") select', 'seamstress'); await toastHas('only owner');
+  ok('studio roles: on a shared phone the owner sets each person\'s role; the only owner cannot step down', (await dm.$eval('.st-person:has-text("Made-up Owner") select', (x) => x.value)) === 'owner'
+    && JSON.parse(await dm.evaluate(() => localStorage.getItem('bodice-studio-roles')))['made-up-helper'] === 'accounting');
+  await dm.evaluate(async () => { await window.__A.render('today', document.querySelector('#st-today'), { ...window.__ctx('made-up-helper', ''), people: window.__people }); });
+  ok('studio roles: the next person opens the Studio with their own role', (await dm.textContent('#st-today')).includes('Signed in as Accounting staff') && !(await dm.$('.st-person')));
+  await dm.evaluate(async () => { await window.__A.render('today', document.querySelector('#st-today'), { ...window.__ctx(window.__owner, ''), people: window.__people }); });
   await dm.unroute('https://api.github.com/repos/me/app**');
   // stock moves and suppliers (§1D, §1G)
   await stTab('costing');
