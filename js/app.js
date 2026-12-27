@@ -1227,6 +1227,7 @@ function showView(id, { scroll = true } = {}) {
     t.classList.toggle('active', on);
     t.setAttribute('aria-selected', String(on));
   });
+  if (id.startsWith('view-st-')) renderStudio(id.slice(8));
   if (id === 'view-clients') renderClients();
   if (id === 'view-cut') renderCut();
   if (id === 'view-styles') renderLookbook();
@@ -1407,8 +1408,20 @@ function bindTableMode() {
 }
 
 // ---------- the Designer layout (1.40.0): the switch, the lookbook, the 3D variations, the spec sheet ----------
-const FIRST = { dressmaker: 'view-measure', designer: 'view-styles' }; // where each layout opens
+const FIRST = { dressmaker: 'view-measure', designer: 'view-styles', studio: 'view-st-today' }; // where each layout opens
 /** Show the tabs of the current layout (Dressmaker | Designer) and fit the back buttons to it. */
+/** The TDR Studio (story 11.0), loaded on demand: its tab, drawn for the app's current user and their role. */
+const studio = () => import('./studio/ui.js');
+const studioCtx = () => ({ user: lockRec?.id ?? 'owner', toast: (t) => toast(t), deliver });
+async function renderStudio(tab) {
+  const root = $(`#st-${tab}`);
+  try { await (await studio()).render(tab, root, studioCtx()); } catch (e) { root.textContent = e instanceof TypeError ? 'Connect to the internet once to load the Studio.' : e.message; }
+}
+/** Only the tabs the user's role opens, in the Studio layout. */
+async function studioTabs() {
+  if (state.layout !== 'studio') return;
+  try { const allowed = await (await studio()).tabsFor(studioCtx()); $$('.tab[data-st]').forEach((t) => { t.hidden = !allowed.includes(t.dataset.st); }); } catch { /* the tab says why when opened */ }
+}
 function applyLayout() {
   const d = state.layout === 'designer';
   document.body.classList.toggle('designer', d);
@@ -1417,13 +1430,14 @@ function applyLayout() {
   $('#pattern-back').textContent = d ? '‹ Styles' : '‹ Draft';
   $('#export-back').hidden = d; // the designer's Export is a tab of its own
   $('#measure-back').hidden = !d; // the designer's measurements sit inside Spec
+  studioTabs();
 }
 function setLayout(v) {
   if (v === state.layout) return;
-  state.layout = v === 'designer' ? 'designer' : 'dressmaker';
+  state.layout = v === 'designer' || v === 'studio' ? v : 'dressmaker';
   touring?.stop(false); // its steps are the other layout's
   save(); applyLayout(); showView(FIRST[state.layout]);
-  toast(state.layout === 'designer' ? 'Designer: Styles, 3D, Spec and Export' : 'Dressmaker: Clients, Measure, Draft and Cut');
+  toast(state.layout === 'designer' ? 'Designer: Styles, 3D, Spec and Export' : state.layout === 'studio' ? 'Studio: Today, Clients, Costing, Orders and Money' : 'Dressmaker: Clients, Measure, Draft and Cut');
 }
 let lbFamily = null;
 const compared = []; // up to three style ids, side by side

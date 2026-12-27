@@ -79,6 +79,7 @@ test('the designer\'s settings (1.40.0): the layout, grade rules and materials k
   assert.equal(d.prefs.gradeRules.bust, 1.5); assert.equal(d.prefs.gradeRules.waist, 2, 'out of range: the default'); assert.equal(d.prefs.gradeRules.hip, 2);
   assert.equal(d.profiles[0].spec.materials.length, 2000); assert.equal(d.profiles[1].spec, undefined, 'not text: dropped');
   assert.equal(sanitize({ prefs: { layout: 'tailor' } }).prefs.layout, 'dressmaker');
+  assert.equal(sanitize({ profiles: [{ id: 'a', name: 'A', m: { ...DEFAULTS } }], current: 'a', prefs: { layout: 'studio' } }).prefs.layout, 'studio', 'the Studio layout (story 11.0) is kept');
 });
 
 test('v1 data migrates into one profile with its checkmarks', () => {

@@ -279,13 +279,13 @@ export function wrapText(str, size, maxW, bold = false) {
 }
 
 // ---------------- text pages ----------------
-/** Plain text pages. items: [{ text, size, bold, indent, color, gap }] */
-export function textPages(items, size = 'letter') {
+/** Plain text pages. items: [{ text, size, bold, indent, color, gap }]; `brand`: the name at the top (the app's own by default). */
+export function textPages(items, size = 'letter', brand = BRAND.name) {
   const [W, H] = PAGE[size];
   const m = 50;
   const pages = [];
   // First page carries the brand mark; every page a small footer.
-  let cur = logo(m, H - m - 24, 24) + text(m + 32, H - m - 16, 11, BRAND.name, true, BRAND.blue), y = H - m - 36;
+  let cur = logo(m, H - m - 24, 24) + text(m + 32, H - m - 16, 11, brand, true, BRAND.blue), y = H - m - 36;
   const footer = () => text(W - m - textWidth(brandLine(), 7), m - 22, 7, brandLine(), false, '#8e8e93');
   for (const it of items) {
     const fs = it.size || 10, ind = it.indent || 0;

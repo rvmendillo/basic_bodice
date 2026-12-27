@@ -758,8 +758,8 @@ try {
   await pg.waitForFunction(() => /files|Everything/.test(document.getElementById('offline-state').textContent));
   ok('offline: About says how much is stored, and the space used', /^(\d+ of \d+ files|Everything), \d+ MB used$/.test(await pg.textContent('#offline-state')), await pg.textContent('#offline-state'));
   // About › Downloads: one row per package, each downloaded or removed on its own; Remove all downloads takes everything out.
-  await pg.waitForFunction(() => document.querySelectorAll('#pkg-list .pkg').length === 8);
-  ok('downloads: a row per package with what it is, its size and whether it is stored', (await pg.$$eval('#pkg-list .pkg-name', (n) => n.map((x) => x.textContent).join('|'))) === 'Class notes|Book voice|Comic|Styles|Tour|3D person|Match my face|Full CAD check'
+  await pg.waitForFunction(() => document.querySelectorAll('#pkg-list .pkg').length === 9);
+  ok('downloads: a row per package with what it is, its size and whether it is stored', (await pg.$$eval('#pkg-list .pkg-name', (n) => n.map((x) => x.textContent).join('|'))) === 'Class notes|Book voice|Comic|Styles|TDR Studio|Tour|3D person|Match my face|Full CAD check'
     && /under 1 MB · (stored|not stored|\d+ of \d+ files stored)$/.test(await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub')), await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub'));
   await pg.click('#pkg-list .pkg[data-id="styles"] .pkg-get');
   await pg.waitForFunction(() => / · stored$/.test(document.querySelector('#pkg-list .pkg[data-id="styles"] .pkg-sub').textContent), null, { timeout: 30000 }).catch(() => {});
@@ -1279,6 +1279,86 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   await dm.click('.tab[data-view="view-steps"]'); await dm.click('.step-check[data-step="3"]');
   await dm.reload(); await dm.waitForSelector('.progress');
   ok('steps: a skirt\'s checkmarks are kept after a reload', await dm.evaluate(() => window.__bodice.state.done.has('skirt:3')));
+  // TDR Studio (story 11.0): the third layout; made-up atelier data only (constitution VII)
+  await dm.setViewportSize({ width: 1180, height: 820 }); // iPad first
+  await dm.evaluate(() => document.querySelector('#view-' + 'measure .seg-mode button[data-v=studio]').click());
+  await dm.waitForFunction(() => document.querySelector('#view-st-today').classList.contains('active') && document.querySelector('#st-today .st-cards'));
+  ok('studio: a third layout with Today, Clients, Costing, Orders and Money; the first user is the owner', await dm.$$eval('.tab[data-st]:not([hidden])', (t) => t.map((x) => x.dataset.st).join()) === 'today,clients,costing,orders,money'
+    && (await dm.textContent('#st-today')).includes('Owner / admin') && (await dm.textContent('#toast')).includes('Studio: Today, Clients, Costing, Orders and Money'));
+  await axe(dm, 'studio, today');
+  const stTab = async (t) => { await dm.click(`.tab[data-st=${t}]`); await dm.waitForFunction((x) => !document.querySelector(`#st-${x}`).textContent.startsWith('Opening'), t); };
+  await stTab('clients');
+  await dm.click('#st-client-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Type the client'));
+  await dm.fill('#st-client-form [name=name]', 'Made-up Client'); await dm.fill('#st-client-form [name=phone]', '0917 000 0000');
+  await dm.click('#st-client-form button'); await dm.waitForSelector('.st-client');
+  await dm.click('.st-client'); await dm.waitForSelector('#st-client-detail form');
+  await dm.fill('#st-client-detail [name=bust]', '35.5'); await dm.fill('#st-client-detail [name=custom]', 'Bicep = 11; nothing');
+  await dm.click('#st-client-detail form button'); await dm.waitForSelector('.st-mset');
+  await dm.selectOption('#st-client-detail [name=unit]', 'cm'); await dm.fill('#st-client-detail [name=waist]', '71'); await dm.click('#st-client-detail form button');
+  await dm.waitForFunction(() => document.querySelectorAll('.st-mset').length === 2);
+  ok('studio clients: a client, and dated measurement sets kept in a history (in and cm, custom fields)', (await dm.textContent('#st-client-detail')).includes('Bust 35.50"') && (await dm.textContent('#st-client-detail')).includes('Waist 71.00 cm')
+    && (await dm.textContent('#st-client-detail')).includes('Bicep 11.00"'));
+  ok('studio: the records are sealed in IndexedDB (no client name in the clear)', await dm.evaluate(() => new Promise((ok) => { const r = indexedDB.open('bodice-studio-data', 1); r.onsuccess = () => { const q = r.result.transaction('records').objectStore('records').getAll(); q.onsuccess = () => { ok(q.result.length >= 3 && !JSON.stringify(q.result).includes('Made-up')); r.result.close(); }; }; })));
+  await axe(dm, 'studio, clients');
+  await dm.fill('#st-client-form [name=name]', 'Made-up Second'); await dm.click('#st-client-form button'); await dm.waitForFunction(() => document.querySelectorAll('.st-client').length === 2);
+  await dm.click('.st-client:has-text("Made-up Second")'); await dm.waitForFunction(() => document.querySelector('#st-client-detail .st-h')?.textContent === 'Made-up Second');
+  dm.once('dialog', (d) => d.dismiss()); await dm.click('#st-client-detail .danger'); await dm.waitForTimeout(200);
+  ok('studio clients: archiving asks first', (await dm.$$('.st-client')).length === 2);
+  dm.once('dialog', (d) => d.accept()); await dm.click('#st-client-detail .danger'); await dm.waitForFunction(() => document.querySelectorAll('.st-client').length === 1);
+  ok('studio clients: an archived client leaves the list (kept, with its history)', (await dm.textContent('#st-client-list')).includes('Made-up Client') && !(await dm.textContent('#st-client-list')).includes('Second'));
+  await stTab('costing');
+  const mf = (k, v) => dm.fill(`#st-material-form [name=${k}]`, v);
+  await mf('name', 'Chiffon, made-up'); await mf('price', 'abc'); await mf('qty', '10'); await dm.click('#st-material-form button');
+  await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('type a number'));
+  await mf('price', '250'); await mf('width', '60'); await mf('reorder', '2'); await dm.click('#st-material-form button');
+  await dm.waitForFunction(() => document.querySelector('#st-costing').textContent.includes('Chiffon, made-up') && document.querySelector('#st-costing').textContent.includes('in 1 batch'));
+  ok('studio costing: a material with its purchase batch, stock and value', (await dm.textContent('#st-costing')).includes('10.00 × 1 yd left in 1 batch · ₱2,500.00'));
+  // the spec's Test 5 by its parts: chiffon 45" (₱312.50) and labor 34 h (₱8,550) on the three methods
+  await dm.fill('.st-line [name=qty]', '45');
+  for (const [act, hrs] of [['design', '2'], ['pattern', '5'], ['toile', '4'], ['cutting', '3'], ['construction', '15'], ['finishing', '5']]) {
+    const rows = await dm.$$('.st-labor'), row = rows[rows.length - 1];
+    await (await row.$('select')).selectOption(act); await (await row.$('input')).fill(hrs);
+    await dm.click('button:has-text("Add a labor line")');
+  }
+  await dm.click('.st-compare'); await dm.waitForSelector('.st-method');
+  const prices = await dm.$$eval('.st-method-p', (l) => l.map((x) => x.textContent));
+  // material ₱312.50 + 15% = ₱359.38; labor ₱8,550; overhead ₱855: cost-plus (359.375 + 8550 + 855) × 1.25
+  ok('studio costing: the three methods side by side from the material and labor lines', prices.join() === '₱12,205.47,₱21,734.38,₱26,009.38' && (await dm.textContent('#st-result')).includes('labor 34.00 h, ₱8,550.00'), prices.join());
+  await dm.click('.st-quote'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Choose the client'));
+  await dm.selectOption('#st-costing [name=client]', { label: 'Made-up Client' }); await dm.fill('#st-costing [name=garment]', 'Evening gown');
+  const [qpdf] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-quote')]);
+  const qtext = readFileSync(await qpdf.path(), 'latin1');
+  ok('studio quotation: a PDF for the client, with the price and no internal costs or rates', /^Q-\d{4}-0001\.pdf$/.test(qpdf.suggestedFilename()) && qtext.includes('Made-up Client') && qtext.includes('12,205.47') && !qtext.includes('8,550') && !qtext.includes('312.50') && !qtext.includes('250'));
+  await axe(dm, 'studio, costing');
+  await stTab('orders');
+  await dm.click('#st-orders .nav-text'); await dm.waitForSelector('.st-order');
+  await dm.selectOption('.st-order select', 'Fabric cutting'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Fabric cutting'));
+  ok('studio orders: the approved quotation becomes an order, moved through its stages', (await dm.textContent('#st-orders')).includes('O-') && await dm.$eval('.st-order select', (x) => x.value) === 'Fabric cutting');
+  await stTab('money');
+  await dm.fill('#st-pay-form [name=amount]', '-5'); await dm.click('#st-pay-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('cannot be negative'));
+  await dm.fill('#st-pay-form [name=amount]', '0'); await dm.click('#st-pay-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Choose the order'));
+  await dm.fill('#st-pay-form [name=amount]', '6102.74'); await dm.selectOption('#st-pay-form [name=method]', 'gcash'); await dm.click('#st-pay-form button');
+  await dm.waitForFunction(() => document.querySelector('.st-ar')?.textContent.includes('partial'));
+  ok('studio money: a partial payment leaves the balance and says partial', (await dm.textContent('.st-ar')).includes('paid ₱6,102.74 · ₱6,102.73 left · partial'));
+  await dm.fill('#st-exp-form [name=amount]', 'x'); await dm.click('#st-exp-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('type a number'));
+  await dm.fill('#st-exp-form [name=amount]', '8000'); await dm.click('#st-exp-form button'); await dm.waitForFunction(() => document.querySelector('#st-money').textContent.includes('₱8,000.00'));
+  const money = await dm.textContent('#st-money');
+  ok('studio money: income statement, balance sheet and cash flow from the double-entry journal, with the accountant and BIR notes', money.includes('Sales₱12,205.47') && money.includes('Operating expenses₱8,000.00') && money.includes('BalancedYes')
+    && money.includes('Philippine accountant') && money.includes('BIR'), money.slice(0, 400));
+  await axe(dm, 'studio, money');
+  await stTab('today'); await dm.waitForFunction(() => document.querySelector('#st-today').textContent.includes('₱6,102.73')).catch(() => {});
+  ok('studio today: the dashboard counts what is there', (await dm.textContent('#st-today')).includes('Outstanding balances') && (await dm.textContent('#st-today')).includes('₱6,102.73'));
+  ok('studio: tap targets >= 44px', (await dm.evaluate(smallTargets)).length === 0, (await dm.evaluate(smallTargets)).join(' '));
+  // a seamstress (another role) sees only Today and Orders, and no money anywhere
+  await dm.evaluate(() => { const r = JSON.parse(localStorage.getItem('bodice-studio-roles')); for (const k of Object.keys(r)) r[k] = 'seamstress'; r.boss = 'owner'; localStorage.setItem('bodice-studio-roles', JSON.stringify(r)); });
+  await dm.reload(); await dm.waitForSelector('.tab[data-st=today]', { state: 'attached' });
+  await dm.evaluate(() => document.querySelector('.tab[data-st=today]').click());
+  await dm.waitForFunction(() => document.querySelector('#st-today .st-cards') && !document.querySelector('#st-today').textContent.includes('₱') && document.querySelectorAll('.tab[data-st]:not([hidden])').length === 2).catch(() => {});
+  ok('studio roles: a seamstress opens Today and Orders only, without prices or balances', await dm.$$eval('.tab[data-st]:not([hidden])', (t) => t.map((x) => x.dataset.st).join()) === 'today,orders'
+    && !(await dm.textContent('#st-today')).includes('₱'), JSON.stringify({ tabs: await dm.$$eval('.tab[data-st]:not([hidden])', (t) => t.map((x) => x.dataset.st)), today: (await dm.textContent('#st-today')).slice(0, 200), roles: await dm.evaluate(() => localStorage.getItem('bodice-studio-roles')), layout: await dm.evaluate(() => window.__bodice?.state?.layout) }));
+  await dm.evaluate(async () => { await import('./js/studio/ui.js').then((m) => m.render('money', document.querySelector('#st-money'), { user: Object.keys(JSON.parse(localStorage.getItem('bodice-studio-roles'))).find((k) => k !== 'boss'), toast() {}, deliver() {} })); });
+  ok('studio roles: Money refuses a seamstress', (await dm.textContent('#st-money')).includes('do not open money'));
+  await dm.setViewportSize(devices['iPhone 13'].viewport);
   await closeContext(dmctx);
 
   // The Designer layout (1.40.0, story 10.10): the switch; Styles (lookbook, compare), 3D (variations), Spec (grading), Export.

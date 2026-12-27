@@ -352,6 +352,15 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 - 3D › **Photo** (on iPhone: Expression › **As in the photo**) shows the face as in your photo: its expression and its own colours and light.
 - If the match is unsure of your hairstyle, pick it in Customize › Hair.
 
+**TDR Studio (1.49.0, first slice).** Choose **Studio** in the layout switch.
+- **Today:** a dashboard of clients, quotations, projects, low materials and balances.
+- **Clients:** add a client, then their measurements (inches or cm; custom fields as "name = value; …"). Each set is dated and kept.
+- **Costing:** add a material with its first purchase. Then add material lines (the quantity used, and Whole for a piece charged whole) and labor lines, and tap **Compare the three methods**. **Quote at …** saves the quotation and downloads the client's PDF.
+- **Orders:** approve a quotation to make an order, and set its stage.
+- **Money:** record payments and expenses. The receivables and the statements update from them.
+- Have a qualified Philippine accountant review the accounting before relying on it for tax or regulatory reporting. A quotation or receipt here is not a BIR-compliant sales invoice.
+- Not yet: sync between devices, the Studio's own backup and export, and the remaining screens (designs, suppliers, withdrawals, fittings and more).
+
 **Studio render (1.49.0, optional).**
 - 3D › Customize › **Studio render…**: a photo-real render of you, made from 3 to 22 photos of your face (front, turned a little either way, profile): three stills and a turning clip.
 - Once, for the repository: **Set up the studio…** makes the studio key. Copy the secret it shows into GitHub (repository › Settings › Secrets and variables › Actions › New repository secret, named `STUDIO_KEY`). It is shown once only.

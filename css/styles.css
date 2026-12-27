@@ -592,3 +592,19 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 .cell-button.danger { color: #d70015; }
 .more-options > summary { list-style: none; cursor: pointer; color: var(--blue); min-height: 44px; }
 .more-options > summary::-webkit-details-marker { display: none; }
+
+/* TDR Studio (story 11.0) */
+.st-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 8px 16px 16px; }
+.st-card { background: var(--card, #fff); border-radius: 12px; padding: 12px 14px; }
+.st-card-v { font-size: 24px; font-weight: 600; }
+.st-card-t { font-size: 13px; color: var(--label2, #6b6b6b); }
+.st-methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 8px 16px; }
+.st-method { background: var(--card, #fff); border-radius: 12px; padding: 12px; display: grid; gap: 4px; }
+.st-method-n { font-weight: 600; }
+.st-method-p { font-size: 22px; font-weight: 700; }
+.st-line, .st-labor { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.st-line select, .st-labor select { flex: 1 1 160px; min-height: 44px; }
+.st-line input, .st-labor input { flex: 0 1 90px; min-height: 44px; }
+.st-whole { display: inline-flex; gap: 4px; align-items: center; min-height: 44px; }
+.st-h { margin: 16px 16px 4px; }
+@media (min-width: 900px) and (orientation: landscape) { .st-root { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr); gap: 0 16px; align-items: start; } }

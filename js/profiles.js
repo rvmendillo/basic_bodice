@@ -119,7 +119,7 @@ export function sanitize(raw) {
     authApp: AUTH_APPS.includes(r.authApp) ? r.authApp : 'microsoft',
     lockAfter: LOCK_AFTER.includes(r.lockAfter) ? r.lockAfter : 5,
     fabric: FABRICS.includes(r.fabric) ? r.fabric : 45,
-    layout: r.layout === 'designer' ? 'designer' : 'dressmaker', // the Dressmaker | Designer switch (1.40.0)
+    layout: ['designer', 'studio'].includes(r.layout) ? r.layout : 'dressmaker', // the Dressmaker | Designer | Studio switch (1.40.0; Studio, story 11.0)
     ...(r.gradeRules ? { gradeRules: cleanRules(r.gradeRules) } : {}), // the designer's grade rules, once changed
   };
   return { v: 2, current, profiles, prefs };

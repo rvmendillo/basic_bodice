@@ -3,6 +3,16 @@
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
 ## 1.49.0 and native 1.9.0 (26 Dec)
+- **TDR Studio, first slice** (story 11.0; in the web app only): a third layout, **Studio**, with Today, Clients, Costing, Orders and Money.
+  - Clients with dated measurement sets (in or cm, custom fields; earlier sets kept).
+  - Materials with their purchase batches.
+  - The garment costing compares the three pricing methods side by side (cost-plus, 2.5× and 3× labor), exact to the centavo. It reproduces the specification's tests: chiffon ₱312.50; labor 34 h, ₱8,550; ₱19,001.25, ₱27,171.00 and ₱31,446.00.
+  - A quotation PDF for the client, with no internal costs, rates or profit.
+  - Orders through the 13 production stages.
+  - Payments (cash, bank, GCash, Maya), receivables, expenses, and the income statement, balance sheet and cash flow from a double-entry journal, with the Philippine-accountant and BIR notes.
+  - Everything is encrypted on the device, and the finance key is withheld from roles without finance access.
+  - Not built yet: sync between devices on the screens, the Studio's backup and export, the other Phase 1–4 screens, and the owner assigning roles in the app.
+- **Approved devices, decluttered:** each device is one row (name, one summary line); tap it for its actions. Approve this device shows Name and the button, with the rest under More options.
 - **New pattern families from the class notes** (story 10.8), drafted from the client's measurements, in the web and iPhone apps (the iPhone's equal to the web's, tested):
   - **Pants:** pleated pants, jeans (stretch), bootleg and low-waist jeans, and the jumpsuit (the basic bodice to 2 below the waist on the pleated pants, 2 shorter), with the pocket bag, pocket facing, fly and belt-loop marks. New measurements: riser, waist to knee and to hem, knee and hem, 1st hip level.
   - **Stretch:** the bias bodice block (exact measurements, no allowance for movement), the fitted sleeve, the one-piece swimsuit (full, cheeky and Brazilian backs) and the butterfly (Filipiniana) sleeve.
