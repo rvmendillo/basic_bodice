@@ -22,22 +22,39 @@ export function readChunks(buf) {
   return { header, chunks };
 }
 
+/**
+ * What to draw of the body: its skin. The mesh also has plain eyeballs and a tongue, pieces of their own that the skin's
+ * texture would paint skin-coloured: the textured ones (parts.bin, mouth.bin) are drawn in their place.
+ */
+function skinTriangles(indices, tri, arm) {
+  const of = Uint32Array.from(arm, (_, v) => v), piece = (v) => { while (of[v] !== v) v = of[v] = of[of[v]]; return v; };
+  for (let i = 0; i < indices.length; i += 3) for (const j of [i + 1, i + 2]) of[piece(indices[j])] = piece(indices[i]);
+  const body = piece(arm.indexOf(1)); // the piece with the arms
+  return tri.filter((_, i) => piece(indices[i - (i % 3)]) === body);
+}
+/** The eyeballs' triangles, and those of the clear shell over them (the cornea), which has the texture's black dot. */
+export function eyeTriangles({ uv, tri }) {
+  const clear = (_, i) => { const v = tri[i - (i % 3)]; return uv[v * 2] > 0.87 && uv[v * 2 + 1] < 0.13; };
+  return { ball: tri.filter((v, i) => !clear(v, i)), cornea: tri.filter(clear) };
+}
+
 const target = (chunks, name, scale) => ({ ids: chunks[`${name}.ids`], deltas: Float32Array.from(chunks[`${name}.d`], (d) => d * scale) });
 /**
  * avatar.bin -> { header, base: { female, male } (Float32Array positions), indices (triangles over positions), arm,
- * render: { map, uv, tri } (one render vertex per position and texture coordinate), targets: { female: [], male: [] }, face: [] }.
+ * render: { map, uv, tri, skin } (one render vertex per position and texture coordinate; skin: the triangles to draw),
+ * targets: { female: [], male: [] }, face: [] }.
  */
 export function parseAvatar(buf) {
   const { header, chunks } = readChunks(buf), [lo, hi] = header.box, V = header.vertices;
   const female = Float32Array.from(chunks.female, (q, i) => lo[i % 3] + ((q + 32767) / 65534) * (hi[i % 3] - lo[i % 3]));
   const male = Float32Array.from(female), md = target(chunks, 'male', header.maleScale);
   md.ids.forEach((v, i) => { for (let k = 0; k < 3; k++) male[v * 3 + k] += md.deltas[i * 3 + k]; });
-  const { map, uv, tri } = chunks;
+  const { map, uv, tri } = chunks, indices = Uint32Array.from(tri, (r) => map[r]);
   const targets = { female: [], male: [] };
   for (const t of header.targets) targets[t.body].push({ name: t.name, effect: t.effect, ...target(chunks, `${t.body}.${t.name}`, t.scale) });
   return {
-    header, base: { female, male }, kids: null, arm: chunks.arm, indices: Uint32Array.from(tri, (r) => map[r]),
-    render: { map, uv: Float32Array.from(uv, (u) => u / 65535), tri },
+    header, base: { female, male }, kids: null, arm: chunks.arm, indices,
+    render: { map, uv: Float32Array.from(uv, (u) => u / 65535), tri, skin: skinTriangles(indices, tri, chunks.arm) },
     targets, face: header.face.map((f) => ({ name: f.name, ...target(chunks, `face.${f.name}`, f.scale) })), vertices: V,
   };
 }

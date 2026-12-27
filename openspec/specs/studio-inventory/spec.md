@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-tdr-studio. Update Purpose after archive.
+Materials and stock in the TDR Studio: units bought and used, purchase batches with their own cost, remnants, wastage and low stock.
 
 ## Requirements
 

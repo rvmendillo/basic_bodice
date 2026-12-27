@@ -2,7 +2,7 @@
 // (vendor/three, loaded only with this view). Drag to turn, pinch or scroll to zoom; Front, Side and Back.
 // Colours are sRGB with alpha ('#rrggbbaa'): the skin, hair and fabric tint, the eyes' iris.
 import * as T from '../vendor/three/three.js';
-import { normals, renderPositions, placePart } from './avatar.js';
+import { normals, renderPositions, placePart, eyeTriangles } from './avatar.js';
 
 import { DEFAULT_LOOK } from './look.js';
 
@@ -66,7 +66,7 @@ export function createView(host) {
     skin: new T.MeshStandardMaterial({ roughness: 0.62 }),
     eyes: new T.MeshStandardMaterial({ roughness: 0.25, map: texture('eyes.webp') }),
     brows: new T.MeshStandardMaterial({ map: texture('eyebrows.webp'), transparent: true, alphaTest: 0.3, depthWrite: false, side: T.DoubleSide }),
-    lashes: new T.MeshStandardMaterial({ map: texture('eyelashes.webp'), transparent: true, alphaTest: 0.3, depthWrite: false, side: T.DoubleSide }),
+    lashes: new T.MeshStandardMaterial({ color: '#5a4032', map: texture('eyelashes.webp'), transparent: true, alphaTest: 0.3, depthWrite: false, side: T.DoubleSide }),
     // hair: strands as cards, lit with a stretched highlight along them (anisotropy) and a soft sheen (story 10.6)
     hair: new T.MeshPhysicalMaterial({ roughness: 0.5, anisotropy: 0.6, anisotropyRotation: Math.PI / 2, sheen: 0.4, sheenRoughness: 0.5, transparent: true, alphaTest: 0.35, side: T.DoubleSide }),
     teeth: new T.MeshStandardMaterial({ roughness: 0.35, map: texture('teeth.webp') }),
@@ -121,7 +121,7 @@ export function createView(host) {
     show(avatar, parts, pos, garment, l = {}, shapes = null, mouth = null) {
       empty(group); bodyPos = pos; faced = [];
       const rp = renderPositions(avatar, pos), rn = renderPositions(avatar, normals(pos, avatar.indices));
-      const skin = new T.Mesh(geometry(rp, avatar.render.tri, rn, avatar.render.uv), mat.skin);
+      const skin = new T.Mesh(geometry(rp, avatar.render.skin, rn, avatar.render.uv), mat.skin);
       const brows = partMesh(parts.eyebrows, pos, mat.brows), lashes = partMesh(parts.eyelashes, pos, mat.lashes);
       if (shapes?.length) { // the 52 ARKit face shapes (scripts/arkit-shapes.py, made in Blender), as GPU morph targets
         withShapes(skin, shapes, avatar.render.map);
@@ -129,7 +129,7 @@ export function createView(host) {
         faced = [skin, brows, lashes];
       }
       group.add(skin);
-      group.add(partMesh(parts.eyes, pos, mat.eyes), brows, lashes);
+      group.add(partMesh({ ...parts.eyes, tri: eyeTriangles(parts.eyes).ball }, pos, mat.eyes), brows, lashes);
       if (mouth) { // the teeth and tongue behind the lips (story 10.6): each follows its own body vertices, so the jaw moves them
         for (const [name, m] of [['teeth', mat.teeth], ['tongue', mat.tongue]]) {
           if (!mouth[name]) continue;
@@ -182,7 +182,7 @@ export function createView(host) {
       photoOn = on;
       for (const m of group.children) if (m.material === mat.skin || m.material === photoSkin) m.material = on ? photoSkin : mat.skin;
       photoSkin.emissiveMap = mat.skin.map; photoSkin.emissive.copy(mat.skin.color); photoSkin.needsUpdate = true;
-      renderer.toneMapping = on ? T.NoToneMapping : T.ACESFilmicToneMapping;
+      renderer.toneMapping = on ? 0 : T.ACESFilmicToneMapping; // 0: three.js NoToneMapping, not among the names the vendored build exports
       camera.fov = on ? 12 : 30; camera.updateProjectionMatrix(); request();
     },
   };

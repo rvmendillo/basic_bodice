@@ -31,12 +31,12 @@ Budgets with a wide margin over today's numbers, so a real slowdown fails and no
 | Bodice draft / skirt draft | 5 ms | under 0.1 ms |
 | Geometry check (bodice) | 60 ms | about 9 ms |
 | PDF fit / tiled | 80 ms | about 10 ms |
-| App shell, precached (gzipped) | 320 KB | about 280 KB |
+| App shell, precached: every module of the app (gzipped) | 520 KB | about 483 KB |
 | CAD engines, on demand (gzipped) | 20 MB | about 17 MB |
 | Notes file | 8 MB | 7.3 MB |
 | iPhone 13, CPU 4x slower: first contentful paint | 1.8 s | about 0.3 s |
 | Largest contentful paint | 2.5 s | about 1.1 s |
-| First load transfer (gzipped) | 300 KB | about 234 KB |
+| First load transfer (gzipped) | 300 KB | about 257 KB |
 | A measurement changed: drafted, checked, drawn | 300 ms | about 90 ms |
 | Full CAD check, first time (50 Mbit/s) / again | 30 s / 3 s | about 9 s / 0.1 s |
 

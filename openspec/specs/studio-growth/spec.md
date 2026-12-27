@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-tdr-studio. Update Purpose after archive.
+Looking ahead in the TDR Studio: what sells and what it earns, comparing suppliers, inquiries and campaigns, and messages to clients.
 
 ## Requirements
 

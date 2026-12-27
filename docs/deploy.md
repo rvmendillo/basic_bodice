@@ -1,7 +1,7 @@
 # Deploy and release
 
-The app is static files with no build step. It is published in two places:
-- **GitHub Pages:** <https://rvmendillo.github.io/basic_bodice/>, from the `gh-pages` branch.
+The app is static files. It is published in two places:
+- **GitHub Pages:** <https://rvmendillo.github.io/basic_bodice/>, from the `gh-pages` branch: `scripts/build-pages.mjs` writes the site into `_site/`, minified, with each file's hash in `sw.js`.
 - **A Claude artifact:** a copy of the same files.
 
 ## Release checklist
@@ -15,7 +15,7 @@ The app is static files with no build step. It is published in two places:
 
    Then set the same version by hand in:
    - `js/version.js`;
-   - `sw.js` (its cache name is `bodice-<version>`);
+   - `sw.js` (`VERSION`; the build adds the file hashes and names the cache);
    - `tests/e2e/run.mjs` (the About check).
 
    A unit test fails if `js/version.js`, `sw.js`, `package.json` and `tests/e2e/run.mjs` differ.
@@ -26,19 +26,31 @@ The app is static files with no build step. It is published in two places:
    npm run check
    ```
 
-5. Commit and push the default branch. CI runs lint and the coverage gate, then pushes the same commit to `gh-pages`.
+5. Commit and push the default branch. CI runs lint and the coverage gate, then deploys the built site to `gh-pages`.
+   - The app itself commits to this branch too (`notes/users.enc.json`, `studio.pub`). If the push is refused: `git fetch origin claude/elegant-hypatia-p824w3`, merge, push again.
+   - Check the live site: `js/version.js` has the new version, and files match the hashes in the live `sw.js`. Browsers may keep a file for 10 minutes; the app checks the hashes, so it never mixes versions.
 6. Republish the Claude artifact (below).
 7. If the screens changed, regenerate the store assets (below).
 
 ## GitHub Pages
 
-CI (`.github/workflows/ci.yml`) deploys only from the default branch, and only after the tests pass. To deploy by hand, run `npm run check` on the default branch first, because this push skips the gate and publishes whatever is checked out:
+CI (`.github/workflows/ci.yml`) deploys only from the default branch, and only after the tests pass. To deploy by hand, run `npm run check` on the default branch first, because this skips the gate and publishes what is checked out:
 
 ```bash
-git push --force origin HEAD:refs/heads/gh-pages
+scripts/deploy-pages.sh
 ```
 
-Pages serves everything on that branch, including `docs/`. The class-note photos are therefore never committed as images: only the encrypted vault file is (see below).
+Never push the source itself to `gh-pages`: without the build, `sw.js` has no file hashes, and phones could not check what they store.
+
+`gh-pages` holds only the served files (no docs, tests or scripts). The repository is public, so the class-note photos are never committed as images: only the encrypted vault files are (see below).
+
+## The Studio's branches
+
+The app writes to two branches of its own; nothing is deployed from them, and nothing here should be edited by hand.
+- **`studio`:** render requests and answers, all sealed. A push of a request starts that branch's own copy of `.github/workflows/studio.yml`, which takes the scripts from the default branch. To change the workflow itself, change it on the `studio` branch too.
+- **`studio-data`:** the Studio's sealed records and its signed list of devices. Its commits say `[skip ci]`.
+
+`studio.pub` on the default branch is the public half of the studio key. The app publishes it (**Set up the studio…**) and saves the private half as the `STUDIO_KEY` Actions secret.
 
 ## Claude artifact
 

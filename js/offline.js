@@ -1,6 +1,6 @@
-// Everything the app can download, kept offline: the app itself is precached by the service worker (sw.js) at install;
-// these are the files it otherwise fetches only when first used. Fetching them through the service worker stores them:
-// the CAD engines in their own cache (kept across app updates), the class notes (still encrypted) in the app's cache.
+// What the app can download, kept offline. The app itself (all its code and styles) is stored by the service worker (sw.js)
+// when it installs; these are the large files it otherwise fetches only when first used. Fetching them through the
+// service worker stores them, in caches that app updates leave alone.
 import { WHEELS } from './cad.js';
 import { HAIRSTYLES } from './look.js';
 
@@ -9,25 +9,18 @@ import { HAIRSTYLES } from './look.js';
  * Downloads): { id, name, about, mb (about how much, checked by tests/offline.test.mjs), files }.
  */
 export const PACKAGES = Object.freeze([
-  { id: 'notes', name: 'Class notes', about: 'Typed notes and photos, still encrypted', mb: 2.7, files: ['notes/users.enc.json', 'notes/notes.enc.json', 'vendor/qrcode/qrcode.js', 'js/publish.js'] },
+  { id: 'notes', name: 'Class notes', about: 'Typed notes and photos, still encrypted', mb: 2.9, files: ['notes/users.enc.json', 'notes/notes.enc.json', 'vendor/jsqr/jsqr.js'] }, // jsQR: reads a registration's QR code
   { id: 'voice', name: 'Book voice', about: 'The notes read aloud, still encrypted', mb: 13, files: ['notes/voice.enc.json'] },
-  { id: 'comic', name: 'Comic', about: 'Mika and Tala\'s story, with their voices, still encrypted', mb: 17.2, files: ['notes/comic.enc.json', 'js/comic.js', 'js/comic-art.js'] },
-  { id: 'styles', name: 'Styles', about: 'Every style beyond the basic blocks, and styles in 3D', mb: 0.2,
-    files: ['js/styles/draft.js', 'js/styles/skirts.js', 'js/styles/skirts2.js', 'js/styles/bodice.js', 'js/styles/blazer.js', 'js/styles/sleeves.js', 'js/styles/collars.js', 'js/styles/pants.js', 'js/styles/bustier.js', 'js/styles/stretch.js', 'js/styles/kids.js', 'js/styles/variations.js', 'js/drapestyle.js'] },
-  { id: 'studio', name: 'TDR Studio', about: 'Clients, costing, orders and accounts (your records stay on this device, encrypted)', mb: 0.05,
-    files: ['js/studio/ui.js', 'js/studio/money.js', 'js/studio/units.js', 'js/studio/costing.js', 'js/studio/inventory.js', 'js/studio/store.js', 'js/studio/roles.js', 'js/studio/sync.js', 'js/studio/ledger.js', 'js/studio/quote.js', 'js/studio/kit.js', 'js/studio/quotes-ui.js', 'js/studio/link.js', 'js/studio/devices-ui.js', 'js/studio/more-ui.js', 'js/studio/reports.js'] },
-  { id: 'tour', name: 'Tour', about: 'The guided tour and How to use', mb: 0.01, files: ['js/tour.js', 'css/tour.css'] },
+  { id: 'comic', name: 'Comic', about: 'Mika and Tala\'s story, with their voices, still encrypted', mb: 17.2, files: ['notes/comic.enc.json'] },
   { id: 'person', name: '3D person', about: 'The bodies (adults and children), 65 hairstyles, face shapes, teeth and textures for View in 3D', mb: 23.3,
-    files: ['vendor/three/three.js', 'js/drape.js', 'js/drapeworker.js', 'assets/avatar.bin', 'assets/parts.bin', 'assets/face-landmarks.json', 'assets/skin-female.webp', 'assets/skin-male.webp',
-      'assets/eyes.webp', 'assets/eyebrows.webp', 'assets/eyelashes.webp',
-      'assets/arkit.bin', 'assets/avatar-kids.bin', 'assets/face-extra.bin', 'assets/mouth.bin', 'assets/teeth.webp', 'assets/tongue.webp', 'js/facelive.js', 'js/studio.js', 'js/studioui.js', ...Object.keys(HAIRSTYLES).flatMap((h) => [`assets/hair-${h}.bin`, `assets/hair-${h}.webp`])] },
+    files: ['vendor/three/three.js', 'assets/avatar.bin', 'assets/parts.bin', 'assets/face-landmarks.json', 'assets/skin-female.webp', 'assets/skin-male.webp',
+      'assets/eyes.webp', 'assets/eyebrows.webp', 'assets/eyelashes.webp', 'assets/arkit.bin', 'assets/avatar-kids.bin', 'assets/face-extra.bin', 'assets/mouth.bin',
+      'assets/teeth.webp', 'assets/tongue.webp', ...Object.keys(HAIRSTYLES).flatMap((h) => [`assets/hair-${h}.bin`, `assets/hair-${h}.webp`])] },
   { id: 'face', name: 'Match my face', about: 'The face model, on this device only', mb: 18,
-    files: ['js/facematch.js', 'js/facefit.js', 'js/facetex.js', 'js/facestore.js', 'js/faceworker.js', 'js/facecloud.js', 'vendor/mediapipe/vision.js', 'vendor/mediapipe/vision_wasm_internal.js',
-      'vendor/mediapipe/vision_wasm_internal.wasm', 'vendor/mediapipe/face_landmarker.task', 'vendor/mediapipe/hair_segmenter.task'] },
+    files: ['vision.js', 'vision_wasm_internal.js', 'vision_wasm_internal.wasm', 'face_landmarker.task', 'hair_segmenter.task'].map((f) => `vendor/mediapipe/${f}`) },
   { id: 'cad', name: 'Full CAD check', about: 'OpenCascade and ezdxf, kept across app updates', mb: 40.2,
-    files: ['js/cad.js', 'js/cadworker.js', 'vendor/opencascade/replicad_single.js', 'vendor/opencascade/replicad_single.wasm',
-      'vendor/pyodide/pyodide.mjs', 'vendor/pyodide/pyodide.asm.mjs', 'vendor/pyodide/pyodide.asm.wasm', 'vendor/pyodide/python_stdlib.zip', 'vendor/pyodide/pyodide-lock.json',
-      ...WHEELS.map((w) => `vendor/pyodide/wheels/${w}`)] },
+    files: ['vendor/opencascade/replicad_single.js', 'vendor/opencascade/replicad_single.wasm', 'vendor/pyodide/pyodide.mjs', 'vendor/pyodide/pyodide.asm.mjs',
+      'vendor/pyodide/pyodide.asm.wasm', 'vendor/pyodide/python_stdlib.zip', 'vendor/pyodide/pyodide-lock.json', ...WHEELS.map((w) => `vendor/pyodide/wheels/${w}`)] },
 ]);
 export const OFFLINE_FILES = Object.freeze(PACKAGES.flatMap((p) => p.files));
 /** About how much space everything takes, in MB (the packages added up; checked against the files by the tests). */

@@ -4,18 +4,19 @@
 import { php, fixed, toJSON, fromJSON, sum, cmp, mul, ZERO } from './money.js';
 import { purchaseUnit, UNITS } from './units.js';
 import { materialLine, laborTotal, priceMethods, DEFAULT_RATES, DEFAULTS } from './costing.js';
-import { applyEvents, stockOf, lowStock, orderCost } from './inventory.js';
-import { openStore, idbBackend, newScopeKey, scopeOf, openFields } from './store.js';
-import { hlcClock } from './sync.js';
-import { kv, queue } from './link.js';
-import { devicesSection } from './devices-ui.js';
+import { stockOf, lowStock, orderCost } from './inventory.js';
+import { session } from './session.js';
+import { devicesSection, statusLine } from './devices-ui.js';
 import { stockSection, orderDetail, clientExtras, growthSection, payablesSection, useStages } from './more-ui.js';
-import { ROLES, can, deviceKeys } from './roles.js';
+import { ROLES, can } from './roles.js';
 import * as L from './ledger.js';
 
-import { h, field, input, select, group, button, valuesOf, today, amount, priced } from './kit.js';
+import { h, field, input, area, select, group, button, empty, valuesOf, changedIn, today, amount, priced, orderIds, stockState } from './kit.js';
 import { createQuote, quotesSection, latest } from './quotes-ui.js';
+import { linkProfiles } from './people.js';
 export { amount };
+export { rolesFor } from './session.js';
+export { ownerDesk } from './devices-ui.js';
 
 // ---------- measurement fields (story 11.0 §1C), with the drafting's own where they are the same ----------
 export const MEASURES = Object.freeze([
@@ -31,61 +32,7 @@ export const CATEGORIES = Object.freeze(['Chiffon', 'Organza', 'Duchess satin', 
 export const METHODS = Object.freeze([['cash', 'Cash'], ['bank', 'Bank transfer'], ['gcash', 'GCash'], ['maya', 'Maya'], ['other', 'Other']]);
 export const EXPENSES = Object.freeze(Object.keys(L.EXPENSE_ACCOUNT));
 
-// ---------- the keys and the store ----------
-const req = (r) => new Promise((ok, no) => { r.onsuccess = r.onerror = () => (r.error ? no(r.error) : ok(r.result)); });
-/** This device's Studio keys, made once and kept in IndexedDB (`bodice-studio-keys`); replaced when it joins the Studio. */
-async function localKeys(name, replace = null, idb = globalThis.indexedDB) {
-  const open = idb.open(name, 1);
-  open.onupgradeneeded = () => open.result.createObjectStore('k');
-  const db = await req(open);
-  try {
-    if (replace) { await req(db.transaction('k', 'readwrite').objectStore('k').put(replace, 'keys')); return replace; }
-    let keys = await req(db.transaction('k').objectStore('k').get('keys'));
-    if (!keys) { keys = { studio: await newScopeKey(), finance: await newScopeKey() }; await req(db.transaction('k', 'readwrite').objectStore('k').put(keys, 'keys')); }
-    return keys;
-  } finally { db.close(); }
-}
-const ROLES_KEY = 'bodice-studio-roles';
-/** Roles of the app's users: the first to open the Studio is the owner. */
-export function rolesFor(user, storage = globalThis.localStorage, key = ROLES_KEY) {
-  const roles = JSON.parse(storage.getItem(key) ?? '{}');
-  if (!Object.values(roles).includes('owner')) { roles[user] = 'owner'; storage.setItem(key, JSON.stringify(roles)); }
-  return roles;
-}
-
-let S = null; // { store, role, user, ctx, box, device, pair, keys, … }
-async function boot(ctx) {
-  if (S && S.user === (ctx.user || 'owner') && S.space === (ctx.space ?? '')) return S; // another person signed in: their own role and keys
-  const space = ctx.space ?? '', user = ctx.user || 'owner', roles = rolesFor(user, localStorage, ROLES_KEY + space), role = roles[user] ?? 'seamstress';
-  const box = kv(`bodice-studio-sync${space}`);
-  let device = await box.get('device'), pair = await box.get('pair');
-  if (!device) { device = crypto.randomUUID().slice(0, 8); await box.put('device', device); }
-  if (!pair) { pair = await deviceKeys(); await box.put('pair', pair); }
-  const all = await localKeys(`bodice-studio-keys${space}`), clock = hlcClock(device);
-  S = { role, user, roles, ctx, box, device, pair, space };
-  S.reopen = async (keys) => {
-    S.all = keys; S.keys = ROLES[S.role].finance ? keys : { studio: keys.studio }; // a role without finance access is not given the finance key, even here
-    S.store = openStore({ backend: idbBackend(`bodice-studio-data${space}`), keys: S.keys, user, device, clock, onWrite: (c) => queue(box, S.keys, scopeOf(c.type), c) });
-  };
-  S.saveKeys = (keys) => localKeys(`bodice-studio-keys${space}`, keys);
-  S.loadRoles = () => JSON.parse(localStorage.getItem(ROLES_KEY + space) ?? '{}');
-  S.saveRoles = (r) => { localStorage.setItem(ROLES_KEY + space, JSON.stringify(r)); return { ...r }; };
-  S.setRole = (r) => { const all2 = JSON.parse(localStorage.getItem(ROLES_KEY + space) ?? '{}'); all2[user] = r; localStorage.setItem(ROLES_KEY + space, JSON.stringify(all2)); S.role = r; };
-  S.requeue = async (r) => { // a record made here before joining, sent as a change
-    if (!S.keys[r.scope]) return;
-    const { _hlc, ...fields } = await openFields(S.keys[r.scope], r); // eslint-disable-line no-unused-vars
-    await queue(box, S.keys, r.scope, { kind: 'set', id: r.id, type: r.type, fields, hlc: clock() });
-    if (r.archived) await queue(box, S.keys, r.scope, { kind: 'archive', id: r.id, type: r.type, hlc: clock() });
-  };
-  await S.reopen(all);
-  return S;
-}
-
 // ---------- data, derived ----------
-async function stockState(st) {
-  const evs = (await st.list('stock')).map((e) => ({ ...e, qty: fromJSON(e.qty), ...(e.price ? { price: fromJSON(e.price) } : {}) }));
-  return applyEvents(evs.sort((a, b) => String(a.at).localeCompare(String(b.at))));
-}
 async function journalOf(st) {
   const out = [];
   for (const p of await st.list('stock')) if (p.kind === 'purchase') out.push(L.postPurchase({ id: p.id, date: p.at, amount: fromJSON(p.total), method: p.method === 'account' ? null : p.method || 'cash', supplier: p.supplier }));
@@ -93,59 +40,46 @@ async function journalOf(st) {
     if (b.kind === 'bill' && !b.stock) out.push(L.postPurchase({ id: b.id, date: b.date, amount: fromJSON(b.owed), method: null, supplier: b.supplier })); // a bill not from a stock purchase
     if (b.kind === 'pay') out.push(L.postPayable({ id: b.id, date: b.date, amount: fromJSON(b.amount), method: b.method }));
   }
-  const orders = await priced(st, await st.list('order'));
+  const orders = await priced(st, await st.list('order')), state = await stockState(st, orders);
   for (const o of orders) if (o.price) out.push(L.postSale({ id: o.id, date: o.date, order: o.number, amount: fromJSON(o.price) }));
   for (const p of await st.list('payment')) out.push(L.postPayment({ id: p.id, date: p.date, order: p.order, amount: fromJSON(p.amount), method: p.method }));
-  const state = await stockState(st);
-  for (const o of orders) { const used = orderCost(state, o.number); if (cmp(used, ZERO) > 0) out.push(L.postMaterialsUsed({ id: o.id, date: o.date, order: o.number, amount: used })); }
+  for (const o of orders) { const used = orderCost(state, o.id); if (cmp(used, ZERO) > 0) out.push(L.postMaterialsUsed({ id: o.id, date: o.date, order: o.number, amount: used })); }
   for (const e of await st.list('expense')) out.push(L.postExpense({ id: e.id, date: e.date, amount: fromJSON(e.amount), category: e.category, method: e.method, memo: e.memo }));
   return out;
 }
 
-// ---------- one list of clients: the Dressmaker's profiles and the Studio's clients ----------
-const DRAFT_FIELDS = ['bust', 'waist', 'hip'];
-/**
- * Each app profile is a Studio client (linked by `profile`), and each Studio client has a profile: a client added in
- * either place shows in both. The name follows the profile; the profile's bust, waist and hip, when they change, are
- * kept as a new dated measurement set (the earlier sets stay).
- */
-export async function linkProfiles(s) {
-  if (!s.ctx.profiles) return;
-  const st = s.store, profiles = s.ctx.profiles(), clients = await st.list('client', { archived: true }), sets = await st.list('measurement');
-  for (const p of profiles) {
-    let c = clients.find((x) => x.profile === p.id);
-    if (!c) c = await st.create('client', { name: p.name, profile: p.id, created: today(), from: 'dressmaker' });
-    else if (c.name !== p.name) await st.update(c.id, { name: p.name });
-    const values = Object.fromEntries(DRAFT_FIELDS.filter((k) => Number.isFinite(p.m[k])).map((k) => [k, toJSON(amount(String(p.m[k]), k))]));
-    const last = sets.filter((m) => m.client === c.id && m.from === 'dressmaker').sort((a, b) => String(a.created).localeCompare(String(b.created))).at(-1);
-    const untouched = DRAFT_FIELDS.every((k) => p.m[k] === s.ctx.defaults?.[k]); // a profile still at the Size 8 values has no measurements of its own
-    if (Object.keys(values).length && !untouched && JSON.stringify(last?.values) !== JSON.stringify(values)) await st.create('measurement', { client: c.id, date: today(), unit: 'in', values, from: 'dressmaker' });
-  }
-  for (const c of clients) if (!c.profile && !c.archived) await st.update(c.id, { profile: s.ctx.newProfile(c.name, {}) }); // a Studio client gets a Dressmaker profile
+/** Each order with what was paid for it: { total, paid, balance, status }, for the orders that have a price. */
+async function receivables(st, orders) {
+  const idOf = orderIds(orders), pays = await st.list('payment');
+  return new Map(orders.filter((o) => o.price).map((o) => [o.id, L.receivable({ total: fromJSON(o.price), payments: pays.filter((p) => idOf(p) === o.id).map((p) => ({ amount: fromJSON(p.amount) })) })]));
 }
 
 // ---------- the tabs ----------
 const TABS = {
-  async today(root, { store: st, role }) {
-    const fin = ROLES[role].finance, clients = await st.list('client'), orders = fin ? await priced(st, await st.list('order')) : await st.list('order');
+  async today(root, S) {
+    const { store: st, role } = S, fin = ROLES[role].finance, clients = await st.list('client'), orders = fin ? await priced(st, await st.list('order')) : await st.list('order');
     const active = orders.filter((o) => o.stage !== 'Delivered');
     const cards = [['Active clients', clients.length], ['Active garment projects', active.length]];
     if (fin) {
-      const quotes = await st.list('quotation'), state = await stockState(st), mats = await st.list('material');
-      const pays = await st.list('payment'), owed = sum(orders.filter((o) => o.price).map((o) => L.receivable({ total: fromJSON(o.price), payments: pays.filter((p) => p.order === o.number).map((p) => ({ amount: fromJSON(p.amount) })) }).balance));
+      const quotes = await st.list('quotation'), state = await stockState(st, orders), mats = await st.list('material'), owed = sum([...(await receivables(st, orders)).values()].map((r) => r.balance));
       cards.push(['Current quotations', quotes.filter((q) => ['draft', 'sent'].includes(latest(q).status)).length], ['Pending approvals', quotes.filter((q) => latest(q).status === 'sent').length],
         ['Materials running low', lowStock(state, mats).length], ['Recent purchases', (await st.list('stock')).filter((e) => e.kind === 'purchase').length], ['Outstanding balances', php(owed)]);
+      if (state.problems.length) cards.push(['Stock moves to check (Costing)', state.problems.length]);
     }
     root.replaceChildren(h('div', { class: 'st-cards' }, ...cards.map(([t, v]) => h('div', { class: 'st-card' }, h('div', { class: 'st-card-v', text: String(v) }), h('div', { class: 'st-card-t', text: t })))),
-      h('p', { class: 'footnote', text: `Signed in as ${ROLES[role].name}. Everything here is encrypted on this device.` }), ...await devicesSection(S, () => TABS.today(root, S)));
+      h('p', { class: 'footnote', text: `Signed in as ${ROLES[role].name}. Everything here is encrypted on this device.` }), ...await devicesSection(S));
   },
 
-  async clients(root, { store: st }) {
+  async clients(root, S) {
+    const st = S.store, open = S.shown;
     await linkProfiles(S);
-    const list = h('div', { class: 'group', id: 'st-client-list' });
+    const list = h('div', { class: 'group', id: 'st-client-list' }), old = h('div', { id: 'st-client-archived' }), detail = h('div', { id: 'st-client-detail' });
+    const byName = (a, b) => a.name.localeCompare(b.name);
     const draw = async () => {
-      const cs = await st.list('client');
-      list.replaceChildren(...(cs.length ? cs.map((c) => button(`${c.name}${c.phone ? ` · ${c.phone}` : ''}`, () => openClient(c.id), 'cell cell-button st-client')) : [h('div', { class: 'cell muted', text: 'No clients yet.' })]));
+      const all = (await st.list('client', { archived: true })).sort(byName), cs = all.filter((c) => !c.archived), put = all.filter((c) => c.archived);
+      list.replaceChildren(...(cs.length ? cs.map((c) => button(`${c.name}${c.phone ? ` · ${c.phone}` : ''}`, () => openClient(c.id, true), 'cell cell-button st-client')) : [empty('No clients yet: add the first one above, or in the Dressmaker.')]));
+      old.replaceChildren(...(put.length ? [h('details', { class: 'st-more' }, h('summary', { text: `Archived (${put.length})` }), h('div', { class: 'group' }, ...put.map((c) => h('div', { class: 'cell st-archived' }, h('span', { class: 'cell-label', text: c.name }),
+        button('Restore', async () => { await st.restore(c.id); await linkProfiles(S); await draw(); S.ctx.toast(`${c.name} is back in the list.`); }, 'nav-text st-restore-client')))))] : []));
     };
     const form = h('form', { class: 'st-form', id: 'st-client-form' }, ...group('New client', field('Full name', input('name', { required: true })), field('Contact number', input('phone', { inputmode: 'tel' })),
       field('Email', input('email', { inputmode: 'email' })), field('Address (optional)', input('address')), field('Design preferences', input('prefs')), field('Notes', input('notes')),
@@ -154,28 +88,48 @@ const TABS = {
         if (!v.name) { S.ctx.toast('Type the client\'s name.'); return; }
         await st.create('client', { ...v, created: today() }); form.reset(); await linkProfiles(S); await draw(); S.ctx.toast(`Added ${v.name}: also in the Dressmaker's clients.`);
       })));
-    const detail = h('div', { id: 'st-client-detail' });
-    async function openClient(id) {
-      const c = await st.get(id), sets = (await st.list('measurement')).filter((m) => m.client === id).sort((a, b) => b.date.localeCompare(a.date));
-      const mform = h('form', { class: 'st-form' }, ...group(`New measurements for ${c.name}`, field('Unit', select('unit', [['in', 'Inches'], ['cm', 'Centimetres']], 'in')),
+    /** Show a client; `go`: the person opened it, so bring it into view (a redraw after a sync does not move the page). */
+    async function openClient(id, go = false) {
+      const c = await st.get(id).catch(() => null);
+      if (!c || c.archived) { open.client = null; detail.replaceChildren(); return; }
+      open.client = id;
+      const sets = (await st.list('measurement')).filter((m) => m.client === id).sort((a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created));
+      const again = () => openClient(id);
+      const cform = h('form', { class: 'st-form st-client-edit' }, ...group('Details', field('Full name', input('name', { value: c.name })), field('Contact number', input('phone', { inputmode: 'tel', value: c.phone ?? '' })), field('Email', input('email', { inputmode: 'email', value: c.email ?? '' })),
+        field('Address (optional)', input('address', { value: c.address ?? '' })), field('Design preferences', input('prefs', { value: c.prefs ?? '' })), field('Notes', area('notes', c.notes ?? '')),
+        button('Save the details', async () => {
+          const v = changedIn(cform);
+          if (v.name === '') { S.ctx.toast('Type the client\'s name.'); return; }
+          if (Object.keys(v).length) { await st.update(id, v); await linkProfiles(S); await draw(); }
+          await again(); S.ctx.toast(`${v.name ?? c.name}: saved.`);
+        }, 'cell cell-button st-client-save')));
+      const mform = h('form', { class: 'st-form st-measure-form' }, ...group(`New measurements for ${c.name}`, field('Unit', select('unit', [['in', 'Inches'], ['cm', 'Centimetres']], 'in')),
         ...MEASURES.map(([k, t]) => field(t, input(k, { inputmode: 'decimal' }))), field('Custom (name = value; …)', input('custom')),
         button('Save these measurements', async () => {
           const v = valuesOf(mform), values = {};
-          for (const [k] of MEASURES) if (v[k]) values[k] = toJSON(amount(v[k], 'A measurement'));
-          for (const kv of (v.custom || '').split(';').map((x) => x.trim()).filter(Boolean)) { const [n, val] = kv.split('=').map((x) => x.trim()); if (n && val) values[`custom:${n}`] = toJSON(amount(val, n)); }
-          await st.create('measurement', { client: id, date: today(), unit: v.unit, values }); S.ctx.toast('Measurements saved; the earlier sets are kept.'); await openClient(id);
+          try {
+            for (const [k, t] of MEASURES) if (v[k]) values[k] = toJSON(amount(v[k], t));
+            for (const kv of (v.custom || '').split(';').map((x) => x.trim()).filter(Boolean)) { const [n, val] = kv.split('=').map((x) => x.trim()); if (n && val) values[`custom:${n}`] = toJSON(amount(val, n)); }
+            if (!Object.keys(values).length) throw new Error('Type at least one measurement.');
+          } catch (e) { S.ctx.toast(e.message); return; }
+          await st.create('measurement', { client: id, date: today(), unit: v.unit, values }); await linkProfiles(S); await again(); S.ctx.toast('Measurements saved; the earlier sets are kept.');
         })));
-      detail.replaceChildren(h('h2', { class: 'st-h', text: c.name }), h('p', { class: 'footnote', text: [c.phone, c.email, c.address, c.prefs, c.notes].filter(Boolean).join(' · ') }),
+      detail.replaceChildren(h('h2', { class: 'st-h', text: c.name }),
         ...group(`Measurement history (${sets.length})`, ...(sets.length ? sets.map((m) => h('div', { class: 'cell st-mset' }, h('span', { class: 'cell-label', text: m.date }),
-          h('span', { class: 'cell-value muted', text: Object.entries(m.values).map(([k, x]) => `${MEASURES.find(([q]) => q === k)?.[1] ?? k.replace('custom:', '')} ${fixed(fromJSON(x), 2)}${m.unit === 'cm' ? ' cm' : '"'}`).join(', ') }))) : [h('div', { class: 'cell muted', text: 'None yet.' })])),
-        mform, ...await clientExtras(S, c, () => openClient(id)), button('Archive this client', async () => { if (!confirm(`Archive ${c.name}? Undo is in Clients › Archived.`)) return; await st.archive(id); detail.replaceChildren(); await draw(); }, 'cell cell-button danger'));
-      detail.scrollIntoView?.({ block: 'nearest' });
+          h('span', { class: 'cell-value muted', text: Object.entries(m.values).map(([k, x]) => `${MEASURES.find(([q]) => q === k)?.[1] ?? k.replace('custom:', '')} ${fixed(fromJSON(x), 2)}${m.unit === 'cm' ? ' cm' : '"'}`).join(', ') }))) : [empty('None yet.')])),
+        mform, cform, ...await clientExtras(S, c, again), button('Archive this client', async () => {
+          if (!confirm(`Archive ${c.name}? Nothing is erased: Restore is under Archived, below the clients.`)) return;
+          await st.archive(id); open.client = null; detail.replaceChildren(); await draw();
+        }, 'cell cell-button danger st-client-archive'));
+      if (go) detail.scrollIntoView?.({ block: 'nearest' });
     }
-    root.replaceChildren(form, ...group('Clients', list), detail);
     await draw();
+    if (open.client) await openClient(open.client);
+    root.replaceChildren(form, ...group('Clients', list), old, detail);
   },
 
-  async costing(root, { store: st }) {
+  async costing(root, S) {
+    const st = S.store;
     const state = await stockState(st), mats = await st.list('material');
     // materials and their purchase batches
     const mform = h('form', { class: 'st-form', id: 'st-material-form' }, ...group('New material and its first purchase',
@@ -192,7 +146,7 @@ const TABS = {
           const price = amount(v.price, 'The price'), qty = amount(v.qty, 'The quantity'); purchaseUnit({ qty: v.unitQty || '1', unit: v.unit });
           const m = await st.create('material', { name: v.name, category: v.category, colour: v.colour, unit: v.unit, unitQty: v.unitQty || '1', size: v.size || null, width: v.width || null, markup: v.markup || DEFAULTS.materialMarkup, reorder: v.reorder || null });
           await st.create('stock', { kind: 'purchase', material: m.id, batch: crypto.randomUUID(), qty: toJSON(qty), price: toJSON(price), total: toJSON(mul(price, qty)), at: today(), supplier: v.supplier, lot: v.lot });
-          S.ctx.toast(`Added ${v.name}.`); await TABS.costing(root, S);
+          await TABS.costing(root, S); S.ctx.toast(`Added ${v.name}.`);
         } catch (e) { S.ctx.toast(e.message); }
       })));
     const stockRows = mats.map((m) => { const s = stockOf(state, m.id); return h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: `${m.name}${m.colour ? `, ${m.colour}` : ''}` }), h('span', { class: 'cell-value muted', text: `${fixed(s.qty, 2)} × ${m.unitQty} ${m.unit} left in ${s.batches} batch${s.batches === 1 ? '' : 'es'} · ${php(s.value)}` })); });
@@ -236,43 +190,44 @@ const TABS = {
       extra, button('Compare the three methods', () => { try { compute(); } catch (e) { S.ctx.toast(e.message); } }, 'cell cell-button st-compare'), result, ...await stockSection(S, () => TABS.costing(root, S)));
   },
 
-  async orders(root, { store: st, role }) {
-    const fin = ROLES[role].finance, orders = await st.list('order'), cfg = (await st.list('config')).find((c) => c.key === 'stages'), STAGES = cfg?.list ?? DEFAULT_STAGES;
+  async orders(root, S) {
+    const { store: st, role } = S, fin = ROLES[role].finance, orders = await st.list('order'), cfg = (await st.list('config')).find((c) => c.key === 'stages'), STAGES = cfg?.list ?? DEFAULT_STAGES;
     useStages(STAGES);
-    const detail = root.querySelector('#st-order-detail') ?? h('div', { id: 'st-order-detail' }), redraw = () => TABS.orders(root, S);
+    const detail = h('div', { id: 'st-order-detail' }), redraw = () => TABS.orders(root, S);
     const orows = orders.map((o) => h('div', { class: 'cell st-order' }, h('span', { class: 'cell-label', text: `${o.number} · ${o.clientName} · ${o.garment}` }),
-      select('stage', [...STAGES.map((s) => [s, s]), ...(STAGES.includes(o.stage) ? [] : [[o.stage, `${o.stage} (not in the list)`]])], o.stage, `${o.number} stage`), button('Details', () => orderDetail(S, o.id, detail, redraw), 'nav-text st-order-open')));
+      select('stage', [...STAGES.map((s) => [s, s]), ...(STAGES.includes(o.stage) ? [] : [[o.stage, `${o.stage} (not in the list)`]])], o.stage, `${o.number} stage`), button('Details', () => orderDetail(S, o.id, detail, redraw, true), 'nav-text st-order-open')));
     orows.forEach((row, i) => row.querySelector('select').addEventListener('change', async (e) => { await st.update(orders[i].id, { stage: e.target.value }); S.ctx.toast(`${orders[i].number}: ${e.target.value}.`); }));
     const ordersGroup = group('Orders and their stage', ...(orows.length ? orows : [h('div', { class: 'cell muted', text: 'No orders yet.' })]));
-    const sform = h('form', { class: 'st-form', id: 'st-stages-form' }, ...group('Production stages (one per line; the last is Delivered)', h('label', { class: 'cell' }, h('textarea', { name: 'stages', rows: 6, 'aria-label': 'Production stages' }, STAGES.join('\n'))),
+    const sform = h('form', { class: 'st-form', id: 'st-stages-form' }, ...group('Production stages (one per line; the last is Delivered)', h('label', { class: 'cell' }, area('stages', STAGES.join('\n'), { rows: 6, 'aria-label': 'Production stages' })),
       button('Save the stages', async () => {
         const list = valuesOf(sform).stages.split('\n').map((x) => x.trim()).filter(Boolean);
         if (list.length < 2 || list.at(-1) !== 'Delivered') { S.ctx.toast('List at least two stages, ending with Delivered.'); return; }
         if (cfg) await st.update(cfg.id, { list }); else await st.create('config', { key: 'stages', list });
         await TABS.orders(root, S); S.ctx.toast('Stages saved.');
       }, 'cell cell-button st-stages-save')));
-    root.replaceChildren(...ordersGroup, detail, ...(ROLES[role].manage ? [sform] : []), ...(fin ? await quotesSection(S, () => TABS.orders(root, S), root.querySelector('#st-quote-edit')) : []));
+    if (S.shown.order) await orderDetail(S, S.shown.order, detail, redraw);
+    root.replaceChildren(...ordersGroup, detail, ...(ROLES[role].manage ? [sform] : []), ...(fin ? await quotesSection(S, redraw) : []));
   },
 
-  async money(root, { store: st }) {
-    const orders = (await priced(st, await st.list('order'))).filter((o) => o.price), pays = await st.list('payment');
-    const pform = h('form', { class: 'st-form', id: 'st-pay-form' }, ...group('Record a payment', field('Order', select('order', orders.map((o) => [o.number, `${o.number} · ${o.clientName}`]), orders[0]?.number)),
+  async money(root, S) {
+    const st = S.store, all = await priced(st, await st.list('order')), orders = all.filter((o) => o.price), owed = await receivables(st, all);
+    const pform = h('form', { class: 'st-form', id: 'st-pay-form' }, ...group('Record a payment', field('Order', select('order', orders.map((o) => [o.id, `${o.number} · ${o.clientName}`]), orders[0]?.id)),
       field('Amount (₱)', input('amount', { inputmode: 'decimal' })), field('Method', select('method', METHODS, 'cash')), field('Reference', input('ref')), field('Notes', input('notes')),
       button('Record payment', async () => {
         const v = valuesOf(pform);
         try {
-          const a = amount(v.amount, 'The amount');
-          if (!v.order || cmp(a, ZERO) === 0) throw new Error('Choose the order and type the amount.');
-          await st.create('payment', { order: v.order, amount: toJSON(a), method: v.method, ref: v.ref, notes: v.notes, date: today() }); S.ctx.toast(`Recorded ${php(a)}.`); await TABS.money(root, S);
+          const a = amount(v.amount, 'The amount'), o = orders.find((x) => x.id === v.order);
+          if (!o || cmp(a, ZERO) === 0) throw new Error('Choose the order and type the amount.');
+          await st.create('payment', { order: o.number, orderId: o.id, amount: toJSON(a), method: v.method, ref: v.ref, notes: v.notes, date: today() }); await TABS.money(root, S); S.ctx.toast(`Recorded ${php(a)}.`);
         } catch (e) { S.ctx.toast(e.message); }
       })));
     const eform = h('form', { class: 'st-form', id: 'st-exp-form' }, ...group('Record an expense', field('Category', select('category', EXPENSES.map((c) => [c, c[0].toUpperCase() + c.slice(1)]), 'rent')),
       field('Amount (₱)', input('amount', { inputmode: 'decimal' })), field('Paid by', select('method', METHODS, 'cash')), field('What for', input('memo')),
       button('Record expense', async () => {
         const v = valuesOf(eform);
-        try { const a = amount(v.amount, 'The amount'); await st.create('expense', { category: v.category, amount: toJSON(a), method: v.method, memo: v.memo, date: today() }); S.ctx.toast(`Recorded ${php(a)}.`); await TABS.money(root, S); } catch (e) { S.ctx.toast(e.message); }
+        try { const a = amount(v.amount, 'The amount'); await st.create('expense', { category: v.category, amount: toJSON(a), method: v.method, memo: v.memo, date: today() }); await TABS.money(root, S); S.ctx.toast(`Recorded ${php(a)}.`); } catch (e) { S.ctx.toast(e.message); }
       })));
-    const ar = orders.map((o) => { const r = L.receivable({ total: fromJSON(o.price), payments: pays.filter((p) => p.order === o.number).map((p) => ({ amount: fromJSON(p.amount) })) }); return h('div', { class: 'cell st-ar' }, h('span', { class: 'cell-label', text: `${o.number} · ${o.clientName}` }), h('span', { class: 'cell-value muted', text: `${php(r.total)} · paid ${php(r.paid)} · ${php(r.balance)} left · ${r.status}` })); });
+    const ar = orders.map((o) => { const r = owed.get(o.id); return h('div', { class: 'cell st-ar' }, h('span', { class: 'cell-label', text: `${o.number} · ${o.clientName}` }), h('span', { class: 'cell-value muted', text: `${php(r.total)} · paid ${php(r.paid)} · ${php(r.balance)} left · ${r.status}` })); });
     const j = await journalOf(st), is = L.incomeStatement(j), bs = L.balanceSheet(j), cf = L.cashFlow(j), tb = L.trialBalance(j);
     const line = (t, v) => h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: t }), h('span', { class: 'cell-value', text: v }));
     root.replaceChildren(pform, ...group('Accounts receivable', ...(ar.length ? ar : [h('div', { class: 'cell muted', text: 'No orders yet.' })])), eform,
@@ -283,12 +238,19 @@ const TABS = {
   },
 };
 
-/** Show Studio tab `tab` in `root` for the app's current user. ctx: { user, toast(text), deliver(blob, name) }. */
+/**
+ * Show Studio tab `tab` in `root` for the app's current user. ctx: { user, toast(text), deliver(blob, name), token(), repo(),
+ * refresh(): draw the tab on screen again, … }.
+ */
 export async function render(tab, root, ctx) {
-  const s = await boot(ctx);
-  s.ctx = ctx;
-  if (!can(s.role, tab)) { root.replaceChildren(h('p', { class: 'footnote', text: `${ROLES[s.role].name}s do not open ${tab}.` })); return; }
-  await TABS[tab](root, s);
+  const s = await session(ctx), run = root.run = (root.run ?? 0) + 1;
+  if (!can(s.role, tab)) { root.replaceChildren(h('p', { class: 'footnote', text: `${tab[0].toUpperCase()}${tab.slice(1)} is not for your role here (${ROLES[s.role].name}).` })); return; }
+  const body = h('div', { class: 'st-body' }); // drawn aside, then put in place at once
+  await TABS[tab](body, s);
+  s.touch();
+  const now = root.session === s && root.querySelector('.st-body');
+  if (run !== root.run || (now && ctx.typing(root))) return; // drawn again meanwhile, or a form was begun while this was drawn: it stays
+  if (now) now.replaceWith(body); else { root.session = s; root.replaceChildren(statusLine(s), body); }
 }
 /** The tabs the current user may open. */
-export async function tabsFor(ctx) { return ROLES[(await boot(ctx)).role].tabs; }
+export async function tabsFor(ctx) { return ROLES[(await session(ctx)).role].tabs; }

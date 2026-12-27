@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-pattern-families. Update Purpose after archive.
+Bustiers and corset-like bodices drafted from the class notes: their pieces, darts and seams, and the variations the app adds and marks as its own.
 
 ## Requirements
 

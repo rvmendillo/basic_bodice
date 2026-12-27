@@ -95,17 +95,19 @@ try {
     sg.putImageData(new ImageData(outPx, S, S), 0, 0);
     const png = b64(new Uint8Array(await (await sc.convertToBlob({ type: 'image/png' })).arrayBuffer()));
     // the meshes, placed: the body (render vertices), eyes, brows, lashes, teeth, tongue, the hairstyle's cards
-    const meshes = [{ name: 'skin', pos: rp, uv: av.render.uv, tri: av.render.tri }];
-    for (const [name, p] of [['eyes', parts.eyes], ['eyebrows', parts.eyebrows], ['eyelashes', parts.eyelashes], ['teeth', mouth.teeth], ['tongue', mouth.tongue]]) meshes.push({ name, pos: A.placePart(p, pos), uv: p.uv, tri: p.tri });
+    const { ball, cornea } = A.eyeTriangles(parts.eyes), meshes = [{ name: 'skin', pos: rp, uv: av.render.uv, tri: av.render.skin }];
+    for (const [name, p] of [['eyes', { ...parts.eyes, tri: ball }], ['cornea', { ...parts.eyes, tri: cornea }], ['eyebrows', parts.eyebrows], ['eyelashes', parts.eyelashes], ['teeth', mouth.teeth], ['tongue', mouth.tongue]]) meshes.push({ name, pos: A.placePart(p, pos), uv: p.uv, tri: p.tri });
     if (look.hair) { const hp = Object.values(A.parseParts(await bin(`hair-${look.hair}.bin`)))[0]; meshes.push({ name: 'hair', pos: A.placePart(hp, pos), uv: hp.uv, tri: hp.tri }); }
     const enc = meshes.map((m) => ({ name: m.name, pos: b64(new Uint8Array(Float32Array.from(m.pos).buffer)), uv: b64(new Uint8Array(Float32Array.from(m.uv).buffer)), tri: b64(new Uint8Array(Uint32Array.from(m.tri).buffer)) }));
     return { look, png, meshes: enc, views: views.length, frontTurn: front.turn };
   }, { photos, test: TEST, given });
-  if (res.error) throw new Error(res.error);
-  writeFileSync(join(out, 'skin.png'), Buffer.from(res.png, 'base64'));
-  writeFileSync(join(out, 'meshes.json'), JSON.stringify(res.meshes));
-  writeFileSync(join(out, 'scene.json'), JSON.stringify({ look: res.look, views: res.views, frontTurn: res.frontTurn }));
-  console.log(`studio fit: ${res.views} views, front turned ${res.frontTurn.toFixed(1)}°, hair ${res.look.hair || 'none'}`);
+  if (res.error) { console.error(`studio fit: ${res.error}`); process.exitCode = 3; } // 3: job.py tells the person to choose other photos
+  else {
+    writeFileSync(join(out, 'skin.png'), Buffer.from(res.png, 'base64'));
+    writeFileSync(join(out, 'meshes.json'), JSON.stringify(res.meshes));
+    writeFileSync(join(out, 'scene.json'), JSON.stringify({ look: res.look, views: res.views, frontTurn: res.frontTurn }));
+    console.log(`studio fit: ${res.views} views read`); // a count only: the job's log is public (constitution VI)
+  }
 } finally {
   await browser.close(); srv.close();
 }

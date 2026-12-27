@@ -6,6 +6,7 @@
 // own key (js/devicekey.js, never synced), so it opens the notes on this device only, and a device is approved once.
 import { bytesToB64, b64ToBytes, passkeyRecipients, vaultRecipients, retiredCreds, pinSecret, ARGON2, openApprovers } from './vault.js';
 import { readJSON, writeJSON } from './store.js';
+import { today } from './day.js';
 import { deviceKey, deviceSecret } from './devicekey.js';
 
 const PRF_INPUT = new TextEncoder().encode('Basic Bodice Block class notes v1'); // the same for every passkey
@@ -73,12 +74,20 @@ export function checkPin(pin) {
 }
 
 export const STARTUP_INPUT = new TextEncoder().encode('Basic Bodice Block app lock v1'); // the app lock's own secret
+let asked = 0; // passkey sheets on screen
+/** Whether the device is asking for Face ID (or a passkey) right now: an update waits for the answer. */
+export const asking = () => asked > 0;
+/** navigator.credentials get or create. */
+async function ask(how, options) {
+  asked++;
+  try { return await navigator.credentials[how](options); } finally { asked--; }
+}
 /**
  * Ask the device for a face check with one of `ids`: { id, prf } of the passkey used. With `both`, one check gives two
  * secrets: prf for the class notes and prf2 for the app lock (WebAuthn PRF evaluates two inputs at once).
  */
 async function signIn(ids, both = false) {
-  const cred = await navigator.credentials.get({ publicKey: {
+  const cred = await ask('get', { publicKey: {
     challenge: rand(32), userVerification: 'required', allowCredentials: ids.map((id) => ({ type: 'public-key', id: b64ToBytes(id) })),
     extensions: { prf: { eval: { first: PRF_INPUT, ...(both ? { second: STARTUP_INPUT } : {}) } } },
   } });
@@ -111,7 +120,7 @@ export async function approveDevice(name, key, { pin = '', securityKey = false, 
   // A passkey this site already has (any device on the same Apple ID): no new one; the device key still binds the entry here.
   const got0 = existing && !securityKey ? await signIn([], both) : null;
   if (got0) refuseRetired(got0.id, text);
-  const cred = got0 ? null : await navigator.credentials.create({ publicKey: {
+  const cred = got0 ? null : await ask('create', { publicKey: {
     rp: { name: 'Basic Bodice Block' }, user: { id: rand(16), name, displayName: name }, challenge: rand(32),
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
     authenticatorSelection: securityKey ? { authenticatorAttachment: 'cross-platform', residentKey: 'discouraged', userVerification: 'required' }
@@ -137,8 +146,6 @@ export async function approveDevice(name, key, { pin = '', securityKey = false, 
     ...(server ? { server: { url: server.url, id: server.id } } : {}), ...wrapped, ...(pinSec && here ? { rescue: { pin: pinKdf, ...(await wrapKey(got.prf, key, pinSec)) } } : {}), ...(both ? { lockFace: { id, prf2: got.prf2 } } : {}) };
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
-
 // ---------- Registering a device by request: the new device asks, an approved device approves ----------
 // The new device makes its passkey and an ECDH P-256 key pair. The private key is kept on the device, sealed by the
 // passkey's secret (so only Face ID opens it); the public key goes in a request code. An approved device (unlocked)
@@ -149,8 +156,9 @@ export const REG_KEY = 'bodice.reg.v1';
 export const NATIVE_PLACE = 'iOS app';
 export const REQUEST_PREFIX = 'BBREQ1.';
 const REG_INFO = new TextEncoder().encode('Basic Bodice Block device registration v1');
-const url64 = (b) => bytesToB64(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const from64 = (s) => b64ToBytes(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4));
+const toUrl = (b) => b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const toStd = (u) => { const b = u.replace(/-/g, '+').replace(/_/g, '/'); return b + '='.repeat((4 - (b.length % 4)) % 4); };
+export const url64 = (b) => toUrl(bytesToB64(b)), from64 = (s) => b64ToBytes(toStd(s));
 const ECDH = { name: 'ECDH', namedCurve: 'P-256' };
 async function regKey(prf) {
   const base = await crypto.subtle.importKey('raw', prf, 'HKDF', false, ['deriveKey']);
@@ -165,7 +173,7 @@ export async function registerDevice(name, owner = '', text = '', { pin = '', pi
   const here = await deviceKey(); // approved before: once approved, the request updates its entry (a new passkey, 1.39.1)
   const got0 = existing ? await signIn([]) : null; // a passkey this site already has: no new one
   if (got0) refuseRetired(got0.id, text);
-  const cred = got0 ? null : await navigator.credentials.create({ publicKey: {
+  const cred = got0 ? null : await ask('create', { publicKey: {
     rp: { name: 'Basic Bodice Block' }, user: { id: rand(16), name, displayName: name }, challenge: rand(32),
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
     authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'required', userVerification: 'required' },
@@ -220,8 +228,6 @@ async function boxKey(o, { priv, ephPriv, apk } = {}) {
   const base = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: BOX_INFO }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
-const toUrl = (b) => b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const toStd = (u) => { const b = u.replace(/-/g, '+').replace(/_/g, '/'); return b + '='.repeat((4 - (b.length % 4)) % 4); };
 /** A v2 request: ids in base64url, the metadata sealed in `box`, dates, and an ECDSA signature over every field. */
 async function makeRequest({ id, dev, x, y, meta, signer, apk }) {
   const now = Math.floor(Date.now() / 1000), pub = await crypto.subtle.exportKey('jwk', await publicOf(signer));
@@ -304,7 +310,7 @@ export async function openRequest(code, { approvers } = {}) {
   const now = Date.now() / 1000;
   if (o.exp < now) throw new Error('This request has expired: open the app on that device, and it renews the request.');
   if (o.exp > now + 30 * 24 * 3600 || o.exp - o.ts > REQUEST_LIFE + 60) throw new Error('That is not a registration request from this app.');
-  const base = { id: toStd(o.id), x: o.x, y: o.y, at: new Date(o.ts * 1000).toISOString().slice(0, 10), dev: toStd(o.dev), exp: o.exp, v: 2 };
+  const base = { id: toStd(o.id), x: o.x, y: o.y, at: today(new Date(o.ts * 1000)), dev: toStd(o.dev), exp: o.exp, v: 2 };
   if (o.epk && !approvers) return { ...base, name: 'Device', owner: '', sealed: true };
   let meta;
   try {

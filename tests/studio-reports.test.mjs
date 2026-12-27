@@ -11,20 +11,20 @@ const ev = [
   { id: 'p1', kind: 'purchase', material: 'chiffon', batch: 'b1', qty: '10', price: '250', at: '2027-01-02', supplier: 'Made-up Textiles' },
   { id: 'p2', kind: 'purchase', material: 'chiffon', batch: 'b2', qty: '5', price: '280', at: '2027-02-02', supplier: 'Made-up Fabrics' },
   { id: 'p3', kind: 'purchase', material: 'satin', batch: 'b3', qty: '4', price: '600', at: '2027-01-05', supplier: 'Made-up Textiles' },
-  { id: 'w1', kind: 'withdrawal', material: 'chiffon', qty: '3', order: 'ORD-1', at: '2027-01-10' },
-  { id: 'r1', kind: 'remnant', batch: 'b1', qty: '0.5', order: 'ORD-1', at: '2027-01-20' },
-  { id: 'w2', kind: 'withdrawal', material: 'satin', qty: '1', order: 'ORD-2', at: '2027-02-10' },
+  { id: 'w1', kind: 'withdrawal', material: 'chiffon', qty: '3', order: 'o1', at: '2027-01-10' },
+  { id: 'r1', kind: 'remnant', batch: 'b1', qty: '0.5', order: 'o1', at: '2027-01-20' },
+  { id: 'w2', kind: 'withdrawal', material: 'satin', qty: '1', order: 'o2', at: '2027-02-10' },
 ];
 const state = applyEvents(ev), mats = [{ id: 'chiffon', name: 'Chiffon', unit: 'yd' }, { id: 'satin', name: 'Duchess satin', unit: 'yd' }, { id: 'lace', name: 'Lace', unit: 'yd' }];
-const orders = [{ number: 'ORD-1', client: 'c1', garment: 'Evening gown', price: '13105.47', date: '2027-01-08', stage: 'Delivered', deliveredAt: '2027-02-07' },
-  { number: 'ORD-2', client: 'c1', garment: 'evening gown', price: '9000', date: '2027-02-01', stage: 'Fitting' },
-  { number: 'ORD-3', client: 'c2', garment: '', price: '5000', date: '2027-02-15', stage: 'Fitting' }];
+const orders = [{ id: 'o1', number: 'ORD-1', client: 'c1', garment: 'Evening gown', price: '13105.47', date: '2027-01-08', stage: 'Delivered', deliveredAt: '2027-02-07' },
+  { id: 'o2', number: 'ORD-2', client: 'c1', garment: 'evening gown', price: '9000', date: '2027-02-01', stage: 'Fitting' },
+  { id: 'o3', number: 'ORD-3', client: 'c2', garment: '', price: '5000', date: '2027-02-15', stage: 'Fitting' }];
 
 test('actual costing: materials used net of remnants and labor logged, against the price; and the estimate', () => {
   const a = Rp.actualCost({ order: orders[0], state, labor: [{ hours: '34', rate: '250' }, { hours: '2', rate: '300' }], estimate: '9700' });
   assert.equal(php(a.material), '₱625.00'); assert.equal(php(a.labor), '₱9,100.00'); assert.equal(php(a.total), '₱9,725.00');
   assert.equal(php(a.profit), '₱3,380.47'); assert.equal(fixed(a.margin, 4), '0.2579'); assert.equal(php(a.diff), '₱25.00');
-  const z = Rp.actualCost({ order: { number: 'X', price: '0' }, state });
+  const z = Rp.actualCost({ order: { id: 'x', number: 'X', price: '0' }, state });
   assert.equal(z.margin, null); assert.equal(z.diff, undefined);
 });
 test('monthly, best sellers, most used, repeat clients, production', () => {
@@ -58,7 +58,7 @@ test('CSV: quoting, and the journal for an accountant with exact two-place amoun
   assert.ok(Rp.journalCsv([{ date: 'd', id: 'i', memo: '', lines: [{ account: 9999, debit: { n: -1n, d: 200n }, credit: null }] }], L.CHART).includes('9999,,-0.01,,'));
 });
 test('profitability by garment type, payables with status, expenses by category', () => {
-  const p = Rp.profitability(orders, state, [{ order: 'ORD-1', hours: '10', rate: '250' }]);
+  const p = Rp.profitability(orders, state, [{ order: 'o1', hours: '10', rate: '250' }]);
   assert.deepEqual(p.map((x) => [x.name, x.orders, php(x.sales), php(x.cost), php(x.profit)]), [['Evening gown', 2, '₱22,105.47', '₱3,725.00', '₱18,380.47'], ['Custom garment', 1, '₱5,000.00', '₱0.00', '₱5,000.00']]);
   const bills = [{ id: 'b1', supplier: 'Made-up Textiles', ref: 'INV-1', owed: '5000', due: '2027-02-01' }, { id: 'b2', supplier: 'Made-up Fabrics', owed: '1000', due: '2027-03-01' }, { id: 'b3', supplier: 'X', owed: '200' }, { id: 'b4', supplier: 'Y', owed: '300', due: '2027-03-01' }];
   const ap = Rp.payables(bills, [{ bill: 'b1', amount: '2000' }, { bill: 'b3', amount: '200' }, { bill: 'b4', amount: '100' }], '2027-02-15');

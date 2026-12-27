@@ -1,10 +1,11 @@
 // The Studio's record store (story 11.0 G3–G5, spec studio-data): sealed records, versions, audit, archive and undo,
-// finance sealed apart. Made-up atelier data only.
+// finance sealed apart, older keys, and what waits to be sent. Made-up atelier data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openStore, memoryBackend, newScopeKey, scopeOf, sealFields, openFields, TYPES, SCOPES, idbBackend } from '../js/studio/store.js';
+import { openStore, memoryBackend, newScopeKey, scopeOf, sealJSON, openScoped, TYPES, SCOPES, idbBackend } from '../js/studio/store.js';
+import { hlcClock } from '../js/studio/sync.js';
 
-const keys = async () => ({ studio: await newScopeKey(), finance: await newScopeKey() });
+const keys = async () => ({ studio: await newScopeKey(), finance: await newScopeKey(), old: [] });
 
 test('a client is one sealed record, version 1, with an audit entry; nothing readable in the clear', async () => {
   const k = await keys(), be = memoryBackend(), st = openStore({ backend: be, keys: k, user: 'Ana' });
@@ -15,6 +16,7 @@ test('a client is one sealed record, version 1, with an audit entry; nothing rea
   const log = await st.audit();
   assert.deepEqual(log.map((e) => [e.action, e.type, e.user, e.v]), [['create', 'client', 'Ana', 1]]);
   assert.ok(!JSON.stringify(log).includes('Made-up'), 'the audit names the change, never the fields');
+  await assert.rejects(st.create('client', { id: c.id, name: 'Another' }), /There is a record .* already/);
 });
 test('updates make new versions; a sealed body cannot be moved to another record', async () => {
   const k = await keys(), be = memoryBackend(), st = openStore({ backend: be, keys: k });
@@ -22,7 +24,11 @@ test('updates make new versions; a sealed body cannot be moved to another record
   const a2 = await st.update(a.id, { notes: 'y' });
   assert.equal(a2.v, 2); assert.equal(a2.name, 'A'); assert.equal(a2.notes, 'y');
   const ra = await be.get(a.id), rb = await be.get(b.id);
-  await assert.rejects(openFields(k.studio, { ...rb, body: ra.body }), 'bound to its own id');
+  await be.put({ ...rb, body: ra.body });
+  await assert.rejects(st.get(b.id), 'bound to its own id');
+  assert.deepEqual((await st.list('client')).map((c) => c.name), ['A'], 'the list goes on without it');
+  assert.deepEqual([...st.unreadable], [b.id], 'and says which cannot be opened');
+  await be.put(rb); assert.equal((await st.list('client')).length, 2); assert.equal(st.unreadable.size, 0);
   await assert.rejects(st.update('nope', {}), /No record nope/);
 });
 test('delete archives: kept with its history, hidden from the list, Undo restores it', async () => {
@@ -42,14 +48,81 @@ test('finance is sealed apart: a role without the finance key cannot read or wri
   assert.equal(await seamstress.get(q.id), null); assert.equal((await seamstress.list('quotation')).length, 0);
   assert.equal((await seamstress.list('client')).length, 1);
   await assert.rejects(seamstress.create('payment', { amount: '1' }), /cannot see payment/);
+  assert.equal(await seamstress.applyRemote({ kind: 'set', id: 'p9', type: 'payment', fields: { amount: '1' }, hlc: 'x' }), null, 'no key: not applied');
+  assert.equal(await seamstress.waiting(), 1, 'what waits is counted for what it can send'); assert.equal((await seamstress.pending()).length, 1);
   assert.equal(scopeOf('rate'), 'finance'); assert.throws(() => scopeOf('song'), /Not a Studio record type/);
   assert.ok(Object.values(TYPES).every((s) => SCOPES.includes(s)));
   assert.equal(await owner.get('missing'), null);
 });
-test('seal and open round trip', async () => {
-  const k = await newScopeKey(), rec = { id: 'r', type: 'design' };
-  assert.deepEqual(await openFields(k, { ...rec, body: await sealFields(k, rec, { a: 1 }) }), { a: 1 });
-  assert.equal(typeof idbBackend, 'function');
+test('older keys open what they sealed; what is saved again is under the key in use', async () => {
+  const before = await keys(), be = memoryBackend(), c = await openStore({ backend: be, keys: before }).create('client', { name: 'Made-up Client' });
+  const now = { ...(await keys()), old: [{ studio: before.studio }] }, st = openStore({ backend: be, keys: now });
+  assert.equal((await st.get(c.id)).name, 'Made-up Client');
+  await st.update(c.id, { notes: 'silk' });
+  assert.equal((await openStore({ backend: be, keys: { studio: now.studio } }).get(c.id)).notes, 'silk', 'without the older key');
+  await assert.rejects(openStore({ backend: be, keys: before }).get(c.id), 'and not with it alone');
+  await assert.rejects(openScoped({}, 'studio', 'x', await sealJSON(now.studio, 'x', 1)), /No key opens this/);
+});
+test('what waits is marked on the record itself: only the fields changed here go out, each with its clock', async () => {
+  let t = 1000, heard = 0;
+  const k = await keys(), st = openStore({ keys: k, device: 'phone', clock: hlcClock('phone', () => ++t), onWrite: () => { heard++; } });
+  const c = await st.create('client', { name: 'Made-up Client', phone: '1' });
+  assert.equal(heard, 1); assert.equal(await st.waiting(), 1);
+  let [w] = await st.pending();
+  assert.equal(w.scope, 'studio'); assert.deepEqual(w.change.fields, { name: 'Made-up Client', phone: '1' }); assert.deepEqual(Object.keys(w.change.hlcs), ['name', 'phone']);
+  await st.sent([w.mark]); assert.equal(await st.waiting(), 0); assert.deepEqual(await st.pending(), []);
+  await st.update(c.id, { phone: '2' });
+  [w] = await st.pending(); assert.deepEqual(w.change.fields, { phone: '2' }, 'only what changed since');
+  await st.update(c.id, { notes: 'meanwhile' }); await st.sent([w.mark]);
+  assert.equal(await st.waiting(), 1, 'a change made while it was being sent still waits');
+  [w] = await st.pending(); assert.deepEqual(w.change.fields, { notes: 'meanwhile' });
+  await st.sent([w.mark]);
+  // another device's change does not go out again; archiving does, with its own clock
+  assert.equal(await st.applyRemote({ kind: 'set', id: c.id, type: 'client', fields: { notes: 'from the tablet' }, hlc: '000000009999999-000000-tablet' }), true);
+  assert.equal(await st.waiting(), 0);
+  await st.archive(c.id); [w] = await st.pending();
+  assert.equal(w.change.archived, true); assert.deepEqual(w.change.fields, {}); await st.sent([w.mark]);
+  // all of it again (a device that joins): every field with the clock it has, whoever wrote it
+  await st.resendAll(); await st.resendAll();
+  [w] = await st.pending(); assert.deepEqual(w.change.fields, { name: 'Made-up Client', phone: '2', notes: 'from the tablet' });
+  assert.equal(w.change.hlcs.notes, '000000009999999-000000-tablet'); assert.equal(w.change.archived, true); await st.sent([w.mark]);
+  const [all] = await st.pending({ everything: true });
+  assert.deepEqual(all.change.fields, { name: 'Made-up Client', phone: '2' }, 'everything this device wrote, waiting or not; the tablet sends its own');
+  assert.equal(await st.lastClock(), '000000009999999-000000-tablet');
+});
+test('another device\'s change is taken field by field, the later one wins, in any order and any number of times', async () => {
+  const k = await keys(), st = openStore({ keys: k }), at = (n) => `00000000000000${n}-000000-ipad`;
+  const c1 = { kind: 'set', id: 'c1', type: 'client', fields: { phone: '1', notes: 'a' }, hlc: at(1) }, c2 = { kind: 'set', id: 'c1', type: 'client', fields: { notes: 'b' }, hlc: at(3) };
+  assert.equal(await st.applyRemote(c2), true); assert.equal(await st.applyRemote(c1), true); assert.equal(await st.applyRemote(c1), false, 'the same again changes nothing');
+  const { phone, notes } = await st.get('c1'); assert.deepEqual([phone, notes], ['1', 'b']);
+  assert.equal(await st.applyRemote({ kind: 'archive', id: 'c1', type: 'client', hlc: at(5) }), true);
+  assert.equal(await st.applyRemote({ kind: 'restore', id: 'c1', type: 'client', hlc: at(4) }), false, 'the later archive wins over an older restore');
+  assert.equal((await st.get('c1')).archived, true);
+  assert.equal((await st.get('c1')).created, new Date(1).toISOString(), 'when it was made, wherever that was');
+  await st.applyRemote({ kind: 'set', id: 'c3', type: 'client', fields: { name: 'x' }, hlc: 'odd clock' }); assert.ok((await st.get('c3')).created > '2020');
+});
+test('two saves at once: both are kept (each reads the record again when the other wrote it first)', async () => {
+  const k = await keys(), be = memoryBackend(), a = openStore({ backend: be, keys: k }), b = openStore({ backend: be, keys: k });
+  const c = await a.create('client', { name: 'Made-up Client' });
+  await Promise.all([a.update(c.id, { phone: '1' }), b.update(c.id, { notes: '2' }), a.update(c.id, { email: '3' })]);
+  const x = await a.get(c.id); assert.deepEqual([x.phone, x.notes, x.email, x.v], ['1', '2', '3', 4]);
+  const [w] = await a.pending(); await Promise.all([a.sent([w.mark]), b.update(c.id, { phone: '4' })]);
+  assert.equal((await a.get(c.id)).phone, '4'); assert.equal(await a.waiting(), 1);
+});
+test('a record from before 1.54 (no clock per field) keeps working: it changes, and goes out whole when asked', async () => {
+  const k = await keys(), be = memoryBackend(), rec = { id: 'old', type: 'client', scope: 'studio', v: 3, hlc: '000000000005000-000000-phone', created: '2026-12-01T00:00:00.000Z', updated: '2026-12-02T00:00:00.000Z', archived: false };
+  await be.put({ ...rec, body: await sealJSON(k.studio, 'client:old', { name: 'Made-up Client', phone: '1' }) });
+  const st = openStore({ backend: be, keys: k, device: 'phone', clock: hlcClock('phone', () => 6000) });
+  assert.equal(await st.waiting(), 0); await st.update('old', { phone: '2' });
+  const x = await st.get('old'); assert.deepEqual([x.name, x.phone, x.v], ['Made-up Client', '2', 4]);
+  await st.resendAll(); const [w] = await st.pending();
+  assert.equal(w.change.hlcs.name, rec.hlc); assert.equal(w.change.at, rec.created);
+});
+test('a record that cannot be opened is left where it is when the others are sent', async () => {
+  const k = await keys(), be = memoryBackend(), other = await keys();
+  await openStore({ backend: be, keys: other }).create('client', { name: 'sealed elsewhere' });
+  const st = openStore({ backend: be, keys: k }); await st.create('client', { name: 'mine' });
+  assert.equal((await st.pending()).length, 1); assert.equal(st.unreadable.size, 1); assert.equal((await st.sealed()).length, 2);
 });
 
 // A small stand-in for IndexedDB (the parts idbBackend uses), so its path runs here too; the browser runs the real one.
@@ -83,9 +156,12 @@ function fakeIdb() {
     },
   };
 }
-test('the IndexedDB backend keeps records and the audit', async () => {
+test('the IndexedDB backend keeps records and the audit, and writes only over the version it was given', async () => {
   const be = idbBackend('t', fakeIdb()), st = openStore({ backend: be, keys: await keys() });
   const c = await st.create('client', { name: 'Kept' }); await st.update(c.id, { name: 'Kept again' });
   assert.equal((await st.get(c.id)).name, 'Kept again'); assert.equal((await st.list('client')).length, 1);
   assert.equal((await st.audit()).length, 2); assert.equal(await be.get('missing'), null);
+  const r = await be.get(c.id);
+  assert.equal(await be.put({ ...r, v: 9 }, 1), false); assert.equal((await be.get(c.id)).v, 2);
+  assert.equal(await be.put({ ...r, v: 9 }, 2), true); assert.equal((await be.get(c.id)).v, 9); assert.equal(await be.put({ ...r, v: 1 }), true);
 });

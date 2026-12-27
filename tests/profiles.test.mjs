@@ -5,7 +5,6 @@ import { DEFAULTS, FIELDS, parseInches, compute } from '../js/calc.js';
 import { buildOps } from '../js/draw.js';
 import { pdfText, fitPage, assemble } from '../js/pdf.js';
 import { VERSION } from '../js/version.js';
-import { OFFLINE_FILES } from '../js/offline.js';
 import { BRAND, logoSVG, logoPathD } from '../js/brand.js';
 import {
   sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement, SAMPLE_NAME, NAME_MAX, cleanClient, daysTo, clientOrder, FABRICS,
@@ -25,11 +24,11 @@ test('every module the app loads is cached for offline use', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   const assets = sw.match(/const ASSETS = \[([^\]]*)\]/)[1];
   const js = (d) => readdirSync(new URL(`../js/${d}`, import.meta.url)).filter((f) => f.endsWith('.js')).map((f) => `js/${d}${f}`);
-  const modules = [...js(''), ...js('styles/')]; // every module, new ones too: precached, or loaded on first use and in the offline download
-  assert.ok(modules.length >= 12);
-  for (const f of modules) assert.ok(assets.includes(`'./${f}'`) || OFFLINE_FILES.includes(f), f);
+  const modules = [...js(''), ...js('styles/'), ...js('studio/')]; // every module, new ones too: one version's code is always whole on the device (1.54)
+  assert.ok(modules.length >= 80);
+  for (const f of [...modules, 'css/styles.css', 'css/tour.css', 'vendor/qrcode/qrcode.js']) assert.ok(assets.includes(`'./${f}'`), f);
   assert.ok(!assets.includes('notes'), 'the class notes are never precached');
-  for (const f of readdirSync(new URL('../vendor/noble-hashes/', import.meta.url)).filter((n) => n.endsWith('.js'))) assert.ok(assets.includes(`'./vendor/noble-hashes/${f}'`), f);
+  for (const v of ['noble-hashes', 'noble-ciphers']) for (const f of readdirSync(new URL(`../vendor/${v}/`, import.meta.url)).filter((n) => n.endsWith('.js'))) assert.ok(assets.includes(`'./vendor/${v}/${f}'`), f);
 });
 
 test('the coverage gate keeps its flags, runs in check and CI, and js/ has no ignore hints', () => {
@@ -201,12 +200,17 @@ test('garment: old profiles stay bodice; skirt saved and shared as g=skirt', () 
 
 // OWASP A08: the vendored libraries are exactly the reviewed copies. Update a hash only together with its library.
 const VENDOR = {
+  'vendor/noble-ciphers/_arx.js': '08e062a4ba5ce43666d7a7409de733b21603f217636566ea2c3824bdbe7664fb',
+  'vendor/noble-ciphers/_poly1305.js': '0b347c41a612fe3079948fdbd22f265855111327fa4316f7e832f81512360c3b',
+  'vendor/noble-ciphers/salsa.js': '7917f28e0f0c04e656bd2a3641758350c22f4cc57fee2041f0cb099e0aca418b',
+  'vendor/noble-ciphers/utils.js': '2241b5d1811b3ce09ccac0f392cfb71e4962584f035b164e2f1ca5b5d4619fa7',
   'vendor/noble-hashes/_blake.js': 'c96a6beb67b88468af0382109bad1bd81e1262a59d2bbbec389043c388d29f46',
   'vendor/noble-hashes/_md.js': '42e514786ef8c7f68c07c9c421a3163541106fd1bec17b97ca3237335cce1807',
   'vendor/noble-hashes/_u64.js': '7d77cd3ac53dff972d8b1287c179a704c073f1699c9b9ecb701bec6d37d29c04',
   'vendor/noble-hashes/argon2.js': '571efbae4b89c5c5ce644fd5baa68e46e216bd072075febde2e5143fadbe0206',
   'vendor/noble-hashes/blake2.js': 'a522dd81e452c1c69c589832fb5d59c15bf5139d6f006c85b92cc26dfee9ef39',
   'vendor/noble-hashes/utils.js': '5b3845842f4fb7c85cf33eb1071ed1d8db73a7405a72e17223c1d74b6e78f212',
+  'vendor/jsqr/jsqr.js': '02b7bc5b405278c2eab28e286839d2c54f8c38ecec02fd16c06e2f0924b7f04f',
   'vendor/qrcode/qrcode.js': 'ea91d7118a5395289170da848b7c6758b996163bfbccf312591ab65a4911b7c0',
   'vendor/clipper2/clipper.js': '963f228d82f71baeb57bbf38c864efc7adaf9bcabe0aedc5448d53e3f7fb9732',
   'vendor/jsts/jsts.js': '8ba6c6ea56c37d527772c22060ee1daa28a2712cf79e1e45e0c9ce370d25b929',

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-tdr-studio. Update Purpose after archive.
+Who may see and do what in the TDR Studio: six roles, how a device gets and loses one, and the separate key for everything about money.
 
 ## Requirements
 

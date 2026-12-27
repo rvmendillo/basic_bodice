@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import * as M from '../js/studio/money.js';
 import { UNITS, factor, convert, purchaseUnit, inPurchaseUnits } from '../js/studio/units.js';
 import { materialLine, laborTotal, priceMethods, DEFAULT_RATES, DEFAULTS } from '../js/studio/costing.js';
-import { applyEvents, stockOf, lowStock, valuation, orderCost } from '../js/studio/inventory.js';
+import { applyEvents, replay, stockOf, lowStock, valuation, orderCost } from '../js/studio/inventory.js';
 
 const { R, php } = M;
 const rate = (id) => DEFAULT_RATES.find((r) => r.id === id).rate;
@@ -114,4 +114,13 @@ test('units: exact conversions; dimensions kept apart; purchase units', () => {
   assert.throws(() => purchaseUnit({ qty: 0, unit: 'g' }), /more than zero/);
   assert.equal(M.toJSON(inPurchaseUnits(purchaseUnit({ unit: 'yd' }), 1, 'm')), '1250/1143'); // 1 m of a yard-priced fabric
   assert.equal(Object.keys(UNITS).length, 8);
+});
+test('stock: two devices that used the same cloth offline do not stop the figures: what there was is used, and it is listed to check', () => {
+  const buy = { id: 'p', kind: 'purchase', material: 'crepe', batch: 'c1', qty: 4, price: 300, at: '2026-12-01' };
+  const s = replay([{ id: 'w2', kind: 'withdrawal', material: 'crepe', qty: 3, order: 'o2', at: '2026-12-03' }, { id: 'w1', kind: 'withdrawal', material: 'crepe', batch: 'c1', qty: 3, order: 'o1', at: '2026-12-02' }, buy,
+    { id: 'r', kind: 'remnant', batch: 'nowhere', qty: 1, at: '2026-12-04' }, { id: 'w3', kind: 'withdrawal', material: 'crepe', qty: 1, order: 'o3', at: '2026-12-05' }]);
+  assert.equal(M.fixed(stockOf(s, 'crepe').qty, 2), '0.00'); assert.equal(M.fixed(orderCost(s, 'o1'), 2), '900.00'); assert.equal(M.fixed(orderCost(s, 'o2'), 2), '300.00', 'what was left'); assert.equal(M.fixed(orderCost(s, 'o3'), 2), '0.00');
+  assert.deepEqual(s.problems.map((x) => [x.event.id, x.message]), [['w2', 'Not enough in stock: 3.00 asked, 1.00 left.'], ['r', 'No batch nowhere.'], ['w3', 'Not enough in stock: 1.00 asked, 0.00 left.']]);
+  assert.deepEqual(replay([]).problems, []); assert.equal(replay([buy, { ...buy, id: 'p2' }]).problems.length, 1);
+  assert.equal(M.fixed(stockOf(replay([{ ...buy, at: '2026-12-01' }, { id: 'w', kind: 'withdrawal', material: 'crepe', qty: 1, at: '2026-12-01' }].reverse()), 'crepe').qty, 2), '3.00', 'bought and used on one day');
 });

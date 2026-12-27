@@ -1,26 +1,16 @@
-// Every style in 3D (story 8.6): each style's own pieces sewn by their edge kinds and draped at Size 8, and the blocks
-// draped exactly as before.
+// Styles in 3D (story 8.6): the blocks draped exactly as before, the children's bodies, the pieces' edges and tiers, and the
+// worker. Every style draped: drape-every-1 to -4 (helpers/drape-every.mjs), four files that run at the same time.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DEFAULTS, compute } from '../js/calc.js';
 import { computeSkirt } from '../js/skirt.js';
-import { parseAvatar, solveWeights, morph, bodyInfo, addKids } from '../js/avatar.js';
+import { morph, bodyInfo } from '../js/avatar.js';
 import { kidGroupOf } from '../js/styles/kids.js';
-import { drape, bodyField } from '../js/drape.js';
-import { drapeStyle, prepare, tiersOf } from '../js/drapestyle.js';
-import { STYLES } from '../js/styles/index.js';
+import { drape } from '../js/drape.js';
+import { prepare, tiersOf } from '../js/drapestyle.js';
 import { draftStyle } from '../js/styles/draft.js';
-
-const file = readFileSync(new URL('../assets/avatar.bin', import.meta.url));
-const avatar = parseAvatar(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
-const kidsFile = readFileSync(new URL('../assets/avatar-kids.bin', import.meta.url));
-assert.equal(avatar.kids, null, 'the children are not in the adult file');
-addKids(avatar, kidsFile.buffer.slice(kidsFile.byteOffset, kidsFile.byteOffset + kidsFile.length));
-const body = { positions: morph(avatar, solveWeights(avatar, { ...DEFAULTS })), indices: avatar.indices, arm: avatar.arm, landmarks: bodyInfo(avatar).landmarks };
-const field = bodyField(body.positions, body.indices);
-const kidBodies = {};
-const kidBody = (g) => (kidBodies[g] ??= { positions: morph(avatar, {}, { kid: g }), indices: avatar.indices, arm: avatar.arm, landmarks: bodyInfo(avatar, 'female', g).landmarks });
+import { avatar, body } from './helpers/drape-every.mjs';
 
 test('children\'s bodies (story 10.8): a girl and a boy at 2, 7 and 12, the size of a child', () => {
   const tall = (p) => { let lo = Infinity, hi = -Infinity; for (let i = 2; i < p.length; i += 3) { lo = Math.min(lo, p[i]); hi = Math.max(hi, p[i]); } return hi - lo; };
@@ -33,7 +23,6 @@ test('children\'s bodies (story 10.8): a girl and a boy at 2, 7 and 12, the size
   assert.throws(() => morph(avatar, {}, { kid: 'baby' }), /No baby body/);
   assert.deepEqual(['kids-skirt-toddler', 'kids-pants', 'kids-skirt-junior', 'kids-bodice-junior-loose', 'kids-skirt-bubble', 'kids-sleeve'].map(kidGroupOf), ['toddler', 'toddler', 'junior', 'junior', 'children', 'children']);
 });
-const STEPS = 60; // fewer than the app's 220, so every style runs quickly; the checks hold at both
 
 test('the blocks drape exactly as before: same vertices, triangles and seams in the same places', () => {
   const was = [[908, 1986, 136, 53.9131], [1069, 2326, 130, -7.8236]]; // drape(…, { steps: 1 }) before story 8.6
@@ -51,28 +40,6 @@ test('the blocks drape exactly as before: same vertices, triangles and seams in 
     assert.ok(Math.abs(s - settled[i][0]) < 1e-2 && Math.abs(a - settled[i][1]) < 1e-2, `the block settles elsewhere: ${s}, ${a}`);
   });
 });
-
-const passed = [];
-for (const s of STYLES.filter((x) => !x.block)) {
-  test(`3D, ${s.family} · ${s.name}: no NaN, seams closed within 1 cm, the cloth outside the body, seams drawn`, () => {
-    const kid = s.family === 'kids' ? kidGroupOf(s.id) : null; // a Kids style on a child of its size's age, as the app drapes it
-    const on = kid ? kidBody(kid) : body, fld = kid ? bodyField(on.positions, on.indices) : field;
-    const r = drapeStyle(draftStyle(s.id, { ...DEFAULTS }, {}), on, { steps: STEPS });
-    assert.ok(r.positions.every(Number.isFinite), 'no NaN');
-    assert.ok(r.stats.seamGap < 0.01, `sewn points ${r.stats.seamGap} m apart`);
-    let gap = 0; // the drawn seam lines: each joins two sewn points
-    for (let k = 0; k < r.seams.length; k += 6) gap = Math.max(gap, Math.hypot(r.seams[k] - r.seams[k + 3], r.seams[k + 1] - r.seams[k + 4], r.seams[k + 2] - r.seams[k + 5]));
-    assert.ok(r.seams.length > 0 && gap < 0.01, `seam lines ${gap} m open`);
-    const d = [];
-    for (let v = 0; v < r.positions.length; v += 3) d.push(fld.sdf(r.positions[v], r.positions[v + 1], r.positions[v + 2]));
-    d.sort((a, b) => a - b);
-    assert.ok(d[d.length >> 1] >= 0, `median distance from the body ${d[d.length >> 1]}`);
-    assert.equal(r.normals.length, r.positions.length);
-    assert.ok(r.pieces.length > 0 && r.pieces.every((p) => p.count > 0));
-    passed.push(s.id);
-  });
-}
-test('every style passed', () => assert.equal(passed.length, STYLES.filter((x) => !x.block).length));
 
 test('pieces: dart mouths, short seams in a waist, godet legs; tiers; a piece with no place is refused', () => {
   const yoke = draftStyle('skirt-yoke', { ...DEFAULTS }, {}).pieces.map((p) => prepare(p));

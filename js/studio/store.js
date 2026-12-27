@@ -2,6 +2,8 @@
 // append-only audit log. Fields are sealed with AES-256-GCM under the key of the record's scope ('studio' for the
 // atelier, 'finance' for costs, rates, prices, payments and accounts); the record's id and type are the additional
 // data, so a sealed body cannot be moved to another record. Deleting archives (undoable); nothing is ever erased.
+// Each field keeps the clock of its last change (`_hlc`, sealed with it), so two devices' records merge field by field.
+// A change not yet sent is marked on its record, in the same write: closing the app at any moment loses nothing.
 // The backend is IndexedDB in the browser (idbBackend) or memory in tests (memoryBackend).
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -15,34 +17,45 @@ export const TYPES = Object.freeze({
 });
 export const scopeOf = (type) => { const s = TYPES[type]; if (!s) throw new TypeError(`Not a Studio record type: ${type}`); return s; };
 
-const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
-const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+export const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+export const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 /** A new AES-256-GCM key for a scope (extractable: it is wrapped for each device that may hold it). */
 export const newScopeKey = () => crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
-
-export async function sealFields(key, rec, fields) {
+/** `value` sealed as JSON under `key`, for one use only (`aad`): { iv, ct }. */
+export async function sealJSON(key, aad, value) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(`${rec.type}:${rec.id}`) }, key, enc.encode(JSON.stringify(fields))));
-  return { iv: b64(iv), ct: b64(ct) };
+  return { iv: b64(iv), ct: b64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(aad) }, key, enc.encode(JSON.stringify(value))))) };
 }
-export async function openFields(key, rec) {
-  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(rec.body.iv), additionalData: enc.encode(`${rec.type}:${rec.id}`) }, key, unb64(rec.body.ct));
-  return JSON.parse(dec.decode(pt));
+export async function openJSON(key, aad, { iv, ct }) {
+  return JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv), additionalData: enc.encode(aad) }, key, unb64(ct))));
+}
+/**
+ * Open what was sealed for a scope. `keys`: { studio, finance?, old? }: the keys in use, and older ones ({ studio?,
+ * finance? } each: from before a device was taken out, or before this one joined). AES-GCM refuses every key but the
+ * right one, so each is tried in turn.
+ */
+export async function openScoped(keys, scope, aad, sealed) {
+  let why = new Error('No key opens this.');
+  for (const k of [keys?.[scope], ...(keys?.old ?? []).map((o) => o[scope])]) if (k) try { return await openJSON(k, aad, sealed); } catch (e) { why = e; }
+  throw why;
 }
 
 /** Records and audit entries in memory (tests, and a store not yet persisted). */
 export function memoryBackend() {
   const recs = new Map(), audit = [];
   return {
-    get: async (id) => recs.get(id) ?? null,
-    put: async (rec) => { recs.set(rec.id, structuredClone(rec)); },
+    get: async (id) => structuredClone(recs.get(id) ?? null),
+    put: async (rec, was) => { if (was !== undefined && (recs.get(rec.id)?.v ?? 0) !== was) return false; recs.set(rec.id, structuredClone(rec)); return true; },
     all: async () => [...recs.values()].map((r) => structuredClone(r)),
     log: async (e) => { audit.push(structuredClone(e)); },
     audit: async () => audit.map((e) => structuredClone(e)),
   };
 }
 
-/** Records and audit entries in IndexedDB (`bodice-studio-data`). */
+/**
+ * Records and audit entries in IndexedDB (`bodice-studio-data`). `put(rec, was)` writes only over version `was` (0: no
+ * record yet), in one transaction, and says whether it did: two tabs, or a save during a sync, never undo each other.
+ */
 export function idbBackend(name = 'bodice-studio-data', idb = globalThis.indexedDB) {
   const open = () => new Promise((ok, no) => {
     const r = idb.open(name, 1);
@@ -52,12 +65,16 @@ export function idbBackend(name = 'bodice-studio-data', idb = globalThis.indexed
   const run = async (store, mode, fn) => {
     const db = await open();
     try {
-      return await new Promise((ok, no) => { const t = db.transaction(store, mode), q = fn(t.objectStore(store)); t.oncomplete = t.onerror = () => (t.error ? no(t.error) : ok(q?.result)); });
+      return await new Promise((ok, no) => { const t = db.transaction(store, mode), out = fn(t.objectStore(store)); t.oncomplete = t.onerror = t.onabort = () => (t.error ? no(t.error) : ok(out.result)); });
     } finally { db.close(); }
   };
   return {
     get: async (id) => (await run('records', 'readonly', (s) => s.get(id))) ?? null,
-    put: (rec) => run('records', 'readwrite', (s) => s.put(rec)),
+    put: (rec, was) => run('records', 'readwrite', (s) => {
+      const done = { result: true }, q = s.get(rec.id);
+      q.onsuccess = () => { done.result = was === undefined || (q.result?.v ?? 0) === was; if (done.result) s.put(rec); };
+      return done;
+    }),
     all: () => run('records', 'readonly', (s) => s.getAll()),
     log: (e) => run('audit', 'readwrite', (s) => s.add(e)),
     audit: () => run('audit', 'readonly', (s) => s.getAll()),
@@ -65,89 +82,140 @@ export function idbBackend(name = 'bodice-studio-data', idb = globalThis.indexed
 }
 
 const newId = () => crypto.randomUUID();
+const ARCHIVED = '$archived'; // the clock of the archived flag, among the fields' clocks
 const later = (a, b) => b == null || String(a) > String(b); // clocks compare as text (hlc strings are zero-padded)
+const newest = (clocks) => Object.values(clocks).reduce((a, b) => (later(b, a) ? b : a), '');
 const shown = ({ _hlc, ...fields }) => fields; // eslint-disable-line no-unused-vars -- each field's clock stays inside the sealed body
+const recAad = (r) => `${r.type}:${r.id}`;
+const isoOf = (hlc) => { const ms = Number(String(hlc).split('-')[0]); return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : new Date().toISOString(); };
 /**
- * The store: keys { studio, finance? } (a role without finance access has no finance key: those records stay sealed),
- * the user making changes, a clock (hlcClock() from sync.js, or Date.now for one device). `onWrite(change)` hears
- * every local change for sync (sync.js merge's shape); `applyRemote(change)` takes another device's, field by field,
- * the later clock winning, and is not heard again. Each field's clock is kept sealed in the record (`_hlc`).
+ * The store: `keys` { studio, finance?, old? } (a role without finance access has no finance key: those records stay
+ * sealed), the user making changes, a clock (hlcClock() from sync.js, or Date.now for one device). `onWrite()` hears
+ * that something changed here (a sync can follow).
  */
 export function openStore({ backend = memoryBackend(), keys, user = 'owner', device = 'this', clock = () => Date.now(), onWrite = null } = {}) {
-  const keyFor = (type) => { const k = keys?.[scopeOf(type)]; if (!k) throw new Error(`This role cannot see ${type} records.`); return k; };
-  const stamp = () => ({ at: new Date().toISOString(), hlc: clock(), user, device });
-  async function write(type, id, fields, base, action, t = stamp()) {
-    const k = keyFor(type);
-    const rec = { id, type, scope: scopeOf(type), v: (base?.v ?? 0) + 1, hlc: t.hlc, created: base?.created ?? t.at, updated: t.at, archived: base?.archived ?? false };
-    if (action === 'archive') rec.archived = true;
-    if (action === 'restore') rec.archived = false;
-    if (action === 'sync') rec.archived = !!fields._archived;
-    const { _archived, ...kept } = fields; // eslint-disable-line no-unused-vars
-    rec.body = await sealFields(k, rec, kept);
-    await backend.put(rec);
-    await backend.log({ ...t, action, type, id, v: rec.v }); // who, when, what (never the fields themselves)
-    return { ...shown(kept), id, type, v: rec.v, archived: rec.archived };
+  const mine = `-${device}`;
+  const sees = (scope) => !!keys?.[scope];
+  const need = (type) => { if (!sees(scopeOf(type))) throw new Error(`This role cannot see ${type} records.`); return keys[scopeOf(type)]; };
+  const fieldsOf = (r) => openScoped(keys, r.scope, recAad(r), r.body);
+  /** The clocks of a record's fields (a record from before clocks were kept: its own). */
+  const clocksOf = (r, f) => f._hlc ?? Object.fromEntries(Object.keys(f).map((k) => [k, r.hlc]));
+  /**
+   * Write one record: `make(base, fields)` gives { fields, clocks, archived?, created?, wait }, or null for no change. Read
+   * and written again when someone else wrote it meanwhile.
+   */
+  async function put(id, type, action, by, make) {
+    for (;;) {
+      const base = await backend.get(id);
+      if (!base && !type) throw new Error(`No record ${id}.`);
+      const key = need(base?.type ?? type), cur = base ? await fieldsOf(base) : {};
+      const next = await make(base, cur);
+      if (!next) return null;
+      const t = base?.type ?? type, now = new Date().toISOString();
+      const rec = { id, type: t, scope: scopeOf(t), v: (base?.v ?? 0) + 1, hlc: String(newest(next.clocks)), created: next.created ?? base?.created ?? now, updated: now,
+        archived: next.archived ?? base?.archived ?? false, wait: base?.wait === 'all' ? 'all' : next.wait || base?.wait || false, ...(base?.sent ? { sent: base.sent } : {}) };
+      rec.body = await sealJSON(key, recAad(rec), { ...next.fields, _hlc: next.clocks });
+      if (!(await backend.put(rec, base?.v ?? 0))) continue;
+      await backend.log({ at: now, hlc: rec.hlc, ...by, action, type: t, id, v: rec.v }); // who, when, what (never the fields themselves)
+      return { ...shown(next.fields), id, type: t, v: rec.v, archived: rec.archived };
+    }
   }
-  const stampFields = (fields, keys, hlc, old = {}) => ({ ...fields, _hlc: { ...old, ...Object.fromEntries(keys.map((x) => [x, hlc])) } });
-  const tell = (change) => onWrite?.(change);
-  async function setArchived(id, on) {
-    const base = await backend.get(id);
-    if (!base) throw new Error(`No record ${id}.`);
-    const cur = await openFields(keyFor(base.type), base), t = stamp(), out = await write(base.type, id, stampFields(cur, ['$archived'], t.hlc, cur._hlc), base, on ? 'archive' : 'restore', t);
-    await tell({ kind: on ? 'archive' : 'restore', id, type: base.type, hlc: t.hlc });
+  const byMe = { user, device };
+  async function change(id, action, patch, archived) {
+    const out = await put(id, null, action, byMe, (base, cur) => {
+      const hlc = String(clock()), old = clocksOf(base, cur);
+      return { fields: { ...shown(cur), ...patch }, clocks: { ...old, ...Object.fromEntries(Object.keys(patch).map((k) => [k, hlc])), ...(archived === undefined ? {} : { [ARCHIVED]: hlc }) }, archived, wait: true };
+    });
+    onWrite?.();
     return out;
   }
-  return {
+  const full = async (r) => ({ id: r.id, type: r.type, v: r.v, archived: r.archived, created: r.created, updated: r.updated, ...shown(await fieldsOf(r)) });
+  const store = {
     /** Create a record; returns it with its id. */
     async create(type, { id = newId(), ...fields }) {
-      const t = stamp(), out = await write(type, id, stampFields(fields, Object.keys(fields), t.hlc), null, 'create', t);
-      await tell({ kind: 'set', id, type, fields, hlc: t.hlc });
+      need(type);
+      const out = await put(id, type, 'create', byMe, (base) => {
+        if (base) throw new Error(`There is a record ${id} already.`);
+        const hlc = String(clock()); return { fields, clocks: Object.fromEntries(Object.keys(fields).map((k) => [k, hlc])), wait: true };
+      });
+      onWrite?.();
       return out;
     },
-    /** Change fields (a new version; the earlier version stays in the audit, the record keeps its history id). */
-    async update(id, patch) {
-      const base = await backend.get(id);
-      if (!base) throw new Error(`No record ${id}.`);
-      const cur = await openFields(keyFor(base.type), base), t = stamp();
-      const out = await write(base.type, id, stampFields({ ...cur, ...patch }, Object.keys(patch), t.hlc, cur._hlc), base, 'update', t);
-      await tell({ kind: 'set', id, type: base.type, fields: patch, hlc: t.hlc });
-      return out;
-    },
+    /** Change fields (a new version; what changed when stays in the audit). */
+    update: (id, patch) => change(id, 'update', patch),
+    /** Delete = archive (kept, with its history; Undo restores it). */
+    archive: (id) => change(id, 'archive', {}, true),
+    restore: (id) => change(id, 'restore', {}, false),
     /** Read one record (null when missing or not visible to this role). */
-    async get(id) {
-      const r = await backend.get(id);
-      if (!r || !keys?.[r.scope]) return null;
-      return { id: r.id, type: r.type, v: r.v, archived: r.archived, created: r.created, updated: r.updated, ...shown(await openFields(keys[r.scope], r)) };
-    },
-    /** All visible records of a type (archived ones only when asked). */
+    async get(id) { const r = await backend.get(id); return r && sees(r.scope) ? full(r) : null; },
+    /** All visible records of a type (archived ones only when asked), oldest first. One no key opens is left out (`unreadable`). */
     async list(type, { archived = false } = {}) {
       const out = [];
       for (const r of await backend.all()) {
-        if (r.type !== type || (r.archived && !archived) || !keys?.[r.scope]) continue;
-        out.push({ id: r.id, type: r.type, v: r.v, archived: r.archived, created: r.created, updated: r.updated, ...shown(await openFields(keys[r.scope], r)) });
+        if (r.type !== type || (r.archived && !archived) || !sees(r.scope)) continue;
+        try { out.push(await full(r)); store.unreadable.delete(r.id); } catch { store.unreadable.add(r.id); }
       }
       return out.sort((a, b) => String(a.created).localeCompare(String(b.created)));
     },
-    /** Delete = archive (kept, with its history; Undo restores it). */
-    archive: (id) => setArchived(id, true),
-    restore: (id) => setArchived(id, false),
+    unreadable: new Set(),
+
+    // ---------- between devices (link.js) ----------
     /**
-     * Another device's change (sync.js shape): each field taken only when its clock is later than this device's, so
-     * the same change twice, or changes in any order, end the same. Returns false when this role holds no key for it.
+     * Another device's change, or a backup's: { kind: 'set', id, type, fields, hlc, hlcs?, archived?, at? } or { kind:
+     * 'archive' | 'restore', id, type, hlc }. Each field is taken only when its clock (`hlcs`, or the change's own) is later
+     * than the one here, so the same change twice, or changes in any order, end the same. `resend`: other devices may not have
+     * it (a restored backup). Returns whether anything here changed; null when this role holds no key for it.
      */
-    async applyRemote(c) {
-      if (!keys?.[scopeOf(c.type)]) return false;
-      const base = await backend.get(c.id), cur = base ? await openFields(keyFor(c.type), base) : {}, clocks = { ...(cur._hlc ?? {}) };
-      const next = { ...cur, _archived: base?.archived ?? false };
-      if (c.kind === 'set') for (const [f, v] of Object.entries(c.fields)) { if (later(c.hlc, clocks[f])) { next[f] = v; clocks[f] = c.hlc; } }
-      else if (later(c.hlc, clocks.$archived)) { next._archived = c.kind === 'archive'; clocks.$archived = c.hlc; }
-      next._hlc = clocks;
-      await write(c.type, c.id, next, base, 'sync', { at: new Date().toISOString(), hlc: c.hlc, user: 'sync', device: 'sync' });
-      return true;
+    async applyRemote(c, { resend = false } = {}) {
+      if (!sees(scopeOf(c.type))) return null;
+      const done = await put(c.id, c.type, 'sync', { user: 'sync', device: 'sync' }, (base, cur) => {
+        const clocks = base ? { ...clocksOf(base, cur) } : {}, fields = shown(cur), at = c.at ?? isoOf(c.hlc);
+        let archived = base?.archived ?? false, took = !base;
+        const take = (f, v) => { const h = c.hlcs?.[f] ?? c.hlc; if (!later(h, clocks[f])) return; clocks[f] = h; took = true; if (f === ARCHIVED) archived = v; else fields[f] = v; };
+        for (const [f, v] of Object.entries(c.fields ?? {})) take(f, v);
+        if (c.kind !== 'set') take(ARCHIVED, c.kind === 'archive');
+        else if (c.archived !== undefined) take(ARCHIVED, c.archived);
+        const created = base && base.created <= at ? base.created : at; // when it was made, wherever that was
+        return took || created !== base.created ? { fields, clocks, archived, created, wait: resend ? 'all' : false } : null;
+      });
+      return !!done;
+    },
+    /** How many records hold a change that has not been sent. */
+    waiting: async () => (await backend.all()).filter((r) => r.wait && sees(r.scope)).length,
+    /** Send every record again, with the clocks its fields have (a device that joins; a restored backup): nothing newer elsewhere is replaced. */
+    async resendAll() { for (const r of await backend.all()) if (r.wait !== 'all') await backend.put({ ...r, wait: 'all' }, r.v); },
+    /**
+     * What waits to be sent: [{ change, scope, mark }]. A record's own new changes, or all of it (resendAll). `everything`:
+     * all this device ever wrote, waiting or not (to put its many small files into one).
+     */
+    async pending({ everything = false } = {}) {
+      const out = [];
+      for (const r of await backend.all()) {
+        if (!(r.wait || everything) || !sees(r.scope)) continue;
+        let f;
+        try { f = await fieldsOf(r); } catch { store.unreadable.add(r.id); continue; }
+        const clocks = clocksOf(r, f), all = r.wait === 'all' && !everything;
+        const has = Object.keys(clocks).filter((k) => all || (String(clocks[k]).endsWith(mine) && (everything || later(clocks[k], r.sent))));
+        const hlcs = Object.fromEntries(has.map((k) => [k, clocks[k]])), hlc = newest(hlcs), fields = Object.fromEntries(has.filter((k) => k !== ARCHIVED).map((k) => [k, f[k]]));
+        out.push({ scope: r.scope, mark: { id: r.id, v: r.v, sent: hlc }, change: has.length ? { kind: 'set', id: r.id, type: r.type, fields, hlc, hlcs, at: r.created, ...(ARCHIVED in hlcs ? { archived: r.archived } : {}) } : null });
+      }
+      return out;
+    },
+    /** These were sent (pending()'s marks): they no longer wait, unless they changed meanwhile. */
+    async sent(marks) {
+      for (const m of marks) {
+        for (;;) {
+          const r = await backend.get(m.id);
+          if (await backend.put({ ...r, sent: later(m.sent, r.sent) ? m.sent : r.sent, wait: r.v === m.v ? false : r.wait && true }, r.v)) break;
+        }
+      }
     },
     /** Every record sealed as it is (for a backup: it stays encrypted). */
     sealed: () => backend.all(),
+    /** The latest clock here: this device's next change comes after it. */
+    lastClock: async () => (await backend.all()).reduce((a, r) => (later(r.hlc, a) ? r.hlc : a), ''),
     audit: () => backend.audit(),
     backend,
   };
+  return store;
 }

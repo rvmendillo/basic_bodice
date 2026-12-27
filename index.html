@@ -53,7 +53,7 @@
 <link rel="stylesheet" href="css/styles.css">
 </head>
 <body class="app-locked">
-<div class="app-lock" id="app-lock" role="dialog" aria-modal="true" aria-labelledby="lock-title">
+<div class="app-lock" id="app-lock" role="dialog" aria-modal="true" aria-labelledby="lock-title" inert>
   <span class="lock-logo" id="lock-logo" aria-hidden="true"></span>
   <h1 id="lock-title">Basic Bodice Block</h1>
   <p class="footnote">Locked on this device.</p>
@@ -96,7 +96,7 @@
       <div class="mode-row"><div class="segmented seg-mode" role="group" aria-label="Layout"><button data-v="dressmaker">Dressmaker</button><button data-v="designer">Designer</button><button data-v="studio">Studio</button></div></div>
       <div class="group"><button class="cell cell-button" id="client-new">New client with Size 8 values <span class="chev">›</span></button></div>
       <div class="client-list" id="client-list"></div>
-      <p class="footnote">Each client is a profile: their measurements, style, step checkmarks, next fitting and notes, on this device only (encrypted with the app lock when it is on). The next fitting comes first.</p>
+      <p class="footnote">Each client is a profile: their measurements, style, step checkmarks, next fitting and notes, on this device (encrypted with the app lock when it is on). They are the Studio's clients too: when the Studio is shared between devices, names and measurements follow. The next fitting comes first.</p>
     </div>
   </section>
 
@@ -338,6 +338,14 @@
     <header class="nav"><div class="nav-bar"><span class="nav-small">Today</span></div></header><h1 class="large-title">Today</h1>
     <div class="content">
       <div class="mode-row"><div class="segmented seg-mode" role="group" aria-label="Layout"><button data-v="dressmaker">Dressmaker</button><button data-v="designer">Designer</button><button data-v="studio">Studio</button></div></div>
+      <div class="brand-card">
+        <span class="brand-logo" data-size="44" data-id="lg44s"></span>
+        <div class="brand-text"><div class="brand-name">TDR Studio</div><div class="brand-tag">Clients, costing, orders and money.</div></div>
+        <div class="brand-actions">
+          <button class="info-btn notes-btn" id="btn-notes-s" aria-label="Class notes" title="Class notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.6 3.5 5v13.2c3.5-.4 6.5.1 8.5 1.6 2-1.5 5-2 8.5-1.6V5C17 4.6 14 5 12 6.5zM12 6.5v13.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button>
+          <button class="info-btn" id="btn-about-s" aria-label="About this app">i</button>
+        </div>
+      </div>
       <div class="st-root" id="st-today"><p class="footnote">Opening the Studio…</p></div>
     </div>
   </section>
@@ -474,10 +482,14 @@
     <a class="cell cell-button" href="https://github.com/rvmendillo/basic_bodice" target="_blank" rel="noopener">Source code <span class="chev">›</span></a>
     <button class="cell cell-button" id="btn-notes-about">Class notes <span class="chev">›</span></button>
     <button class="cell cell-button" id="btn-install-about" hidden>Install the app</button>
-    <button class="cell cell-button" id="btn-check-updates">Check for updates</button>
-    <button class="cell cell-button" id="update-reload" hidden>Reload</button>
   </div>
-  <p class="muted small" id="update-status" aria-live="polite"></p>
+  <div class="group-title">Updates</div>
+  <div class="group">
+    <label class="cell"><span class="cell-label">Update automatically<br><small>A new version downloads in the background and starts when nothing is open or half typed</small></span><input type="checkbox" id="update-auto" class="switch"></label>
+    <button class="cell cell-button" id="btn-check-updates">Check for updates</button>
+    <button class="cell cell-button" id="update-now" hidden>Restart now into the new version</button>
+  </div>
+  <p class="footnote" id="update-status" aria-live="polite"></p>
   <div class="group-title">This device</div>
   <div class="group">
     <div class="cell"><span class="cell-label">This device's ID</span><span class="cell-value muted small" id="device-id">…</span><button class="nav-text" id="device-id-copy" aria-label="Copy this device's ID">Copy</button></div>
@@ -497,12 +509,12 @@
   <div class="group" id="pkg-list" role="list" aria-label="Downloads"></div>
   <div class="group">
     <div class="cell"><span class="cell-label">Stored for offline</span><span class="cell-value" id="offline-state" role="status"></span></div>
-    <label class="cell"><span class="cell-label">Download and update automatically<br><small>Installs new versions by itself when nothing is open; keeps the offline copy whole; not on a metered or slow connection</small></span><input type="checkbox" id="offline-auto" class="switch"></label>
+    <label class="cell"><span class="cell-label">Keep everything downloaded<br><small>Fetches what is missing by itself, about 115 MB: turn it on when you are on Wi-Fi</small></span><input type="checkbox" id="offline-auto" class="switch"></label>
     <button class="cell cell-button" id="offline-get">Download everything for offline <span class="chev">›</span></button>
     <button class="cell cell-button destructive" id="offline-remove">Remove all downloads</button>
   </div>
   <progress class="offline-progress" id="offline-progress" max="1" value="0" aria-label="Download progress" hidden></progress>
-  <p class="footnote" id="offline-note">The app always works offline. Each download above can be stored or removed on its own; removed ones download again when used. Download everything also stores the 3D person, the face model for Match my face, the Full CAD check's engines and the class notes (still encrypted), about 115 MB, so they work without internet. Use Wi-Fi.</p>
+  <p class="footnote" id="offline-note">The app itself always works offline: every style, the Studio and the tour. The parts above download when first used, or here; each can be removed on its own and downloads again when used. Everything together is about 115 MB, so use Wi-Fi.</p>
   <div class="group-title">Backup</div>
   <div class="group">
     <label class="cell"><span class="cell-label">Backup passphrase</span><input type="password" id="backup-pass" autocomplete="new-password" placeholder="Empty: opens with Face ID"></label>
@@ -606,17 +618,32 @@
       <div class="group">
         <label class="cell"><span class="cell-label">Name</span><input type="text" id="edit-name" maxlength="40" autocomplete="off"></label>
         <label class="cell"><span class="cell-label">Owner</span><input type="text" id="edit-owner" maxlength="40" autocomplete="off" placeholder="Who uses it"></label>
+      </div>
+      <div class="group-title">Way in</div>
+      <div class="group">
         <div id="edit-pin-group">
           <label class="cell"><span class="cell-label">PIN</span><select id="edit-pin-action"><option value="keep">Keep as is</option><option value="set">Set a new PIN</option><option value="remove">Remove the PIN</option></select></label>
           <label class="cell" id="edit-pin-cell" hidden><span class="cell-label">New PIN</span><input type="password" id="edit-pin" inputmode="numeric" autocomplete="new-password" maxlength="64" placeholder="6 or more characters"></label>
         </div>
+        <div id="edit-extra"></div>
         <button class="cell cell-button" id="edit-bind" hidden>Update to this device's ID</button>
         <button class="cell cell-button" id="edit-tag-link" hidden>Show the tag link again</button>
+      </div>
+      <p class="footnote" id="edit-note"></p>
+      <div class="group">
         <button class="cell cell-button" id="edit-save">Save <span class="chev">›</span></button>
         <button class="cell cell-button" id="edit-cancel">Cancel</button>
       </div>
-      <div class="group" id="edit-extra"></div>
-      <p class="footnote" id="edit-note"></p>
+      <div id="edit-studio" hidden>
+        <div class="group-title">Studio role</div>
+        <div class="group">
+          <label class="cell" id="edit-role-cell"><span class="cell-label">Role</span><select id="edit-role"></select></label>
+          <button class="cell cell-button" id="edit-admit" hidden>Let it into the Studio <span class="chev">›</span></button>
+        </div>
+        <p class="footnote" id="edit-role-note" role="status"></p>
+      </div>
+      <div class="group-title">Remove</div>
+      <div class="group" id="edit-remove"></div>
     </div>
     <div class="group">
       <label class="cell"><span class="cell-label">Name</span><input type="text" id="faceid-name" maxlength="40" autocomplete="off" placeholder="e.g. Ana's iPhone"></label>
@@ -645,7 +672,10 @@
     </div>
     <div class="group-title" id="reg-title">Approve a registration</div>
     <div class="group">
-      <label class="cell reg-code-cell"><span class="sr-only">Registration request</span><textarea id="reg-paste" rows="3" spellcheck="false" placeholder="Paste the request code from the new device"></textarea></label>
+      <button class="cell cell-button" id="reg-scan" type="button">Scan the new device's QR code <span class="chev">›</span></button>
+      <div class="cell reg-scan-box" id="reg-scan-box" hidden><video id="reg-video" playsinline muted aria-label="The camera, reading the QR code"></video><button class="nav-text" id="reg-scan-stop" type="button">Cancel</button></div>
+      <button class="cell cell-button" id="reg-photo" type="button">Or choose a photo of the QR code <span class="chev">›</span></button><input type="file" id="reg-photo-file" accept="image/*" hidden aria-label="Photo of the QR code">
+      <label class="cell reg-code-cell"><span class="sr-only">Registration request</span><textarea id="reg-paste" rows="3" spellcheck="false" placeholder="Or paste the request code from the new device"></textarea></label>
       <button class="cell cell-button" id="reg-approve">Approve the device <span class="chev">›</span></button>
     </div>
     <div id="tag-new" hidden>
@@ -761,17 +791,26 @@
 
 <dialog class="sheet" id="sheet-studio" aria-labelledby="ttl-studio">
   <div class="sheet-head"><span></span><h2 id="ttl-studio">Studio render</h2><button class="nav-text" data-close>Done</button></div>
-  <p class="footnote">A photo-real render of you, made from 3 to 22 photos of your face: three stills and a turn. It is made off this phone, by this app's own GitHub repository (Blender), not by anyone else's server. <strong>This uploads the photos</strong>, redrawn without location or other details, and sealed so that only the repository's studio job can open them; the render comes back sealed to a key that stays on this phone. Both are deleted from GitHub when done. Needs a GitHub token kept in About › Publishing.</p>
+  <p class="footnote">Your 3D person with your own face, pictured as in a photo studio: three stills and a turn, made from 3 to 22 photos of your face. It is made off this phone, by this app's own GitHub repository (Blender), not by anyone else's server. <strong>This uploads the photos</strong>, redrawn without location or other details, and sealed so that only the repository's studio job can open them; the render comes back sealed to a key that stays on this phone. Both are deleted from GitHub when done. Needs a GitHub token kept in About › Publishing.</p>
   <p class="face-status" id="studio-status" role="status"></p>
+  <progress class="offline-progress" id="studio-bar" max="1" value="0" aria-label="How far your render is" hidden></progress>
+  <div class="group" id="studio-waiting" hidden>
+    <button class="cell cell-button" id="studio-again" hidden>Try again <span class="chev">›</span></button>
+    <button class="cell cell-button" id="studio-check">Check now <span class="chev">›</span></button>
+    <button class="cell cell-button" id="studio-cancel">Forget this render <span class="chev">›</span></button>
+  </div>
   <div class="group">
     <button class="cell cell-button" id="studio-pick">Choose photos and render… <span class="chev">›</span></button>
     <input type="file" id="studio-file" accept="image/*" multiple hidden>
-    <button class="cell cell-button" id="studio-check">Check for my render <span class="chev">›</span></button>
-    <button class="cell cell-button" id="studio-cancel">Forget the render on its way <span class="chev">›</span></button>
   </div>
   <div class="studio-result" id="studio-result" hidden></div>
-  <div class="group-title">Once, for the repository</div>
-  <div class="group"><button class="cell cell-button" id="studio-setup">Set up the studio… <span class="chev">›</span></button></div>
+  <div class="group" id="studio-last" hidden><button class="cell cell-button danger" id="studio-delete">Delete this render</button></div>
+  <div class="group-title">The studio key, once for the repository</div>
+  <p class="footnote" id="studio-key" role="status"></p>
+  <div class="group">
+    <button class="cell cell-button" id="studio-use" hidden>Use the new key <span class="chev">›</span></button>
+    <button class="cell cell-button" id="studio-setup">Set up the studio… <span class="chev">›</span></button>
+  </div>
   <div class="group" id="studio-secret-group" hidden>
     <label class="cell"><span class="cell-label">STUDIO_KEY</span><input type="text" id="studio-secret" readonly autocomplete="off" spellcheck="false"></label>
     <button class="cell cell-button" id="studio-copy">Copy the secret <span class="chev">›</span></button>

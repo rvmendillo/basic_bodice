@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-tdr-studio. Update Purpose after archive.
+The money side of the TDR Studio: payments, receivables, payables and expenses, the double-entry books behind them, and the reports.
 
 ## Requirements
 

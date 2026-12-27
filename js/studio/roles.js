@@ -3,7 +3,8 @@
 // key, which is wrapped only for the devices of roles that may see money, so hiding them is not left to the screen.
 // Each device has its own X25519 key pair (the private half kept on the device, never extractable); the owner wraps
 // the scope keys to each approved device's public key with the same seal the Studio render uses (js/studio.js).
-import { newKeyPair, seal, open, url64, from64 } from '../studio.js';
+import { newKeyPair, seal, open, url64 } from '../studio.js';
+import { ownerKeyBytes, ownerKeyOf } from './word.js';
 
 /** The roles, what each may open, and whether it holds the finance key. */
 export const ROLES = Object.freeze({
@@ -26,34 +27,45 @@ export function setRole(roles, user, role, by) {
   return Object.freeze({ ...roles, [user]: role });
 }
 
-const rawKey = async (k) => new Uint8Array(await crypto.subtle.exportKey('raw', k));
-const importKey = (raw) => crypto.subtle.importKey('raw', raw, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+export const rawKey = async (k) => new Uint8Array(await crypto.subtle.exportKey('raw', k));
+export const importKey = (raw) => crypto.subtle.importKey('raw', raw, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
 /** This device's Studio key pair: { privateKey (not extractable), publicRaw } (kept in IndexedDB by the caller). */
 export const deviceKeys = () => newKeyPair();
 
 /**
- * The keys file (studio/keys.json on the sync branch): each device's public key, user and role, and the scope keys
- * wrapped for it. `keys`: { studio, finance } CryptoKeys (the owner's). Finance only for finance roles.
+ * The keys file (keys.json on the sync branch): each device's public key, user and role, and the keys wrapped for it.
+ * `keys`: { studio, finance (CryptoKeys in use), owner (word.js) }. Finance only for finance roles, the owner key only for
+ * the owner's devices. `appDev`: the approved device it is (the notes' devices page). The rest of the file stays as it is.
  */
-export async function wrapFor(file, keys, { device, publicRaw, user, role }) {
-  const r = roleOf(role), out = { v: 1, devices: { ...(file?.devices ?? {}) }, studio: { ...(file?.studio ?? {}) }, finance: { ...(file?.finance ?? {}) } };
-  out.devices[device] = { pub: url64(publicRaw), user, role };
-  out.studio[device] = await seal(publicRaw, await rawKey(keys.studio), `key:studio:${device}`);
-  if (r.finance) out.finance[device] = await seal(publicRaw, await rawKey(keys.finance), `key:finance:${device}`);
-  else delete out.finance[device];
+export function wrapFor(file, keys, { device, publicRaw, user, role, appDev = null }) {
+  const devices = { ...file?.devices, [device]: { pub: url64(publicRaw), user, role, ...(appDev ? { appDev } : {}) } };
+  return lockFor({ ...file, v: 1, devices }, keys, device, publicRaw, role);
+}
+/** The keys `role` holds, sealed to one public key, under `id` (a device, or a backup). */
+export async function lockFor(file, keys, id, publicRaw, role) {
+  const out = removeKeys(file, id), to = async (scope, bytes) => { out[scope][id] = await seal(publicRaw, bytes, `key:${scope}:${id}`); };
+  await to('studio', await rawKey(keys.studio));
+  if (roleOf(role).finance) await to('finance', await rawKey(keys.finance));
+  if (role === 'owner') await to('owner', await ownerKeyBytes(keys.owner));
   return out;
 }
-/** Take a device out: its wrapped keys go (re-key the finance scope after, for data from then on). */
+/** The file without the keys sealed for `id`. */
+export function removeKeys(file, id) {
+  const out = { ...file };
+  for (const scope of ['studio', 'finance', 'owner']) { out[scope] = { ...file[scope] }; delete out[scope][id]; }
+  return out;
+}
+/** Take a device out: its wrapped keys go (the Studio then gets new ones: link.js). */
 export function removeDevice(file, device) {
-  const out = { ...file, devices: { ...file.devices }, studio: { ...file.studio }, finance: { ...file.finance } };
-  delete out.devices[device]; delete out.studio[device]; delete out.finance[device];
+  const out = { ...removeKeys(file, device), devices: { ...file.devices } };
+  delete out.devices[device];
   return out;
 }
-/** This device's scope keys from the keys file: { studio, finance? } (finance absent for a role without it). */
+/** This device's keys from the keys file: { studio, finance?, owner? } (absent for a role without them). */
 export async function unwrapMine(file, device, { privateKey, publicRaw }) {
   if (!file?.studio?.[device]) return null; // not approved for the Studio yet
-  const keys = { studio: await importKey(await open(file.studio[device], privateKey, publicRaw, `key:studio:${device}`)) };
-  if (file.finance?.[device]) keys.finance = await importKey(await open(file.finance[device], privateKey, publicRaw, `key:finance:${device}`));
+  const from = (scope) => open(file[scope][device], privateKey, publicRaw, `key:${scope}:${device}`), keys = { studio: await importKey(await from('studio')) };
+  if (file.finance?.[device]) keys.finance = await importKey(await from('finance'));
+  if (file.owner?.[device]) keys.owner = await ownerKeyOf(await from('owner'));
   return keys;
 }
-export const publicOf = (file, device) => (file?.devices?.[device] ? from64(file.devices[device].pub) : null);

@@ -80,7 +80,7 @@ async function openNotes(p, unlocked = false) {
 async function lockScreen(p) {
   await p.evaluate((users) => {
     const lock = document.getElementById('app-lock');
-    document.body.classList.add('app-locked'); lock.hidden = false;
+    document.body.classList.add('app-locked'); lock.hidden = false; lock.inert = false;
     const logo = document.querySelector('.brand-logo[data-size="72"] svg'); if (logo) document.getElementById('lock-logo').replaceChildren(logo.cloneNode(true));
     const bar = document.getElementById('lock-users'); bar.hidden = false;
     document.getElementById('lock-title').textContent = 'Who is sewing?';
@@ -119,7 +119,7 @@ async function appPage(w, h, scale, dark = false, video = null) {
     if (!localStorage.getItem('bodice.v2')) localStorage.setItem('bodice.v2', JSON.stringify({ v: 2, prefs: { installHint: false } }));
   });
   const p = await ctx.newPage();
-  await p.route('**/notes/notes.enc.json', (r) => r.fulfill({ contentType: 'application/json', body: VAULT })); // the demo vault, never the real one
+  await p.route('**/notes/notes.enc.json*', (r) => r.fulfill({ contentType: 'application/json', body: VAULT })); // the demo vault, never the real one
   await p.goto(srv.url);
   await p.waitForSelector('#pattern-canvas', { state: 'attached' });
   return { ctx, p };

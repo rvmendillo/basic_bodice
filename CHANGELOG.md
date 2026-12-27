@@ -2,6 +2,36 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.54.0 (27 Dec)
+**Updates come by themselves** (story 10.14)
+- A new version downloads in the background and starts at a moment that loses nothing: just after opening, on the lock screen, after a minute away, or after ten minutes untouched. It never starts over a half-typed form, open notes, or something being published, synced or downloaded. This is on by default (About › Updates › Update automatically).
+- The app checks every file it stores against the version it belongs to. A version is installed whole or not at all, and an update downloads only the files that changed.
+- Fixed: the app opened within 10 minutes of a release could keep old files under the new version's name. With automatic updating off, it restarted without asking the second time you came back. An update could delete other sites' stored files. The first start without internet failed. The geometry check gave up for good when its libraries could not load once.
+- The large downloads for offline use (about 115 MB) have their own switch, **Keep everything downloaded**, off unless you switch it on: an iPhone does not tell a web app whether it is on Wi-Fi.
+
+**Approved devices and the Studio on several devices** (story 11.1)
+- Set each device's **Studio role** on the Approved devices page, also before that device has opened the Studio.
+- **Scan the QR code** of a registration request, or choose a photo of it. The codes are drawn larger: before, no phone could read them.
+- The shared GitHub token works everywhere once you have unlocked the app. You no longer need to open the class notes first.
+- The Studio's list of devices is signed by its owner, so nobody else who has the token can give out roles. It syncs by itself while it is open.
+- The Dressmaker's and the Studio's clients are one list on every device, with every dated measurement set kept.
+- Several cases of lost or stuck work are fixed: a change saved just before closing, a payment recorded while a money role was taken back, two devices that used the same cloth or the same number offline, and a device whose files were lost.
+- A Studio backup makes a new phone the owner again. New backup files use Argon2id; older files still open.
+
+**The Studio render finishes** (story 10.15)
+- A render takes about 20 minutes. Before, a full-size one needed about two hours and GitHub stopped it after one.
+- The sheet shows the minutes, says why a job stopped, and **Try again** sends the same photos again.
+- **Set up the studio…** saves the key's secret in GitHub by itself: nothing to copy. It asks before it replaces a key, and other phones accept a new key with a short code.
+- The last render stays on your phone, encrypted, until you delete it. Before, it was lost when the sheet closed.
+- **The person has eyes:** the 3D view and the render drew skin over the eyeballs and a black shell over the iris. Skin and hair no longer shine like plastic in the render.
+
+**Also fixed**
+- A double tap on a button in the Studio could record a payment twice.
+- Dates follow your own day: before 8:00 in the Philippines, records were dated the day before.
+- "Draft the pattern from the client's measurements" now also changes the client already on screen.
+- About and Class notes open from the Studio layout.
+- The lock screen shows at once when the app starts, but its buttons need a moment. A tap in that moment did nothing; now the buttons are dimmed until they work.
+
 ## 1.53.1 (27 Dec)
 - **The 3D view opens as fast as before:** the children's bodies are now in their own file (`assets/avatar-kids.bin`, 484 KB), loaded only when a Kids style is shown. `assets/avatar.bin` is back to its reviewed bytes. The 3D view had gone over its performance budget in CI, which held deploys at 1.50.0.
 

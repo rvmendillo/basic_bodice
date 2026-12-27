@@ -66,7 +66,10 @@ async function rawKey(passphrase, salt, k) {
   return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: k.iterations }, base, 256));
 }
 /** The 32-byte secret a device PIN adds to a passkey's (js/faceid.js): Argon2id over the PIN with `pin`'s salt and settings. */
-export const pinSecret = (pin, { salt, ...k }) => rawKey(pin, b64ToBytes(salt), k);
+export async function pinSecret(pin, { salt, ...k }) {
+  if (!validKdf(k)) throw new RangeError('Damaged: its key settings are not ones this app makes.');
+  return rawKey(pin, b64ToBytes(salt), k);
+}
 const aesKey = (raw, use) => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, [use]);
 
 /** v2 and v3 plaintext: [4-byte header length, big-endian][header JSON {items:[{name, caption, type, size}]}][the files' raw bytes]. */

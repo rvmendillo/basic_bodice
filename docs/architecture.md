@@ -1,6 +1,6 @@
-# Architecture v1.9
+# Architecture
 
-A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` branch) and as a Claude artifact. See [deploy](deploy.md).
+A static ES-module PWA. It runs from the source as it is; the published site is the same files made smaller (`scripts/build-pages.mjs`). Hosted on GitHub Pages (`gh-pages` branch) and as a Claude artifact. See [deploy](deploy.md).
 
 | Module | Role |
 |---|---|
@@ -15,6 +15,9 @@ A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` br
 | `js/faceid.js` | Approved devices: passkeys with the WebAuthn PRF extension. The PRF secret (HKDF-SHA-256) wraps the vault's data key as a passkey recipient in the vault file. |
 | `js/md.js` | `parseMarkdown()`: the typed notes as a tree of blocks and inline runs (pure). The app builds the DOM from it with `textContent`, so no HTML is ever parsed. |
 | `js/brand.js` | Name, tagline, URLs, logo geometry (shared by SVG and PDF). |
+| `js/update.js` | When a new version starts by itself, and when it is offered (pure but for the browser it is given). |
+| `js/qrscan.js` | Reads a request's QR code from the camera or a photo (the browser's own detector, else `vendor/jsqr`). |
+| `js/day.js` | Dates of the person's own day. |
 | `js/version.js` | `VERSION`. Must match `sw.js`, `package.json` and the e2e script (unit test). |
 | `js/app.js` | UI: views, sheets, pattern canvas, exports, toasts. |
 
@@ -111,11 +114,24 @@ A static ES-module PWA with no build step. Hosted on GitHub Pages (`gh-pages` br
 - HTML is built only with `esc()`.
 - The artifact copy leaves out the meta, because the host sets its own policy.
 
-## Offline and updates
-- `sw.js` uses cache `bodice-<VERSION>`: network first, with the cache as fallback; only complete 200 same-origin responses are cached.
-- Offline, only a page load falls back to `index.html`. Any other request (a script, the notes) that is not in the cache fails, so the app can say it is offline instead of reading the page as data.
-- When a new worker takes over a page that already had one, the app shows a Reload toast.
-- It checks for updates when it returns to the foreground.
+## Offline and updates (1.54.0)
+- `scripts/build-pages.mjs` writes the start (96 bits) of every published file's SHA-256 into `sw.js` (`HASHES`), and a build mark that names its cache. In the repository both are empty: a page run from the source checks nothing.
+- **Install:** the worker stores a version whole or not at all. It keeps the files the phone already has when their hash is right, fetches the others, and fetches a wrong one again past the browser's own copy (GitHub Pages lets browsers keep files for 10 minutes). Then it waits.
+- **Take over:** `js/update.js` asks the waiting worker its version, waits for a good moment (`goodMoment`), sends `take-over` and restarts the page once the new worker has taken over. The old worker finishes its work first, so a restart before that would open the old version again. Over a version before 1.54 the worker takes over at once.
+- **Use:** every file comes from the phone first, in the version of the page that asks. Code of two versions never mixes: a file of another version is an error, not a guess. The larger downloads (`js/offline.js`) have a cache of their own that stays between versions.
+- `notes/users.enc.json` is not checked against a version: the app publishes it by itself.
+- Only caches whose name starts with `bodice-` are ever deleted: the owner's other Pages sites share this origin.
+
+## The Studio
+- `js/studio/store.js` keeps records in IndexedDB, each sealed for its scope (`studio`, `finance`, `owner`), with every change in an audit list. `js/studio/sync.js` sends and reads sealed changes on the `studio-data` branch, one file per device and number; for each field the later change wins, by a clock that all devices agree on.
+- `js/studio/word.js` holds the list of devices as its owner signed it; `js/studio/link.js` lets devices in and out and renews keys. See [security](security.md#the-studio-on-several-devices-1540).
+- Money (`js/studio/money.js`) is exact rational numbers over BigInt.
+
+## The Studio render (1.49.0, 1.54.0)
+- `js/studio.js` seals the photos and sends them to the `studio` branch; `js/studioui.js` is the sheet. `js/sealedbox.js` seals the key's secret the way GitHub wants it.
+- The `studio` branch runs its own copy of `.github/workflows/studio.yml`, which takes the app and its scripts from the default branch: a fix to a script needs no change on that branch.
+- `scripts/studio/job.py` opens each request, runs `fit.mjs` (the app's own face match in a headless browser) and `render.py` (Blender's Cycles), seals the answer and deletes the request. All requests together get 48 minutes of the job's 60, one render at most 18.
+- `render.py` makes the three stills first, then the turn in the time that is left. On four cores a still at 1080 × 1350 takes 120 s (its limit) and a frame of the turn at 720 × 900 about 9.5 s: about 16 minutes for the stills and 60 frames. `plan.py` shares out the time; on a slower machine the turn has fewer frames, and is always whole.
 
 ## Quality gates
 - `npm run lint` (ESLint).

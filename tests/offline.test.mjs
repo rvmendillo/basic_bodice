@@ -13,8 +13,8 @@ test('offline list: every file exists, the size shown is right, the service work
   const isEngine = new Function('url', `${sw.match(/const isEngine = ([^;]+);/)[1].replace(/^\(url\) => /, 'return ')};`);
   for (const f of OFFLINE_FILES.filter((x) => /^vendor\/(opencascade|pyodide|mediapipe)/.test(x))) assert.ok(isEngine(`https://x.example/app/${f}`), f);
   assert.ok(!isEngine('https://x.example/app/js/app.js'));
-  const assets = sw.match(/const ASSETS = \[([^\]]*)\]/)[1]; // code loaded on first use is downloaded, not precached
-  for (const f of ['js/comic.js', 'js/styles/draft.js', 'js/styles/skirts.js', 'js/drapestyle.js', 'js/facefit.js']) assert.ok(OFFLINE_FILES.includes(f) && !assets.includes(`'./${f}'`), f);
+  const assets = sw.match(/const ASSETS = \[([^\]]*)\]/)[1]; // 1.54: the app's own code is one whole, stored at install; only large files are downloads
+  for (const f of OFFLINE_FILES) assert.ok(/^(notes|assets|vendor)\//.test(f) && !assets.includes(`'./${f}'`), f);
 });
 
 test('downloadAll one at a time: fetches every file in order, reports progress, lists failures without stopping', async () => {
@@ -50,7 +50,7 @@ test('packages: each lists real files, says its size, none shares a file, and to
     assert.ok(Math.abs(size(p.files) - p.mb) < 0.15, `${p.id}: ${size(p.files).toFixed(2)} MB, says ${p.mb}`);
   }
   assert.equal(Math.round(PACKAGES.reduce((n, p) => n + p.mb, 0)), OFFLINE_MB);
-  assert.deepEqual(PACKAGES.find((p) => p.id === 'notes').files, ['notes/users.enc.json', 'notes/notes.enc.json', 'vendor/qrcode/qrcode.js', 'js/publish.js']); // with the QR code of the notes' in-app code, and publishing
+  assert.deepEqual(PACKAGES.find((p) => p.id === 'notes').files, ['notes/users.enc.json', 'notes/notes.enc.json', 'vendor/jsqr/jsqr.js']); // with the reader of a registration's QR code
 });
 
 test('removeFiles: deletes a package from every cache the app keeps; no Cache API removes none', async () => {

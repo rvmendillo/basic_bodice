@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DEFAULTS, compute } from '../js/calc.js';
 import { computeSkirt } from '../js/skirt.js';
-import { parseAvatar, parseParts, placePart, renderPositions, bodyInfo, solveWeights, measuresWith, morph, normals, SHAPED, SEXES } from '../js/avatar.js';
+import { parseAvatar, parseParts, eyeTriangles, placePart, renderPositions, bodyInfo, solveWeights, measuresWith, morph, normals, SHAPED, SEXES } from '../js/avatar.js';
 import { drape, meshPiece, delaunay, resample, polyLength, inside, garmentOf, bodyField } from '../js/drape.js';
 
 const file = readFileSync(new URL('../assets/avatar.bin', import.meta.url));
@@ -46,6 +46,16 @@ test('eyes, brows, lashes and hair sit on the head and follow the body and face'
     const z = placePart(hair, pos).filter((_, i) => i % 3 === 2);
     assert.ok(Math.max(...z) > head(pos) - 0.01 && Math.max(...z) < head(pos) + 0.06, `${sex}: hair on the head, whatever the shape`);
   }
+});
+
+test('the eyes are seen: the body\'s own plain eyeballs and tongue are not drawn, nor the clear cornea that the texture paints black', () => {
+  const { tri, skin, map } = avatar.render, drawn = new Set(skin), rest = tri.filter((_, i) => !drawn.has(tri[i - (i % 3)])), pos = avatar.base.female;
+  assert.deepEqual([skin.length / 3, rest.length / 3], [26692, 728]); // two eyeballs of 140 triangles and a tongue of 448
+  const { eyes } = parseParts(read('parts.bin')), at = placePart(eyes, pos), { ball, cornea } = eyeTriangles(eyes);
+  assert.deepEqual([ball.length / 3, cornea.length / 3], [1060, 980]);
+  assert.ok(rest.every((r) => Math.hypot(pos[map[r] * 3], pos[map[r] * 3 + 2] - 0.6) < 0.08 && pos[map[r] * 3 + 1] < -0.06), 'all of it inside the face');
+  const front = (of) => Math.min(...Array.from(of, (v) => at[v * 3 + 1])); // the front of the body looks towards -y
+  assert.ok(front(cornea) < front(ball) - 0.002, 'the cornea bulges in front of the eyeball');
 });
 
 test('the body is shaped to each figure: bust, waist, hip and back waist length within 1/4" (female; male within 1 1/4")', () => {

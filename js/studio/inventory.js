@@ -2,7 +2,7 @@
 // edited. Each purchase is its own batch with its own price; a withdrawal names its batch or takes the oldest first
 // (FIFO); a remnant goes back to its batch (never a new purchase); wastage and damage are recorded once. An event id
 // applied twice counts once, so a double tap or a sync replay never deducts twice.
-import { R, add, sub, mul, cmp, sum, ZERO } from './money.js';
+import { R, add, sub, mul, cmp, sum, fixed, ZERO } from './money.js';
 
 const KINDS = new Set(['purchase', 'withdrawal', 'remnant', 'wastage', 'adjustment']);
 /**
@@ -12,10 +12,10 @@ const KINDS = new Set(['purchase', 'withdrawal', 'remnant', 'wastage', 'adjustme
  *   remnant: batch, qty (back into the batch, usable)
  *   wastage: batch, qty, reason ('damaged' | 'unusable' | 'wastage'), fromStock (damaged in storage: taken out of stock)
  *   adjustment: batch, qty (+/−), note (required)
- * Returns { batches: Map(id → batch), moves: [{ event, batch, qty, cost }], applied: Set(event ids) }.
+ * Returns { batches: Map(id → batch), moves: [{ event, batch, qty, cost }], applied: Set(event ids), problems }.
  */
-export function applyEvents(events, { batches = new Map(), applied = new Set(), moves = [] } = {}) {
-  const out = { batches: new Map([...batches].map(([k, b]) => [k, { ...b }])), applied: new Set(applied), moves: [...moves] };
+export function applyEvents(events, { batches = new Map(), applied = new Set(), moves = [], problems = [] } = {}) {
+  const out = { batches: new Map([...batches].map(([k, b]) => [k, { ...b }])), applied: new Set(applied), moves: [...moves], problems: [...problems] };
   for (const e of events) {
     if (!e?.id || !KINDS.has(e.kind)) throw new TypeError(`Not a stock event: ${JSON.stringify(e?.kind)}`);
     if (out.applied.has(e.id)) continue; // already applied: once only
@@ -31,7 +31,7 @@ export function applyEvents(events, { batches = new Map(), applied = new Set(), 
       const pool = e.batch ? [out.batches.get(e.batch)] : [...out.batches.values()].filter((b) => b.material === e.material && b.status === 'usable').sort((a, b) => String(a.at).localeCompare(String(b.at)));
       if (e.batch && !pool[0]) throw new Error(`No batch ${e.batch}.`);
       const avail = sum(pool.map((b) => b.left));
-      if (cmp(avail, need) < 0) throw new RangeError(`Not enough in stock: ${need.n}/${need.d} asked, ${avail.n}/${avail.d} left.`);
+      if (cmp(avail, need) < 0) throw new RangeError(`Not enough in stock: ${fixed(need, 2)} asked, ${fixed(avail, 2)} left.`);
       for (const b of pool) {
         if (cmp(need, ZERO) === 0) break;
         const take = cmp(b.left, need) < 0 ? b.left : need;
@@ -56,6 +56,24 @@ export function applyEvents(events, { batches = new Map(), applied = new Set(), 
   return out;
 }
 
+/**
+ * The stock from every recorded event, in order. Two devices offline can each use up the same cloth, and what is recorded is
+ * never edited: such an event is applied as far as it goes and named in `problems` ([{ event, message }]) for a counted
+ * correction. Reading the stock never fails.
+ */
+export function replay(events) {
+  const rank = (e) => (e.kind === 'purchase' ? 0 : 1);
+  let state = applyEvents([]);
+  for (const e of [...events].sort((a, b) => String(a.at).localeCompare(String(b.at)) || rank(a) - rank(b))) {
+    try { state = applyEvents([e], state); } catch (err) {
+      const left = e.kind === 'withdrawal' ? sum([...state.batches.values()].filter((b) => (e.batch ? b.id === e.batch : b.material === e.material && b.status === 'usable')).map((b) => b.left)) : ZERO;
+      if (cmp(left, ZERO) > 0 && cmp(left, R(e.qty)) < 0) state = applyEvents([{ ...e, qty: left }], state); // what there was
+      state.problems.push({ event: e, message: err.message });
+    }
+  }
+  return state;
+}
+
 /** Stock of one material across its batches (purchase units), and its value at each batch's own cost. */
 export function stockOf(state, material) {
   const bs = [...state.batches.values()].filter((b) => b.material === material);
@@ -67,7 +85,7 @@ export function lowStock(state, materials) {
 }
 /** The whole inventory's value at batch cost (specific identification; FIFO for unnamed withdrawals). */
 export const valuation = (state) => sum([...state.batches.values()].map((b) => mul(b.left, b.price)));
-/** What one order used: its withdrawals net of remnants, at the batches' own costs. */
+/** What one order used (`order`: as the moves name it): its withdrawals net of remnants, at the batches' own costs. */
 export function orderCost(state, order) {
   const ms = state.moves.filter((m) => m.order === order);
   return sum(ms.map((m) => (m.kind === 'withdrawal' ? m.cost : m.kind === 'remnant' ? mul(m.cost, -1) : ZERO)));

@@ -1,5 +1,6 @@
 // Browser tests: iPhone and desktop Chromium, exports, offline, profiles, share links, accessibility (axe).
-// Run: npm run e2e   (OUT=dir keeps screenshots and downloads)
+// Run: npm run e2e   (OUT=dir keeps screenshots and downloads). Every part side by side (parts.mjs); E2E_PART=notes,lock
+// runs only those, here.
 // COV_DIR=dir also writes the V8 coverage of js/*.js from every page there, for c8 (npm run coverage).
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
@@ -10,9 +11,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { serve } from './server.mjs';
+import { PARTS, report, runAll } from './parts.mjs';
+import { updateChecks } from './update.mjs';
+import { studioChecks, studioSyncChecks } from './studio.mjs';
 import { sealNotes, sealFiles, openVault } from '../../js/vault.js';
 import { totpCode, STEP } from '../../js/totp.js';
 import codeWorker from '../../worker/notes-2fa.js';
+
+if (!process.env.E2E_PART) await runAll(); // starts this file once per part, prints one report and exits
+const chosen = process.env.E2E_PART.split(',');
+for (const c of chosen) if (!PARTS.includes(c)) { console.error(`No part ${c}: ${PARTS.join(', ')}`); process.exit(2); }
+/** Whether this process runs part `name`. */
+const want = (name) => chosen.includes(name);
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
@@ -95,7 +105,7 @@ async function newPage(context, tag) {
   if (!unpublished.has(context)) {
     // The first-start tour offer (1.41.0) only where a test removes this flag: once per tab, so a reload keeps the removal.
     await context.addInitScript(() => {
-      try { if (!sessionStorage.getItem('__toured')) { sessionStorage.setItem('__toured', '1'); if (localStorage.getItem('bodice.toured.v1') === null) localStorage.setItem('bodice.toured.v1', '{"dressmaker":true,"designer":true}'); } } catch { /* a test with storage denied */ }
+      try { if (!sessionStorage.getItem('__toured')) { sessionStorage.setItem('__toured', '1'); if (localStorage.getItem('bodice.toured.v1') === null) localStorage.setItem('bodice.toured.v1', '{"dressmaker":true,"designer":true,"studio":true}'); } } catch { /* a test with storage denied */ }
     });
   }
   if (!unpublished.has(context)) { unpublished.add(context); await context.route(/\/notes\/users\.enc\.json(\?.*)?$/, (r) => r.fulfill({ contentType: 'application/json', body: V4.users })); } // made up: a passphrase, no device
@@ -107,7 +117,7 @@ async function saveCoverage(pg) {
   if (!covPages.delete(pg)) return;
   const res = (await pg.coverage.stopJSCoverage()).filter((e) => e.url.startsWith(srv.url) && new URL(e.url).pathname.startsWith('/js/'))
     .map(({ url, scriptId, functions }) => ({ scriptId, functions, url: pathToFileURL(join(root, new URL(url).pathname)).href }));
-  writeFileSync(join(COV_DIR, `coverage-e2e-${covN++}.json`), JSON.stringify({ result: res }));
+  writeFileSync(join(COV_DIR, `coverage-e2e-${chosen[0]}-${covN++}.json`), JSON.stringify({ result: res }));
 }
 async function closeContext(context) {
   for (const pg of context.pages()) await saveCoverage(pg);
@@ -142,12 +152,15 @@ async function axe(pg, what) {
   ok(`axe: no accessibility violations - ${what}`, r.length === 0, r.join(' | '));
 }
 
+// The virtual authenticator's options, as an iPhone's Face ID passkey.
+const authOpts = { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true };
 const srv = await serve(process.env.E2E_ROOT ? join(root, process.env.E2E_ROOT) : root); // E2E_ROOT=_site: the published (minified) build
 const URL0 = srv.url + 'index.html';
 // With RenderDocument, each navigation gets a new frame and V8 drops the old document's coverage: keep frames for coverage runs.
 const FAKE_CAM = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']; // Copy my face live: a test pattern, no real camera
 const b = await chromium.launch({ args: [...(COV_DIR ? ['--disable-features=RenderDocument'] : []), ...FAKE_CAM] });
 try {
+  if (want('iphone')) {
   // ---------------- iPhone ----------------
   const ctx = await b.newContext({ ...devices['iPhone 13'], permissions: ['clipboard-read', 'clipboard-write'] });
   await ctx.addInitScript(cspWatch);
@@ -648,7 +661,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.53.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.54.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -675,7 +688,9 @@ try {
   const dxfText = readFileSync(await dxfDl.path(), 'utf8');
   ok('export: For CLO3D / Style3D downloads a DXF-AAMA file with the two bodice pieces', /\.dxf$/.test(dxfDl.suggestedFilename()) && dxfText.includes('Piece Name: Bodice back') && dxfText.includes('Piece Name: Bodice front') && dxfText.endsWith('EOF\n'), dxfDl.suggestedFilename());
   await pg.evaluate(() => navigator.serviceWorker.ready); await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
-  // updates: a new worker taking over a controlled page offers Reload; back in the foreground, look for updates
+  // updates (the real ones, with real builds: update.mjs): coming back to the front looks for one; a worker replaced under the
+  // same version (a redeploy, a browser clean-up) is not an update: nothing is said
+  await pg.waitForFunction(() => !!navigator.serviceWorker.controller);
   ok('page controlled by the service worker', await pg.evaluate(() => !!navigator.serviceWorker.controller));
   const updateChecks = await pg.evaluate(async () => {
     const reg = await navigator.serviceWorker.getRegistration(); const up = reg.update.bind(reg); let n = 0;
@@ -683,56 +698,39 @@ try {
     for (let i = 0; i < 40 && !n; i++) { document.dispatchEvent(new Event('visibilitychange')); await new Promise((r) => setTimeout(r, 50)); }
     return n; });
   ok('back in the foreground: checks for an update', updateChecks > 0);
-  // a worker replaced under the same version (a redeploy, a browser clean-up) is not an update: nothing is said
   await pg.evaluate(() => { document.querySelector('#toast .toast-close')?.click(); navigator.serviceWorker.dispatchEvent(new Event('controllerchange')); });
   await pg.waitForTimeout(800);
   ok('same version under a new worker: no update offered', await pg.$eval('#toast', (t) => t.hidden || !/ready/.test(t.textContent)));
-  const newerWorker = () => pg.evaluate(() => { const c = navigator.serviceWorker.controller; c.postMessage = (m, ports) => ports[0].postMessage('9.9.9'); }); // the worker says it is newer
-  await newerWorker();
-  await pg.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange')));
-  await pg.waitForFunction(() => /ready/.test(document.querySelector('#toast .toast-msg')?.textContent ?? ''));
-  ok('new version: a Reload toast that stays, with the version', (await pg.textContent('#toast .toast-msg')) === 'Version 9.9.9 is ready.' && (await pg.textContent('.toast-action')) === 'Reload');
-  await pg.evaluate(() => { window.__old = true; });
-  await Promise.all([pg.waitForEvent('load'), pg.click('.toast-action')]);
-  ok('Reload reloads the app', !(await pg.evaluate(() => window.__old)));
-  // with Download and update automatically: no button; it restarts into the new version once nothing is open
-  await pg.evaluate(() => localStorage.setItem('bodice-offline-auto', JSON.stringify({ on: true, version: 'kept' })));
-  await pg.waitForFunction(() => !!navigator.serviceWorker.controller); await newerWorker();
-  await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForSelector('#sheet-about[open]'); await pg.evaluate(() => { window.__old = true; navigator.serviceWorker.dispatchEvent(new Event('controllerchange')); });
-  await pg.waitForTimeout(500);
-  await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await pg.waitForTimeout(300);
-  ok('auto update: waits while a sheet is open, with no button', (await pg.evaluate(() => window.__old)) === true && await pg.$eval('#toast', (t) => t.hidden || !/ready/.test(t.textContent)));
-  await pg.click('#sheet-about [data-close]');
-  await Promise.all([pg.waitForEvent('load'), pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))]);
-  await pg.waitForFunction(() => (document.querySelector('#toast .toast-msg')?.textContent ?? '') === 'Updated to version 9.9.9.');
-  ok('auto update: restarts by itself once nothing is open, and says so', !(await pg.evaluate(() => window.__old)));
-  await pg.evaluate(() => localStorage.removeItem('bodice-offline-auto'));
-  // Check for updates (About): online the same version, a newer one, then offline; every outcome offers Reload
-  const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
-  await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
+  // About › Updates: on by default; looking for one: the same version, a newer one, an answer that is not one, offline
+  const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.textContent('#update-status'); };
+  await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForSelector('#sheet-about[open]');
+  ok('updates: automatic by default, with nothing to restart into', await pg.isChecked('#update-auto') && await pg.isHidden('#update-now') && (await pg.textContent('#update-status')) === '');
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.53.1).' && upd.reload, JSON.stringify(upd));
-  await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
+  ok('Check for updates: the latest version', upd === 'You have the latest version (1.54.0).', upd);
+  await pg.evaluate(() => { window.__fetch = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : window.__fetch(u, o)); });
   upd = await checkUpd();
-  ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: a newer version downloads', upd === 'Downloading version 9.9.9…', upd);
   await pg.evaluate(() => { window.fetch = () => Promise.resolve(new Response('nothing here')); });
   upd = await checkUpd();
-  ok('Check for updates: an unreadable answer is treated as offline', upd.msg.startsWith('Offline:') && upd.reload, JSON.stringify(upd));
-  const dl = await pg.evaluate(async () => { const reg = await navigator.serviceWorker.getRegistration(); Object.defineProperty(reg, 'waiting', { value: {}, configurable: true }); return true; });
-  upd = await checkUpd();
-  ok('Check for updates: a new worker installing says it is downloading', dl && upd.msg === 'Downloading the new version…' && upd.reload, JSON.stringify(upd));
-  await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
+  ok('Check for updates: an answer that is not a version counts as offline', upd === 'Offline: version 1.54.0 is on this device.', upd);
+  await pg.evaluate(() => { window.fetch = window.__fetch; });
   await ctx.setOffline(true);
-  await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.53.1 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the version on this device', upd === 'Offline: version 1.54.0 is on this device.', upd);
   await axe(pg, 'about, check for updates');
-  await pg.evaluate(() => { window.__old = true; });
-  await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
-  await pg.waitForSelector('#mtable tr', { state: 'attached' });
-  ok('Check for updates offline: Reload reloads the app from the device', !(await pg.evaluate(() => window.__old)));
   await ctx.setOffline(false);
+  // turned off: a new version is offered with its number, in About and with a button that stays; tapping it restarts
+  await pg.uncheck('#update-auto');
+  ok('updates: turning automatic updating off is kept', (await pg.evaluate(() => localStorage.getItem('bodice-auto-update'))) === '{"on":false}');
+  await pg.evaluate(() => { const c = navigator.serviceWorker.controller; c.postMessage = (m, ports) => ports?.[0].postMessage('9.9.9'); navigator.serviceWorker.dispatchEvent(new Event('controllerchange')); }); // another worker in charge, which says it is newer
+  await pg.waitForFunction(() => document.querySelector('#toast .toast-msg')?.textContent === 'Version 9.9.9 is ready.');
+  ok('updates off: offered with its version, in a message that stays and in About', (await pg.textContent('.toast-action')) === 'Restart now' && await pg.isVisible('#update-now') && (await pg.textContent('#update-status')) === 'Version 9.9.9 is ready.');
+  await axe(pg, 'about, a new version waits');
+  await pg.evaluate(() => { window.__old = true; });
+  await Promise.all([pg.waitForEvent('load'), pg.click('#update-now')]);
+  await pg.waitForSelector('#mtable tr', { state: 'attached' });
+  ok('updates: Restart now restarts the app; it says "updated" only when it is', !(await pg.evaluate(() => window.__old)) && !/Updated/.test(await pg.textContent('#toast')));
+  await pg.evaluate(() => localStorage.removeItem('bodice-auto-update'));
   await ctx.setOffline(true); await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
   ok('works offline', (await pg.$$eval('#mtable tr', (r) => r.length)) === 4);
   // class notes through the service worker (V4): offline before the first load, then kept for offline use
@@ -742,11 +740,11 @@ try {
   ok('V4 class notes offline before the first load: connect once', (await pg.textContent('#notes-msg')) === 'Connect to the internet once to load the notes.' && !(await pg.$('#notes-list img')));
   provoked.add('iphone: Failed to load resource: net::ERR_FAILED @ /notes/notes.enc.json');
   await ctx.setOffline(false);
-  await ctx.route('**/notes/notes.enc.json', notesJSON(NOTES_PHOTOS));
+  await ctx.route('**/notes/notes.enc.json*', notesJSON(NOTES_PHOTOS));
   await pg.click('#notes-unlock'); await pg.waitForSelector('#notes-list img', { state: 'attached' }); // photos sit in their (closed) topic
   ok('class notes load online through the service worker', (await pg.$$('#notes-list img')).length === 2 && (await pg.textContent('#notes-msg')) === 'Unlocked: 2 photos.');
   await pg.click('#sheet-notes [data-close]');
-  await ctx.unroute('**/notes/notes.enc.json');
+  await ctx.unroute('**/notes/notes.enc.json*');
   await ctx.setOffline(true);
   await pg.click('#btn-notes'); await pg.fill('#notes-pass', 'e2e-pass'); await pg.click('#notes-unlock');
   await pg.waitForSelector('#notes-list img', { state: 'attached' });
@@ -758,26 +756,26 @@ try {
   await pg.waitForFunction(() => /files|Everything/.test(document.getElementById('offline-state').textContent));
   ok('offline: About says how much is stored, and the space used', /^(\d+ of \d+ files|Everything), \d+ MB used$/.test(await pg.textContent('#offline-state')), await pg.textContent('#offline-state'));
   // About › Downloads: one row per package, each downloaded or removed on its own; Remove all downloads takes everything out.
-  await pg.waitForFunction(() => document.querySelectorAll('#pkg-list .pkg').length === 9);
-  ok('downloads: a row per package with what it is, its size and whether it is stored', (await pg.$$eval('#pkg-list .pkg-name', (n) => n.map((x) => x.textContent).join('|'))) === 'Class notes|Book voice|Comic|Styles|TDR Studio|Tour|3D person|Match my face|Full CAD check'
-    && /under 1 MB · (stored|not stored|\d+ of \d+ files stored)$/.test(await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub')), await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub'));
-  await pg.click('#pkg-list .pkg[data-id="styles"] .pkg-get');
-  await pg.waitForFunction(() => / · stored$/.test(document.querySelector('#pkg-list .pkg[data-id="styles"] .pkg-sub').textContent), null, { timeout: 30000 }).catch(() => {});
-  ok('downloads: a package downloads on its own and shows as stored', / · stored$/.test(await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub')) && (await pg.textContent('.toast-msg')).startsWith('Stored for offline: Styles'), await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub'));
-  await pg.click('#pkg-list .pkg[data-id="styles"] .pkg-remove');
-  await pg.waitForFunction(() => / · not stored$/.test(document.querySelector('#pkg-list .pkg[data-id="styles"] .pkg-sub').textContent), null, { timeout: 30000 }).catch(() => {});
-  ok('downloads: Remove takes that package out again (and only it)', / · not stored$/.test(await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub')) && (await pg.textContent('.toast-msg')).startsWith('Removed Styles'), await pg.textContent('#pkg-list .pkg[data-id="styles"] .pkg-sub'));
+  await pg.waitForFunction(() => document.querySelectorAll('#pkg-list .pkg').length === 6);
+  ok('downloads: a row per package with what it is, its size and whether it is stored', (await pg.$$eval('#pkg-list .pkg-name', (n) => n.map((x) => x.textContent).join('|'))) === 'Class notes|Book voice|Comic|3D person|Match my face|Full CAD check'
+    && /3 MB · (stored|not stored|\d+ of \d+ files stored)$/.test(await pg.textContent('#pkg-list .pkg[data-id="notes"] .pkg-sub')), await pg.textContent('#pkg-list .pkg[data-id="notes"] .pkg-sub'));
+  await pg.click('#pkg-list .pkg[data-id="voice"] .pkg-get');
+  await pg.waitForFunction(() => / · stored$/.test(document.querySelector('#pkg-list .pkg[data-id="voice"] .pkg-sub').textContent), null, { timeout: 30000 }).catch(() => {});
+  ok('downloads: a package downloads on its own and shows as stored', / · stored$/.test(await pg.textContent('#pkg-list .pkg[data-id="voice"] .pkg-sub')) && (await pg.textContent('.toast-msg')).startsWith('Stored for offline: Book voice'), await pg.textContent('#pkg-list .pkg[data-id="voice"] .pkg-sub'));
+  await pg.click('#pkg-list .pkg[data-id="voice"] .pkg-remove');
+  await pg.waitForFunction(() => / · not stored$/.test(document.querySelector('#pkg-list .pkg[data-id="voice"] .pkg-sub').textContent), null, { timeout: 30000 }).catch(() => {});
+  ok('downloads: Remove takes that package out again (and only it)', / · not stored$/.test(await pg.textContent('#pkg-list .pkg[data-id="voice"] .pkg-sub')) && (await pg.textContent('.toast-msg')).startsWith('Removed Book voice'), await pg.textContent('#pkg-list .pkg[data-id="voice"] .pkg-sub'));
   pg.once('dialog', (d) => d.accept());
   await pg.click('#offline-remove');
   await pg.waitForFunction(() => document.querySelector('.toast-msg')?.textContent.startsWith('Removed all downloads')
     && / · not stored$/.test(document.querySelector('#pkg-list .pkg[data-id="cad"] .pkg-sub')?.textContent ?? ''), null, { timeout: 30000 }).catch(() => {}); // the list redrawn
   // (the 3D person and the notes may be fetched again at once by views still open in this test page, so the packages nobody is using are checked)
-  ok('downloads: Remove all downloads takes them out; the app itself still works', (await pg.$$eval('#pkg-list .pkg', (rows) => rows.filter((r) => ['voice', 'comic', 'styles', 'cad'].includes(r.dataset.id))
+  ok('downloads: Remove all downloads takes them out; the app itself still works', (await pg.$$eval('#pkg-list .pkg', (rows) => rows.filter((r) => ['voice', 'comic', 'cad'].includes(r.dataset.id))
     .every((r) => / · not stored$/.test(r.querySelector('.pkg-sub').textContent)))) && !(await pg.textContent('#offline-state')).startsWith('Everything'), await pg.$$eval('#pkg-list .pkg-sub', (n) => n.map((x) => x.textContent).join(' | ')));
-  // auto-download and auto-update (story 10.8 follow-up): switched on, it fills in what is missing on its own
+  // keep everything downloaded (story 10.8 follow-up): switched on, it fills in what is missing on its own
   await pg.check('#offline-auto');
   const auto = await pg.waitForFunction(() => JSON.parse(localStorage.getItem('bodice-offline-auto') ?? 'null')?.version === (document.querySelector('#about-version')?.textContent ?? '').slice(8), null, { timeout: 180000 }).then(() => true, () => false);
-  ok('offline: Download and update automatically fetches the missing files quietly and is kept', auto && !/^Stored for offline: version/.test(await pg.textContent('#toast')) && (await pg.evaluate(() => JSON.parse(localStorage.getItem('bodice-offline-auto') ?? 'null')?.on)) === true);
+  ok('offline: Keep everything downloaded fetches the missing files quietly and is kept', auto && !/^Stored for offline: version/.test(await pg.textContent('#toast')) && (await pg.evaluate(() => JSON.parse(localStorage.getItem('bodice-offline-auto') ?? 'null')?.on)) === true);
   await pg.uncheck('#offline-auto');
   await pg.click('#offline-get');
   const stored = await pg.waitForFunction(() => document.querySelector('.toast-msg')?.textContent.startsWith('Stored for offline: everything'), null, { timeout: 180000 }).then(() => true, () => false);
@@ -850,7 +848,9 @@ try {
   await ip.screenshot({ path: `${OUT}/t-dark-measure.png` });
   await axe(ip, 'iPad measure, dark');
   await closeContext(lctx); await closeContext(ictx);
+  }
 
+  if (want('restore')) {
   // 1.39.1: once devices are approved, a copy of the app that is not registered opens only to register; older passkeys are
   // dropped from the passkey manager (the Signal API); a request from a device approved before updates its entry.
   {
@@ -864,7 +864,7 @@ try {
     });
     const rg = await newPage(rgctx, 'register-only');
     await rg.route('**/notes/users.enc.json', (r) => r.fulfill({ contentType: 'application/json', body: published }));
-    await rg.goto(URL0); await rg.waitForSelector('#app-lock', { state: 'visible' });
+    await rg.goto(URL0); await rg.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     const rgs = await rg.evaluate(() => ({ title: document.getElementById('lock-title').textContent, tiles: [...document.querySelectorAll('#lock-users .tile-name')].map((t) => t.textContent),
       reg: document.getElementById('lock-reg').open, face: !document.getElementById('lock-face-group').hidden, open: !document.getElementById('lock-open-group').hidden, msg: document.getElementById('lock-msg').textContent }));
     ok('lock (1.39.1): an unregistered copy of the app opens only to register, with the approved devices listed', rgs.title === 'Register this device' && rgs.tiles.join() === 'RV' && rgs.reg && !rgs.face && !rgs.open
@@ -877,7 +877,7 @@ try {
     ok('lock (1.39.1): tap targets >= 44px', (await rg.evaluate(smallTargets)).length === 0, (await rg.evaluate(smallTargets)).join(' '));
     await rg.screenshot({ path: `${OUT}/m-register-only.png` });
     await rg.unroute('**/notes/users.enc.json'); // the file gone (or none approved in it): once devices were approved, it stays locked
-    await rg.reload(); await rg.waitForSelector('#app-lock', { state: 'visible' });
+    await rg.reload(); await rg.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('lock (1.39.1): once devices were approved, a later start without them stays locked', (await rg.textContent('#lock-title')) === 'Register this device');
     await closeContext(rgctx);
 
@@ -891,7 +891,7 @@ try {
     await rcdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, hasPrf: true } });
     let pub = V4.users;
     await rs.route('**/notes/users.enc.json', (r) => r.fulfill({ contentType: 'application/json', body: pub }));
-    await rs.route('**/notes/notes.enc.json', (r) => r.fulfill({ contentType: 'application/json', body: V4.files['notes.enc.json'] }));
+    await rs.route('**/notes/notes.enc.json*', (r) => r.fulfill({ contentType: 'application/json', body: V4.files['notes.enc.json'] }));
     await rs.goto(URL0); await rs.waitForSelector('#mtable tr', { state: 'attached' });
     const rmsg = (t) => rs.waitForFunction((x) => document.getElementById('notes-msg').textContent.includes(x), t, { timeout: 30000 });
     await rs.click('#btn-notes'); await rs.fill('#notes-pass', 'e2e-pass'); await rs.click('#notes-unlock'); await rmsg('Unlocked');
@@ -901,12 +901,12 @@ try {
     { const [dl] = await Promise.all([rs.waitForEvent('download'), rs.click('#vault-download')]); pub = readFileSync(await dl.path(), 'utf8'); }
     ok('restore (1.39.1): a PIN brings a restore copy, not bound to the device', !!JSON.parse(pub).recipients.find((r) => r.name === 'Ana phone')?.rescue);
     await rs.click('#sheet-notes [data-close]');
-    await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    await rs.reload(); await rs.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     await rs.click('#lock-faceid'); await rs.waitForSelector('#app-lock', { state: 'hidden' });
     ok('restore: published, this device opens with Face ID alone', await rs.isVisible('#view-measure'));
     // Settings › Safari › Clear History and Website Data: the device key and everything stored go; the passkey stays.
     await rs.evaluate(async () => { localStorage.clear(); await new Promise((r) => { const q = indexedDB.deleteDatabase('bodice-device'); q.onsuccess = q.onerror = q.onblocked = () => r(); }); });
-    await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    await rs.reload(); await rs.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('restore: after the clear, it opens only to register or restore (Face ID + PIN)', (await rs.textContent('#lock-title')) === 'Register this device' && await rs.isVisible('#lock-restore')
       && (await rs.textContent('#lock-msg')).includes('Restore it with Face ID and its PIN'));
     await axe(rs, 'lock screen, restore');
@@ -921,7 +921,7 @@ try {
     }));
     const lockCred = await rs.evaluate(() => JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].passkey.id);
     pub = JSON.stringify({ ...JSON.parse(pub), retired: ['b2xkLXJ2LTE=', lockCred] }); // an older passkey, and (made up) the one this app lock uses
-    await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    await rs.reload(); await rs.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('restore: the next start is the usual Face ID lock (not Register)', (await rs.textContent('#lock-title')) !== 'Register this device' && await rs.isVisible('#lock-faceid'));
     await rs.click('#lock-faceid'); await rs.waitForSelector('#app-lock', { state: 'hidden' });
     await rs.click('#btn-about');
@@ -986,120 +986,191 @@ try {
     ok('publishing: one publish at a time; a second tap with nothing new writes nothing more', gh.calls.filter((c) => c.m === 'PUT').length === 6
       && JSON.parse(gh.remote['claude/main']).recipients.find((r) => r.name === 'Ana phone')?.owner === 'Ana P' && await rs.isHidden('#vault-pending'));
     pub = gh.remote['gh-pages']; await rs.click('#sheet-notes [data-close]');
-    // Studio render (story 10.7): set up, send three pictures sealed, the job's render back sealed, opened here only.
-    const st = { files: {}, refs: { 'claude/main': 'a'.repeat(40) }, calls: [] };
-    await rs.route('https://api.github.com/**', async (r) => {
-      const req = r.request(), u = new URL(req.url()), path = u.pathname.replace('/repos/rvmendillo/basic_bodice', '');
-      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, accept', 'access-control-allow-methods': 'GET, PUT, POST, DELETE' };
-      if (!/^\/(contents\/(studio\.pub|requests|results)|git\/|actions\/)/.test(path) && path !== '') return r.fallback();
-      if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
-      const json = (status, body) => r.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
-      st.calls.push(`${req.method()} ${path}`);
-      if (path === '') return json(200, { default_branch: 'claude/main' });
-      if (path.startsWith('/actions/workflows/')) return st.run ? json(200, { workflow_runs: [st.run] }) : json(403, {}); // a token without Actions: Read
-      if (path.startsWith('/actions/runs/')) return st.steps ? json(200, { jobs: [{ steps: st.steps }] }) : json(404, {});
-      if (path.startsWith('/git/ref/heads/')) { const b = decodeURIComponent(path.slice(15)); return st.refs[b] ? json(200, { object: { sha: st.refs[b] } }) : json(404, {}); }
-      if (path === '/git/refs') { st.refs[JSON.parse(req.postData()).ref.slice(11)] = 'b'.repeat(40); return json(201, {}); }
-      if (path.startsWith('/git/blobs/')) { const f = Object.values(st.files).find((x) => x.sha === path.slice(11)); return f ? json(200, { content: f.content }) : json(404, {}); }
-      const file = path.slice(10);
-      if (req.method() === 'GET') return st.files[file] ? json(200, { sha: st.files[file].sha, content: st.files[file].content }) : json(404, {});
-      if (req.method() === 'DELETE') { delete st.files[file]; return json(200, {}); }
-      const body = JSON.parse(req.postData());
-      st.files[file] = { content: body.content, sha: createHash('sha1').update(body.content).digest('hex'), branch: body.branch };
-      return json(201, {});
-    });
-    for (const f of ['contents/studio.pub', 'git/ref/heads/studio']) provoked.add(`restore: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/rvmendillo/basic_bodice/${f}`); // not set up yet, no branch yet
-    await rs.evaluate(() => document.querySelector('#studio-open').click()); await rs.waitForSelector('#sheet-studio[open]');
-    ok('studio: says plainly it uploads the photos, sealed, and that nothing waits yet', (await rs.textContent('#sheet-studio')).includes('This uploads the photos') && (await rs.textContent('#studio-status')) === '');
-    { const [fc] = await Promise.all([rs.waitForEvent('filechooser'), rs.click('#studio-pick')]); await fc.setFiles(['icons/icon-192.png', 'icons/apple-touch-icon.png']); } // through the button
-    await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('Choose 3 to 22 photos'));
-    await rs.setInputFiles('#studio-file', ['icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-1024.png']);
-    await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('The studio is not set up'));
-    ok('studio: before the studio is set up, nothing is sent', !Object.keys(st.files).length);
-    await rs.click('#studio-setup'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('The studio key is made'));
-    const secret = await rs.inputValue('#studio-secret');
-    ok('studio: set up publishes the public half only; the secret is shown once to paste into GitHub', /^[A-Za-z0-9_-]{43}$/.test(secret) && !!st.files['studio.pub'] && st.files['studio.pub'].branch === 'claude/main'
-      && !Buffer.from(st.files['studio.pub'].content, 'base64').toString().includes(secret) && await rs.evaluate((x) => !JSON.stringify({ ...localStorage }).includes(x), secret));
-    await rs.click('#studio-copy'); await rs.waitForTimeout(100);
-    await axe(rs, 'studio');
-    rs.once('dialog', (d) => d.dismiss());
-    await rs.setInputFiles('#studio-file', ['icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-1024.png']); await rs.waitForTimeout(300);
-    ok('studio: nothing is sent unless confirmed', !Object.keys(st.files).some((f) => f.startsWith('requests/')));
-    rs.once('dialog', (d) => d.accept());
-    await rs.setInputFiles('#studio-file', ['icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-1024.png']);
-    await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('Sent.'));
-    const reqName = Object.keys(st.files).find((f) => f.startsWith('requests/'));
-    provoked.add(`restore: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/rvmendillo/basic_bodice/contents/results/${reqName.slice(9)}`); // not rendered yet
-    const reqText = Buffer.from(st.files[reqName].content, 'base64').toString();
-    ok('studio: the request goes to the studio branch, sealed: no picture or look in the clear', st.files[reqName].branch === 'studio' && st.refs.studio && Object.keys(JSON.parse(reqText)).join() === 'v,epk,iv,ct' && !Buffer.from(JSON.parse(reqText).ct, 'base64url').includes('"look"'));
-    // refused before anything is asked: no confirmation
-    await rs.setInputFiles('#studio-file', ['icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-1024.png']);
-    await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('A render is already on its way'));
-    await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('Your render is being made'));
-    ok('studio render: without Actions access it gives the usual time', (await rs.textContent('#studio-status')).includes('about 10–20 minutes'));
-    st.run = { id: 6, status: 'completed', conclusion: 'failure', created_at: '2020-01-01T00:00:00Z' }; // an earlier render's run
-    await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.includes('Waiting for a GitHub runner'));
-    st.run = { id: 7, status: 'queued', created_at: new Date().toISOString() };
-    await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.includes('Waiting for a GitHub runner'));
-    st.run = { id: 7, status: 'in_progress', created_at: new Date().toISOString(), run_started_at: new Date().toISOString() };
-    st.steps = [{ name: 'Set up job', status: 'completed' }, { name: 'Tools', status: 'completed' }, { name: 'Render', status: 'in_progress' }, { name: 'Leave the renders', status: 'queued' }];
-    await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.includes('Step 3 of 4: Render.'));
-    ok('studio render: shows the job\'s progress, step by step, and keeps checking while the sheet is open', (await rs.textContent('#studio-status')).includes('updates by itself'));
-    st.steps = null; st.run = { id: 7, status: 'completed', conclusion: 'failure', created_at: new Date().toISOString() };
-    await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.includes('The studio job failed'));
-    st.run = { id: 7, status: 'completed', conclusion: 'success', created_at: new Date().toISOString() };
-    await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.includes('Finishing'));
-    st.run = null;
-    provoked.add('restore: Failed to load resource: the server responded with a status of 403 (Forbidden) @ /repos/rvmendillo/basic_bodice/actions/workflows/studio.yml/runs'); // a token without Actions: Read
-    provoked.add('restore: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/rvmendillo/basic_bodice/actions/runs/7/jobs');
-    // the job (scripts/studio: seal.py, job.py pack), with the secret pasted as STUDIO_KEY: opens the request, seals a render back
-    const jobOut = mkdtempSync(join(tmpdir(), 'studio-'));
-    for (const [f, b] of [['front.png', readFileSync('icons/icon-192.png')], ['turn.mp4', Buffer.from('not really a clip')]]) writeFileSync(join(jobOut, f), b);
-    const sealed = execFileSync('python3', ['-c', `import sys, os; sys.path.insert(0, 'scripts/studio'); from seal import *; import job
+    // Studio render (stories 10.7, 10.15): set up in one tap, send three pictures sealed, the job's render back sealed, opened here only.
+    {
+      const st = { files: {}, refs: { 'claude/main': 'a'.repeat(40) }, calls: [], secret: null, mayNot: true, at: Date.now(), github: await (async () => { const k = await crypto.subtle.generateKey({ name: 'X25519' }, false, ['deriveBits']); return { key: k.privateKey, raw: new Uint8Array(await crypto.subtle.exportKey('raw', k.publicKey)) }; })() };
+      const now = () => new Date(st.at).toISOString();
+      await rs.route('https://api.github.com/**', async (r) => {
+        const req = r.request(), u = new URL(req.url()), path = u.pathname.replace('/repos/rvmendillo/basic_bodice', '');
+        const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, accept', 'access-control-allow-methods': 'GET, PUT, POST, DELETE' };
+        if (!/^\/(contents\/(studio\.pub|requests|results)|git\/|actions\/)/.test(path) && path !== '' && !(path === '/commits' && u.search.includes('studio.pub'))) return r.fallback();
+        if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+        const json = (status, body) => r.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+        st.calls.push(`${req.method()} ${path}`);
+        if (path === '') return json(200, { default_branch: 'claude/main' });
+        if (path.startsWith('/actions/secrets/')) {
+          if (st.mayNot) return json(403, {}); // a token that may not touch secrets
+          if (path.endsWith('/public-key')) return json(200, { key: Buffer.from(st.github.raw).toString('base64'), key_id: '1' });
+          if (req.method() === 'PUT') { st.secret = { ...JSON.parse(req.postData()), updated_at: now() }; return json(201, {}); }
+          return st.secret ? json(200, { updated_at: st.secret.updated_at }) : json(404, {});
+        }
+        if (path === '/commits') return json(200, st.files['studio.pub'] ? [{ commit: { committer: { date: st.files['studio.pub'].at } } }] : []);
+        if (path.startsWith('/actions/workflows/')) return st.run ? json(200, { workflow_runs: [st.run] }) : json(403, {}); // a token without Actions: Read
+        if (path.startsWith('/actions/runs/')) return json(200, { jobs: [{ steps: st.steps }] });
+        if (path.startsWith('/git/ref/heads/')) { const b = decodeURIComponent(path.slice(15)); return st.refs[b] ? json(200, { object: { sha: st.refs[b] } }) : json(404, {}); }
+        if (path === '/git/refs') { st.refs[JSON.parse(req.postData()).ref.slice(11)] = 'b'.repeat(40); return json(201, {}); }
+        if (path.startsWith('/git/blobs/')) { const f = Object.values(st.files).find((x) => x.sha === path.slice(11)); return f ? json(200, { content: f.content }) : json(404, {}); }
+        const file = path.slice(10);
+        if (req.method() === 'GET') return st.files[file] ? json(200, { sha: st.files[file].sha, content: st.files[file].content }) : json(404, {});
+        if (req.method() === 'DELETE') { delete st.files[file]; return json(200, {}); }
+        const body = JSON.parse(req.postData());
+        if (st.hold) await st.hold;
+        st.files[file] = { content: body.content, sha: createHash('sha1').update(body.content).digest('hex'), branch: body.branch, at: now(), message: body.message };
+        return json(201, { commit: { committer: { date: now() } } });
+      });
+      const quiet = (code, words, path) => provoked.add(`restore: Failed to load resource: the server responded with a status of ${code} (${words}) @ /repos/rvmendillo/basic_bodice/${path}`);
+      for (const f of ['contents/studio.pub', 'git/ref/heads/studio']) quiet(404, 'Not Found', f); // not set up yet, no branch yet
+      for (const f of ['actions/secrets/public-key', 'actions/secrets/STUDIO_KEY', 'actions/workflows/studio.yml/runs']) quiet(403, 'Forbidden', f); // a token that may not: said in the app
+      quiet(404, 'Not Found', 'actions/secrets/STUDIO_KEY'); // no secret saved yet: said too
+      const PHOTOS = ['icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-1024.png'];
+      const says = (sel, t) => rs.waitForFunction(([q, x]) => document.querySelector(q).textContent.includes(x), [sel, t]);
+      const status = (t) => says('#studio-status', t), keySays = (t) => says('#studio-key', t);
+      const send3 = async (files = PHOTOS, asks = true) => { if (asks) rs.once('dialog', (d) => d.accept()); await rs.setInputFiles('#studio-file', files); };
+      const lastReq = () => Object.keys(st.files).find((f) => f.startsWith('requests/'));
+      const openStudio = async () => { await rs.evaluate(() => document.querySelector('#studio-open').click()); await rs.waitForSelector('#sheet-studio[open]'); };
+      await openStudio(); await keySays('The studio is not set up yet');
+      ok('studio: says plainly it uploads the photos, sealed; that the studio is not set up; and that nothing is on its way', (await rs.textContent('#sheet-studio')).includes('This uploads the photos') && (await rs.textContent('#studio-status')) === '' && await rs.isHidden('#studio-waiting') && await rs.isHidden('#studio-bar'));
+      { const [fc] = await Promise.all([rs.waitForEvent('filechooser'), rs.click('#studio-pick')]); await fc.setFiles(PHOTOS.slice(0, 2)); } // through the button
+      await status('Choose 3 to 22 photos');
+      await send3(undefined, false); await status('The studio is not set up yet');
+      ok('studio: before the studio is set up, nothing is sent', !Object.keys(st.files).length);
+      // a token that may not save secrets: the secret is shown once, to paste
+      await rs.click('#studio-setup'); await keySays('this GitHub token may not save its secret');
+      const shown = await rs.inputValue('#studio-secret');
+      ok('studio: a token that may not save the secret: it is shown once to paste into GitHub, and only the public half is published', /^[A-Za-z0-9_-]{43}$/.test(shown) && st.files['studio.pub'].branch === 'claude/main' && st.files['studio.pub'].message.includes('[skip ci]')
+        && !Buffer.from(st.files['studio.pub'].content, 'base64').toString().includes(shown) && await rs.evaluate((x) => !JSON.stringify({ ...localStorage }).includes(x), shown));
+      await rs.click('#studio-copy'); await rs.waitForTimeout(100);
+      await axe(rs, 'studio');
+      // a key is not replaced by accident: a question first, and one key however often it is tapped
+      const key = () => Buffer.from(st.files['studio.pub'].content, 'base64').toString().trim(), first = key(); let asked = '';
+      st.mayNot = false; st.at += 60000;
+      rs.once('dialog', (d) => { asked = d.message(); d.dismiss(); }); await rs.click('#studio-setup'); await rs.waitForFunction(() => !document.querySelector('#studio-setup').disabled);
+      ok('studio: a key that exists is replaced only after a question that says what it breaks', asked.startsWith('The studio already has a key, made') && asked.includes('Photos already sent can then no longer be opened') && key() === first && !st.secret, asked);
+      await send3(undefined, false); await status('its secret is not saved in GitHub');
+      ok('studio: with no secret saved in GitHub, no photos are sent', !lastReq());
+      let release2; st.hold = new Promise((r) => { release2 = r; }); const puts2 = () => st.calls.filter((c) => c === 'PUT /contents/studio.pub').length, putsBefore = puts2();
+      rs.once('dialog', (d) => d.accept()); await rs.click('#studio-setup');
+      await keySays('Making the key'); await rs.evaluate(() => { document.querySelector('#studio-setup').click(); document.querySelector('#studio-setup').click(); }); release2(); st.hold = null;
+      await keySays('The studio is set up: its secret is saved in GitHub, and there is nothing to copy');
+      const box = new Uint8Array(Buffer.from(st.secret.encrypted_value, 'base64')), epk = box.slice(0, 32), X = { name: 'X25519' };
+      const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'X25519', public: await crypto.subtle.importKey('raw', epk, X, false, []) }, st.github.key, 256));
+      const secret = new TextDecoder().decode((await import('../../js/sealedbox.js')).boxOf(shared, epk, st.github.raw).decrypt(box.slice(32)));
+      ok('studio: set up in one tap: the secret is saved in GitHub sealed to GitHub\'s own key, and nothing is shown; tapped again while it works, still one key', /^[A-Za-z0-9_-]{43}$/.test(secret) && secret !== shown && key() !== first
+        && puts2() === putsBefore + 1 && await rs.isHidden('#studio-secret-group') && (await rs.inputValue('#studio-secret')) === '' && !JSON.stringify(st.files).includes(secret));
+      rs.once('dialog', (d) => d.dismiss());
+      await send3(undefined, false); await rs.waitForTimeout(300);
+      ok('studio: nothing is sent unless confirmed', !lastReq());
+      await send3(); await status('Sent.');
+      const reqName = lastReq(), id = reqName.slice(9);
+      quiet(404, 'Not Found', `contents/results/${id}`); // not rendered yet
+      const reqText = Buffer.from(st.files[reqName].content, 'base64').toString();
+      ok('studio: the request goes to the studio branch, sealed: no picture or look in the clear', st.files[reqName].branch === 'studio' && st.refs.studio && Object.keys(JSON.parse(reqText)).join() === 'v,epk,iv,ct' && !Buffer.from(JSON.parse(reqText).ct, 'base64url').includes('"look"'));
+      // refused before anything is asked: no confirmation
+      await send3(undefined, false); await status('A render is already on its way');
+      // the job's progress, in minutes
+      await rs.click('#studio-check'); await status('Your render takes about 20 minutes');
+      ok('studio render: without Actions access it gives the usual time, and how to see each step', (await rs.textContent('#studio-status')).includes('Actions: Read') && await rs.isHidden('#studio-bar') && await rs.isHidden('#studio-again'));
+      st.run = { id: 6, status: 'completed', conclusion: 'failure', created_at: '2020-01-01T00:00:00Z' }; st.steps = []; // an earlier render's run
+      await rs.click('#studio-check'); await status('Waiting for GitHub to start the studio');
+      const min = (n) => new Date(st.at + n * 60000).toISOString();
+      await rs.evaluate((t) => { window.__now = Date.now; Date.now = () => t; }, st.at + 8 * 60000); // eight minutes on
+      st.run = { id: 7, status: 'in_progress', created_at: min(0), run_started_at: min(0) };
+      st.steps = [{ name: 'Set up job', status: 'completed', conclusion: 'success', started_at: min(0) }, { name: 'Render', status: 'in_progress', started_at: min(2) }, { name: 'Leave the renders, delete the requests', status: 'queued' }];
+      await rs.click('#studio-check'); await status('Making the pictures: 6 of about 18 minutes.');
+      ok('studio render: shows the minutes passed and expected, and how far it is', await rs.isVisible('#studio-bar') && Math.abs(await rs.$eval('#studio-bar', (b) => b.value) - 0.4) < 0.02 && await rs.isHidden('#studio-again'));
+      await axe(rs, 'studio, a render on its way');
+      // a job that was stopped is named, and the same photos can go again
+      st.run = { id: 7, status: 'completed', conclusion: 'cancelled', created_at: min(0), updated_at: min(60) }; st.steps[1] = { name: 'Render', status: 'completed', conclusion: 'cancelled', started_at: min(2) };
+      await rs.click('#studio-check'); await status('The studio stopped while making the pictures, so your render was not made.');
+      ok('studio render: a job that was stopped is named as stopped, with Try again', (await rs.textContent('#studio-status')).includes('Your photos are still on GitHub, sealed') && await rs.isVisible('#studio-again') && await rs.isHidden('#studio-bar'));
+      st.at += 9 * 60000; await rs.click('#studio-again'); await status('Sent again.');
+      ok('studio render: Try again sends the same sealed photos for a new job, with nothing to choose', Buffer.from(st.files[reqName].content, 'base64').toString() === `${reqText}\n` && Object.keys(st.files).filter((f) => f.startsWith('requests/')).length === 1 && await rs.isHidden('#studio-again'));
+      await rs.click('#studio-check'); await status('Waiting for GitHub to start the studio'); // the stopped job was the earlier one
+      st.run = null; await rs.evaluate(() => { Date.now = window.__now; });
+      // no connection for a moment: said, and still on its way
+      await rs.route('**/contents/results/**', (r) => r.abort()); provoked.add(`restore: Failed to load resource: net::ERR_FAILED @ /repos/rvmendillo/basic_bodice/contents/results/${id}`);
+      await rs.click('#studio-check'); await status('GitHub could not be reached. Check the connection.');
+      ok('studio render: without a connection it says so, and the render stays on its way', await rs.isVisible('#studio-waiting') && await rs.evaluate(async () => !!(await (await import('./js/studioui.js')).pending())));
+      await rs.unroute('**/contents/results/**');
+      // the job (scripts/studio: seal.py, job.py pack), with the secret the app saved as STUDIO_KEY: opens the request, seals a render back
+      const jobOut = mkdtempSync(join(tmpdir(), 'studio-'));
+      for (const [f, b] of [['front.png', readFileSync('icons/icon-192.png')], ['turn.mp4', Buffer.from('not really a clip')]]) writeFileSync(join(jobOut, f), b);
+      const sealed = execFileSync('python3', ['-c', `import sys, os; sys.path.insert(0, 'scripts/studio'); from seal import *; import job
 look, reply, photos = unpack_request(open_(sys.stdin.read(), private_from_b64(os.environ['K']), 'request'))
 assert len(photos) == 3 and all(p[:3] == bytes([0xff, 0xd8, 0xff]) for p in photos), 'three JPEG photos'
-print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText, encoding: 'utf8', env: { ...process.env, K: secret } }).trim();
-    delete st.files[reqName];
-    st.files[`results/${reqName.slice(9)}`] = { content: Buffer.from(sealed).toString('base64'), sha: 'c'.repeat(40), branch: 'studio' };
-    await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('Your render is here'));
-    ok('studio: the render opens here, is shown, and is deleted from GitHub', await rs.locator('#studio-result img').count() === 1 && await rs.locator('#studio-result video').count() === 1
-      && !Object.keys(st.files).some((f) => f.startsWith('results/')) && st.calls.some((c) => c.startsWith('DELETE /contents/results/')));
-    await rs.click('#studio-check'); await rs.waitForTimeout(200);
-    const send3 = async (files = ['icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-1024.png'], asks = true) => { if (asks) rs.once('dialog', (d) => d.accept()); await rs.setInputFiles('#studio-file', files); };
-    const status = (t) => rs.waitForFunction((x) => document.querySelector('#studio-status').textContent.startsWith(x), t);
-    const lastReq = () => Object.keys(st.files).find((f) => f.startsWith('requests/'));
-    // a render the job could not make: said, deleted from GitHub, and the phone can send again
-    await send3(); await status('Sent.');
-    const failed = lastReq().slice(9); delete st.files[lastReq()];
-    provoked.add(`restore: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/rvmendillo/basic_bodice/contents/results/${failed}`);
-    st.files[`results/${failed}`] = { content: Buffer.from(JSON.stringify({ error: 'the render could not be made (ValueError)' })).toString('base64'), sha: 'd'.repeat(40) };
-    await rs.click('#studio-check'); await status('Studio: the render failed: the render could not be made (ValueError)');
-    ok('studio: a failed render is said, deleted from GitHub, and forgotten here', !st.files[`results/${failed}`] && await rs.evaluate(async () => !(await (await import('./js/studioui.js')).pending())));
-    // a render not fetched within a day has expired
-    await send3(); await status('Sent.');
-    provoked.add(`restore: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/rvmendillo/basic_bodice/contents/results/${lastReq().slice(9)}`);
-    await rs.evaluate(() => new Promise((ok) => { const r = indexedDB.open('bodice-studio', 1); r.onsuccess = () => { const t = r.result.transaction('pending', 'readwrite'), s = t.objectStore('pending'), g = s.get('render'); g.onsuccess = () => s.put({ ...g.result, at: 0 }, 'render'); t.oncomplete = () => { r.result.close(); ok(); }; }; }));
-    await rs.click('#studio-check'); await status('That render was not fetched within a day and has expired');
-    // Forget the render on its way
-    await send3(); await status('Sent.');
-    await rs.click('#studio-cancel'); await status('Forgotten on this phone.');
-    ok('studio: a render on its way can be forgotten, and then another sent', await rs.evaluate(async () => !(await (await import('./js/studioui.js')).pending())));
-    // a photo that cannot be read, and too much at once
-    await send3(['package.json', 'package.json', 'package.json']); await status('package.json could not be read here');
-    await rs.evaluate(async () => { (await import('./js/studioui.js')).limits.bytes = 1000; });
-    await send3(); await status('Those photos are too large together');
-    await rs.evaluate(async () => { (await import('./js/studioui.js')).limits.bytes = 15e6; });
-    // studio.pub swapped on GitHub: refused, nothing sent
-    const reqs = () => Object.keys(st.files).filter((f) => f.startsWith('requests/')).length, before = reqs();
-    st.files['studio.pub'] = { content: Buffer.from('A'.repeat(43) + '\n').toString('base64'), sha: 'e'.repeat(40), branch: 'claude/main' };
-    await send3(undefined, false); await status('The studio key on GitHub changed'); // refused before anything is asked
-    ok('studio: a swapped studio key is refused; nothing is sent', reqs() === before);
-    await rs.click('#sheet-studio [data-close]'); await rs.waitForTimeout(200);
-    ok('studio: closing lets the render and the secret go', (await rs.inputValue('#studio-secret')) === '' && await rs.locator('#studio-result > *').count() === 0);
+print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.from(st.files[reqName].content, 'base64').toString(), encoding: 'utf8', env: { ...process.env, K: secret } }).trim();
+      delete st.files[reqName];
+      st.files[`results/${id}`] = { content: Buffer.from(sealed).toString('base64'), sha: 'c'.repeat(40), branch: 'studio' };
+      await rs.click('#studio-check'); await status('Your render is here');
+      const shots = async () => [await rs.locator('#studio-result img').count(), await rs.locator('#studio-result video').count(), await rs.isVisible('#studio-last')].join();
+      ok('studio: the render opens here, is shown, and is deleted from GitHub', await shots() === '1,1,true' && await rs.isHidden('#studio-waiting')
+        && !Object.keys(st.files).some((f) => f.startsWith('results/')) && st.calls.some((c) => c.startsWith('DELETE /contents/results/')));
+      { const [dl] = await Promise.all([rs.waitForEvent('download'), rs.locator('.studio-save', { hasText: 'Save the front picture' }).click()]); ok('studio: a picture can be saved', dl.suggestedFilename() === 'studio-front.png'); }
+      await rs.evaluate(async () => { const u = await import('./js/studioui.js'); await u.check('tap'); });
+      ok('studio: with the render on the screen, another check leaves it and its message', (await rs.textContent('#studio-status')).startsWith('Your render is here') && await rs.isVisible('#studio-result'));
+      // the render stays on this phone, sealed, for this person only, until it is deleted
+      await rs.click('#sheet-studio [data-close]'); await rs.waitForTimeout(200);
+      ok('studio: closing lets the pictures go from the screen', await rs.locator('#studio-result > *').count() === 0 && (await rs.textContent('#studio-status')) === '');
+      const boxes = () => rs.evaluate(() => new Promise((yes) => { const r = indexedDB.open('bodice-studio', 1); r.onsuccess = () => { const s = r.result.transaction('pending').objectStore('pending'), k = s.getAllKeys(), v = s.getAll(); v.onsuccess = () => { r.result.close(); yes({ keys: k.result, sealed: v.result.every((x) => !x.sealed || Object.keys(JSON.parse(x.sealed)).join() === 'v,epk,iv,ct'), locked: v.result.every((x) => x.reply.privateKey.extractable === false) }); }; }; }));
+      const kept = await boxes(); ok('studio: the last render is kept sealed on this phone, under the person\'s own name', kept.keys.length === 1 && /^last:.+/.test(kept.keys[0]) && kept.sealed && kept.locked, JSON.stringify(kept));
+      await openStudio(); await rs.waitForSelector('#studio-result img');
+      ok('studio: opened again, the last render is there', await shots() === '1,1,true');
+      rs.once('dialog', (d) => d.dismiss()); await rs.click('#studio-delete'); ok('studio: Delete this render asks first', await shots() === '1,1,true');
+      rs.once('dialog', (d) => d.accept()); await rs.click('#studio-delete'); await status('The render is deleted from this phone.');
+      ok('studio: Delete this render removes it from this phone', await shots() === '0,0,false' && (await boxes()).keys.length === 0);
+      // a render the job could not make: said, deleted from GitHub, and the phone can send again
+      await send3(); await status('Sent.');
+      const failed = lastReq().slice(9); delete st.files[lastReq()];
+      quiet(404, 'Not Found', `contents/results/${failed}`);
+      st.files[`results/${failed}`] = { content: Buffer.from(JSON.stringify({ error: 'the photos were sealed to an earlier studio key. Send them again.' })).toString('base64'), sha: 'd'.repeat(40) };
+      await rs.click('#studio-check'); await status('The studio could not make your render: the photos were sealed to an earlier studio key. Send them again.');
+      ok('studio: a render that could not be made says why, is deleted from GitHub, and is forgotten here', !st.files[`results/${failed}`] && await rs.isHidden('#studio-waiting') && await rs.evaluate(async () => !(await (await import('./js/studioui.js')).pending())));
+      // sent long ago (by an app before 1.54, which kept it without a name), and the photos are gone from GitHub
+      await send3(); await status('Sent.'); const old = lastReq(); quiet(404, 'Not Found', `contents/results/${old.slice(9)}`); quiet(404, 'Not Found', `contents/${old}`);
+      await rs.evaluate(() => new Promise((yes) => { const r = indexedDB.open('bodice-studio', 1); r.onsuccess = () => { const t = r.result.transaction('pending', 'readwrite'), s = t.objectStore('pending'), k = s.getAllKeys(); k.onsuccess = () => { const g = s.get(k.result[0]); g.onsuccess = () => { s.delete(k.result[0]); s.put({ ...g.result, at: 0 }, 'render'); }; }; t.oncomplete = () => { r.result.close(); yes(); }; }; }));
+      delete st.files[old]; await rs.click('#studio-check'); await status('Your render should have been here by now.');
+      await rs.click('#studio-again'); await status('Those photos are no longer on GitHub. Choose them again.');
+      ok('studio: Try again, with the photos no longer on GitHub, says to choose them again', (await boxes()).keys.length === 0 && await rs.isHidden('#studio-waiting'));
+      // Forget this render: off GitHub too
+      await send3(); await status('Sent.'); quiet(404, 'Not Found', `contents/results/${lastReq().slice(9)}`);
+      await rs.click('#studio-cancel'); await status('Forgotten, and the photos are off GitHub.');
+      ok('studio: a render on its way can be forgotten, its photos leave GitHub, and then another can be sent', !lastReq() && (await boxes()).keys.length === 0);
+      await send3(); await status('Sent.'); quiet(404, 'Not Found', `contents/results/${lastReq().slice(9)}`);
+      await rs.route('**/contents/requests/**', (r) => r.abort()); provoked.add(`restore: Failed to load resource: net::ERR_FAILED @ /repos/rvmendillo/basic_bodice/contents/${lastReq()}`);
+      await rs.click('#studio-cancel'); await status('could not be taken off GitHub just now'); await rs.unroute('**/contents/requests/**');
+      // the sheet's own check and a tap at the same moment are one look: the second does not say "being made" over the render
+      ok('studio: two checks at once are one', await rs.evaluate(async () => { const u = await import('./js/studioui.js'), a = u.check('auto'), b = u.check('tap'); await a; return a === b; }));
+      // a photo that cannot be read, too much at once, and a sending that fails: nothing is left waiting
+      await send3(['package.json', 'package.json', 'package.json']); await status('package.json could not be read here');
+      await rs.evaluate(async () => { (await import('./js/studioui.js')).limits.bytes = 1000; });
+      await send3(); await status('Those photos are too large together');
+      await rs.evaluate(async () => { (await import('./js/studioui.js')).limits.bytes = 15e6; });
+      await rs.route('**/git/ref/heads/studio', (r) => r.abort()); provoked.add('restore: Failed to load resource: net::ERR_FAILED @ /repos/rvmendillo/basic_bodice/git/ref/heads/studio');
+      await send3(); await status('GitHub could not be reached'); await rs.unroute('**/git/ref/heads/studio');
+      ok('studio: a sending that fails leaves nothing waiting', (await boxes()).keys.length === 0);
+      // a kept render that cannot be opened is said, and does not stand in the way
+      await rs.evaluate(async (name) => { const own = await (await import('./js/studio.js')).newRender(); await new Promise((yes) => { const r = indexedDB.open('bodice-studio', 1); r.onsuccess = () => { const t = r.result.transaction('pending', 'readwrite'); t.objectStore('pending').put({ ...own, at: 1, sealed: '{"v":1,"epk":"AA","iv":"AA","ct":"AA"}' }, name); t.oncomplete = () => { r.result.close(); yes(); }; }; }); await (await import('./js/studioui.js')).check('tap'); }, kept.keys[0]);
+      ok('studio: a kept render that cannot be opened is said, and let go', (await rs.textContent('#studio-status')).includes('cannot be opened here') && (await boxes()).keys.length === 0);
+      // a new key from another phone: its code to compare, and Use the new key; no photos until then
+      const reqs = () => Object.keys(st.files).filter((f) => f.startsWith('requests/')).length, before = reqs(), theirs = 'A'.repeat(43);
+      st.files['studio.pub'] = { ...st.files['studio.pub'], content: Buffer.from(`${theirs}\n`).toString('base64'), sha: 'e'.repeat(40) }; st.secret.updated_at = now();
+      await send3(undefined, false); await status('The studio has a new key. Its code is'); // refused before anything is asked
+      const code = await rs.evaluate(async () => { const u = await import('./js/studio.js'); return u.safetyCode(new Uint8Array(32)); });
+      ok('studio: a key this phone does not know is refused, with its code to compare; nothing is sent', reqs() === before && (await rs.textContent('#studio-key')).includes(code) && await rs.isVisible('#studio-use'));
+      await axe(rs, 'studio, a new key');
+      await rs.click('#studio-use'); await status('This phone now uses the new studio key.');
+      ok('studio: Use the new key: this phone uses it from now on, and no other key is made', await rs.isHidden('#studio-use') && (await rs.textContent('#studio-key')).startsWith('The studio is set up since') && key() === theirs);
+      // the key made again after its secret was saved: photos would not open
+      st.files['studio.pub'].at = new Date(st.at + 60000).toISOString();
+      await send3(undefined, false); await status('The studio has a newer key than the secret saved in GitHub');
+      ok('studio: a key newer than its saved secret: said, and no photos are sent', reqs() === before);
+      await rs.click('#sheet-studio [data-close]'); await rs.waitForTimeout(200);
+      ok('studio: closing lets the secret go', (await rs.inputValue('#studio-secret')) === '');
+    }
     await rs.click('#btn-about'); await rs.click('#gh-token-forget'); await toastIs('Token forgotten on this device.');
     ok('publishing: Forget my token removes it from this device', await rs.evaluate(() => localStorage.getItem('bodice.ghToken.v1') === null) && await rs.isHidden('#gh-token-forget'));
     await rs.click('#sheet-about [data-close]');
-    await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    await rs.reload(); await rs.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('restore: once published, the copy kept here is forgotten', await rs.evaluate(() => localStorage.getItem('bodice.rebound.v1') === null));
     // 1.43.0 (story 10.12): one token shared with every approved device; Face ID alone restores a device and publishes the move.
     await rs.click('#lock-faceid'); await rs.waitForSelector('#app-lock', { state: 'hidden' });
@@ -1120,7 +1191,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     const noPin = JSON.parse(gh.remote['gh-pages']).recipients.find((r) => r.name === 'Ana phone');
     ok('shared token: a change publishes itself with the shared token (no token of this person\'s own)', !noPin.pin && !noPin.rescue && lastPuts().every((c) => c.auth === `Bearer ${classic}`));
     pub = gh.remote['gh-pages']; await rs.click('#sheet-notes [data-close]');
-    await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    await rs.reload(); await rs.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     await rs.click('#lock-faceid'); await rs.waitForSelector('#app-lock', { state: 'hidden' });
     const anaNow = () => JSON.parse(gh.remote['gh-pages']).recipients.find((r) => r.name === 'Ana phone');
     for (let i = 0; i < 100 && !anaNow().restore; i++) await rs.waitForTimeout(100);
@@ -1130,7 +1201,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     pub = gh.remote['gh-pages'];
     // Safari clears a site's data after 7 days without a visit: a new device ID, the same synced passkey
     await rs.evaluate(async () => { localStorage.clear(); await new Promise((r) => { const q = indexedDB.deleteDatabase('bodice-device'); q.onsuccess = q.onerror = q.onblocked = () => r(); }); });
-    await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    await rs.reload(); await rs.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('restore (1.43.0): after the clear, Face ID alone restores it (no PIN asked)', (await rs.textContent('#lock-title')) === 'Register this device' && await rs.isVisible('#lock-restore')
       && await rs.isHidden('#lock-restore-pin') && (await rs.textContent('#lock-msg')).includes('Restore it with Face ID: its approval moves to this device'), await rs.textContent('#lock-msg'));
     await axe(rs, 'lock screen, restore with Face ID');
@@ -1147,7 +1218,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     await rs.fill('#totp-first', await totpCode(lockSecret, nowStep())); await rs.click('#totp-apply'); await rmsg('Published: live in about a minute');
     pub = gh.remote['gh-pages'];
     ok('lock code (1.44.0): the code is on for this device in the published file', JSON.parse(pub).recipients.find((r) => r.name === 'Ana phone')?.code === true && !!JSON.parse(pub).totp);
-    await rs.click('#sheet-notes [data-close]'); await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    await rs.click('#sheet-notes [data-close]'); await rs.reload(); await rs.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('lock code: the lock screen asks for the authenticator code, before Face ID', await rs.isVisible('#lock-code') && await rs.evaluate(() => {
       const [c, f] = ['lock-code', 'lock-faceid'].map((i) => document.getElementById(i));
       return !!(c.compareDocumentPosition(f) & 4);
@@ -1164,7 +1235,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     // after a data clear, Restore with Face ID asks for the code too: nothing is restored without it
     await rs.click('#sheet-notes [data-close]');
     await rs.evaluate(async () => { localStorage.clear(); await new Promise((r) => { const q = indexedDB.deleteDatabase('bodice-device'); q.onsuccess = q.onerror = q.onblocked = () => r(); }); });
-    await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    await rs.reload(); await rs.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('lock code: the restore asks for the code too', await rs.isVisible('#lock-restore-code') && await rs.isVisible('#lock-restore'));
     await rs.click('#lock-restore'); await rs.waitForFunction(() => document.getElementById('lock-msg').textContent.startsWith('Type the current code from Microsoft Authenticator, then tap Restore'));
     ok('lock code: without it, Face ID is not asked; the field is focused', (await rs.evaluate(() => document.activeElement.id)) === 'lock-restore-code');
@@ -1183,7 +1254,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     // a shared token that does not open with these notes' key (made up): nothing is published, and the message says why
     pub = JSON.stringify({ ...JSON.parse(gh.remote['gh-pages']), publish: { v: 1, iv: 'AAAAAAAAAAAAAAAA', data: 'AAAAAAAAAAAAAAAAAAAAAAAA' } });
     const putsBefore = gh.calls.filter((c) => c.m === 'PUT').length;
-    await rs.click('#sheet-about [data-close]'); await rs.reload(); await rs.waitForSelector('#app-lock', { state: 'visible' });
+    await rs.click('#sheet-about [data-close]'); await rs.reload(); await rs.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     await rs.click('#lock-faceid'); await rs.waitForSelector('#app-lock', { state: 'hidden' });
     await rs.click('#btn-notes'); await rmsg('Unlocked');
     await rs.click('#faceid-list .faceid-edit'); await rs.fill('#edit-owner', 'Ana R'); await rs.click('#edit-save'); await rmsg('Saved Ana phone.');
@@ -1191,7 +1262,9 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
       && await rs.isVisible('#vault-publish') && gh.calls.filter((c) => c.m === 'PUT').length === putsBefore, await rs.textContent('#notes-msg'));
     await closeContext(rsctx);
   }
+  }
 
+  if (want('dressmaker')) {
   // The dressmaker's layout (1.39.1, story 10.7): Clients, Measure, Draft (the pattern inside), Cut (the exports inside).
   const dmctx = await b.newContext({ ...devices['iPhone 13'] });
   const dm = await newPage(dmctx, 'dressmaker');
@@ -1297,323 +1370,10 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   await dm.click('.tab[data-view="view-steps"]'); await dm.click('.step-check[data-step="3"]');
   await dm.reload(); await dm.waitForSelector('.progress');
   ok('steps: a skirt\'s checkmarks are kept after a reload', await dm.evaluate(() => window.__bodice.state.done.has('skirt:3')));
-  // TDR Studio (story 11.0): the third layout; made-up atelier data only (constitution VII)
-  await dm.setViewportSize({ width: 1180, height: 820 }); // iPad first
-  await dm.evaluate(() => document.querySelector('#view-' + 'measure .seg-mode button[data-v=studio]').click());
-  await dm.waitForFunction(() => document.querySelector('#view-st-today').classList.contains('active') && document.querySelector('#st-today .st-cards'));
-  ok('studio: a third layout with Today, Clients, Costing, Orders and Money; the first user is the owner', await dm.$$eval('.tab[data-st]:not([hidden])', (t) => t.map((x) => x.dataset.st).join()) === 'today,clients,costing,orders,money'
-    && (await dm.textContent('#st-today')).includes('Owner / admin') && (await dm.textContent('#toast')).includes('Studio: Today, Clients, Costing, Orders and Money'));
-  await axe(dm, 'studio, today');
-  const stTab = async (t) => { await dm.$eval(`#st-${t}`, (x) => { x.textContent = 'Opening'; }); await dm.click(`.tab[data-st=${t}]`); await dm.waitForFunction((x) => !document.querySelector(`#st-${x}`).textContent.startsWith('Opening'), t); };
-  await stTab('clients');
-  await dm.click('#st-client-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Type the client'));
-  await dm.fill('#st-client-form [name=name]', 'Made-up Client'); await dm.fill('#st-client-form [name=phone]', '0917 000 0000');
-  await dm.click('#st-client-form button'); await dm.waitForSelector('.st-client:has-text("Made-up Client")');
-  ok('studio clients: one list with the Dressmaker: the new client has a profile, and the profiles are Studio clients', await dm.evaluate(() => JSON.parse(localStorage.getItem('bodice.v2')).profiles.some((p) => p.name === 'Made-up Client'))
-    && (await dm.$$('.st-client')).length === await dm.evaluate(() => JSON.parse(localStorage.getItem('bodice.v2')).profiles.length));
-  await dm.click('.st-client:has-text("Made-up Client")'); await dm.waitForSelector('#st-client-detail form');
-  await dm.fill('#st-client-detail [name=bust]', '35.5'); await dm.fill('#st-client-detail [name=custom]', 'Bicep = 11; nothing');
-  await dm.click('#st-client-detail form button'); await dm.waitForSelector('.st-mset');
-  await dm.selectOption('#st-client-detail [name=unit]', 'cm'); await dm.fill('#st-client-detail [name=waist]', '71'); await dm.click('#st-client-detail form button');
-  await dm.waitForFunction(() => document.querySelectorAll('.st-mset').length === 2);
-  ok('studio clients: a client, and dated measurement sets kept in a history (in and cm, custom fields)', (await dm.textContent('#st-client-detail')).includes('Bust 35.50"') && (await dm.textContent('#st-client-detail')).includes('Waist 71.00 cm')
-    && (await dm.textContent('#st-client-detail')).includes('Bicep 11.00"'));
-  ok('studio: the records are sealed in IndexedDB (no client name in the clear)', await dm.evaluate(() => new Promise((ok) => { const r = indexedDB.open('bodice-studio-data', 1); r.onsuccess = () => { const q = r.result.transaction('records').objectStore('records').getAll(); q.onsuccess = () => { ok(q.result.length >= 3 && !JSON.stringify(q.result).includes('Made-up')); r.result.close(); }; }; })));
-  await axe(dm, 'studio, clients');
-  const nClients = (await dm.$$('.st-client')).length;
-  await dm.fill('#st-client-form [name=name]', 'Made-up Second'); await dm.click('#st-client-form button'); await dm.waitForFunction((n) => document.querySelectorAll('.st-client').length === n + 1, nClients);
-  await dm.click('.st-client:has-text("Made-up Second")'); await dm.waitForFunction(() => document.querySelector('#st-client-detail .st-h')?.textContent === 'Made-up Second');
-  dm.once('dialog', (d) => d.dismiss()); await dm.click('#st-client-detail .danger'); await dm.waitForTimeout(200);
-  ok('studio clients: archiving asks first', (await dm.$$('.st-client')).length === nClients + 1);
-  dm.once('dialog', (d) => d.accept()); await dm.click('#st-client-detail .danger'); await dm.waitForFunction((n) => document.querySelectorAll('.st-client').length === n, nClients);
-  ok('studio clients: an archived client leaves the list (kept, with its history)', (await dm.textContent('#st-client-list')).includes('Made-up Client') && !(await dm.textContent('#st-client-list')).includes('Second'));
-  await stTab('costing');
-  const mf = (k, v) => dm.fill(`#st-material-form [name=${k}]`, v);
-  await mf('name', 'Chiffon, made-up'); await mf('price', 'abc'); await mf('qty', '10'); await dm.click('#st-material-form button');
-  await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('type a number'));
-  await mf('price', '250'); await mf('width', '60'); await mf('reorder', '2'); await dm.click('#st-material-form button');
-  await dm.waitForFunction(() => document.querySelector('#st-costing').textContent.includes('Chiffon, made-up') && document.querySelector('#st-costing').textContent.includes('in 1 batch'));
-  ok('studio costing: a material with its purchase batch, stock and value', (await dm.textContent('#st-costing')).includes('10.00 × 1 yd left in 1 batch · ₱2,500.00'));
-  // the spec's Test 5 by its parts: chiffon 45" (₱312.50) and labor 34 h (₱8,550) on the three methods
-  await dm.fill('.st-line [name=qty]', '45');
-  for (const [act, hrs] of [['design', '2'], ['pattern', '5'], ['toile', '4'], ['cutting', '3'], ['construction', '15'], ['finishing', '5']]) {
-    const rows = await dm.$$('.st-labor'), row = rows[rows.length - 1];
-    await (await row.$('select')).selectOption(act); await (await row.$('input')).fill(hrs);
-    await dm.click('button:has-text("Add a labor line")');
-  }
-  await dm.click('.st-compare'); await dm.waitForSelector('.st-method');
-  const prices = await dm.$$eval('.st-method-p', (l) => l.map((x) => x.textContent));
-  // material ₱312.50 + 15% = ₱359.38; labor ₱8,550; overhead ₱855: cost-plus (359.375 + 8550 + 855) × 1.25
-  ok('studio costing: the three methods side by side from the material and labor lines', prices.join() === '₱12,205.47,₱21,734.38,₱26,009.38' && (await dm.textContent('#st-result')).includes('labor 34.00 h, ₱8,550.00'), prices.join());
-  await dm.click('.st-quote'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Choose the client'));
-  await dm.selectOption('#st-costing [name=client]', { label: 'Made-up Client' }); await dm.fill('#st-costing [name=garment]', 'Evening gown');
-  const [qpdf] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-quote')]);
-  const qtext = readFileSync(await qpdf.path(), 'latin1');
-  ok('studio quotation: made from the costing, the sample\'s layout (Appendix A), the price and no internal costs or rates', /^TDR-\d{4}-001\.pdf$/.test(qpdf.suggestedFilename()) && qtext.includes('(Made-up Client)') && qtext.includes('(12,205.47)')
-    && qtext.includes('(TDR ATELIER)') && qtext.includes('(PAYMENT SCHEDULE)') && qtext.includes('(Insert image)') && !qtext.includes('8,550') && !qtext.includes('312.50') && !qtext.includes('(250'), qpdf.suggestedFilename());
-  await Promise.all([dm.waitForEvent('download'), dm.click('.st-quote')]); // a second quotation, to decline
-  await axe(dm, 'studio, costing');
-  await stTab('orders');
-  await dm.waitForFunction(() => document.querySelectorAll('.st-quote-row').length === 2);
-  await dm.click('.st-quote-row >> nth=0'); await dm.waitForSelector('.st-quote-decline');
-  await dm.click('.st-quote-decline'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('declined'));
-  ok('studio quotation: a declined one keeps its status and offers no order', (await dm.textContent('#st-quote-edit')).includes('declined') && !(await dm.$('.st-quote-order')) && !(await dm.$('.st-quote-approve')));
-  await dm.click('.st-quote-row:has-text("-001")'); await dm.waitForFunction(() => document.querySelector('#st-quote-edit .st-h')?.textContent.includes('-001'));
-  const qf = (k, v) => dm.fill(`#st-quote-form [name=${k}]`, v);
-  await qf('silhouette', 'A-line'); await qf('fabric', 'Duchess satin'); await qf('services', 'Veil 900'); await dm.click('.st-quote-save');
-  await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Name = amount'));
-  await qf('services', 'Veil = 900'); await qf('shares', '50/30'); await dm.click('.st-quote-save');
-  await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('add up to 100'));
-  await qf('shares', '50/30/20'); await qf('validDays', '0'); await dm.click('.st-quote-save');
-  await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('whole number of days'));
-  await qf('validDays', '10'); await dm.click('.st-photo-remove');
-  const [bad] = await Promise.all([dm.waitForEvent('filechooser'), dm.click('.st-photo')]);
-  await bad.setFiles({ name: 'not-a-photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not an image') });
-  await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('could not be read'));
-  const sketch = Buffer.from(await dm.evaluate(() => { const c = document.createElement('canvas'); c.width = 60; c.height = 90; const g = c.getContext('2d'); g.fillStyle = '#c9a'; g.fillRect(10, 10, 40, 70); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
-  const [fc] = await Promise.all([dm.waitForEvent('filechooser'), dm.click('.st-photo')]);
-  await fc.setFiles({ name: 'sketch.png', mimeType: 'image/png', buffer: sketch }); await dm.waitForSelector('.st-thumb img');
-  await dm.click('.st-quote-save'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Quotation saved'));
-  const [q2] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-quote-pdf')]);
-  const q2text = readFileSync(await q2.path(), 'latin1');
-  ok('studio quotation: edited before sending: garment details, a priced service, the design photo in the PDF, the schedule from the total', q2text.includes('(Silhouette: A-line)') && q2text.includes('(Veil)') && q2text.includes('(13,105.47)')
-    && q2text.includes('/Subtype /Image') && !q2text.includes('(Insert image)') && q2text.includes('(6,552.74)'));
-  ok('studio quotation: Email opens a message with the quotation\'s text', (await dm.getAttribute('.st-mail', 'href')).startsWith('mailto:') && decodeURIComponent(await dm.getAttribute('.st-mail', 'href')).includes('TOTAL QUOTATION: ₱13,105.47'));
-  const [sharedPdf] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-quote-share')]);
-  await dm.waitForFunction(() => document.querySelector('#st-quote-edit .footnote')?.textContent.includes('sent'));
-  ok('studio quotation: Share saves the PDF where sharing is not offered, and the quotation is then sent', sharedPdf.suggestedFilename().endsWith('-001.pdf'));
-  await qf('price', '12205.47'); await qf('details', 'Hand embellishment'); await dm.click('.st-quote-save');
-  await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('new version'));
-  ok('studio quotation: changing a sent quotation makes a new version and keeps the sent one', (await dm.$$('.st-quote-v')).length === 2 && (await dm.textContent('#st-quote-edit .st-h')).includes('-001-r1')
-    && (await dm.textContent('#st-quote-edit')).includes('sent'));
-  await dm.evaluate(() => { navigator.canShare = () => true; navigator.share = async () => { window.__shared = true; }; });
-  await dm.click('.st-quote-share'); await dm.waitForFunction(() => window.__shared && document.querySelector('.st-quote-approve') && !document.querySelector('.st-quote-sent'));
-  await dm.evaluate(() => { delete navigator.canShare; delete navigator.share; }); // the stub served its turn
-  const popup = dm.waitForEvent('popup', { timeout: 5000 }).catch(() => null); await dm.click('.st-quote-print'); const pw = await popup; await pw?.close();
-  await dm.click('.st-quote-approve'); await dm.waitForSelector('.st-quote-order');
-  await dm.click('.st-quote-order'); await dm.waitForSelector('.st-order');
-  await dm.selectOption('.st-order select', 'Fabric cutting'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Fabric cutting'));
-  ok('studio orders: the approved quotation becomes the production order, moved through its stages', (await dm.textContent('#st-orders')).includes('ORD-') && await dm.$eval('.st-order select', (x) => x.value) === 'Fabric cutting'
-    && (await dm.textContent('#st-quote-edit')).includes('Production order ORD-'));
-  ok('studio quotation: the owner sees the costing behind it, marked as never on the quotation', (await dm.textContent('.st-internal')).includes('never on the quotation'));
-  await axe(dm, 'studio, quotation editor');
-  await stTab('money');
-  await dm.fill('#st-pay-form [name=amount]', '-5'); await dm.click('#st-pay-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('cannot be negative'));
-  await dm.fill('#st-pay-form [name=amount]', '0'); await dm.click('#st-pay-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Choose the order'));
-  await dm.fill('#st-pay-form [name=amount]', '6102.74'); await dm.selectOption('#st-pay-form [name=method]', 'gcash'); await dm.click('#st-pay-form button');
-  await dm.waitForFunction(() => document.querySelector('.st-ar')?.textContent.includes('partial'));
-  ok('studio money: a partial payment leaves the balance and says partial', (await dm.textContent('.st-ar')).includes('paid ₱6,102.74 · ₱7,002.73 left · partial'), await dm.textContent('.st-ar'));
-  await dm.fill('#st-exp-form [name=amount]', 'x'); await dm.click('#st-exp-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('type a number'));
-  await dm.fill('#st-exp-form [name=amount]', '8000'); await dm.click('#st-exp-form button'); await dm.waitForFunction(() => document.querySelector('#st-money').textContent.includes('₱8,000.00'));
-  const money = await dm.textContent('#st-money');
-  ok('studio money: income statement, balance sheet and cash flow from the double-entry journal, with the accountant and BIR notes', money.includes('Sales₱13,105.47') && money.includes('Operating expenses₱8,000.00') && money.includes('BalancedYes')
-    && money.includes('Philippine accountant') && money.includes('BIR'), money.slice(0, 400));
-  await axe(dm, 'studio, money');
-  await stTab('today'); await dm.waitForFunction(() => document.querySelector('#st-today').textContent.includes('₱7,002.73')).catch(() => {});
-  ok('studio today: the dashboard counts what is there', (await dm.textContent('#st-today')).includes('Outstanding balances') && (await dm.textContent('#st-today')).includes('₱7,002.73'));
-  ok('studio: tap targets >= 44px', (await dm.evaluate(smallTargets)).length === 0, (await dm.evaluate(smallTargets)).join(' '));
-  // sync between two devices through a fake GitHub (story 11.0 G2, G5): this iPad (the owner) and a second device
-  const toastHas = (t) => dm.waitForFunction((x) => document.querySelector('#toast')?.textContent.includes(x), t);
-  await dm.click('.st-sync'); await toastHas('Sync needs the GitHub token');
-  await dm.click('.st-devices-show'); await toastHas('needs the GitHub token');
-  const gh = { files: {}, refs: {}, n: 0, down: false };
-  await dm.route('https://api.github.com/repos/me/app**', async (route) => {
-    const r = route.request(), path = new URL(r.url()).pathname.replace('/repos/me/app', ''), m = r.method();
-    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, PUT, POST' };
-    if (gh.down) return route.abort();
-    if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    const json = (status, body = {}) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body), headers: cors });
-    if (path === '') return json(200, { default_branch: 'main' });
-    if (path.startsWith('/git/ref/heads/')) { const b = decodeURIComponent(path.slice(15)); return b === 'main' || gh.refs[b] ? json(200, { object: { sha: 'a'.repeat(40) } }) : json(404); }
-    if (path === '/git/refs') { gh.refs[JSON.parse(r.postData()).ref.slice(11)] = true; return json(201); }
-    if (path.startsWith('/git/blobs/')) return json(200, { content: Object.values(gh.files).find((x) => x.sha === path.slice(11)).content });
-    const file = path.slice(10);
-    if (m === 'PUT') { const b = JSON.parse(r.postData()), cur = gh.files[file]; if (cur && cur.sha !== b.sha) return json(409); gh.files[file] = { sha: `s${++gh.n}`, content: b.content }; return json(201); }
-    if (gh.files[file]) return json(200, { sha: gh.files[file].sha, content: gh.files[file].content });
-    const kids = Object.keys(gh.files).filter((f) => f.startsWith(`${file}/`)).map((f) => f.slice(file.length + 1));
-    if (!kids.length) return json(404);
-    return json(200, [...new Set(kids.map((k) => k.split('/')[0]))].map((x) => (kids.includes(x) ? { name: x, type: 'file', sha: gh.files[`${file}/${x}`].sha } : { name: x, type: 'dir' })));
-  });
-  await dm.evaluate(async () => {
-    window.__toasts = [];
-    window.__ctx = (user, space) => ({ user, space, toast: (t) => { window.__toasts.push(t); document.querySelector('#toast').textContent = t; }, deliver: (b, n) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = n; a.click(); },
-      token: async () => 'made-up-token', repo: async () => ({ owner: 'me', repo: 'app' }) });
-    window.__A = await import('./js/studio/ui.js');
-    await window.__A.render('today', document.querySelector('#st-today'), window.__ctx(Object.keys(JSON.parse(localStorage.getItem('bodice-studio-roles')))[0], ''));
-  });
-  gh.down = true; await dm.click('#st-today .st-sync'); await toastHas('Sync needs the internet'); gh.down = false;
-  await dm.click('#st-today .st-sync'); await toastHas('Synced:');
-  for (const f of ['git/ref/heads/studio-data', 'contents/keys.json', 'contents/ops?ref=studio-data']) provoked.add(`dressmaker: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/me/app/${f}`); // no branch, keys or changes yet
-  provoked.add('dressmaker: Failed to load resource: net::ERR_FAILED @ /repos/me/app/git/ref/heads/studio-data'); // offline on purpose
-  await dm.waitForFunction(() => document.querySelector('#st-today .st-sync-state')?.textContent.includes('Nothing waiting'));
-  const plainGh = Object.values(gh.files).map((f) => Buffer.from(f.content, 'base64').toString('latin1')).join('\n');
-  ok('studio sync: the first device makes the keys file and sends its changes as sealed files on the studio-data branch', gh.refs['studio-data'] && gh.files['keys.json'] && Object.keys(gh.files).some((f) => /^ops\/[\w-]+\/00000001\.json$/.test(f))
-    && !plainGh.includes('Made-up') && !plainGh.includes('13,105'), Object.keys(gh.files).join());
-  ok('studio sync: nothing waits after syncing', (await dm.textContent('#st-today .st-sync-state')).includes('Nothing waiting'));
-  // the second device (another IndexedDB space, as another phone): asks; the owner lets it in as a seamstress
-  await dm.evaluate(async () => {
-    const d = document.createElement('div'); d.id = 'st-b'; d.className = 'st-root'; document.querySelector('#st-today').after(d);
-    window.__B = await import('./js/studio/ui.js?second-device');
-    await window.__B.render('today', d, window.__ctx('made-up-ana', '-b'));
-  });
-  await dm.evaluate(async () => { const d = document.createElement('div'); d.id = 'st-b-clients'; document.querySelector('#st-b').after(d); await window.__B.render('clients', d, window.__ctx('made-up-ana', '-b')); });
-  await dm.fill('#st-b-clients [name=name]', 'Made-up Walk-in'); await dm.click('#st-b-clients #st-client-form button'); await toastHas('Added Made-up Walk-in');
-  await dm.evaluate(() => document.querySelector('#st-b-clients').remove());
-  await dm.evaluate(async () => { await window.__B.render('today', document.querySelector('#st-b'), window.__ctx('made-up-ana', '-b')); });
-  await dm.click('#st-b .st-sync'); await toastHas('Asked to join');
-  await dm.click('#st-today .st-devices-show'); await dm.waitForSelector('.st-request');
-  ok('studio devices: the owner sees who asks to join', (await dm.textContent('#st-devices')).includes('made-up-ana asks to join'));
-  await dm.selectOption('.st-request select', 'seamstress'); await dm.click('.st-admit'); await toastHas('is in, as Seamstress');
-  await dm.click('#st-b .st-sync'); await dm.waitForFunction(() => window.__toasts.at(-1)?.startsWith('Synced:'));
-  ok('studio sync: let in, the seamstress\'s device takes the Studio\'s records, and the money files stay sealed from her', /kept sealed from this role/.test(await dm.evaluate(() => window.__toasts.at(-1))), await dm.evaluate(() => window.__toasts.at(-1)));
-  await dm.evaluate(async () => { const d = document.createElement('div'); d.id = 'st-b-orders'; document.querySelector('#st-b').after(d); await window.__B.render('orders', d, window.__ctx('made-up-ana', '-b')); });
-  ok('studio sync: the order reached her, without the quotations', (await dm.textContent('#st-b-orders')).includes('ORD-') && !(await dm.$('#st-b-orders .st-quote-row')));
-  await dm.selectOption('#st-b-orders .st-order select', 'Construction'); await toastHas('Construction');
-  await dm.evaluate(async () => { await window.__B.render('today', document.querySelector('#st-b'), window.__ctx('made-up-ana', '-b')); });
-  await dm.click('#st-b .st-sync'); await dm.waitForFunction(() => window.__toasts.at(-1)?.includes('1 sent'));
-  const nToasts = await dm.evaluate(() => window.__toasts.length);
-  await dm.click('#st-today .st-sync'); await dm.waitForFunction((n) => window.__toasts.length > n && /\d+ received/.test(window.__toasts.at(-1)), nToasts);
-  await dm.evaluate(async () => { await window.__A.render('orders', document.querySelector('#st-orders'), window.__ctx(Object.keys(JSON.parse(localStorage.getItem('bodice-studio-roles')))[0], '')); });
-  ok('studio sync: her change of stage reached the owner', await dm.$eval('#st-orders .st-order select', (x) => x.value) === 'Construction');
-  await dm.evaluate(async () => { await window.__A.render('today', document.querySelector('#st-today'), window.__ctx(Object.keys(JSON.parse(localStorage.getItem('bodice-studio-roles')))[0], '')); });
-  await dm.click('#st-today .st-devices-show'); await dm.waitForSelector('.st-member select:not([disabled])');
-  await dm.selectOption('.st-member select:not([disabled])', 'designer'); await toastHas('is now Designer');
-  dm.once('dialog', (d) => d.dismiss()); await dm.click('.st-dismiss'); await dm.waitForTimeout(200);
-  dm.once('dialog', (d) => d.accept()); await dm.click('.st-dismiss'); await toastHas('device is out');
-  ok('studio devices: a role changed, and a lost device taken out (asked first)', !(await dm.textContent('#st-devices')).includes('made-up-ana') && (await dm.textContent('#st-devices')).includes('this device'));
-  // backup and restore
-  await dm.fill('#st-today [name=pass]', 'short'); await dm.click('.st-backup'); await toastHas('at least 10');
-  await dm.fill('#st-today [name=pass]', 'made-up passphrase 1'); const [bk] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-backup')]);
-  const bkPath = await bk.path(), bkText = readFileSync(bkPath, 'utf8');
-  ok('studio backup: a file whose records stay encrypted and whose keys open only with the passphrase', /^tdr-studio-backup-\d{4}-\d\d-\d\d\.json$/.test(bk.suggestedFilename()) && !bkText.includes('Made-up') && JSON.parse(bkText).records.length > 5);
-  await dm.fill('#st-today [name=pass]', 'the wrong passphrase');
-  const [fc1] = await Promise.all([dm.waitForEvent('filechooser'), dm.click('.st-restore')]); await fc1.setFiles(bkPath); await toastHas('Wrong passphrase');
-  await dm.fill('#st-today [name=pass]', 'made-up passphrase 1');
-  const [fc2] = await Promise.all([dm.waitForEvent('filechooser'), dm.click('.st-restore')]); await fc2.setFiles(bkPath); await toastHas('Restored 0 records');
-  ok('studio backup: restoring keeps what is here and newer', (await dm.evaluate(() => window.__toasts.at(-1))).includes('newer ones here kept'));
-  await axe(dm, 'studio, devices and backup');
-  // a phone several people share: the owner gives each their role (and each opens the Studio with it)
-  await dm.evaluate(async () => {
-    const owner = Object.keys(JSON.parse(localStorage.getItem('bodice-studio-roles'))).find((k) => JSON.parse(localStorage.getItem('bodice-studio-roles'))[k] === 'owner');
-    window.__people = () => [{ id: owner, name: 'Made-up Owner' }, { id: 'made-up-helper', name: 'Made-up Helper' }];
-    window.__owner = owner;
-    await window.__A.render('today', document.querySelector('#st-today'), { ...window.__ctx(owner, ''), people: window.__people });
-  });
-  await dm.waitForSelector('.st-person select');
-  await dm.selectOption('.st-person:has-text("Made-up Helper") select', 'accounting'); await toastHas('Made-up Helper is now Accounting staff');
-  await dm.selectOption('.st-person:has-text("Made-up Owner") select', 'seamstress'); await toastHas('only owner');
-  await dm.selectOption('.st-person:has-text("Made-up Helper") select', 'owner'); await toastHas('Made-up Helper is now Owner / admin');
-  await dm.selectOption('.st-person:has-text("Made-up Owner") select', 'designer'); await toastHas('Made-up Owner is now Designer');
-  ok('studio roles: stepping down when another owner exists applies at once (no money tab, no money key)', (await dm.textContent('#st-today')).includes('Signed in as Designer') && !(await dm.$('.st-person')));
-  await dm.evaluate(() => { const r = JSON.parse(localStorage.getItem('bodice-studio-roles')); r[window.__owner] = 'owner'; r['made-up-helper'] = 'accounting'; localStorage.setItem('bodice-studio-roles', JSON.stringify(r)); });
-  await dm.evaluate(async () => { await window.__A.render('today', document.querySelector('#st-today'), { ...window.__ctx('made-up-helper', ''), people: window.__people }); await window.__A.render('today', document.querySelector('#st-today'), { ...window.__ctx(window.__owner, ''), people: window.__people }); });
-  await dm.waitForSelector('.st-person select');
-  ok('studio roles: on a shared phone the owner sets each person\'s role; the only owner cannot step down', (await dm.$eval('.st-person:has-text("Made-up Owner") select', (x) => x.value)) === 'owner'
-    && JSON.parse(await dm.evaluate(() => localStorage.getItem('bodice-studio-roles')))['made-up-helper'] === 'accounting');
-  await dm.evaluate(async () => { await window.__A.render('today', document.querySelector('#st-today'), { ...window.__ctx('made-up-helper', ''), people: window.__people }); });
-  ok('studio roles: the next person opens the Studio with their own role', (await dm.textContent('#st-today')).includes('Signed in as Accounting staff') && !(await dm.$('.st-person')));
-  await dm.evaluate(async () => { await window.__A.render('today', document.querySelector('#st-today'), { ...window.__ctx(window.__owner, ''), people: window.__people }); });
-  await dm.unroute('https://api.github.com/repos/me/app**');
-  // stock moves and suppliers (§1D, §1G)
-  await stTab('costing');
-  await dm.click('.st-supplier-add'); await toastHas('Type the supplier');
-  await dm.fill('#st-supplier-form [name=name]', 'Made-up Textiles'); await dm.selectOption('#st-supplier-form [name=rating]', '4'); await dm.fill('#st-supplier-form [name=notes]', 'reliable, made-up');
-  await dm.click('.st-supplier-add'); await toastHas('Added Made-up Textiles');
-  const sf = (k, v) => dm.fill(`#st-stock-form [name=${k}]`, v), sk = (k) => dm.selectOption('#st-stock-form [name=kind]', k);
-  await dm.$eval('#st-stock-form [name=material]', (x) => x.dispatchEvent(new Event('change')));
-  await sk('purchase'); await sf('qty', '5'); await sf('price', '260'); await dm.selectOption('#st-stock-form [name=supplier]', 'Made-up Textiles'); await dm.click('.st-stock-record'); await toastHas('Buy more: recorded');
-  await sk('withdrawal'); await sf('qty', '3'); await dm.click('.st-stock-record'); await toastHas('Choose the order');
-  await dm.selectOption('#st-stock-form [name=order]', { index: 1 }); await sf('qty', '999'); await dm.click('.st-stock-record'); await toastHas('Not enough in stock');
-  await sf('qty', '3'); await dm.click('.st-stock-record'); await toastHas('Use for an order: recorded');
-  await sk('remnant'); await sf('qty', '0.5'); await dm.click('.st-stock-record'); await toastHas('Choose the batch');
-  await dm.selectOption('#st-stock-form [name=batch]', { index: 1 }); await dm.selectOption('#st-stock-form [name=order]', { index: 1 }); await dm.click('.st-stock-record'); await toastHas('Remnant back to its batch: recorded');
-  await sk('wastage'); await dm.selectOption('#st-stock-form [name=batch]', { index: 1 }); await sf('qty', '0.25'); await dm.check('#st-stock-form [name=fromStock]'); await dm.click('.st-stock-record'); await toastHas('Wastage or damage: recorded');
-  await sk('adjustment'); await dm.selectOption('#st-stock-form [name=batch]', { index: 1 }); await sf('qty', '0.25'); await dm.click('.st-stock-record'); await toastHas('needs a note');
-  await sf('note', 'counted, made-up'); await dm.click('.st-stock-record'); await toastHas('Counted correction: recorded');
-  ok('studio stock: buying more, using for an order (FIFO), a remnant back, damage and a counted correction, each an event; impossible moves refused', (await dm.$$('.st-move')).length === 6 && (await dm.textContent('#st-costing')).includes('Made-up Textiles'));
-  // an order's production (§1H, §1I, §1J)
-  await stTab('orders'); await dm.click('#st-orders .st-order-open'); await dm.waitForSelector('.st-fit-form');
-  await dm.click('.st-fit-save'); await toastHas('Say what was seen');
-  await dm.fill('.st-fit-form [name=notes]', 'waist loose, made-up'); await dm.fill('.st-fit-form [name=changes]', 'take in 1/2"'); await dm.click('.st-fit-save'); await dm.waitForSelector('.st-fit');
-  await dm.selectOption('#st-orders .st-order select', 'Quality inspection'); await toastHas('Quality inspection');
-  await dm.check('.st-qc-form [name=seams]'); await dm.click('.st-qc-save'); await toastHas('not everything is checked');
-  for (const k of ['fit', 'seams', 'zipper', 'lining', 'hem', 'embellishment', 'finishing', 'pressing', 'appearance']) await dm.check(`.st-qc-form [name=${k}]`);
-  await dm.click('.st-qc-save'); await toastHas('Passed: ready for release');
-  await dm.fill('.st-labor-form [name=hours]', '0'); await dm.click('.st-labor-log'); await toastHas('Type the hours');
-  await dm.fill('.st-labor-form [name=hours]', '34'); await dm.click('.st-labor-log'); await toastHas('Hours logged');
-  const od = await dm.textContent('#st-orders #st-order-detail');
-  ok('studio orders: fittings, a QC check that moves the order on, labor logged and the actual cost against the estimate', od.includes('take in 1/2"') && od.includes('QC passed') && od.includes('Labor, 34.00 h') && od.includes('Estimated cost') && od.includes('Actual cost')
-    && await dm.$eval('#st-orders .st-order select', (x) => x.value) === 'Ready for release', od.slice(0, 300));
-  await dm.click('.st-deliver'); await toastHas('delivered');
-  // designs and the client's relationship (§1B, 4C)
-  await stTab('clients'); await dm.click('.st-client:has-text("Made-up Client")'); await dm.waitForSelector('.st-design-form');
-  await dm.click('.st-design-save'); await toastHas('Name the design');
-  await dm.fill('.st-design-form [name=name]', 'Made-up gown sketch'); await dm.fill('.st-design-form [name=colours]', 'blush satin');
-  const [dfc] = await Promise.all([dm.waitForEvent('filechooser'), dm.click('.st-design-photo')]); await dfc.setFiles({ name: 'sketch.png', mimeType: 'image/png', buffer: sketch }); await toastHas('Photo ready');
-  await dm.click('.st-design-save'); await dm.waitForSelector('.st-design-img');
-  await dm.fill('.st-crm-form [name=colours]', 'blush, ivory'); await dm.fill('.st-crm-form [name=dates]', 'birthday 3 May'); await dm.click('.st-crm-save'); await toastHas('Saved.');
-  await dm.waitForFunction(() => document.querySelector('#st-client-detail')?.textContent.includes('History: 1 order')).catch(() => {});
-  ok('studio clients: designs with a sketch, preferences and dates, and the order history', (await dm.textContent('#st-client-detail')).includes('Made-up gown sketch') && (await dm.$eval('.st-crm-form [name=dates]', (x) => x.value)) === 'birthday 3 May'
-    && (await dm.textContent('#st-client-detail')).includes('History: 1 order'), (await dm.textContent('#st-client-detail')).slice(0, 300));
-  // reports, suppliers, exports and marketing (§2, 4A–4D)
-  await stTab('money'); await dm.waitForSelector('.st-campaign-add');
-  const rep = await dm.textContent('#st-money');
-  ok('studio reports: by month, best sellers, materials used, production, suppliers side by side', rep.includes('Reports and growth') && rep.includes('Evening gown') && rep.includes('Made-up Textiles ★★★★') && rep.includes('Delivered1') && rep.includes('Chiffon, made-up'), rep.slice(rep.indexOf('Reports'), rep.indexOf('Reports') + 500));
-  const [jcsv] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-csv-journal')]);
-  const jtext = readFileSync(await jcsv.path(), 'utf8');
-  ok('studio export: the journal as CSV for an accountant, materials used included', jtext.startsWith('date,entry,account') && jtext.includes('Cost of goods sold: materials') && jtext.includes('13105.47'));
-  const [ocsv] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-csv-orders')]); const [ecsv] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-csv-expenses')]);
-  ok('studio export: orders with what was paid, and expenses', readFileSync(await ocsv.path(), 'utf8').includes('6102.74') && readFileSync(await ecsv.path(), 'utf8').includes('8000.00'));
-  await dm.click('.st-campaign-add'); await toastHas('Name the campaign');
-  await dm.fill('#st-campaign-form [name=name]', 'Made-up bridal fair'); await dm.click('.st-campaign-add'); await toastHas('Campaign Made-up bridal fair added');
-  await dm.click('.st-inquiry-add'); await toastHas('Type who asked');
-  await dm.fill('#st-inquiry-form [name=name]', 'Made-up Lead'); await dm.fill('#st-inquiry-form [name=message]', 'debut gown'); await dm.selectOption('#st-inquiry-form [name=campaign]', { label: 'Made-up bridal fair' });
-  await dm.click('.st-inquiry-add'); await dm.waitForSelector('.st-inquiry select');
-  await dm.selectOption('.st-inquiry select', 'replied'); await toastHas('Replied');
-  await dm.selectOption('.st-inquiry select', 'won'); await toastHas('is now a client');
-  ok('studio marketing: a campaign, an inquiry from it that became a client', (await dm.textContent('#st-money')).includes('1 inquiry · 1 became clients'));
-  await axe(dm, 'studio, reports and growth');
-  // payables (§3C): a purchase on account, a bill, payments; the spec's other reports
-  await stTab('costing');
-  await dm.selectOption('#st-stock-form [name=kind]', 'purchase'); await dm.fill('#st-stock-form [name=qty]', '2'); await dm.fill('#st-stock-form [name=price]', '300');
-  await dm.selectOption('#st-stock-form [name=supplier]', 'Made-up Textiles'); await dm.check('#st-stock-form [name=onAccount]'); await dm.click('.st-stock-record'); await toastHas('Buy more: recorded');
-  await stTab('money');
-  await dm.click('.st-bill-add'); await toastHas('Choose the supplier');
-  await dm.selectOption('#st-bill-form [name=supplier]', 'Made-up Textiles'); await dm.fill('#st-bill-form [name=ref]', 'INV-7'); await dm.fill('#st-bill-form [name=owed]', '1500'); await dm.fill('#st-bill-form [name=due]', '2020-01-01');
-  await dm.click('.st-bill-add'); await toastHas('Bill from Made-up Textiles recorded');
-  await dm.fill('#st-billpay-form [name=amount]', '0'); await dm.click('.st-billpay-add'); await toastHas('Choose the bill');
-  await dm.fill('#st-billpay-form [name=amount]', '99999'); await dm.click('.st-billpay-add'); await toastHas('more than the');
-  await dm.fill('#st-billpay-form [name=amount]', '200'); await dm.click('.st-billpay-add'); await toastHas('Paid ₱200.00');
-  const apText = await dm.textContent('#st-money');
-  ok('studio payables: a purchase on account and a bill, a partial payment, balances and overdue status; the books still balance', apText.includes('₱600.00 · paid ₱200.00 · ₱400.00 left · partial') && apText.includes('INV-7 · due 2020-01-01') && apText.includes('overdue')
-    && apText.includes('BalancedYes'), apText.slice(apText.indexOf('Payables'), apText.indexOf('Payables') + 300));
-  ok('studio reports: expenses by category, inventory value, profitability by garment type', apText.includes('Expenses: rent') && apText.includes('Inventory value at batch cost') && apText.includes('Profitability by garment type'));
-  // custom stages, order details, and drafting from the client's measurements (2A, 2B)
-  await stTab('orders');
-  await dm.fill('#st-stages-form textarea', 'Design approval\nPattern drafting\nSewing'); await dm.click('.st-stages-save'); await toastHas('ending with Delivered');
-  await dm.fill('#st-stages-form textarea', 'Design approval\nPattern drafting\nSewing\nDelivered'); await dm.click('.st-stages-save'); await toastHas('Stages saved');
-  ok('studio orders: the owner changes the production stages', (await dm.$$eval('#st-orders .st-order select option', (o) => o.map((x) => x.value))).join() === 'Design approval,Pattern drafting,Sewing,Delivered');
-  await dm.click('#st-orders .st-order-open'); await dm.waitForSelector('.st-order-form');
-  await dm.fill('.st-order-form [name=due]', '2027-03-01'); await dm.fill('.st-order-form [name=construction]', 'french seams, made-up'); await dm.click('.st-order-save'); await toastHas('Order saved');
-  const [ffc] = await Promise.all([dm.waitForEvent('filechooser'), dm.click('.st-fit-photo')]); await ffc.setFiles({ name: 'fit.png', mimeType: 'image/png', buffer: sketch }); await toastHas('Photo ready');
-  await dm.fill('.st-fit-form [name=notes]', 'second fitting, made-up'); await dm.fill('.st-fit-form [name=next]', '2027-02-20'); await dm.click('.st-fit-save'); await dm.waitForSelector('.st-fit img');
-  ok('studio orders: delivery date and construction notes kept; a fitting with its photo and next appointment', (await dm.$eval('.st-order-form [name=construction]', (x) => x.value)) === 'french seams, made-up' && (await dm.textContent('#st-orders #st-order-detail')).includes('next 2027-02-20'));
-  await dm.click('.st-order-draft'); await dm.waitForFunction(() => document.querySelector('#view-measure').classList.contains('active'));
-  ok('studio orders: drafting from the client\'s measurements opens Measure with them (71 cm waist = 27.953")', await dm.evaluate(() => Math.abs(window.__bodice.state.m.waist - 27.953) < 0.001 && /Made-up Client/.test(document.querySelector('#profile-name').value)),
-    JSON.stringify(await dm.evaluate(() => [window.__bodice.state.m.waist, document.querySelector('#profile-name').value])));
-  await dm.evaluate(() => document.querySelector('#view-' + 'measure .seg-mode button[data-v=studio]').click()); await dm.waitForSelector('#view-st-today.active');
-  // a seamstress (another role) sees only Today and Orders, and no money anywhere
-  await dm.evaluate(() => { const r = JSON.parse(localStorage.getItem('bodice-studio-roles')); for (const k of Object.keys(r)) r[k] = 'seamstress'; r.boss = 'owner'; localStorage.setItem('bodice-studio-roles', JSON.stringify(r)); });
-  await dm.reload(); await dm.waitForSelector('.tab[data-st=today]', { state: 'attached' });
-  await dm.evaluate(() => document.querySelector('.tab[data-st=today]').click());
-  await dm.waitForFunction(() => document.querySelector('#st-today .st-cards') && !document.querySelector('#st-today').textContent.includes('₱') && document.querySelectorAll('.tab[data-st]:not([hidden])').length === 2).catch(() => {});
-  ok('studio roles: a seamstress opens Today and Orders only, without prices or balances', await dm.$$eval('.tab[data-st]:not([hidden])', (t) => t.map((x) => x.dataset.st).join()) === 'today,orders'
-    && !(await dm.textContent('#st-today')).includes('₱'), JSON.stringify({ tabs: await dm.$$eval('.tab[data-st]:not([hidden])', (t) => t.map((x) => x.dataset.st)), today: (await dm.textContent('#st-today')).slice(0, 200), roles: await dm.evaluate(() => localStorage.getItem('bodice-studio-roles')), layout: await dm.evaluate(() => window.__bodice?.state?.layout) }));
-  await dm.evaluate(async () => { await import('./js/studio/ui.js').then((m) => m.render('money', document.querySelector('#st-money'), { user: Object.keys(JSON.parse(localStorage.getItem('bodice-studio-roles'))).find((k) => k !== 'boss'), toast() {}, deliver() {} })); });
-  ok('studio roles: Money refuses a seamstress', (await dm.textContent('#st-money')).includes('do not open money'));
-  await dm.setViewportSize(devices['iPhone 13'].viewport);
   await closeContext(dmctx);
+  }
 
+  if (want('designer')) {
   // The Designer layout (1.40.0, story 10.10): the switch; Styles (lookbook, compare), 3D (variations), Spec (grading), Export.
   const dsctx = await b.newContext({ ...devices['iPhone 13'] });
   const ds = await newPage(dsctx, 'designer');
@@ -1716,7 +1476,9 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   await ds.click('#view-measure .seg-mode button[data-v="dressmaker"]');
   ok('designer: the switch on the layout already shown changes nothing', (await shownTabs()) === 'Clients,Measure,Draft,Cut');
   await closeContext(dsctx);
+  }
 
+  if (want('tour')) {
   // The walkthrough (1.41.0, story 10.11): offered once at the first start; a tour of each layout that waits for your taps
   // ("Show me" does them), Back, Escape; the same steps as instructions in About › How to use.
   const tcctx = await b.newContext({ ...devices['iPhone 13'] });
@@ -1796,7 +1558,9 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   ok('help: Take the tour from How to use', await tp.isHidden('#sheet-help') && (await tourState()).count === '1 of 8');
   await tp.keyboard.press('Escape');
   await closeContext(tcctx);
+  }
 
+  if (want('storage')) {
   // v1 migration
   const mctx = await b.newContext();
   await mctx.addInitScript(() => {
@@ -1813,8 +1577,14 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   const nctx = await b.newContext();
   await nctx.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('denied', 'SecurityError'); } }); });
   const np = await newPage(nctx, 'nostorage');
+  await np.route('**/js/geometry.js', (r) => r.abort()); provoked.add('nostorage: Failed to load resource: net::ERR_FAILED @ /js/geometry.js'); // and no connection yet for the geometry libraries
   await np.goto(URL0); await np.waitForSelector('#mtable tr', { state: 'attached' });
   ok('starts without storage', (await np.$$eval('#mtable tr', (r) => r.length)) === 4);
+  const geoSays = (t) => np.waitForFunction((x) => document.getElementById('geo-check').textContent.startsWith(x), t).then(() => true, () => false);
+  ok('geometry: without a connection the check says so, and no error is shown', await geoSays('Geometry check: not done') && !(await np.textContent('#toast')).includes('Something went wrong'));
+  await np.unroute('**/js/geometry.js');
+  await np.evaluate(() => { const f = document.getElementById('f-bust'); f.value = '37'; f.dispatchEvent(new Event('input', { bubbles: true })); });
+  ok('geometry: with the next change it tries again, and checks', await geoSays('Geometry check: every piece is closed'));
   await np.click('#btn-about');
   ok('About explains changes are not saved', await np.isVisible('#about-storage'));
   await np.click('#sheet-about [data-close]');
@@ -1836,7 +1606,9 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   ok('storage full: the change still applies', await qp.evaluate(() => window.__bodice.data().profiles[0].name === 'Bea'));
   await qp.reload(); await qp.waitForSelector('#mtable tr', { state: 'attached' });
   ok('storage full: nothing saved, nothing thrown', (await qp.inputValue('#profile-name')) === 'Size 8 (class sample)');
+  }
 
+  if (want('desktop')) {
   // ---------------- desktop: exports ----------------
   const d = await b.newContext({ acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
   await d.addInitScript(cspWatch);
@@ -2062,7 +1834,9 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   await p2.evaluate((w) => { window.__bodice.state.m.waist = w; }, waist);
   await p2.click('#btn-style'); await p2.click('#seg-family button[data-v="bodice"]'); await p2.click('.style-card[data-id="bodice-basic"]');
   await p2.waitForFunction(() => window.__bodice.state.style === '' && !window.__bodice.state.result.pieces);
+  }
 
+  if (want('notes')) {
   // ---------------- class notes (story 6.2): the test vault, served in place of notes/notes.enc.json ----------------
   // No service worker in this context, so page.route sees every fetch of the vault.
   const vctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' });
@@ -2070,7 +1844,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   await vctx.addInitScript(() => { window.__revoked = []; const revoke = URL.revokeObjectURL.bind(URL); URL.revokeObjectURL = (u) => { window.__revoked.push(u); revoke(u); }; });
   const vp = await newPage(vctx, 'notes');
   let notesReply = notesJSON(NOTES), notesFetches = 0;
-  await vp.route('**/notes/notes.enc.json', (r) => { notesFetches++; return notesReply(r); });
+  await vp.route('**/notes/notes.enc.json*', (r) => { notesFetches++; return notesReply(r); });
   await vp.goto(URL0); await vp.waitForSelector('#mtable tr', { state: 'attached' });
   await vp.click('#btn-notes');
   ok('Class notes: opens locked, focus in the passphrase field, nothing fetched yet', !!(await vp.$('#sheet-notes[open]')) && notesFetches === 0
@@ -2306,7 +2080,8 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   ok('a tap on the backdrop closes the sheet; a tap inside it or on its padding does not', openAfterInside && !(await vp.$('#sheet-notes[open]')));
   // from About; Enter unlocks; one photo; Esc closes and locks
   await vp.click('#btn-about'); await vp.click('#btn-check-updates');
-  ok('Check for updates without a service worker: reload the page, with Reload', (await vp.textContent('#update-status')) === 'Reload the page to get the latest version.' && await vp.isVisible('#update-reload'));
+  await vp.waitForFunction(() => document.getElementById('update-status').textContent !== 'Checking…');
+  ok('Check for updates without a service worker: says to reload the page', (await vp.textContent('#update-status')) === 'This browser keeps no copy of the app: reload the page for the latest version.');
   await vp.click('#btn-notes-about');
   ok('About has a Class notes row that opens the sheet', !(await vp.$('#sheet-about[open]')) && !!(await vp.$('#sheet-notes[open]')));
   notesReply = notesJSON(NOTES_ONE);
@@ -2339,16 +2114,17 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   ok('closed while unlocking: the download is aborted; one fetch, nothing shown, not busy, field cleared', wasAborted && notesFetches === fetchesBefore + 1 && st.imgs === 0 && !st.busy && st.locked && st.msg === ''
     && !(await vp.evaluate(() => document.getElementById('notes-pass').readOnly)) && (await vp.inputValue('#notes-pass')) === '', JSON.stringify(st));
   ok('no CSP violations (class notes)', (await vp.evaluate(() => window.__csp.length)) === 0, await vp.evaluate(() => window.__csp.join(',')));
+  }
 
+  if (want('devices')) {
   // ---------------- Approved devices (passkeys with PRF, on a virtual authenticator) and strict mode ----------------
   const fctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
   await fctx.addInitScript(newPasskeys);
   const fp = await newPage(fctx, 'faceid');
   let live = NOTES; // the published vault: a "publish" serves the downloaded file from then on
-  await fp.route('**/notes/notes.enc.json', (r) => notesJSON(live)(r));
+  await fp.route('**/notes/notes.enc.json*', (r) => notesJSON(live)(r));
   const cdp = await fctx.newCDPSession(fp);
   await cdp.send('WebAuthn.enable');
-  const authOpts = { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true };
   let { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, hasPrf: true } });
   await fp.goto(URL0); await fp.waitForSelector('#mtable tr', { state: 'attached' });
   const fState = () => fp.evaluate(() => ({ msg: document.getElementById('notes-msg').textContent, imgs: document.querySelectorAll('#notes-list img').length,
@@ -2413,7 +2189,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     && JSON.parse(live).recipients.filter((x) => x.type === 'passkey').map((x) => x.name).join() === 'Ana,Device 2' && !live.includes('e2e-pass'));
   await reopen(); fs = await byFace();
   ok('devices: an approved device unlocks with Face ID, no passphrase', fs.msg === 'Unlocked: typed notes and 2 photos.' && fs.imgs === 2 && fs.rows.join() === 'Ana,Device 2', JSON.stringify(fs));
-  await fp.click('#faceid-list .faceid-row'); fp.once('dialog', (d) => d.accept()); await fp.click('#edit-extra .faceid-remove'); await msgStarts('Removed.');
+  await fp.click('#faceid-list .faceid-row'); fp.once('dialog', (d) => d.accept()); await fp.click('#edit-remove .faceid-remove'); await msgStarts('Removed.');
   ok('devices: one can be removed (pending until published)', (await fState()).rows.join() === 'Device 2' && (await fState()).pending);
   await publish();
   await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
@@ -2488,7 +2264,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   ok('key: the file marks it kind "key"', JSON.parse(live).recipients.at(-1).kind === 'key');
   await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: keyId });
   live = saved; await reopen(); await byPass('e2e-pass');
-  await fp.click('#faceid-list .cell:last-child'); fp.once('dialog', (d) => d.accept()); await fp.click('#edit-extra .faceid-remove'); await msgStarts('Removed.');
+  await fp.click('#faceid-list .cell:last-child'); fp.once('dialog', (d) => d.accept()); await fp.click('#edit-remove .faceid-remove'); await msgStarts('Removed.');
   await publish();
   // ---- Authenticator codes: in the app (a speed bump) ----
   const stepNow = () => Math.floor(Date.now() / 1000 / STEP);
@@ -2631,6 +2407,9 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   await fp.click('#faceid-key'); await msgStarts('This security key cannot keep a key');
   ok('key: a security key without PRF is refused, and says so', (await fState()).rows.join() === 'Device 2');
   await closeContext(fctx);
+  }
+
+  if (want('codeserver')) {
   // ---------------- Authenticator codes through the code server (a mocked Worker running the real worker code) ----------------
   {
     const sctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
@@ -2640,7 +2419,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     provoked.add('codeserver: Failed to load resource: the server responded with a status of 401 (Unauthorized) @ /share'); // wrong codes, on purpose
     let live = NOTES;
     await fp.addInitScript(() => { window.__codeServer = true; }); // the code server is hidden until one is deployed
-    await fp.route('**/notes/notes.enc.json', (r) => notesJSON(live)(r));
+    await fp.route('**/notes/notes.enc.json*', (r) => notesJSON(live)(r));
     const cdp = await sctx.newCDPSession(fp);
     await cdp.send('WebAuthn.enable');
     await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, hasPrf: true } });
@@ -2778,14 +2557,16 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     await axe(fp, 'class notes, code server');
     await closeContext(sctx);
   }
+  }
 
+  if (want('lock')) {
   // ---------------- App lock: Face ID or the lock passphrase before anything shows; data encrypted; notes ready ----------------
   {
     const lctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true });
     await lctx.addInitScript(newPasskeys);
     const lp = await newPage(lctx, 'applock');
     let live = NOTES;
-    await lp.route('**/notes/notes.enc.json', (r) => notesJSON(live)(r));
+    await lp.route('**/notes/notes.enc.json*', (r) => notesJSON(live)(r));
     const cdp = await lctx.newCDPSession(lp);
     await cdp.send('WebAuthn.enable');
     await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, hasPrf: true } });
@@ -2845,8 +2626,10 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     await lp.evaluate(() => { document.querySelector('#f-bust').value = '37'; document.querySelector('#f-bust').dispatchEvent(new Event('input', { bubbles: true })); });
     await lp.waitForTimeout(300);
     ok('lock: changes keep being saved encrypted', await lp.evaluate(() => localStorage.getItem('bodice.v2') === null && !localStorage.getItem('bodice.users.v1').includes('Secret Sam')));
-    // Restart: only the lock screen shows.
-    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    // Restart: only the lock screen shows. The page draws it before the app's code is there: until its buttons work it takes no taps.
+    await lp.addInitScript(() => { new MutationObserver((_, o) => { const l = document.getElementById('app-lock'); if (l) { window.__lockFirst = l.inert; o.disconnect(); } }).observe(document, { childList: true, subtree: true }); });
+    await lp.reload(); await lp.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
+    ok('lock: drawn at once, and it takes no taps until its buttons work', await lp.evaluate(() => window.__lockFirst) === true);
     ok('lock: at startup only the lock screen shows; the app is hidden', await lp.evaluate(() => document.body.classList.contains('app-locked')
       && getComputedStyle(document.querySelector('.tabbar') ?? document.querySelector('main')).display === 'none') && !(await lp.isHidden('#lock-faceid')));
     await axe(lp, 'app lock screen');
@@ -2867,8 +2650,15 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     // Background: veiled, then locked again after the delay.
     await lp.evaluate(() => { window.__lockAfterMs = 100; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
     ok('lock: in the background the whole app is veiled', await lp.evaluate(() => document.body.classList.contains('app-veiled')));
-    await lp.waitForSelector('#app-lock', { state: 'visible' });
+    await lp.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('lock: left in the background past the delay, it locks again', await lp.evaluate(() => document.body.classList.contains('app-locked')));
+    await lp.fill('#lock-pass', 'lock-pass-123'); await lp.click('#lock-unlock'); await lp.waitForSelector('#app-lock', { state: 'hidden' }); await lp.waitForSelector('#mtable tr', { state: 'attached' });
+    const veiled = await lp.evaluate(() => { // a phone stops timers in the background: back after a minute, nothing has run
+      const show = (state) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state }); document.dispatchEvent(new Event('visibilitychange')); }, now = Date.now;
+      window.__lockAfterMs = 60000; show('hidden'); Date.now = () => now() + 61000; show('visible'); return document.body.classList.contains('app-veiled');
+    });
+    await lp.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
+    ok('lock: back past the delay with the timers stopped, as phones do: it locks before anything shows', veiled && await lp.evaluate(() => document.body.classList.contains('app-locked')));
     // The passphrase opens it too; it also opens the notes when it is the notes passphrase.
     await lp.fill('#lock-pass', 'lock-pass-123'); await lp.click('#lock-unlock'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     await lp.waitForSelector('#mtable tr', { state: 'attached' });
@@ -2917,7 +2707,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     ok('users: Bea has her own profiles, not Owner\'s', (await lp.inputValue('#profile-name')) !== 'Secret Sam');
     await lp.click('#btn-about');
     ok('users: as Bea, Owner can be removed but Bea cannot remove herself', (await lp.$$('#users-list .user-remove')).length === 1);
-    await lp.click('#user-switch'); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    await lp.click('#user-switch'); await lp.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('users: the lock screen now picks Bea first', (await lp.textContent('#lock-users [aria-pressed=true] .tile-name')) === 'Bea');
     await lp.click('#lock-users button:nth-child(1)'); await lp.click('#lock-faceid'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     await lp.waitForSelector('#mtable tr', { state: 'attached' });
@@ -2940,7 +2730,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     await lp.reload(); await lp.waitForSelector('#mtable tr', { state: 'attached' });
     await lp.click('#btn-about'); await lp.click('label:has(#lock-app)'); await lp.waitForSelector('#lock-setup', { state: 'visible' }); await lp.waitForTimeout(300);
     await lp.fill('#lock-new-pass', 'e2e-pass'); await lp.click('#lock-enable'); await toastHas('The app now locks at startup for you: the passphrase (this device is not approved for Face ID).');
-    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    await lp.reload(); await lp.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('lock: passphrase-only lock: no Face ID button', await lp.isHidden('#lock-face-group'));
     await lp.evaluate(() => { document.getElementById('lock-face-group').hidden = false; });
     await lp.click('#lock-faceid'); await lp.waitForFunction(() => document.getElementById('lock-msg').textContent !== '');
@@ -2952,14 +2742,14 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     ok('scope: a whole-app user with only a passphrase gains Face ID for the app lock in the same approval', (await lp.textContent('#notes-msg')).includes('Face ID now also opens the app for you.')
       && await lp.evaluate(() => !!JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].passkey));
     await lp.click('#sheet-notes [data-close]');
-    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    await lp.reload(); await lp.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     await lp.fill('#lock-pass', 'e2e-pass'); await lp.click('#lock-unlock'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     await lp.waitForSelector('#mtable tr', { state: 'attached' });
     await lp.click('#btn-notes'); await lmsg('Unlocked');
     ok('lock: a lock passphrase that is also the notes passphrase opens the notes too', (await lp.$$('#notes-list img')).length === 2);
     // A lock made by 1.18.0 becomes the first user, "Owner".
     await lp.evaluate(() => { const u = JSON.parse(localStorage.getItem('bodice.users.v1')).users[0]; delete u.id; delete u.name; localStorage.setItem('bodice.lock.v1', JSON.stringify(u)); localStorage.removeItem('bodice.users.v1'); });
-    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    await lp.reload(); await lp.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('users: a 1.17 lock becomes the user Owner; the old record is moved', await lp.evaluate(() => localStorage.getItem('bodice.lock.v1') === null && JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].name === 'Owner'));
     await lp.fill('#lock-pass', 'e2e-pass'); await lp.click('#lock-unlock'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     // Per user: a notes-only user opens from the picker without a lock; Face ID scope from Class notes.
@@ -2969,14 +2759,14 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     await lp.fill('#user-name', 'Cy'); await lp.click('#user-add'); await toastHas('Use a lock passphrase of at least 8 characters.');
     // An older notes-only user (made before 1.39.1) still opens without a lock, until this device is approved.
     await lp.evaluate(() => { const u = JSON.parse(localStorage.getItem('bodice.users.v1')); u.users.push({ id: 'u-cy', name: 'Cy', scope: 'notes', data: JSON.stringify({ v: 2, current: 'p1', profiles: [{ id: 'p1', name: 'Cy draft', m: {} }], prefs: {} }) }); localStorage.setItem('bodice.users.v1', JSON.stringify(u)); });
-    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    await lp.reload(); await lp.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     await lp.click('#lock-users button:nth-child(2)'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     await lp.click('#btn-about');
     ok('scope: the list says who locks the whole app and who is notes only', (await lp.$$eval('#users-list .cell-value', (l) => l.map((x) => x.textContent).join('|'))).includes('Notes only'));
     await lp.click('#sheet-about [data-close]');
     await lp.waitForSelector('#mtable tr', { state: 'attached' });
     ok('scope: tapping a notes-only user opens the app at once, with their own profiles', (await lp.inputValue('#profile-name')) !== 'Secret Sam');
-    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    await lp.reload(); await lp.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('scope: the last user (notes only) is picked at launch with an Open button, no Face ID or passphrase', !(await lp.isHidden('#lock-open')) && await lp.isHidden('#lock-pass-group'));
     await lp.click('#lock-open'); await lp.waitForSelector('#app-lock', { state: 'hidden' }); await lp.waitForSelector('#mtable tr', { state: 'attached' });
     // As Cy: approve this device. Once the approval is published the whole app locks: at the next start Who's sewing shows
@@ -2993,7 +2783,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     const other = (() => { const o = JSON.parse(live), mine = o.recipients.find((r) => r.name === 'Cy phone');
       return JSON.stringify({ ...o, recipients: [...o.recipients, { ...mine, id: 'other-device', name: 'Dee iPad', owner: 'Dee', dev: 'AAAAAAAAAAAAAAAAAAAAAA==' }] }); })();
     await lp.route('**/notes/users.enc.json', (r) => r.fulfill({ contentType: 'application/json', body: other }));
-    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    await lp.reload(); await lp.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     const tiles = await lp.$$eval('#lock-users .user-tile', (t) => t.map((b) => b.querySelector('.tile-name').textContent));
     ok('lock 1.35: Who\'s sewing lists the people on this device and every approved device, also one that cannot open here', tiles.includes('Cy') && tiles.includes('Cy phone') && tiles.includes('Dee')
       && (await lp.textContent('#lock-title')) === 'Who is sewing?', JSON.stringify(tiles));
@@ -3007,6 +2797,8 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     await lp.waitForFunction(() => !document.getElementById('lock-reg-out').hidden || document.getElementById('lock-msg').textContent.includes('approved'), null, { timeout: 15000 });
     ok('lock register (1.39.1): an approved device may ask again: once approved, its entry is updated (a new passkey)', await lp.isVisible('#lock-reg-out')
       && await (async () => { const r = await readReq(lp, await lp.inputValue('#lock-reg-code')); return r.sealed ? r.name === 'Device' : r.name === 'Dee iPad'; })()); // 1.46.0: sealed for approvers once the file has their key
+    await lp.waitForFunction(() => !document.getElementById('lock-reg-qr-box').hidden, null, { timeout: 5000 }).catch(() => {});
+    ok('lock register: the request\'s QR code shows on the lock screen, drawn (not blank)', await lp.evaluate(() => { const c = document.getElementById('lock-reg-qr'); if (document.getElementById('lock-reg-qr-box').hidden) return false; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let dark = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 128) dark++; return dark > 500; }));
     await lp.evaluate(() => { document.getElementById('lock-reg-out').hidden = true; document.getElementById('lock-reg-form').hidden = false; });
     await lp.evaluate(() => window.__bodice.asDevice('dee-ipad-app')); // this app's own storage: another device key
     await lp.evaluate(() => { document.getElementById('lock-msg').textContent = ''; document.getElementById('lock-reg-existing').checked = true; }); // the passkey this site already has
@@ -3028,7 +2820,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     await lp.click('label:has(#lock-app)'); await toastHas('This device is approved for the class notes, so the whole app stays locked.');
     ok('lock 1.35: an approved device keeps its lock', await lp.isChecked('#lock-app'));
     await lp.click('#sheet-about [data-close]');
-    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    await lp.reload(); await lp.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('lock 1.35: once Cy is locked with this device, the device has no tile of its own; Cy opens with Face ID', !(await lp.$$eval('#lock-users .tile-name', (t) => t.map((x) => x.textContent))).includes('Cy phone'));
     await lp.click('#lock-users .user-tile:has-text("Cy")'); await lp.click('#lock-faceid'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     await lp.unroute('**/notes/users.enc.json');
@@ -3046,7 +2838,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     await lp.click('#ue-save'); await toastHas('Saved Cyd.');
     ok('user edit: renamed; Face ID removed from the lock', (await lp.textContent('#users-list .cell-label')) === 'Cyd' && !(await lp.evaluate(() => JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].passkey)));
     await lp.click('#sheet-about [data-close]');
-    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    await lp.reload(); await lp.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('user edit: no Face ID at launch now', await lp.isHidden('#lock-face-group'));
     await lp.fill('#lock-pass', 'cy-pass-1234'); await lp.click('#lock-unlock'); await lp.waitForFunction(() => document.getElementById('lock-msg').textContent === 'Wrong passphrase.');
     await lp.fill('#lock-pass', 'cy-new-pass-99'); await lp.click('#lock-unlock'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
@@ -3066,7 +2858,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     ok('face only: Face ID cannot be removed while it is the only way in', await lp.evaluate(() => !!JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].passkey));
     await lp.click('#ue-cancel');
     await lp.click('#sheet-about [data-close]');
-    await lp.reload(); await lp.waitForSelector('#app-lock', { state: 'visible' });
+    await lp.reload(); await lp.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('face only: the launch screen shows Face ID and a PIN field, no passphrase', await lp.isHidden('#lock-pass-group') && !(await lp.isHidden('#lock-pin-cell')));
     await axe(lp, 'app lock, Face ID + PIN');
     await lp.click('#lock-faceid'); await lp.waitForFunction(() => document.getElementById('lock-msg').textContent.startsWith('Enter your PIN'));
@@ -3106,7 +2898,9 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     await lp.click('#sheet-about [data-close]');
     await closeContext(lctx);
   }
+  }
 
+  if (want('register')) {
   // ---------------- Device registration: the new device asks, an approved device approves ----------------
   {
     let live = NOTES;
@@ -3114,7 +2908,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
       const ctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
       await ctx.addInitScript(newPasskeys);
       const pg = await newPage(ctx, tag);
-      await pg.route('**/notes/notes.enc.json', (r) => notesJSON(live)(r));
+      await pg.route('**/notes/notes.enc.json*', (r) => notesJSON(live)(r));
       const c = await ctx.newCDPSession(pg);
       await c.send('WebAuthn.enable');
       await c.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, hasPrf: true } });
@@ -3152,6 +2946,33 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     await msgOf(approver.pg, 'A registration request from Bea iPhone (Bea)');
     ok('approve link: opening it on an approved device fills the request and clears the address', (await approver.pg.inputValue('#reg-paste')) === request
       && !(await approver.pg.evaluate(() => location.hash)));
+    // the QR code read by the app itself (camera faked with a canvas showing the QR; a photo of it)
+    const qrPng = async (t) => Buffer.from(await approver.pg.evaluate(async (t) => { const { default: qrcode } = await import('./vendor/qrcode/qrcode.js'); const q = qrcode(0, 'M'); q.addData(t); q.make(); const n = q.getModuleCount(), c = document.createElement('canvas'); c.width = c.height = (n + 8) * 6; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000'; for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) g.fillRect((k + 4) * 6, (r + 4) * 6, 6, 6); window.__qrCanvas = c; return c.toDataURL('image/png').split(',')[1]; }, t), "base64");
+    const linkText = `${srv.url}#approve=${request}`;
+    await qrPng(linkText);
+    await approver.pg.fill('#reg-paste', '');
+    await approver.pg.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => { const v = document.createElement('canvas'); v.width = v.height = window.__qrCanvas.width; const g = v.getContext('2d'); setInterval(() => g.drawImage(window.__qrCanvas, 0, 0), 100); return v.captureStream(10); }; }); // a moving picture: a canvas stream sends frames as it is drawn
+    await approver.pg.click('#reg-scan'); await approver.pg.waitForFunction((r) => document.getElementById('reg-paste').value === r, request, { timeout: 15000 });
+    ok('approve by QR: the app scans the new device\'s QR code with the camera and fills the request, with its safety code', (await approver.pg.textContent('#notes-msg')).includes('safety code') && await approver.pg.isHidden('#reg-scan-box'));
+    await approver.pg.fill('#reg-paste', '');
+    const [pfc] = await Promise.all([approver.pg.waitForEvent('filechooser'), approver.pg.click('#reg-photo')]); await pfc.setFiles({ name: 'qr.png', mimeType: 'image/png', buffer: await qrPng(linkText) });
+    await approver.pg.waitForFunction((r) => document.getElementById('reg-paste').value === r, request, { timeout: 15000 });
+    ok('approve by QR: a photo of the QR code works too', (await approver.pg.inputValue('#reg-paste')) === request);
+    const [nfc] = await Promise.all([approver.pg.waitForEvent('filechooser'), approver.pg.click('#reg-photo')]); await nfc.setFiles({ name: 'other.png', mimeType: 'image/png', buffer: await qrPng('https://example.test/not-a-request') });
+    await msgOf(approver.pg, 'That QR code is not a registration request: scan the QR code the new device shows.');
+    const blank = Buffer.from(await approver.pg.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 64, 64); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
+    const [bfc] = await Promise.all([approver.pg.waitForEvent('filechooser'), approver.pg.click('#reg-photo')]); await bfc.setFiles({ name: 'blank.png', mimeType: 'image/png', buffer: blank });
+    await msgOf(approver.pg, 'No QR code found in that photo: try again, closer and in focus.');
+    await approver.pg.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => { throw Object.assign(new Error('no'), { name: 'NotAllowedError' }); }; });
+    await approver.pg.click('#reg-scan'); await approver.pg.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('The camera is not allowed'));
+    await approver.pg.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => { throw new Error('none'); }; });
+    await approver.pg.click('#reg-scan'); await approver.pg.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('No camera here'));
+    await approver.pg.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); setInterval(() => g.fillRect(0, 0, 1, 1), 50); navigator.mediaDevices.getUserMedia = async () => c.captureStream(20); }); // pictures without a code
+    await approver.pg.click('#reg-scan'); await approver.pg.waitForFunction(() => document.getElementById('reg-video').currentTime > 0.8); // looked at more than once
+    await approver.pg.click('#reg-scan-stop');
+    await approver.pg.waitForFunction(() => document.getElementById('notes-msg').textContent === 'Scanning stopped.');
+    ok('approve by QR: without the camera it says why; Cancel stops the camera', await approver.pg.isHidden('#reg-scan-box'));
+    await approver.pg.fill('#reg-paste', request);
     await approver.pg.click('#reg-approve'); await msgOf(approver.pg, 'Approved: Bea iPhone (Bea).');
     ok('register: the list shows the device with its owner and date', (await approver.pg.textContent('#faceid-list .cell-label')) === 'Bea iPhone'
       && /^Bea, \d{4}-\d\d-\d\d$/.test(await approver.pg.textContent('#faceid-list .reg-who')));
@@ -3242,7 +3063,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     const { dl: freshDl } = { dl: await Promise.all([fresh.pg.waitForEvent('download'), fresh.pg.click('#vault-download')]).then(([d]) => d) };
     const published = readFileSync(await freshDl.path(), 'utf8');
     await fresh.pg.route('**/notes/users.enc.json', (r) => r.fulfill({ contentType: 'application/json', body: published }));
-    await fresh.pg.reload(); await fresh.pg.waitForSelector('#app-lock', { state: 'visible' });
+    await fresh.pg.reload(); await fresh.pg.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     ok('first start, approved: the lock screen picks this device\'s tile and offers Face ID only', (await fresh.pg.getAttribute('#lock-users [aria-pressed=true] .tile-name', 'class')) !== null
       && !(await fresh.pg.isHidden('#lock-face-group')) && await fresh.pg.isHidden('#lock-pass-group'));
     await fresh.pg.click('#lock-faceid'); await fresh.pg.waitForSelector('#app-lock', { state: 'hidden' }); await fresh.pg.waitForSelector('#mtable tr', { state: 'attached' });
@@ -3250,7 +3071,9 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
       const u = JSON.parse(localStorage.getItem('bodice.users.v1')).users; return u.length === 1 && u[0].name === 'Fresh phone' && !!u[0].device && !!u[0].passkey && !u[0].pass && localStorage.getItem('bodice.v2') === null; }));
     await closeContext(fresh.ctx);
   }
+  }
 
+  if (want('artifact')) {
   // ---------------- Claude artifact host simulation ----------------
   const a = await b.newContext(); const p3 = await newPage(a, 'artifact');
   await p3.addInitScript(() => {
@@ -3292,12 +3115,19 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   await p4.goto(URL0); await toExport(p4);
   await p4.click('#ex-svg'); await p4.waitForFunction(() => !document.querySelector('#ex-svg.busy'));
   ok('artifact without the downloads capability: says so', (await p4.textContent('#toast .toast-msg')) === 'Saving files is not available in this view.');
-  await a.route('**/notes/notes.enc.json', notesJSON(NOTES)); // the context sees requests from the service worker too
+  await a.route('**/notes/notes.enc.json*', notesJSON(NOTES)); // the context sees requests from the service worker too
   await p3.click('.tab[data-view=view-measure]');
   await p3.click('#btn-notes'); await p3.fill('#notes-pass', 'e2e-pass'); await p3.click('#notes-unlock');
   await p3.waitForSelector('#notes-list img', { state: 'attached' });
   ok('artifact: the class notes unlock', (await p3.textContent('#notes-msg')) === 'Unlocked: typed notes and 2 photos.' && (await p3.$$('#notes-list img')).length === 2 && (await p3.$$('#notes-list details[open]')).length === 1);
   await p3.click('#sheet-notes [data-close]');
+  }
+
+  const kit = { b, devices, ok, axe, newPage, closeContext, provoked, smallTargets, URL0, OUT, newPasskeys, authOpts };
+  if (want('studio')) await studioChecks(kit);
+  if (want('studiosync')) await studioSyncChecks(kit);
+
+  if (want('update')) await updateChecks({ browser: b, device: devices['iPhone 13'], ok, watch, out: OUT, users: V4.users });
 
   const unexpected = errs.filter((e) => !provoked.has(e));
   ok('no console or page errors', unexpected.length === 0, unexpected.join(' | '));
@@ -3308,7 +3138,6 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   await b.close();
   srv.close();
 }
-for (const r of results) console.log(r.join(' | '));
 const failed = results.filter((r) => r[0] === 'FAIL').length;
-console.log(`${failed} failed of ${results.length} (screenshots and files: ${OUT})`);
+await report([...results.map((r) => r.join(' | ')), `${failed} failed of ${results.length} (screenshots and files: ${OUT})`]);
 process.exit(failed ? 1 : 0);

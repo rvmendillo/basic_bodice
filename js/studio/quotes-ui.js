@@ -59,20 +59,24 @@ export async function renumber(st) {
     seen.add(r.number);
   }
 }
-/** The quotations list and the editor, in `root` (the Orders tab, for roles with finance access). */
-export async function quotesSection(S, onChange, editorBox = null) {
+/** The quotations list and the editor (the Orders tab, for roles with finance access). `onChange()` draws the tab again: the open quotation stays open. */
+export async function quotesSection(S, onChange) {
   const st = S.store;
   await renumber(st);
   const recs = (await st.list('quotation')).sort((a, b) => String(b.number).localeCompare(String(a.number)));
-  const editor = editorBox ?? h('div', { id: 'st-quote-edit' }); // kept across redraws, so an open quotation stays open
+  const editor = h('div', { id: 'st-quote-edit' });
+  if (S.shown.quote) await openQuote(S, S.shown.quote, editor, onChange);
   const rows = recs.map((r) => button(`${r.number} · ${r.clientName} · ${latest(r).garment?.name ?? ''} · ${php(Q.figures(view(r)).total)} · ${r.status}${r.versions.length > 1 ? ` · ${r.versions.length} versions` : ''}`,
-    () => openQuote(S, r.id, editor, onChange), 'cell cell-button st-quote-row'));
+    () => openQuote(S, r.id, editor, onChange, true), 'cell cell-button st-quote-row'));
   return [...group('Quotations', ...(rows.length ? rows : [empty('No quotations yet: make one from Costing.')])), editor];
 }
 
-/** The editor for quotation `id`, drawn in `box`. */
-export async function openQuote(S, id, box, onChange) {
-  const st = S.store, rec = await st.get(id), v = latest(rec), f = Q.figures(view(rec, v)), locked = v.status !== 'draft';
+/** The editor for quotation `id`, drawn in `box`. `go`: bring it into view. */
+export async function openQuote(S, id, box, onChange, go = false) {
+  const st = S.store, rec = await st.get(id).catch(() => null);
+  S.shown.quote = rec && !rec.archived ? id : null;
+  if (!S.shown.quote) { box.replaceChildren(); return; }
+  const v = latest(rec), f = Q.figures(view(rec, v)), locked = v.status !== 'draft';
   let image = v.image?.file ? { ...v.image, url: (await st.get(v.image.file))?.url } : v.image;
   const g = v.garment ?? {};
   const form = h('form', { class: 'st-form', id: 'st-quote-form' },
@@ -102,13 +106,12 @@ export async function openQuote(S, id, box, onChange) {
     changes.image = image ? { file: image.file, w: image.w, h: image.h } : null;
     const versions = locked ? Q.revise(rec.versions, { ...changes, date: today() }) : [...rec.versions.slice(0, -1), { ...v, ...changes }];
     await st.update(id, { versions, status: 'draft' });
-    await refresh();
+    await onChange();
     S.ctx.toast(locked ? `Saved as a new version, ${versions.at(-1).number}; the sent one is kept.` : 'Quotation saved.');
   };
-  const refresh = async () => { await onChange?.(); await openQuote(S, id, box, onChange); };
   const status = async (to) => {
     const versions = [...rec.versions.slice(0, -1), Q.setStatus(v, to, today())];
-    await st.update(id, { versions, status: to }); await refresh(); S.ctx.toast(`${v.number}: ${to}.`);
+    await st.update(id, { versions, status: to }); await onChange(); S.ctx.toast(`${v.number}: ${to}.`);
   };
   const name = `${v.number}.pdf`, text = Q.clientText(view(rec, v));
   const share = async () => {
@@ -120,7 +123,7 @@ export async function openQuote(S, id, box, onChange) {
   };
   const print = async () => { const pdf = await pdfOf(st, rec, v), url = URL.createObjectURL(pdf), w = window.open(url, '_blank'); if (!w) S.ctx.deliver(pdf, name); setTimeout(URL.revokeObjectURL, 60000, url); };
   const mail = h('a', { class: 'cell cell-button st-mail', href: `mailto:${encodeURIComponent(rec.email ?? '')}?subject=${encodeURIComponent(`${Q.BUSINESS} quotation ${v.number}`)}&body=${encodeURIComponent(text)}` }, 'Email the quotation');
-  const order = (await st.list('order')).find((o) => o.quotation === rec.number);
+  const order = (await st.list('order')).find((o) => (o.quotationId ? o.quotationId === id : o.quotation === rec.number));
   const actions = [
     button(locked ? 'Save as a new version' : 'Save changes', () => save().catch((e) => S.ctx.toast(e.message)), 'cell cell-button st-quote-save'),
     button('Preview the PDF', async () => S.ctx.deliver(await pdfOf(st, rec, v), name), 'cell cell-button st-quote-pdf'),
@@ -131,9 +134,9 @@ export async function openQuote(S, id, box, onChange) {
     ['draft', 'sent'].includes(v.status) ? button('The client declined it', () => status('declined'), 'cell cell-button st-quote-decline') : null,
     v.status === 'approved' && !order ? button('Make the production order', async () => {
       const number = rec.number.replace(/^TDR-/, 'ORD-');
-      await st.create('order', { number, quotation: rec.number, version: v.number, client: rec.client, clientName: rec.clientName, garment: v.garment?.name ?? 'Custom garment', date: today(), stage: 'Design approval' });
-      await st.create('costing', { kind: 'order', order: number, price: toJSON(f.total), schedule: f.schedule.map((s) => ({ share: s.share, stage: s.stage, amount: toJSON(s.amount) })) }); // money apart, sealed with the finance key
-      S.ctx.toast(`Order ${rec.number.replace(/^TDR-/, 'ORD-')} made from ${v.number}.`); await refresh();
+      const o = await st.create('order', { number, quotation: rec.number, quotationId: id, version: v.number, client: rec.client, clientName: rec.clientName, garment: v.garment?.name ?? 'Custom garment', date: today(), stage: 'Design approval' });
+      await st.create('costing', { kind: 'order', order: number, orderId: o.id, price: toJSON(f.total), schedule: f.schedule.map((s) => ({ share: s.share, stage: s.stage, amount: toJSON(s.amount) })) }); // money apart, sealed with the finance key
+      await onChange(); S.ctx.toast(`Order ${number} made from ${v.number}.`);
     }, 'cell cell-button st-quote-order') : null,
     order ? h('div', { class: 'cell muted', text: `Production order ${order.number} (${order.stage}).` }) : null,
   ];
@@ -143,5 +146,5 @@ export async function openQuote(S, id, box, onChange) {
     h('p', { class: 'footnote', text: `${php(f.total)} · ${f.schedule.map((s) => `${s.share}% ${php(s.amount)}`).join(' · ')} · valid until ${Q.longDate(f.validUntil)} · ${v.status}${locked ? '. Saving changes makes a new version; this one is kept.' : ''}` }),
     form, ...group('Design photo or sketch', thumb, ...photoCells), picker, ...group('Send', ...actions), ...group(`Versions (${rec.versions.length})`, ...history),
     rec.inputs ? h('p', { class: 'footnote st-internal', text: `For you only, never on the quotation: ${rec.method ?? ''} pricing; material ${php(fromJSON(rec.inputs.material))}, labor ${fixed(fromJSON(rec.inputs.hours), 2)} h ${php(fromJSON(rec.inputs.labor))}.` }) : null);
-  box.scrollIntoView?.({ block: 'nearest' });
+  if (go) box.scrollIntoView?.({ block: 'nearest' });
 }

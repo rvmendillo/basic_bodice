@@ -222,7 +222,7 @@ say('In About, lock the app at startup. Each person on the device gets their own
   await sheetTo(p, '#users-title');
 });
 say('Opening the app asks who you are, then Face ID or your passphrase. Everyone shares the class notes.', 'Who are you?', async (p) => {
-  await click(p, '#user-switch'); await p.waitForSelector('#app-lock', { state: 'visible' }); await p.waitForTimeout(600);
+  await click(p, '#user-switch'); await p.waitForSelector('#app-lock:not([inert])', { state: 'visible' }); await p.waitForTimeout(600);
   await click(p, '#lock-users button:nth-child(2)'); await p.waitForTimeout(500); await type(p, '#lock-pass', DEMO_PASS); await click(p, '#lock-unlock');
   await p.waitForSelector('#app-lock', { state: 'hidden' });
 });
@@ -351,7 +351,7 @@ async function record(name, VW, VH) {
   await ctx.addInitScript(() => { if (!localStorage.getItem('bodice.v2')) localStorage.setItem('bodice.v2', JSON.stringify({ v: 2, prefs: { installHint: false } })); });
   const p = await ctx.newPage();
   live = VAULT;
-  await p.route('**/notes/notes.enc.json', (r) => r.fulfill({ contentType: 'application/json', body: live })); // demo notes only
+  await p.route('**/notes/notes.enc.json*', (r) => r.fulfill({ contentType: 'application/json', body: live })); // demo notes only
   await p.route(/\/notes\/(users|voice|comic)\.enc\.json(\?.*)?$/, (r) => r.fulfill({ status: 404, body: '' })); // never the real users file: the demo vault is a single file
   const cdp = await ctx.newCDPSession(p);
   await cdp.send('WebAuthn.enable'); // a simulated Face ID, so the device scenes really run

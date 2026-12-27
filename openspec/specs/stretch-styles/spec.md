@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-pattern-families. Update Purpose after archive.
+Close-fitting clothes for stretch and bias-cut fabric drafted from the class notes: the bias bodice block, the fitted sleeve, the one-piece swimsuit and the butterfly sleeve.
 
 ## Requirements
 

@@ -10,32 +10,35 @@ import { assemble, fitPage, tiledPages, textPages, tilePlan, patternBounds } fro
 import { pngWithDpi } from './png.js';
 import { toDXF } from './dxf.js';
 import { VERSION } from './version.js';
+import { updates } from './update.js';
 import { BRAND, logoSVG } from './brand.js';
 import { makeBackup, readBackup, restoreInto, backupKeyFrom, makeFaceBackup, readFaceBackup, backupInfo, keepAutoBackup, autoBackups, dropAutoBackups } from './backup.js';
 import { readJSON, writeJSON, storageAvailable, protect, unprotect, prime, removeKey } from './store.js';
+import { today } from './day.js';
 import { LOCK_KEY, LOCK_ERROR, USERS_KEY, loadUsers, newUserId, cleanUserName, makeLock, openLock, openLocal, sealLocal, isOpenUser, needsLockScreen, rewrapPass, LOCK_PIN_ERROR } from './applock.js';
 import { openVault, openPart, changeVault, vaultRecipients, passkeyRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR, retiredCreds, withApprovers, openApprovers } from './vault.js';
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
 import { enrollCode, codeShare } from './codeserver.js';
 import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTag, rewrapTag, tagLink } from './tag.js';
-import { faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY, forgetRetired, canForgetPasskeys, restoreHere, restorable, NATIVE_PLACE, openRequest, requestSafetyCode, renewRequest, pendingRequests } from './faceid.js';
+import { asking, faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY, forgetRetired, canForgetPasskeys, restoreHere, restorable, NATIVE_PLACE, openRequest, requestSafetyCode, renewRequest, pendingRequests } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import { deviceKey, useDeviceSlot } from './devicekey.js';
 import { cleanLook, HAIRSTYLES, PRESETS } from './look.js';
 import {
   DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
-  sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement, cleanClient, daysTo, clientOrder,
+  sanitize, migrateV1, defaultData, SAMPLE_NAME, PROFILES_MAX, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement, cleanClient, daysTo, clientOrder,
 } from './profiles.js';
 import { cuttingList, layOut, yardage, eighths } from './cutting.js';
 import { SIZES, DEFAULT_RULES, cleanRules, grade, baseSize } from './grading.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-const VIEWS = { clients: 'view-clients', measure: 'view-measure', steps: 'view-steps', pattern: 'view-pattern', export: 'view-export', cut: 'view-cut', styles: 'view-styles', '3d': 'view-design3d', spec: 'view-spec' };
-/** View id named by the URL hash (#pattern), or null. Own keys only: "#constructor" must not match Object.prototype. */
+const VIEWS = { clients: 'view-clients', measure: 'view-measure', steps: 'view-steps', pattern: 'view-pattern', export: 'view-export', cut: 'view-cut', styles: 'view-styles', '3d': 'view-design3d', spec: 'view-spec',
+  'studio-today': 'view-st-today', 'studio-clients': 'view-st-clients', 'studio-costing': 'view-st-costing', 'studio-orders': 'view-st-orders', 'studio-money': 'view-st-money' };
+/** View id named by the URL hash (#pattern), or null (the Studio's only in the Studio layout). Own keys only: "#constructor" must not match Object.prototype. */
 const viewFromHash = () => {
   const k = location.hash.slice(1);
-  return Object.prototype.hasOwnProperty.call(VIEWS, k) ? VIEWS[k] : null;
+  return Object.prototype.hasOwnProperty.call(VIEWS, k) && (!k.startsWith('studio-') || state.layout === 'studio') ? VIEWS[k] : null;
 };
 
 const state = {
@@ -288,14 +291,14 @@ function renderPattern() {
 const geoCache = new WeakMap();
 // The geometry libraries (FreeSewing, JSTS, Clipper2: about 95 KB gzipped) load with the first pattern, not at startup.
 let geoModule = null;
-const geometry = () => (geoModule ??= import('./geometry.js'));
+const geometry = () => (geoModule ??= import('./geometry.js').catch((e) => { geoModule = null; throw e; })); // no connection: tried again the next time
 /** Geometry check of the drafted pieces (js/geometry.js), shown under the pattern. */
 async function renderGeometry(c) {
-  const { geometryReport } = await geometry();
+  const el = $('#geo-check'), lib = await geometry().catch(() => null);
   if (c !== state.result) return; // a newer pattern came meanwhile
-  if (!geoCache.has(c)) geoCache.set(c, geometryReport(c));
+  if (!lib) { el.classList.remove('geo-bad'); el.textContent = 'Geometry check: not done, it needs a connection the first time.'; return; }
+  if (!geoCache.has(c)) geoCache.set(c, lib.geometryReport(c));
   const { ok, failed } = geoCache.get(c);
-  const el = $('#geo-check');
   if (cadFor && cadFor !== c) { cadFor = null; $('#cad-out').replaceChildren(); } // a new pattern: an old CAD result no longer applies
   el.classList.toggle('geo-bad', !ok);
   el.textContent = !failed.length ? 'Geometry check: every piece is closed, nothing crosses, seams and dart legs match.'
@@ -357,7 +360,7 @@ async function packageAction(e) {
       toast(`Removed ${p.name}. It downloads again when you use it.`);
     } else {
       await navigator.storage?.persist?.().catch(() => false);
-      const { ok, failed } = await downloadAll(location.href, { files: p.files });
+      const { ok, failed } = await during(() => downloadAll(location.href, { files: p.files }));
       toast(ok ? `Stored for offline: ${p.name} (${sizeText(p.mb)}).` : `${p.files.length - failed.length} of ${p.files.length} files of ${p.name} stored. Connect to the internet and try again.`);
     }
   } finally { await showOffline(); }
@@ -368,7 +371,7 @@ async function removeOffline() {
   toast('Removed all downloads. The app itself still works offline.');
   await showOffline();
 }
-// Auto-download and auto-update (About › Downloads): the offline copy kept whole on its own, in the background.
+// Keep everything downloaded (About › Downloads, off unless turned on): what is missing is fetched in the background.
 const AUTO_KEY = 'bodice-offline-auto';
 const autoStore = { get: () => readJSON(AUTO_KEY), set: (v) => writeJSON(AUTO_KEY, v) };
 let autoBusy = false;
@@ -393,7 +396,7 @@ async function getOffline() {
   btn.disabled = true; bar.hidden = false; bar.value = 0;
   try {
     await navigator.storage?.persist?.().catch(() => false); // ask the browser to keep it (not cleared under storage pressure)
-    const { ok, failed } = await downloadAll(location.href, { onProgress: (d, t) => { bar.value = d / t; } });
+    const { ok, failed } = await during(() => downloadAll(location.href, { onProgress: (d, t) => { bar.value = d / t; } }));
     toast(ok ? `Stored for offline: everything (about ${OFFLINE_MB} MB).` : `${OFFLINE_FILES.length - failed.length} of ${OFFLINE_FILES.length} stored. Connect to the internet and try again.`);
   } finally { btn.disabled = false; bar.hidden = true; }
   await showOffline();
@@ -559,7 +562,7 @@ function bindLook() {
   $('#face-pick').onclick = () => $('#face-file').click();
   $('#studio-open').onclick = async () => { // the Studio render (story 10.7), loaded on demand
     const ui = await import('./studioui.js'), P0 = await publisher();
-    if (!studioBound) { studioBound = true; ui.setup({ token: () => studioCtx().token(), repo: () => P0.repoOf(), look: currentLook, confirm: (t) => window.confirm(t) }); }
+    if (!studioBound) { studioBound = true; ui.setup({ token: () => studioCtx().token(), repo: () => P0.repoOf(), user: () => studioCtx().user, look: currentLook, save: deliver, confirm: (t) => window.confirm(t), during }); }
     openSheet('#sheet-studio'); ui.check();
   };
   $('#face-file').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) (await faceMatcher()).matchFace(f); };
@@ -1228,7 +1231,7 @@ function showView(id, { scroll = true } = {}) {
     t.classList.toggle('active', on);
     t.setAttribute('aria-selected', String(on));
   });
-  if (id.startsWith('view-st-')) renderStudio(id.slice(8));
+  if (id.startsWith('view-st-') && !halfTyped($(`#${id}`))) renderStudio(id.slice(8)); // a form left half typed is still there when they come back
   if (id === 'view-clients') renderClients();
   if (id === 'view-cut') renderCut();
   if (id === 'view-styles') renderLookbook();
@@ -1285,7 +1288,6 @@ function closeSheet(id) {
 }
 
 // ---------- the dressmaker's screens (1.39.0): clients, the cut, the cutting-table mode ----------
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 /** A client's fitting, in words: "Fitting Fri, 26 Dec (in 4 days)", "Fitting today", "Last fitting …", "No fitting set". */
 function fittingText(d, now) {
   const n = daysTo(d, now);
@@ -1413,21 +1415,39 @@ const FIRST = { dressmaker: 'view-measure', designer: 'view-styles', studio: 'vi
 /** Show the tabs of the current layout (Dressmaker | Designer) and fit the back buttons to it. */
 /** The TDR Studio (story 11.0), loaded on demand: its tab, drawn for the app's current user and their role. */
 const studio = () => import('./studio/ui.js');
-const studioCtx = () => ({ user: lockRec?.id ?? 'owner', defaults: DEFAULTS,
-  // one list of clients (the Dressmaker's profiles are the Studio's clients): read them, and add one without leaving the Studio
-  profiles: () => { save(); return data.profiles.map((p) => ({ id: p.id, name: p.name, m: { ...p.m }, updated: p.updated })); },
-  newProfile: (name, m) => { const p = makeProfile(uniqueName(name, data.profiles), { ...DEFAULTS, ...m }); data.profiles.push(p); writeJSON(DATA_KEY, data); renderProfileHeader(); return p.id; },
-  people: () => users.map((u) => ({ id: u.id, name: u.name })), toast: (t) => toast(t), deliver, repo: async () => (await publisher()).repoOf(), // sync through the app's GitHub token (story 11.0 G2)
+/** The Studio tab on screen ('today', 'orders', …), or '' (another screen, or the app locked). */
+const studioTab = () => ($('#app-lock').hidden && $('.view.active')?.id.match(/^view-st-(.+)$/)?.[1]) || '';
+const studioCtx = () => ({ user: lockRec?.id ?? 'owner', deviceId: async () => (await deviceKey()).id, people: () => users.map((u) => ({ id: u.id, name: u.name })),
+  toast: (t) => toast(t), deliver, during, token: githubToken, tokenShared: () => sharedIn(notesText || publishedUsers), repo: async () => (await publisher()).repoOf(), // sync through the app's GitHub token (story 11.0 G2)
+  onScreen: () => !!studioTab(), typing: (root) => halfTyped(root), refresh: async () => { await studioTabs(); if (studioTab() && !halfTyped($('.view.active'))) await renderStudio(studioTab()); }, // a form half typed is never redrawn from under the fingers
+  deviceName: (dev) => vaultRecipients(notesText || publishedUsers).find((d) => d.dev === dev)?.name, openDevices: () => $('#btn-notes').click(),
+  // one list of clients (the Dressmaker's profiles are the Studio's clients, js/studio/people.js): read them, add one, follow a change
+  defaults: DEFAULTS, isSample: (p) => p.name === SAMPLE_NAME && Object.keys(DEFAULTS).every((k) => p.m[k] === DEFAULTS[k]),
+  profiles: () => { save(); return data.profiles.map((p) => ({ id: p.id, name: p.name, m: { ...p.m } })); },
+  newProfile: (name, m) => {
+    if (data.profiles.length >= PROFILES_MAX) return null;
+    const p = makeProfile(uniqueName(name, data.profiles), { ...DEFAULTS, ...m }); data.profiles.push(p); save(); renderProfileHeader();
+    return { id: p.id, name: p.name };
+  },
+  changeProfile,
   draft: (name, m, id = null) => { // story 11.0 2B: the client's own profile (one list of clients), with these measurements
     setLayout('dressmaker');
-    const own = data.profiles.find((x) => x.id === id);
-    if (own) { own.m = { ...own.m, ...m }; switchProfile(own.id); } else addProfile(name, { ...DEFAULTS, ...m });
+    if (data.profiles.some((x) => x.id === id)) { changeProfile(id, { m }); switchProfile(id); } else addProfile(name, { ...DEFAULTS, ...m });
     showView('view-measure'); toast(`Drafting for ${current().name}: the client's measurements are in Measure.`);
-  },
-  token: async () => { const P = await publisher(); return (await P.loadToken(tokenOwner())) ?? (notesKey ? (await P.sharedToken(notesText, notesKey)) ?? P.sharedToken(notesBase, notesKey) : null) ?? sharedTok; } });
+  } });
+/** A client renamed or measured in the Studio, or on another device: their profile here follows. Returns { id, name } as it is now. */
+function changeProfile(id, { name, m }) {
+  save(); // what is on screen goes into its profile first
+  const p = data.profiles.find((x) => x.id === id);
+  if (name) p.name = uniqueName(name, data.profiles.filter((x) => x !== p));
+  if (m) { p.m = { ...p.m, ...m }; p.updated = Date.now(); }
+  if (p === current()) showProfile();
+  save(); renderProfileHeader();
+  return { id, name: p.name };
+}
 async function renderStudio(tab) {
   const root = $(`#st-${tab}`);
-  try { await (await studio()).render(tab, root, studioCtx()); } catch (e) { root.textContent = e instanceof TypeError ? 'Connect to the internet once to load the Studio.' : e.message; }
+  try { await (await studio()).render(tab, root, studioCtx()); } catch (e) { root.textContent = `The Studio could not open: ${e.message}`; }
 }
 /** Only the tabs the user's role opens, in the Studio layout. */
 async function studioTabs() {
@@ -1499,8 +1519,10 @@ function bindLookbook() {
   $('#btn-see-pattern-d').onclick = () => { state.upto = null; showView('view-pattern'); renderPattern(); };
   $$('.seg-mode').forEach((g) => g.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setLayout(b.dataset.v); }));
   $('#measure-back').onclick = () => showView('view-spec');
-  $('#btn-about-d').onclick = () => $('#btn-about').click(); // the designer's home (Styles) has the same About and Class notes
-  $('#btn-notes-d').onclick = () => $('#btn-notes').click();
+  for (const at of ['d', 's']) { // the Designer's home (Styles) and the Studio's (Today) have the same About and Class notes
+    $(`#btn-about-${at}`).onclick = () => $('#btn-about').click();
+    $(`#btn-notes-${at}`).onclick = () => $('#btn-notes').click();
+  }
   $('#tour-start').onclick = takeTour; $('#help-tour').onclick = takeTour;
   $('#help-open').onclick = openHelp;
 }
@@ -1672,6 +1694,10 @@ function renderProfileSheet() {
 function switchProfile(id) {
   if (current()) save(); // the current profile may just have been deleted
   data.current = id;
+  showProfile();
+}
+/** Redraw everything from the current profile. */
+function showProfile() {
   applyProfile();
   buildFields();
   syncDen();
@@ -1775,7 +1801,6 @@ let noteURLs = []; // blob: URLs of the photos on show
 let notesRun = 0; // bumped by every unlock and every close: an unlock that ends after the sheet closed is dropped
 let notesFetch = null; // the download in progress: closing the sheet aborts it
 let notesKey = null, notesText = '', notesPending = false; // while unlocked: the data key and the vault as changed here; dropped on close
-let sharedTok = null; // the token shared in the users file, opened with the notes this session (never stored)
 let notesBase = ''; // the users file as published when the notes were opened: a publish from here must start from it
 let notesParts = null; // v4 while unlocked: the parts' files from the users file ({ name: { file, size } }); null for a v3 file
 const partLoads = new Map(); // a part being fetched and opened: one promise per name
@@ -1787,18 +1812,24 @@ const codeServer = () => window.__codeServer === true;
 // picture), and locked after 5 minutes there; a copied secret is wiped from the clipboard after 60 seconds.
 const LOCK_HIDDEN_MS = () => window.__lockAfterMs ?? (data?.prefs.lockAfter ?? 5) * 60 * 1000; // 0: never
 const CLEAR_CLIPBOARD_MS = () => window.__clipboardMs ?? 60 * 1000;
-let hiddenTimer = 0, clipTimer = 0;
+let hiddenTimer = 0, hiddenFrom = 0, clipTimer = 0;
+/** Away for as long as "Lock after" says: the app locks again (everything is dropped), or the open notes close. */
+function lockAgain() {
+  hiddenFrom = 0;
+  if (lockRec) leaveApp(); else if (notesKey) closeSheet('#sheet-notes');
+}
 function veilNotes() {
-  const sheet = $('#sheet-notes');
-  document.body.classList.toggle('app-veiled', !!lockRec && document.visibilityState === 'hidden');
-  if (document.visibilityState === 'hidden') {
-    sheet.classList.add('veiled');
-    if (!LOCK_HIDDEN_MS()) { /* Never: veiled, not locked */ } else if (lockRec) hiddenTimer = setTimeout(() => location.reload(), LOCK_HIDDEN_MS()); // the app locks again: everything is dropped
-    else if (notesKey) hiddenTimer = setTimeout(() => closeSheet('#sheet-notes'), LOCK_HIDDEN_MS());
-  } else {
-    sheet.classList.remove('veiled');
-    clearTimeout(hiddenTimer);
+  const hidden = document.visibilityState === 'hidden', after = LOCK_HIDDEN_MS();
+  clearTimeout(hiddenTimer);
+  if (hidden) {
+    hiddenFrom = Date.now();
+    if (after) hiddenTimer = setTimeout(lockAgain, after);
+  } else if (hiddenFrom && after && Date.now() - hiddenFrom >= after) { // a phone stops timers in the background: checked on return too
+    lockAgain();
+    if (lockRec) return; // still veiled until the lock screen is up
   }
+  document.body.classList.toggle('app-veiled', !!lockRec && hidden);
+  $('#sheet-notes').classList.toggle('veiled', hidden);
 }
 /** ASVS V3 (clickjacking): the notes never unlock inside a frame of another site; the Claude artifact host is allowed. */
 const HOSTS = /(^|\.)(claude\.ai|claudeusercontent\.com)$/;
@@ -1820,14 +1851,16 @@ let tagRead = null; // { id, secret } of an NFC tag just read, kept only while t
 async function showCode(prefix, uri, secret) {
   $(`#${prefix}-link`).href = uri;
   $(`#${prefix}-key`).textContent = secret.replace(/(.{4})/g, '$1 ').trim();
-  await drawQR($(`#${prefix}-qr`), uri);
+  await drawQR($(`#${prefix}-qr`), [[uri]]);
 }
-/** A QR code of `text` on `canvas` (vendor/qrcode, loaded the first time one is shown). */
-async function drawQR(canvas, text) {
+/** A QR code of `parts` ([text, mode] pairs) on `canvas`, its squares as large as fit (vendor/qrcode, loaded the first time one is shown). */
+async function drawQR(canvas, parts, level = 'M') {
   const { default: qrcode } = await import('../vendor/qrcode/qrcode.js');
-  const qr = qrcode(0, 'M');
-  qr.addData(text); qr.make();
-  const n = qr.getModuleCount(), cell = Math.floor(canvas.width / (n + 8)), at = Math.floor((canvas.width - cell * n) / 2);
+  const qr = qrcode(0, level);
+  for (const [text, mode] of parts) qr.addData(text, mode);
+  qr.make();
+  const n = qr.getModuleCount(), cell = 8, at = 4 * cell; // the border a reader needs is 4 squares; the style sheet sets the size shown
+  canvas.width = canvas.height = (n + 8) * cell;
   const g = canvas.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
   g.fillStyle = '#000';
@@ -1842,7 +1875,7 @@ function notesBusy(on) {
 }
 /** Back to locked: typed notes and photos removed, the photos' URLs revoked, passphrase cleared. */
 function lockNotes() {
-  notesRun++;
+  notesRun++; desk = null; closeEdit();
   notesKey = null; notesText = ''; notesBase = ''; notesPending = false; recoveryCode = ''; notesParts = null; partLoads.clear();
   $('#faceid-manage').hidden = true;
   $('#strict-confirm').hidden = true;
@@ -2250,7 +2283,6 @@ async function unlockNotes(how = false) {
     return;
   }
   notesKey = opened.key; notesText = got.text; notesBase = got.raw ?? got.text; notesParts = opened.parts ?? null;
-  publisher().then((P) => P.sharedToken(notesText, notesKey)).then((t) => { if (t) sharedTok = t; }).catch(() => {}); // the Studio's sync uses it after the notes close (memory only)
   if (got.rebound) notesPending = true; // this device was restored (Face ID + PIN): the users file to publish has it
   sessionNotes = lockRec && !isOpenUser(lockRec) ? { user: lockRec.id, key: new Uint8Array(opened.key), via: opened.via } : null; // only behind the app lock
   const items = opened.items;
@@ -2333,7 +2365,7 @@ async function syncFaceId() {
     if (pinBtn) pinBtn.className = 'cell cell-button pin-toggle';
     remove.className = 'cell cell-button danger faceid-remove';
     const codeRow = totp ? elem('label', [elem('span', [txt('Also needs the authenticator code')], 'cell-label'), codeSwitch(d.id, d.name, d.code !== false)], 'cell') : null;
-    rowActions.set(d.id, [...(codeRow ? [codeRow] : []), ...(pinBtn ? [pinBtn] : []), ...(bind ? [bind] : []), remove]);
+    rowActions.set(d.id, { wayIn: [...(codeRow ? [codeRow] : []), ...(pinBtn ? [pinBtn] : []), ...(bind ? [bind] : [])], remove });
     const row = elem('div', [elem('span', [elem('span', [txt(label(d))], 'cell-label'), ...(mine(d) ? [elem('span', [txt('(this device)')], 'badge this-dev')] : [])], 'faceid-head'),
       elem('span', [elem('span', [txt(tags)], 'cell-value muted'), ...(who ? [elem('span', [txt(who)], 'muted small reg-who')] : [])], 'faceid-sub'), elem('span', [txt('›')], 'chev')], 'cell faceid-row faceid-edit');
     row.dataset.id = d.id; row.tabIndex = 0; row.setAttribute('role', 'button'); // named by its own text (the device's name and summary)
@@ -2360,6 +2392,7 @@ async function syncFaceId() {
   $('#faceid-code-cell').hidden = !totp;
   $('#totp-off').hidden = !v3 || totp || !$('#totp-setup').hidden;
   $('#totp-on').hidden = !v3 || !totp;
+  studioBadges();
 }
 /** The per-way-in "Code" switch: does this way in also need the authenticator code? */
 function codeSwitch(ref, name, on) {
@@ -2395,20 +2428,50 @@ const publisher = () => import('./publish.js');
 const tokenKept = (id) => !!(id && readJSON(TOKENS)?.[id]?.data);
 /** The person in and their lock key: a GitHub token is kept for them only, and opens only while they are in. */
 const tokenOwner = () => (lockRec && !isOpenUser(lockRec) && curK ? { K: curK, user: lockRec.id } : null);
+/** Where this device keeps its copy of the shared token for `user` (js/publish.js keeps both kinds, encrypted, by name). */
+const sharedSlot = (user) => `${user}:shared`;
+/**
+ * The notes' data key without opening the notes or asking for anything: theirs while they are open, this session's, or
+ * the one the app's own unlock can open (Face ID's notes secret, or the passphrase when it is the notes' too). Else null.
+ */
+async function quietNotesKey(text) {
+  const now = notesKey ?? sessionKey()?.key;
+  if (now || !preNotes) return now ?? null;
+  const by = preNotes.prf ? await notesKeyFromPrf(text, preNotes.id, preNotes.prf) : await openVault(text, { passphrase: preNotes.phrase }).catch(() => null);
+  return by?.key ?? null;
+}
+/**
+ * The GitHub token, for whatever needs one anywhere in the app (Studio sync and roles, the Studio render): the person's
+ * own, or the one shared with every approved device, read from the users file with the notes' key the app's unlock gives.
+ * A copy of the shared one is kept here under the person's lock, for a start with no internet; it goes once no longer shared.
+ */
+async function githubToken() {
+  const P = await publisher(), own = tokenOwner(), kept = own && { ...own, user: sharedSlot(own.user) };
+  const mine = await P.loadToken(own);
+  if (mine) return mine;
+  const text = notesText || publishedUsers;
+  if (text && !P.isShared(text)) { if (kept) P.forgetToken(kept.user); return null; }
+  const of = text && JSON.parse(text).publish.data;
+  if (of && sharedOnce.of === of) return sharedOnce.token; // opened already (a passphrase unlock takes a second to derive the key)
+  const shared = text ? await P.sharedToken(text, await quietNotesKey(text)) : null;
+  if (!shared) return P.loadToken(kept);
+  sharedOnce = { of, token: shared };
+  if (kept && (await P.loadToken(kept)) !== shared) await P.saveToken(shared, kept);
+  return shared;
+}
+let sharedOnce = { of: '', token: null }; // the shared token as opened in this app session, by the record it came from
 /** Whether a users file holds a token shared with every approved device (1.43.0; js/publish.js opens it). */
 const sharedIn = (text) => { try { return !!JSON.parse(text)?.publish?.data; } catch { return false; } };
 /** Publishing from here: split notes (only the small users file changes) and a token: the person's own, or one shared. */
 const canPublish = () => !!notesParts && ((!!tokenOwner() && tokenKept(lockRec.id)) || sharedIn(notesText) || sharedIn(notesBase));
 let publishing = Promise.resolve(null); // one publish at a time: each starts from the file the one before published
-let publishBusy = 0; // publishes queued or running: an update waits for them
 /**
  * Publish the users file as changed here (story 10.9). Resolves to null once published (or nothing new to publish), or
  * to why it was not. A change made meanwhile waits for the next publish; a publish for notes since closed changes nothing.
  */
 function publishHere() {
-  const run = notesRun;
-  publishBusy++;
-  publishing = publishing.then(async () => {
+  const run = notesRun, before = publishing;
+  publishing = during(() => before.then(async () => {
     const text = notesText;
     if (run !== notesRun || text === notesBase) return null; // the notes closed meanwhile, or nothing new since the last publish
     try {
@@ -2420,7 +2483,7 @@ function publishHere() {
     publishedUsers = text;
     if (run === notesRun) { notesBase = text; notesPending = notesText !== text; }
     return null;
-  }).finally(() => { publishBusy--; });
+  }));
   return publishing;
 }
 /** With "Also need an authenticator code": the first tap makes the code-server entry and shows it; the next, with a code, approves. */
@@ -2485,10 +2548,71 @@ function openEdit(id) {
     ? (d.type === 'tag' ? 'A new PIN uses the tag you just opened the notes with.' : bindable(d) ? `A new or removed PIN, or the update, binds ${d.name} to its own device's ID with Face ID: only on that device.` : 'A new or removed PIN asks for Face ID with this device.')
     : d.type === 'tag' ? 'To change this tag\'s PIN, open the notes with the tag first.' : 'This entry\'s PIN cannot be changed here.';
   $('#edit-tag-link').hidden = !(d.type === 'tag' && tagRead?.id === d.id);
-  $('#edit-extra').replaceChildren(...(rowActions.get(id) ?? []));
+  const { wayIn, remove } = rowActions.get(id);
+  $('#edit-extra').replaceChildren(...wayIn);
+  $('#edit-remove').replaceChildren(remove);
+  editStudioRole(d);
   $('#edit-panel').hidden = false;
   $('#edit-panel').scrollIntoView({ block: 'nearest' });
   $('#edit-name').focus();
+}
+// ---------- the Studio's roles, set here for each approved device (story 11.0 §4F): only for the Studio's owner ----------
+let desk = null; // while the notes are open: what the owner can do about the Studio's devices (js/studio/devices-ui.js ownerDesk), or null
+/** Asked once per opening of the notes. The Studio is not even loaded for a person who does not own it here. */
+const studioDesk = () => (desk ??= (async () => {
+  if (readJSON('bodice-studio-roles')?.[lockRec?.id ?? 'owner'] !== 'owner') return null;
+  return (await studio()).ownerDesk(studioCtx());
+})().catch((e) => ({ error: e.message })));
+/** Each approved device's place in the Studio, on its row. */
+async function studioBadges() {
+  const run = notesRun, D = notesKey && await studioDesk();
+  if (!D || D.error || run !== notesRun) return;
+  for (const row of $$('#faceid-list .faceid-row')) {
+    const dev = vaultRecipients(notesText).find((x) => x.id === row.dataset.id)?.dev, st = await D.stateOf(dev);
+    const says = { in: D.roles[st.role], asking: 'asks to join the Studio', preset: `${D.roles[st.role]} (has not joined yet)` }[st.state];
+    row.querySelector('.studio-badge')?.remove();
+    if (says) row.querySelector('.faceid-head').append(elem('span', [txt(says)], 'badge studio-badge'));
+  }
+}
+/** The Edit panel's "Studio role": the role a device has, or gets when it joins; one that asks is let in here. */
+async function editStudioRole(d) {
+  const box = $('#edit-studio'), sel = $('#edit-role'), admit = $('#edit-admit'), note = $('#edit-role-note');
+  box.hidden = true;
+  const D = d.dev ? await studioDesk() : null;
+  if (!D || editId !== d.id) return; // not the Studio's owner; or another device opened meanwhile
+  box.hidden = false; $('#edit-role-cell').hidden = !!D.error; admit.hidden = true;
+  if (D.error) { note.textContent = D.error; return; }
+  sel.replaceChildren(...[['none', 'Not in the Studio'], ...Object.entries(D.roles)].map(([v, t]) => { const o = elem('option', [txt(t)]); o.value = v; return o; }));
+  let st;
+  const show = (now) => {
+    st = now; sel.value = st.role ?? 'none'; sel.disabled = d.dev === D.here; admit.hidden = st.state !== 'asking';
+    note.textContent = d.dev === D.here ? 'This device is yours, the Studio\'s owner. To change that, make another device owner first.'
+      : { in: `In the Studio as ${D.roles[st.role]}.`, preset: `It gets this role when it opens the Studio${D.money.includes(st.role) ? ': a role that sees money waits for your tap here, with its safety code' : ''}.`, none: 'Not in the Studio.',
+        asking: `It asks to join. Let it in only if its Studio shows the same safety code: ${st.code}.` }[st.state];
+  };
+  const act = async (fn, done) => {
+    note.textContent = 'Saving…'; sel.disabled = admit.disabled = true;
+    try { show(await fn()); toast(`${d.name}: ${done()}.`); studioBadges(); } catch (e) { show(st); note.textContent = e.message; } finally { admit.disabled = false; }
+  };
+  sel.onchange = () => {
+    const role = sel.value;
+    if (role === 'none') {
+      if (st.state === 'in' && !confirm(`Take ${d.name} out of the Studio? It keeps what it has, but gets nothing new.`)) { show(st); return; }
+      act(() => D.takeOut(d.dev), () => (st.state === 'none' ? 'not in the Studio' : D.roles[st.role]));
+    } else if (st.state !== 'asking') act(() => D.give(d.dev, role), () => D.roles[role]);
+  };
+  admit.onclick = () => { const role = sel.value === 'none' ? 'seamstress' : sel.value; act(() => D.admit(d.dev, role), () => `in the Studio as ${D.roles[role]}`); };
+  show(await D.stateOf(d.dev));
+}
+/** A device removed from the notes (a lost phone) also leaves the Studio, which gets new keys. Returns what to add to the message. */
+async function leaveStudio(d) {
+  const D = d?.dev ? await studioDesk() : null;
+  if (!D || d.dev === D.here || vaultRecipients(notesText).some((x) => x.dev === d.dev && x.id !== d.id)) return ''; // it still has another way in
+  try {
+    if (D.error) throw new Error(D.error);
+    if ((await D.stateOf(d.dev)).state === 'none') return '';
+    await D.takeOut(d.dev); return ' It is out of the Studio too.';
+  } catch (e) { return ` Check that it is out of the Studio too (Studio › Today › Devices): ${e.message}`; }
 }
 function closeEdit() { editId = null; $('#edit-panel').hidden = true; $('#edit-pin').value = ''; }
 async function saveEdit(bind = false) {
@@ -2540,7 +2664,7 @@ async function showRequestLink(p, code) {
   $(`#${p}-link`).href = link;
   $(`#${p}-sas`).textContent = `Safety code ${await requestSafetyCode(code)}: the approving device must show the same code.`;
   $(`#${p}-qr-box`).hidden = false;
-  await drawQR($(`#${p}-qr`), link).catch(() => { $(`#${p}-qr-box`).hidden = true; });
+  await import('./qrscan.js').then((Q) => drawQR($(`#${p}-qr`), Q.qrParts(link), 'L')).catch(() => { $(`#${p}-qr-box`).hidden = true; }); // on a screen nothing smudges: less repair data, larger squares
 }
 /**
  * Renew this device's request (1.46.0): the same key and ids with new dates and signature, one face check. Offered while a
@@ -2561,15 +2685,54 @@ function offerRenew(p, text, say) {
 /** An approve link (#approve=…) opened here: the request goes into Approve a registration, with who it is from. */
 async function openApproveLink() {
   if (!location.hash.startsWith('#approve=')) return;
-  const code = decodeURIComponent(location.hash.slice('#approve='.length));
+  const hash = location.hash;
   try { history.replaceState(null, '', location.pathname + location.search); } catch { /* sandboxed */ }
+  const code = (await import('./qrscan.js')).requestFrom(hash);
   let r;
   try { r = await openRequest(code, { approvers: notesKey ? await openApprovers(notesText, notesKey) : null }); } catch (e) { openSheet('#sheet-notes'); $('#notes-msg').textContent = e.message; return; }
   openSheet('#sheet-notes');
+  await showRequest(code, r);
+}
+/** A request read (an approve link, or its QR code scanned here): into Approve a registration, with who it is from. */
+async function showRequest(code, r) {
   $('#reg-paste').value = code;
   const who = r.sealed ? 'a new device (unlock the notes to see whose: its name is sealed for approved devices)' : `${r.name}${r.owner ? ` (${r.owner})` : ''}`;
   $('#notes-msg').textContent = `A registration request from ${who}, made ${r.at ?? 'today'}, safety code ${await requestSafetyCode(code)}. Approve it only if the new device shows the same safety code: open the notes, then tap Approve the device and publish.`;
   $('#reg-title').scrollIntoView?.({ block: 'center' });
+}
+/** The text of a scanned QR code (an approve link) as a request; a QR that is not one says so. */
+async function useScanned(text) {
+  const Q = await import('./qrscan.js'), code = Q.requestFrom(text);
+  let r;
+  try { r = await openRequest(code, { approvers: notesKey ? await openApprovers(notesText, notesKey) : null }); } catch { $('#notes-msg').textContent = 'That QR code is not a registration request: scan the QR code the new device shows.'; return; }
+  await showRequest(code, r);
+}
+let scanner = null;
+function bindScan() {
+  $('#reg-scan').onclick = async () => {
+    const Q = await import('./qrscan.js');
+    $('#reg-scan-box').hidden = false; $('#notes-msg').textContent = 'Point the camera at the QR code on the new device.';
+    scanner = Q.scan($('#reg-video'));
+    let text = null, failed = false;
+    try { text = await scanner; } catch (e) { failed = true; $('#notes-msg').textContent = e.message; }
+    scanner = null; $('#reg-scan-box').hidden = true;
+    if (text) await useScanned(text); else if (!failed) $('#notes-msg').textContent = 'Scanning stopped.';
+  };
+  $('#reg-scan-stop').onclick = () => scanner?.stop();
+  $('#reg-photo').onclick = () => $('#reg-photo-file').click();
+  // a request or its approve link pasted: whose it is and its safety code are shown before it is approved, as when scanned
+  $('#reg-paste').oninput = async () => {
+    const box = $('#reg-paste'), pasted = box.value, code = (await import('./qrscan.js')).requestFrom(pasted);
+    const r = await openRequest(code, { approvers: notesKey ? await openApprovers(notesText, notesKey) : null }).catch(() => null); // half of one, or none: Approve says why
+    if (r && box.value === pasted) await showRequest(code, r);
+  };
+  $('#reg-photo-file').onchange = async () => {
+    const f = $('#reg-photo-file').files?.[0]; $('#reg-photo-file').value = '';
+    if (!f) return;
+    const Q = await import('./qrscan.js');
+    const text = await Q.decodePhoto(f).catch(() => null);
+    if (text) await useScanned(text); else $('#notes-msg').textContent = 'No QR code found in that photo: try again, closer and in focus.';
+  };
 }
 /** A link from an NFC tag (#tag=…): take the secret out of the address at once, then open the notes with it. */
 function openTagLink() {
@@ -2686,6 +2849,7 @@ function bindNotes() {
   };
   $('#reg-copy').onclick = async () => { $('#notes-msg').textContent = (await copyText($('#reg-code').value)) ? 'Request copied.' : 'Could not copy: select the request and copy it.'; };
   $('#reg-share').onclick = () => navigator.share({ title: 'Basic Bodice Block: device registration', text: $('#reg-code').value }).catch(() => {});
+  bindScan();
   $('#reg-approve').onclick = async () => {
     let r;
     try { r = await approveRequest($('#reg-paste').value, notesKey, notesText); } catch (e) { $('#notes-msg').textContent = e.message; return; }
@@ -2711,7 +2875,9 @@ function bindNotes() {
     if (!b) return;
     const d = vaultRecipients(notesText).find((x) => x.id === b.dataset.id);
     if (!confirm(`Remove ${d?.name ?? 'this device'}? It can no longer open the notes once this is published.`)) return;
-    closeEdit(); changeNotes(() => ({ remove: b.dataset.id }), `Removed. ${pendingNote}`);
+    closeEdit();
+    let studioToo = '';
+    changeNotes(async () => { studioToo = await leaveStudio(d); return { remove: b.dataset.id }; }, () => `Removed.${studioToo} ${pendingNote}`);
   });
   $('#faceid-list').addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.faceid-row')) { e.preventDefault(); openEdit(e.target.closest('.faceid-row').dataset.id); } });
   $('#faceid-manage').addEventListener('click', (e) => {
@@ -2792,7 +2958,7 @@ function bindChrome() {
   $$('.brand-logo').forEach((el) => { el.innerHTML = logoSVG({ size: el.dataset.size || 44, id: el.dataset.id ?? `lg${el.dataset.size || 44}` }); }); // each its own gradient id
   $('#about-version').textContent = `Version ${VERSION}`;
   $('#about-storage').hidden = storageAvailable();
-  $('#btn-about').onclick = () => { openSheet('#sheet-about'); showOffline(); };
+  $('#btn-about').onclick = () => { openSheet('#sheet-about'); showUpdates(); showOffline(); };
   $('#offline-get').onclick = getOffline;
   bindAutoDownload();
   $('#offline-remove').onclick = removeOffline;
@@ -2809,7 +2975,8 @@ function bindChrome() {
   $('#btn-install').onclick = promptInstall;
   $('#btn-install-about').onclick = promptInstall;
   $('#btn-check-updates').onclick = checkUpdates;
-  $('#update-reload').onclick = () => location.reload();
+  $('#update-now').onclick = () => { showUpdates(`Starting version ${updater.waiting}…`); updater.go(); };
+  $('#update-auto').onchange = (e) => { writeJSON(UPDATE_KEY, { on: e.target.checked }); showUpdates(); };
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; renderInstall(); });
   window.addEventListener('appinstalled', () => { installEvent = null; renderInstall(); });
   renderInstall();
@@ -2823,88 +2990,82 @@ function bindChrome() {
   window.addEventListener('unhandledrejection', (e) => report(e.reason?.message || e.reason || 'error'));
 }
 
-let swReg = null; // the service worker registration, for Check for updates
-
-// "1.10.0" is newer than "1.9.2": compare the dotted parts as numbers.
-function isNewer(a, b) {
-  const x = a.split('.').map(Number), y = b.split('.').map(Number);
-  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
-  return false;
+// ---------- updates: the service worker (sw.js) downloads a new version, js/update.js chooses the moment to start it ----------
+const UPDATE_KEY = 'bodice-auto-update';
+/** Update automatically: on unless turned off here (before 1.54 one switch did this and the downloads: off there stays off). */
+const autoUpdate = () => readJSON(UPDATE_KEY)?.on ?? autoStore.get()?.on ?? true;
+const use = { opened: Date.now(), last: Date.now(), touched: false, hiddenAt: 0, away: 0 }; // how the app is being used
+let working = 0; // what a restart would break off: a publish, a sync, a download
+/** Run something an update must wait for. */
+const during = async (fn) => { working++; try { return await fn(); } finally { working--; } };
+// Fields changed in a form that keeps them only once it is saved (the Studio's, the lock screen's); everything else in the app is kept as it is typed.
+const typed = new Set();
+const asDrawn = (f) => (f.type === 'checkbox' ? f.checked === f.defaultChecked : f.tagName === 'SELECT' ? [...f.options].every((o) => o.selected === o.defaultSelected) : !f.value || f.value === f.defaultValue);
+/** Whether something is half typed, in `root` or anywhere. */
+function halfTyped(root = document) {
+  for (const f of typed) if (!f.isConnected || asDrawn(f) || (f.closest('#app-lock') && $('#app-lock').hidden)) typed.delete(f);
+  return [...typed].some((f) => root.contains(f));
 }
-
-function updateStatus(msg, reload) {
-  $('#update-status').textContent = msg;
-  $('#update-reload').hidden = !reload;
+/** The moment, for js/update.js: whether a restart now would lose or interrupt anything. */
+function theMoment() {
+  const t = Date.now(), requestShown = !!$('#lock-reg-out').offsetParent; // a registration request on the lock screen, being sent
+  return { busy: !!document.querySelector('dialog[open]') || !!notesKey || working > 0 || asking() || requestShown || halfTyped(),
+    locked: !$('#app-lock').hidden, hasLock: !!lockRec && !isOpenUser(lockRec), touched: use.touched,
+    openFor: t - use.opened, awayFor: use.hiddenAt ? t - use.hiddenAt : use.away, idleFor: t - use.last };
 }
-
-// Check for updates (About). Works offline: every outcome offers Reload (hidden only while checking),
-// which reloads from the service worker's cache when there is no internet.
+/** Restart the app: what was changed is written first (encrypted for a person with a lock, which takes a moment). */
+async function restartApp() {
+  if (data) save();
+  await lockWrites.catch(() => {});
+  location.reload();
+}
+const updater = !('serviceWorker' in navigator) || location.protocol === 'file:' ? null : updates({
+  sw: navigator.serviceWorker, version: VERSION, auto: autoUpdate, state: theMoment, session: sessionStorage, restart: restartApp,
+  offer: (v, go) => toast(`Version ${v} is ready.`, 'Restart now', () => { toast(`Starting version ${v}…`, null, null, 0); go(); }, 0), ready: () => showUpdates(),
+});
+/** Back to the start (the app locks itself, or another person signs in): into a new version when one waits. */
+const leaveApp = () => (updater ? updater.leave() : restartApp());
+function followUpdates() {
+  const touch = () => { use.touched = true; use.last = Date.now(); use.away = 0; };
+  for (const t of ['pointerdown', 'keydown', 'input']) addEventListener(t, touch, { capture: true, passive: true });
+  document.addEventListener('input', (e) => { if (e.target.closest(/^(checkbox|select-one)$/.test(e.target.type) ? '.st-form' : '#app-lock, .st-root')) typed.add(e.target); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { use.hiddenAt = Date.now(); return; }
+    use.away = use.hiddenAt ? Date.now() - use.hiddenAt : 0; use.hiddenAt = 0;
+    if (!updater?.settle()) updater?.check(); // installed apps stay open for days: look again whenever one comes back to the front
+  });
+  if (!updater) return;
+  addEventListener('online', () => updater.check(true));
+  setInterval(() => { if (!updater.settle() && document.visibilityState === 'visible') updater.check(); }, 30e3);
+  setTimeout(() => { if (navigator.onLine && !navigator.connection?.saveData) navigator.serviceWorker.controller?.postMessage({ type: 'renew' }); }, 8000); // downloads this version changed
+  updater.start();
+}
+/** About › Updates: whether a new version waits, and what to do about it; `msg` instead, when there is something to say. */
+function showUpdates(msg = '') {
+  const v = updater?.waiting;
+  $('#update-auto').checked = autoUpdate();
+  $('#update-now').hidden = !v;
+  $('#update-status').textContent = msg || (v ? `Version ${v} is ready.${autoUpdate() ? ' It starts by itself the next time you open the app, or once it has been left alone for a while.' : ''}` : '');
+}
+/** About › Check for updates: asks the site; the new version downloads in the background. */
 async function checkUpdates() {
   const btn = $('#btn-check-updates');
-  btn.disabled = true;
-  updateStatus('Checking…', false);
+  btn.disabled = true; showUpdates('Checking…');
   try {
-    if (!swReg) { updateStatus('Reload the page to get the latest version.', true); return; }
-    // Offline the service worker answers from its cache, which would always look like the latest version.
-    if (!navigator.onLine) throw new Error('offline');
-    await swReg.update();
-    if (swReg.installing || swReg.waiting) { updateStatus('Downloading the new version…', true); return; }
-    const text = await (await fetch('js/version.js', { cache: 'no-store' })).text();
-    const server = /["'](\d+\.\d+\.\d+)["']/.exec(text)?.[1]; // the Pages build minifies version.js
-    if (!server) throw new Error('no version');
-    updateStatus(isNewer(server, VERSION) ? `Version ${server} is available.` : `You have the latest version (${VERSION}).`, true);
-  } catch {
-    updateStatus(`Offline: you have version ${VERSION} saved on this device.`, true);
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-let updateWaiting = null; // a newer version, installed and waiting for a safe moment to start
-const UPDATED_KEY = 'bodice-updated';
-/** The version a service worker serves (it answers a message), or null if it does not say within 3 s. */
-function workerVersion(w) {
-  return new Promise((ok) => {
-    if (!w) { ok(null); return; }
-    const ch = new MessageChannel(), t = setTimeout(() => ok(null), 3000);
-    ch.port1.onmessage = (e) => { clearTimeout(t); ok(String(e.data ?? '') || null); };
-    w.postMessage({ type: 'version' }, [ch.port2]);
-  });
-}
-/** Safe to restart into the new version: nothing open (a sheet, the notes) and no publish running. */
-const safeToReload = () => !document.querySelector('dialog[open]') && !notesKey && !publishBusy;
-function applyUpdateWhenSafe() {
-  if (!updateWaiting || !safeToReload()) return false;
-  save();
-  sessionStorage.setItem(UPDATED_KEY, updateWaiting);
-  location.reload();
-  return true;
-}
-function registerWorker() {
-  if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
-  const sw = navigator.serviceWorker;
-  const hadController = !!sw.controller; // the first install also fires controllerchange: that is not an update
-  sw.addEventListener('controllerchange', async () => {
-    if (!hadController) return;
-    const v = await workerVersion(sw.controller);
-    if (!v || v === VERSION) return; // the same version under a new worker: not an update
-    updateWaiting = v;
-    if (autoStore.get()?.on) applyUpdateWhenSafe(); // Download and update automatically: no button to tap
-    else toast(`Version ${v} is ready.`, 'Reload', () => location.reload(), 0);
-  });
-  sw.register('sw.js').then((reg) => {
-    swReg = reg;
-    // Installed apps stay open for days: look for updates whenever the app comes back to the front.
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState !== 'visible') return;
-      if (!applyUpdateWhenSafe()) reg?.update().catch(() => {});
-    });
-  }).catch(() => {});
+    const r = await (updater?.look(async () => {
+      if (!navigator.onLine) throw new TypeError('offline');
+      const v = (await (await fetch('js/version.js', { cache: 'no-store' })).text()).match(/["'](\d+\.\d+\.\d+)["']/)?.[1]; // the published file is minified: only the number is the same
+      if (!v) throw new Error('no version');
+      return v;
+    }) ?? { state: 'none' });
+    showUpdates({ latest: `You have the latest version (${VERSION}).`, downloading: `Downloading version ${r.version}…`, ready: '',
+      offline: `Offline: version ${VERSION} is on this device.`, none: 'This browser keeps no copy of the app: reload the page for the latest version.' }[r.state]);
+  } finally { btn.disabled = false; }
 }
 
 function init() {
-  const updated = sessionStorage.getItem(UPDATED_KEY); // restarted into a new version by itself (Download and update automatically)
-  if (updated) { sessionStorage.removeItem(UPDATED_KEY); setTimeout(() => toast(`Updated to version ${updated}.`), 500); }
+  const updated = updater?.updated(); // restarted into a new version
+  if (updated) setTimeout(() => toast(`Updated to version ${updated}.`), 500);
   load();
   buildFields();
   buildCurves();
@@ -3045,7 +3206,7 @@ function init() {
   openSharedLink();
   openTagLink();
   openApproveLink();
-  const start = viewFromHash() ?? (state.layout === 'designer' ? FIRST.designer : null); // the designer's layout opens on Styles
+  const start = viewFromHash() ?? (state.layout === 'dressmaker' ? null : FIRST[state.layout]); // the Designer opens on Styles, the Studio on Today
   if (start) showView(start, { scroll: false });
   offerTour();
   window.addEventListener('hashchange', () => {
@@ -3054,7 +3215,6 @@ function init() {
     const v = viewFromHash();
     if (v && !document.getElementById(v).classList.contains('active')) showView(v);
   });
-  registerWorker();
 }
 
 // asDevice: tests stand for several devices (iPhones on one Apple ID) in one browser.
@@ -3095,7 +3255,7 @@ async function preNotesKey(text) {
 }
 /** Into the app as user `u`: their data in memory, writes sealed (or plain for a notes-only user). */
 async function enterAs(u, K, pre) {
-  lockRec = u; sessionNotes = null; sharedTok = null;
+  lockRec = u; sessionNotes = null;
   prime(DATA_KEY, K ? await openLocal(K, u) : u.data);
   sealData(K);
   preNotes = pre;
@@ -3273,6 +3433,7 @@ function appLock(approvals = { text: '', mine: [] }, { register = false } = {}) 
     };
     $('#lock-unlock').onclick = byPass;
     $('#lock-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); byPass(); } });
+    $('#app-lock').inert = false; // its buttons work from here on (index.html draws them first, before this code is loaded)
   });
 }
 /** The approved Face ID devices in the notes file (for locks), fetched before the tap that uses them. */
@@ -3317,11 +3478,11 @@ async function enableLock(passphrase, face, name = 'Owner', pin = '') {
 async function disableLock() {
   await lockWrites;
   if (users.length <= 1) {
-    unprotect(DATA_KEY); removeKey(USERS_KEY); removeKey(LAST_USER); users = []; lockRec = null; curK = null; preNotes = null; sessionNotes = null; sharedTok = null;
+    unprotect(DATA_KEY); removeKey(USERS_KEY); removeKey(LAST_USER); users = []; lockRec = null; curK = null; preNotes = null; sessionNotes = null;
     writeJSON(DATA_KEY, data);
     return 'The app no longer locks on this device.';
   }
-  sessionNotes = null; sharedTok = null; // no lock now: the notes ask every time
+  sessionNotes = null; // no lock now: the notes ask every time
   const { iv: _i, data: _d, pass: _p, passkey: _k, v: _v, ...rest } = lockRec; // eslint-disable-line no-unused-vars
   users = users.map((u) => (u.id === lockRec.id ? (lockRec = { ...rest, scope: 'notes', data: JSON.stringify(data) }) : u)); saveUsers();
   sealData(null);
@@ -3408,7 +3569,7 @@ async function backupNow() {
     if (!pass && !backupFace) throw new Error('Type a backup passphrase, or unlock the app with Face ID for a backup with no passphrase.');
     const text = pass ? await makeBackup(data, pass) : await makeFaceBackup(data, backupFace.key, backupFace.id);
     $('#backup-pass').value = '';
-    await deliver(new Blob([text], { type: 'application/json' }), `basic-bodice-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    await deliver(new Blob([text], { type: 'application/json' }), `basic-bodice-backup-${today()}.json`);
     toast(pass ? 'Backup saved. Keep it with its passphrase: without it, the file cannot be opened.' : 'Backup saved. It opens with your Face ID on any device that has your passkey.');
   } catch (err) { toast(err.message); }
 }
@@ -3478,13 +3639,13 @@ function bindAppLock() {
     if (!b) return;
     try { applyRestore(await readFaceBackup(autoBackups(lockRec.id)[Number(b.dataset.i)].text, backupFace?.key), $('#restore-how').value); } catch (err) { toast(err.message); }
   });
-  $('#auto-backup-save').onclick = () => deliver(new Blob([autoBackups(lockRec.id)[0].text], { type: 'application/json' }), `basic-bodice-backup-${new Date().toISOString().slice(0, 10)}.json`);
+  $('#auto-backup-save').onclick = () => deliver(new Blob([autoBackups(lockRec.id)[0].text], { type: 'application/json' }), `basic-bodice-backup-${today()}.json`);
   segmented('#seg-lockafter', () => data.prefs.lockAfter, (v) => { data.prefs.lockAfter = Number(v); save(); });
   $('#btn-about').addEventListener('click', () => { $('#lock-setup').hidden = true; renderUsers(); renderAutoBackups(); renderOldPasskeys(); renderPublishing(); if (users.length || $('#lock-app').checked) fetchLockIds(); });
   $('#gh-token-save').onclick = keepGitHubToken;
   $('#gh-token-unshare').onclick = unshareGitHubToken;
   $('#gh-token-forget').onclick = async () => {
-    try { (await publisher()).forgetToken(lockRec?.id); toast('Token forgotten on this device. Revoke it on GitHub too if it is no longer needed.'); } catch { toast(NO_NET); }
+    try { const P = await publisher(); P.forgetToken(lockRec?.id); toast('Token forgotten on this device. Revoke it on GitHub too if it is no longer needed.'); } catch { toast(NO_NET); }
     renderPublishing();
   };
   $('#vault-publish').onclick = async () => {
@@ -3569,11 +3730,11 @@ function bindAppLock() {
     const u = users.find((x) => x.id === b.dataset.id);
     if (!window.confirm(`Remove ${u.name} and their saved measurements on this device? This cannot be undone.`)) return;
     users = users.filter((x) => x.id !== u.id); saveUsers(); dropAutoBackups(u.id);
-    publisher().then((P) => P.forgetToken(u.id)).catch(Boolean); // offline before first use: the token stays, but it opened only with their lock key, now gone
+    publisher().then((P) => { P.forgetToken(u.id); P.forgetToken(sharedSlot(u.id)); }).catch(Boolean); // offline before first use: the token stays, but it opened only with their lock key, now gone
     renderUsers();
     toast(`Removed ${u.name}.`);
   });
-  $('#user-switch').onclick = async () => { await lockWrites; location.reload(); }; // back to the lock screen; nothing stays open
+  $('#user-switch').onclick = () => leaveApp(); // back to the lock screen; nothing stays open
 }
 /** Start: the who-are-you screen when needed; a lone notes-only user goes straight in. */
 /** At startup: the approved devices (users file; offline its stored copy) and this device's own usable ones. */
@@ -3627,7 +3788,7 @@ async function usersAndKey() {
   return { text, base: raw, key: sessionKey()?.key ?? (await unlockWithFaceId(text)).key };
 }
 async function unshareGitHubToken() {
-  try { published(await (await publisher()).setShared(null, { owner: tokenOwner(), users: usersAndKey })); toast('The token is no longer shared. Revoke it on GitHub too if it is no longer needed.'); } catch (e) { toast(e instanceof TypeError ? NO_NET : e.message); }
+  try { const P = await publisher(); published(await P.setShared(null, { owner: tokenOwner(), users: usersAndKey })); if (lockRec) P.forgetToken(sharedSlot(lockRec.id)); toast('The token is no longer shared. Revoke it on GitHub too if it is no longer needed.'); } catch (e) { toast(e instanceof TypeError ? NO_NET : e.message); }
   renderPublishing();
 }
 /**
@@ -3678,6 +3839,7 @@ function withRebound(text) {
   } catch { return text; }
 }
 async function boot() {
+  followUpdates(); // before the lock screen: a new version starts there, with nothing open yet
   users = loadUsers(readJSON, (list) => { writeJSON(USERS_KEY, { v: 1, users: list }); removeKey(LOCK_KEY); });
   const approvals = await bootApprovals();
   approvedHere = approvals.mine.length > 0;

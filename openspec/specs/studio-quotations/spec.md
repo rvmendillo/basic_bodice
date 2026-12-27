@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-tdr-studio. Update Purpose after archive.
+Quotations for clients: made from a costing, edited, kept in versions, and sent as a PDF that never shows what the garment costs the atelier.
 
 ## Requirements
 

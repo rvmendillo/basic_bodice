@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-tdr-studio. Update Purpose after archive.
+What a garment costs and what to charge for it: labor, materials and overhead, three pricing methods side by side, and who may see any of it.
 
 ## Requirements
 

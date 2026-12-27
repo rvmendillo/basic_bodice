@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-tdr-studio. Update Purpose after archive.
+How the TDR Studio keeps its records: encrypted on each device, synced between approved devices without losing anything, backed up, restored and exported.
 
 ## Requirements
 

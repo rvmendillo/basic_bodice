@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-pattern-families. Update Purpose after archive.
+Pleated pants and jeans drafted from the class notes, with their bootleg, low-waist and jumpsuit versions, pockets, facings, fly and belt loops.
 
 ## Requirements
 

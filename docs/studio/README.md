@@ -1,50 +1,52 @@
-# TDR Studio — owner's guide and handover (work in progress)
+# TDR Studio: owner's guide and handover
 
-TDR Studio is the atelier's management and accounting system, inside the Basic Bodice Block app (the PWA). Choose **Studio** in the layout switch, beside Dressmaker and Designer.
+TDR Studio is the atelier's management and accounting system, inside the Basic Bodice Block app (the PWA). Choose **Studio** in the layout switch, beside Dressmaker and Designer. Step-by-step help is in the [user guide](../user-guide.md#the-studio-on-several-devices).
 
-## Available now
-- **Today:** counts of clients, quotations, projects, low materials, purchases, and outstanding balances.
-- **Clients:** clients with dated measurement sets (inches or centimetres, custom fields). A new set never overwrites an earlier one.
+## What it does
+- **Today:** counts of clients, quotations, projects, low materials, purchases and outstanding balances; sync between devices; people on this phone; backup.
+- **Clients:** the same people as the Dressmaker's clients.
+  - Dated measurement sets (inches or centimetres, custom fields). A new set never overwrites an earlier one.
+  - Designs with a photo or sketch, preferences, important dates, and the order history.
 - **Costing:**
-  - materials, each with its first purchase as its own batch;
-  - the garment costing: material lines, labor lines, other costs, overhead and profit;
-  - cost-plus, 2.5× labor and 3× labor side by side;
-  - "Quote at …" saves the quotation and makes the client's PDF, which has no internal costs or rates.
-- **Orders:** an approved quotation becomes an order with a production stage.
-- **Money:**
-  - payments and expenses;
-  - receivables;
-  - the income statement, balance sheet and cash flow from a double-entry journal.
-- **Roles:** the first person to open the Studio on a device is the owner. Other roles see fewer tabs, and roles without finance access are not given the finance key on that device.
+  - materials, each purchase its own batch; stock moves (use, remnants, wastage, counted corrections); suppliers with ratings;
+  - the garment costing: material and labor lines, other costs, overhead and profit;
+  - cost-plus, 2.5 × labor and 3 × labor side by side.
+- **Quotations** in the owner's sample layout (Appendix A, TDR-YYYY-NNN). The client sees the final price and what is included, never costs, hours, rates or profit. A sent quotation changes only as a new version. Print, Email or Share. An approved one becomes the production order.
+- **Orders:** production stages, fittings with photos, a quality checklist, delivery, labor, and the actual cost against the price and the estimate.
+- **Money:** payments and expenses, receivables and payables, the income statement, balance sheet and cash flow from a double-entry journal, reports, CSV files for the accountant, campaigns and inquiries.
 
-## Added in 1.50
-- **Quotations (Appendix A):** made from the costing in the owner's sample layout (TDR Atelier, TDR-YYYY-NNN). Edit before sending: garment details, priced services, inclusions, terms, payment shares, validity, and a design photo or sketch. A sent quotation changes only as a new version. Each version keeps its status (draft, sent, approved, declined). Print, Email, or Share (Messenger through the share sheet). An approved one becomes the production order. The client never sees costs, hours, rates or profit.
-- **Sync between devices** (Today › Sync now, through the app's GitHub token, on the `studio-data` branch):
-  - each change is sealed with its scope's key;
-  - a new device asks to join; the owner lets it in with a role, changes roles, or takes a device out;
-  - a role without money access never receives the finance key.
-- **Backup:** the records stay sealed, and the keys are wrapped under a passphrase the owner keeps. Restore keeps newer records.
-- **Stock moves** (Costing): buy more, use for an order (oldest batch first, or a named batch), remnants back, wastage or damage, and counted corrections with a note. Each move is an event; impossible moves are refused. There is also a suppliers list with ratings and notes.
-- **Orders › Details:** fittings, a QC checklist (passing moves the order to Ready for release), and delivery. With money access: labor logged, and the actual cost against the price and the estimate.
-- **Clients:** designs with a photo or sketch, preferred colours and important dates, and the order history.
-- **Money › Reports and growth:**
-  - by month; best sellers; most-used materials; production and repeat clients;
-  - suppliers side by side;
-  - CSV exports for the accountant (journal, orders and payments, expenses);
-  - campaigns and inquiries (a won inquiry becomes a client).
+## Roles
+| Role | Tabs | Sees money |
+|---|---|---|
+| Owner | all | yes |
+| Accounting | Today, Costing, Orders, Money | yes |
+| Designer, Patternmaker | Today, Clients, Orders | no |
+| Seamstress, Assistant | Today, Orders | no |
+
+- Give each device its role on the **Approved devices** page. On a shared phone, **People on this phone** gives each person their own role.
+- A device without a money role never receives the key to the money records.
+
+## Several devices
+- Every change is encrypted on the device before it goes to GitHub (the `studio-data` branch).
+- The owner signs the list of devices. Taking a device out, or its money role, renews the keys.
+- After a lost phone: take it out, then change the GitHub token too (user guide, "Backup, and a lost phone").
+- **Backup:** save a new file after updating to 1.54.0. Older files bring the records back, but only a file from 1.54.0 on can make a new phone the owner again.
 
 ## Not built yet
-- Replying to Messenger from the app (Phase 4E; sharing works now through the share sheet).
-- Taking a device out also gives money a new key: the devices still in get it at their next sync; the device taken out keeps only what it already had.
+- All tables as CSV and everything as one JSON file.
+- The automatic Face ID backups do not include the Studio yet: use Today › Backup.
+- Editing a material, a supplier or a past payment; own labor activities, rates and payment methods.
+- The journal, ledger and chart of accounts on screen; planning social posts.
+- A tour and Help for the Studio.
+- Replying to Messenger from the app (sharing works through the share sheet).
 
 ## Important notes
 - Have a qualified Philippine accountant review the accounting before relying on it for tax or regulatory reporting.
 - A quotation, payment record or receipt here is not a BIR-compliant sales invoice.
 
 ## For a developer
-- **Code:** `js/studio/` (money, units, costing, inventory, store, roles, sync, ledger, quote, ui).
-- **Tests:** `tests/studio-*.test.mjs`, with the specification's acceptance tests 1–7, and the Studio steps in `tests/e2e/run.mjs`.
-- **Data:**
-  - IndexedDB `bodice-studio-data`, with stores `records` (sealed fields, AES-GCM) and `audit` (who, when, what);
-  - keys in `bodice-studio-keys`.
-- **Specs:** `docs/stories/11-0-tdr-studio.md`, `openspec/changes/add-tdr-studio/`, constitution VII.
+- **Code:** `js/studio/`. The rules are in `money`, `units`, `costing`, `inventory`, `quote`, `ledger`, `reports` and `roles`; storage in `store` and `sync`; the keys and the signed list in `link` and `word`; `backup`; and the screens in `ui`, `more-ui`, `quotes-ui`, `devices-ui`, `people` and `kit`.
+- **Money** is exact: rational numbers over BigInt (`money.js`), rounded only for display.
+- **Data on the device:** IndexedDB `bodice-studio-data` (sealed records and the audit list), `bodice-studio-keys` (this device's keys), `bodice-studio-sync` (what is still to be sent).
+- **Tests:** `tests/studio-*.test.mjs`, with the specification's acceptance tests 1 to 7, and `tests/e2e/studio.mjs` with two and three browsers. All clients and amounts are made up.
+- **Specs:** `docs/stories/11-0-tdr-studio.md`, `docs/stories/11-1-studio-on-several-devices.md`, `openspec/specs/studio-*`, constitution VII. What is protected and what is not: [security](../security.md#the-studio-on-several-devices-1540).

@@ -8,6 +8,7 @@ import { makeLock, openLock, openLocal, sealLocal } from './applock.js';
 import { sanitize, uniqueName } from './profiles.js';
 import { bytesToB64, b64ToBytes } from './vault.js';
 import { readJSON, writeJSON } from './store.js';
+import { today } from './day.js';
 
 export const BACKUP_KIND = 'bodice-backup';
 export const BACKUP_ERROR = 'Wrong passphrase, or not a backup from this app.';
@@ -16,7 +17,7 @@ export const BACKUP_ERROR = 'Wrong passphrase, or not a backup from this app.';
 export async function makeBackup(data, passphrase, opts = {}) {
   const { record } = await makeLock(JSON.stringify(data), { passphrase, ...opts }); // throws on a short passphrase
   const { passkey: _k, ...rest } = record; // eslint-disable-line no-unused-vars
-  return JSON.stringify({ ...rest, kind: BACKUP_KIND, at: new Date().toISOString().slice(0, 10) });
+  return JSON.stringify({ ...rest, kind: BACKUP_KIND, at: today() });
 }
 
 /** The data inside a backup file, cleaned; throws BACKUP_ERROR on a wrong passphrase or a file that is not a backup. */

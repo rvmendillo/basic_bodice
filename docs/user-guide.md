@@ -28,9 +28,14 @@ Contents: [Install](#install-and-offline) · [Clients](#clients) · [Measure](#m
 - **iPhone or iPad:** open the site in Safari, then tap **Share › Add to Home Screen**. A tip at the top of Measure explains this the first time; close it with ×.
 - **Chrome, Edge or Android:** tap **Install** in the tip at the top of Measure, or **Install the app** in About.
 - After the first visit the app works without internet.
-- When a new version arrives, a message offers **Reload**.
+- New versions arrive by themselves ([Updates](#updates)).
 - The **i** button on the brand card opens About: version, privacy note and links.
-- **Check for updates** (About) looks for a newer version and says what it found: the latest version, a newer one (Reload to get it), downloading it (a **Reload** tip follows), or offline with the version saved on this device. **Reload** is always offered, and works offline: the app reloads from the device.
+
+### Updates
+- **The app updates itself.** A new version downloads in the background, and starts when nothing is open or half typed: just after you open the app, on the lock screen, when you come back after a minute away, or after ten minutes untouched. It then says "Updated to version X". If your app has a lock, it waits until the app is locked again, so you are not asked for Face ID twice.
+- A version is used only when all of it has arrived and every file is the right one. Until then, and offline, the one you have goes on working.
+- **About › Updates:** switch **Update automatically** off to choose the moment yourself: the app then offers **Restart**. **Check for updates** says whether there is a newer version, and **Restart now into the new version** starts one that is ready.
+- **Older versions** get this too: open the app once with internet. Just after a new version is published (up to 10 minutes), the old one can open once more; the next time you open it, it is the new one. Your approval, profiles and saved work stay as they are.
 
 ## Clients
 
@@ -204,7 +209,7 @@ Notes:
 - A wrong passphrase shows "Wrong passphrase or damaged file", and nothing opens.
 - "Could not load the class notes (error …)" means the site did not send the file. Try again later.
 - The passphrase is never saved. Closing the sheet clears the notes and photos from the screen.
-- The first unlock needs internet. After that the encrypted file is kept for offline use, until the next app update. The first unlock after an update needs internet again.
+- The first unlock needs internet. After that the encrypted file is kept for offline use, also after the app updates.
 - [class-notes.md](class-notes.md) lists each step the app draws, without the notes' text.
 
 ### Lock the app on a device
@@ -233,7 +238,8 @@ Changes to the class notes file (approved devices, keys, tags, PINs, codes, the 
 2. In the app: **About › Publishing**, paste it in **GitHub token** and tap **Keep the token**.
    - With **Share with every approved device** on (the default), the token goes into the users file, encrypted with the notes' key, and is published at once. Every device that opens the notes then publishes its changes with it. Anyone approved can read it.
    - With it off, the token is kept encrypted on this device, for you only, and opens only while you are in. This needs the app lock.
-3. From then on, each change in Class notes (an approval, a removal, a rename) publishes itself: "Published: live in about a minute, for every device." If it cannot (no internet, an expired token, someone else published first), the message says why. Tap **Publish now** to try again, or download the file as before.
+3. The token then works everywhere in the app, once you have unlocked it: publishing, the Studio's **Sync now**, and the Studio render. You do not need to open the class notes first (1.54.0). If the app says to open them once, your way in on this device cannot open the shared token by itself: open the notes, and it works until the app locks.
+4. Each change in Class notes (an approval, a removal, a rename) publishes itself: "Published: live in about a minute, for every device." If it cannot (no internet, an expired token, someone else published first), the message says why. Tap **Publish now** to try again, or download the file as before.
 
 If someone published first, close the notes, open them again, and make the change again: the app never writes over a newer file. **Forget my token** removes your own token from this device, and removing a person from the device forgets theirs. **Stop sharing the token** takes the shared one out of the users file. Anyone who gets a token could change the app itself: if a device is lost, revoke the token on GitHub at once (**Settings › Developer settings**).
 
@@ -246,7 +252,9 @@ If someone published first, close the notes, open them again, and make the chang
 
 ### Edit an approved device
 
-Unlock the notes and tap **Edit** on the device, key or tag. Change the **Name** or **Owner**, or the **PIN** (keep, set a new one, or remove it), and tap **Save**. A PIN change asks for that device's Face ID, so do it on that device (or another one that shares its passkey through iCloud Keychain); for an NFC tag, open the notes with that tag first. Then download the updated vault and send it to Claude.
+Unlock the notes and tap **Edit** on the device, key or tag. Change the **Name** or **Owner**, or the **PIN** (keep, set a new one, or remove it), and tap **Save**. A PIN change asks for that device's Face ID, so do it on that device (or another one that shares its passkey through iCloud Keychain); for an NFC tag, open the notes with that tag first. Then download the updated vault and send it to Claude, or let the token publish it.
+
+**Studio role (1.54.0).** On the Studio owner's device, **Edit** also shows **Studio role**: what that device may see and do in the TDR Studio. Each device in the list shows its role. See [the Studio on several devices](#the-studio-on-several-devices).
 
 ### The whole app is locked
 
@@ -271,9 +279,13 @@ With the lock on, About shows **Users on this device**. To add someone: type the
 
 ### Register a new device
 
-On the new device: open Class notes, tap **New device? Register it**, type the device name and its owner, and tap **Create a request (Face ID)**. Copy or share the request code it shows and send it to someone with an approved device.
+On the new device: open the app (or Class notes › **New device? Register it**), type the device name and its owner, and tap **Create a request (Face ID)**. It shows a QR code, the request code, and a 6-digit **safety code**.
 
-On the approved device: unlock the notes, paste the code under **Approve a registration**, and tap **Approve the device**. Download the updated vault and send it to Claude. A device asking again (a new passkey, or its website data cleared) updates its own entry instead of adding another. Names stay unique: another app on an approved device is named after it with its place, for example **RV (Browser)**; any other name already in use is refused. Once it is published, the new device opens the notes with **Unlock with Face ID or key**. The request holds no secret: only the new device can open what the approval wraps for it.
+On the approved device: unlock the notes, and under **Approve a registration** either
+- tap **Scan the new device's QR code** and hold the camera in front of it (**Or choose a photo of the QR code**, if someone sent you one), or
+- paste the request code, or open the approve link that was sent to you.
+
+Check that both devices show the same safety code, then tap **Approve the device**. With a token kept or shared it publishes itself; otherwise download the updated vault and send it to Claude. A device asking again (a new passkey, or its website data cleared) updates its own entry instead of adding another. Names stay unique: another app on an approved device is named after it with its place, for example **RV (Browser)**; any other name already in use is refused. Once it is published, the new device opens the notes with **Unlock with Face ID or key**. The request holds no secret: only the new device can open what the approval wraps for it.
 
 Before **Create a request**, you can set a **PIN** (6 or more), **PIN optional** and **Face ID opens the whole app**. They stay on the new device and are applied the first time it opens the notes after the approval is published: the entry is then bound to this device's ID; download the updated vault and send it to be published. Afterwards **Edit** on that device can set, change or remove the PIN.
 
@@ -288,7 +300,7 @@ After unlocking, **Read as a book** opens the typed notes one page at a time:
 - **Book | Comic** at the top switches to the comic: the drawing first, then Tala, a pattern-maker, and Mika, her new student, talking the page through in speech bubbles (two columns in landscape). The comic tells a story across the chapters: Mika has four weeks before the class showcase, from the first bodice block to the collar the night before. Each chapter has its own scene (the atelier, the cutting table, the fitting room, a late night, the showcase) and opens and closes with a short scene of the story; the steps keep the notes' own numbers. The panels come in one by one, the characters breathe and blink, and the one speaking moves (still with Reduce Motion). **Play** reads the bubbles in order in their two voices and highlights the one speaking; a page without comic voices says "No voice for this page". The choice stays until the app is closed.
 
 ### Everything offline
-The app itself always works offline once installed. **About › Downloads** lists each part you can keep on this phone (Class notes, Book voice, Comic, Styles, 3D person, Match my face, Full CAD check) with its size and whether it is stored: **Download** or **Remove** each one, or use **Download everything for offline** / **Remove all downloads**. A removed part downloads again the next time you use it. Download everything also stores the 3D person (body, 65 hairstyles, face shapes), the face model for Match my face, the Full CAD check's engines and the class notes (still encrypted), about 115 MB, so they work with no internet too. It shows how much is stored and the space used. Use Wi-Fi. The browser is asked to keep this storage; app updates keep the engines.
+The app itself always works offline once installed. **About › Downloads** lists each part you can keep on this phone (Class notes, Book voice, Comic, Styles, 3D person, Match my face, Full CAD check) with its size and whether it is stored: **Download** or **Remove** each one, or use **Download everything for offline** / **Remove all downloads**. A removed part downloads again the next time you use it. Download everything also stores the 3D person (body, 65 hairstyles, face shapes), the face model for Match my face, the Full CAD check's engines and the class notes (still encrypted), about 115 MB, so they work with no internet too. It shows how much is stored and the space used. Use Wi-Fi. The browser is asked to keep this storage, and app updates keep the downloads: only a part that changed is fetched again. **Keep everything downloaded** fetches whatever is missing by itself. It is off until you switch it on, because an iPhone does not tell the app whether it is on Wi-Fi or on mobile data; updating the app itself does not depend on it.
 
 ### One approval per device
 With iCloud Keychain on, a passkey made on your iPhone also appears on your iPad and Mac. Each approval made since 1.24.0 is also tied to a key kept only on that device, so it opens the notes on that device only. Approve each device separately: the list shows "Face ID (this device)", "Face ID (one device)" for another, or "Face ID (synced …)" for approvals from before 1.24.0, which open on any device with the passkey. To move to one approval per device: approve each device again, then remove the synced entry, and send the updated file to publish. Clearing the app's website data, or removing it from the Home Screen, loses the device's key: approve that device again (the passphrase still works).
@@ -360,19 +372,20 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 - **Money:** record payments and expenses. The receivables and the statements update from them.
 - Have a qualified Philippine accountant review the accounting before relying on it for tax or regulatory reporting. A quotation or receipt here is not a BIR-compliant sales invoice.
 - **Quotations:** Costing › Quote makes one in the TDR Atelier layout. Orders › Quotations: edit it (garment details, services as `Name = amount`, inclusions, terms, payment shares such as 50/30/20, validity, a design photo), then Print, Email or Share (choose Messenger in the share sheet). Changing a sent quotation saves a new version. When the client approves, make the production order.
-- **Sync now** (Today): sends this device's changes and takes the others'. It needs the GitHub token. A new device asks to join; the owner chooses its role under Devices and roles. On a phone several people share, the owner sets each person's role under **People on this phone**. **Backup** (owner): save or restore with a passphrase.
+- **Several devices, roles and backup:** see [below](#the-studio-on-several-devices).
 - **Costing › Stock moves:** buy more, use for an order, remnants, wastage and corrections; suppliers. **Orders › Details:** fittings, quality check, delivery, labor and actual cost; **Draft the pattern** opens Measure with the client's bust, waist and hip (the rest start at the Size 8 values). **Clients:** designs, preferences, history. **Money › Reports and growth:** monthly figures, best sellers, suppliers, CSV for your accountant, campaigns and inquiries.
 
 **Studio render (1.49.0, optional).**
-- 3D › Customize › **Studio render…**: a photo-real render of you, made from 3 to 22 photos of your face (front, turned a little either way, profile): three stills and a turning clip.
-- Once, for the repository: **Set up the studio…** makes the studio key. Copy the secret it shows into GitHub (repository › Settings › Secrets and variables › Actions › New repository secret, named `STUDIO_KEY`). It is shown once only.
-- **Choose photos and render…**, confirm, and come back in 10 to 20 minutes: the sheet checks for your render when you open it. Save the stills and the clip you want to keep.
-- It needs your GitHub token (About › Publishing). The photos are uploaded, sealed so that only the repository's studio job can open them, and deleted once rendered.
-
-**Downloads and updates (1.49.0).** About › Downloads › **Download and update automatically**:
-- New versions install by themselves: the app restarts into a new version when you come back to it with nothing open (no sheet, no notes), then says "Updated to version X". With the switch off, you see "Version X is ready" with Reload.
-- "Ready" appears only for a real new version, never when the browser merely reinstalls the same one.
-- The offline copy is kept whole after each update, but not on a metered or 2G connection.
+- 3D › Customize › **Studio render…**: your 3D person with your own face, pictured as in a photo studio: three stills and a turning clip, made from 3 to 22 photos of your face (front, turned a little either way, profile).
+- It needs your GitHub token (About › Publishing).
+- **Set it up once, for everyone:** tap **Set up the studio…**. The app makes the studio key and saves its secret in GitHub by itself; there is nothing to copy (1.54.0).
+  - The token needs **Secrets: Read and write** for this (fine-grained) or the `repo` scope (classic). If it may not save secrets, the app shows the secret once: copy it into the repository (Settings › Secrets and variables › Actions › New repository secret, named `STUDIO_KEY`).
+  - The sheet says since when the studio is set up, with a 6-digit code of its key. If it says that the key is newer than the saved secret, tap **Set up the studio…** once more.
+  - A new key replaces the old one only after you confirm. Your other phones then ask you to compare its code and tap **Use the new key**.
+- **Send photos:** **Choose photos and render…**, then confirm. It takes about 20 minutes. The sheet shows how far it is ("Making the pictures: 7 of about 18 minutes"); you can also close the app and look later. To see each step, the token needs **Actions: Read** (fine-grained) or the `repo` scope (classic).
+- **If the studio stops**, the sheet says why. **Try again** sends the same photos again; you do not have to choose them again. **Forget this render** stops waiting and takes the photos off GitHub.
+- **The render stays on this phone**, encrypted, until you tap **Delete this render** or the next one comes. On a shared phone each person sees only their own. **Save the … picture** and **Save the turning clip** open the share sheet, so you can put them in Photos.
+- It cannot work without the `STUDIO_KEY` secret: only that key opens your photos. The photos are uploaded sealed, so that only the repository's studio job can open them, and deleted once rendered. **Match my face** needs no GitHub at all.
 
 **Hair and face shape (1.48.0, native 1.8.0).**
 - Customize › **Hair**: any of 65 hairstyles, on either body.
@@ -386,6 +399,32 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
   - Nothing is recorded or sent.
   - Tap it again to stop.
   - On the web, the camera also stops when you close the 3D view.
+
+### The Studio on several devices
+
+**Sharing it.** Today › Sync between devices. On your own device, tap **Share the Studio, or ask to join it**: the first device to share it is its owner's. It needs the GitHub token. From then on the Studio syncs by itself while it is open, and **Sync now** does it at once. What you record without internet is kept and sent later. Everything on GitHub is encrypted.
+
+**Who is in, and with what role** (1.54.0). Do it where you approve devices: **Class notes › Approved devices**, tap the device, **Studio role**.
+- Choose a role before that person has ever opened the Studio: they are let in by themselves the first time they ask.
+- A role that sees money (**Owner / admin**, **Accounting staff**) waits for your tap. Compare the 6-digit safety code with the one that device shows in Studio › Today, then tap **Let it into the Studio**.
+- **Not in the Studio** takes a device out: it keeps what it has and gets nothing new. Removing a device from the approved devices takes it out of the Studio too.
+- Only you, as the owner, can change this. If someone else changes the list on GitHub, no device follows it, and your next sync puts yours back.
+
+| Role | Opens |
+|---|---|
+| Owner / admin | everything: Today, Clients, Costing, Orders, Money, and who may do what |
+| Accounting staff | Today, Costing, Orders, Money |
+| Designer, Pattern maker | Today, Clients, Orders; no prices, costs or profit |
+| Seamstress, Production assistant | Today, Orders; no prices, costs or profit |
+
+**A phone several people share.** Studio › Today › **People on this phone**: give each person their role. The Studio opens with the role of whoever is signed in. A role without money sees no prices, but the key to them is on that phone; to keep money apart, give that person a phone of their own.
+
+**One list of clients.** The Dressmaker's clients and the Studio's are the same people, on every device. Add or rename one, or measure them again, in either place. Each measurement is kept with its date.
+
+**Backup, and a lost phone.**
+- Studio › Today › **Backup**: type a passphrase, tap **Save a backup**, and keep the file off the phone (Files, iCloud Drive) with the passphrase somewhere else. The page says when the last one was made.
+- **If your only owner's phone is lost:** on a new, approved device open Studio › Today, type the passphrase, **Restore a backup**, then **Sync now**. It is the owner's device again, with everything that was synced. This needs a backup saved with 1.54 or later; an older file brings back its records, but cannot make a new phone the owner. **Save a new backup after updating to 1.54.**
+- After any lost or stolen phone: remove it from the approved devices, take it out of the Studio, and **change the GitHub token** (revoke it on GitHub, make a new one, share it in About › Publishing). The lost phone still has the old one.
 
 ## Privacy while the notes are open
 
@@ -482,7 +521,7 @@ To change the passphrase, re-seal the notes; see [deploy](deploy.md#class-notes-
 | A measurement is refused | Values must be 1–120 inches. Check for a typo or a missing unit. |
 | A red message under Options | A measurement makes a step impossible; the message names the step and what to check (for example Bust Distance and Waist). |
 | The printed pattern is the wrong size | Print at 100% / Actual size and check the 1" test square. |
-| A new version is not showing | Tap **Reload** on the update message, or close and reopen the app. |
+| A new version is not showing | About › Updates › **Check for updates**. If one is ready, tap **Restart now into the new version**; else close the app and open it again with internet. |
 | Class notes do not open | Check the passphrase. The first unlock needs internet. |
 
 **A more real head (1.5.0).** After Match my face:

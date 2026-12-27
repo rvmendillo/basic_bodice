@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-pattern-families. Update Purpose after archive.
+Clothes for children, from toddler to junior sizes, drafted by the class notes on a child's own measurements and shown on a child's body.
 
 ## Requirements
 

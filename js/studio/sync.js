@@ -1,111 +1,86 @@
-// Studio sync between approved devices (story 11.0 G2, G5; spec studio-data). Through the repository's `studio-data`
-// branch: each device writes only its own sealed change files (ops/<device>/<seq>.json), so two devices never write
-// the same file and pushes never conflict. Records merge field by field, the latest change winning by a hybrid
-// logical clock (ties: the device id); events (stock moves, payments) merge as a set, each applied once by its id.
-// Nothing is assumed to run in the background: sync runs on open, on return to the app, and on "Sync now".
+// The Studio's sync branch on GitHub, and the clock its changes carry (story 11.0 G2, G5; spec studio-data). Through the
+// repository's `studio-data` branch: each device writes only its own sealed change files (ops/<device>/<number>.json), so
+// two devices never write the same file. Which change wins is decided field by field, by a hybrid logical clock.
 
-/** A hybrid logical clock: "<ms>-<counter>-<device>", ordered as text when ms are zero-padded. */
+/** A hybrid logical clock: "<ms>-<counter>-<device>", which compares as text. `see(h)`: the next one comes after `h`. */
 export function hlcClock(device, now = () => Date.now()) {
   let last = 0, n = 0;
-  const tick = (seen = 0) => {
-    const t = Math.max(now(), last, seen);
+  const tick = () => {
+    const t = Math.max(now(), last);
     n = t === last ? n + 1 : 0; last = t;
     return `${String(t).padStart(15, '0')}-${String(n).padStart(6, '0')}-${device}`;
   };
-  tick.see = (h) => { const t = Number(String(h).split('-')[0]); if (t > last) { last = t; n = 0; } };
+  tick.see = (h) => { const [t, c] = String(h).split('-').map(Number); if (t > last || (t === last && c > n)) { last = t; n = c || 0; } };
   return tick;
 }
-export const hlcMs = (h) => Number(String(h).split('-')[0]);
 
-/**
- * Merge changes into a state: { records: { id: { type, fields: { k: { v, hlc } }, archived: { v, hlc } } }, events: { id: event } }.
- * A change: { kind: 'set', id, type, fields: { k: v }, hlc } | { kind: 'archive' | 'restore', id, hlc } | { kind: 'event', event }.
- * Applying the same change twice, or changes in any order, gives the same state.
- */
-export function merge(state, changes) {
-  const out = { records: { ...state.records }, events: { ...state.events } };
-  for (const c of changes) {
-    if (c.kind === 'event') { if (!c.event?.id) throw new TypeError('An event needs an id.'); if (!out.events[c.event.id]) out.events[c.event.id] = c.event; continue; }
-    if (!c.id || !c.hlc) throw new TypeError('A change needs an id and a clock.');
-    const r = out.records[c.id] ? { ...out.records[c.id], fields: { ...out.records[c.id].fields } } : { type: c.type, fields: {}, archived: { v: false, hlc: '' } };
-    if (c.kind === 'set') {
-      for (const [k, v] of Object.entries(c.fields ?? {})) if (!r.fields[k] || c.hlc > r.fields[k].hlc) r.fields[k] = { v, hlc: c.hlc };
-      r.type = r.type ?? c.type;
-    } else if (c.kind === 'archive' || c.kind === 'restore') {
-      if (c.hlc > r.archived.hlc) r.archived = { v: c.kind === 'archive', hlc: c.hlc };
-    } else throw new TypeError(`Not a change: ${c.kind}`);
-    out.records[c.id] = r;
-  }
-  return out;
-}
-/** A merged record as plain fields. */
-export const view = (r) => ({ ...Object.fromEntries(Object.entries(r.fields).map(([k, x]) => [k, x.v])), type: r.type, archived: r.archived.v });
+/** GitHub did not answer (`status` 0), or not with what was asked. */
+export class GitHubError extends Error { constructor(message, status) { super(message); this.status = status; } }
+const WHY = {
+  401: 'the GitHub token is no longer valid: share a new one in About › Publishing', 403: 'the GitHub token may not write to this repository, or GitHub asks to wait a little',
+  404: 'the GitHub token cannot see this repository', 429: 'GitHub asks to wait a little',
+};
+/** Someone else wrote that file since it was read. */
+export const conflicted = (e) => e.status === 409 || e.status === 422;
+const SKIP = '[skip ci]'; // the sync's own commits start no build
+const num = (seq) => String(seq).padStart(8, '0');
 
-/**
- * The repository side, through the app's GitHub token: a device's own files, and everyone else's since last time.
- * `seal(text)` and `open(text)` seal and open a change file (the studio scope key; finance changes go under its key).
- */
+/** The repository side, through the app's GitHub token. */
 export function remote({ token, repo, fetchFn = globalThis.fetch?.bind(globalThis), branch = 'studio-data' }) {
-  const api = async (path, init = {}) => fetchFn(`https://api.github.com/repos/${repo.owner}/${repo.repo}${path}`, { ...init, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) } });
-  const okJson = async (r, what) => { if (!r.ok) throw new Error(`Sync: ${what} failed (GitHub ${r.status}).`); return r.json(); };
+  const api = (path, init = {}) => fetchFn(`https://api.github.com/repos/${repo.owner}/${repo.repo}${path}`, { ...init, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) } })
+    .catch(() => { throw new GitHubError('Sync needs the internet: your changes stay saved here.', 0); });
+  const okJson = async (r, what) => { if (!r.ok) throw new GitHubError(`Sync: ${what} failed (GitHub ${r.status}${WHY[r.status] ? `: ${WHY[r.status]}` : ''}).`, r.status); return r.json(); };
+  const send = (method, path, body, what) => api(path, { method, body: JSON.stringify(body) }).then((r) => okJson(r, what));
+  const tree = async (sha, deep) => okJson(await api(`/git/trees/${sha}${deep ? '?recursive=1' : ''}`), 'listing the changes');
   return {
-    async ensureBranch() {
+    /** The branch's newest commit, or null when there is no such branch yet. */
+    async head() {
       const r = await api(`/git/ref/heads/${branch}`);
-      if (r.ok) return;
-      if (r.status !== 404) await okJson(r, 'reading the sync branch');
-      const info = await okJson(await api(''), 'reading the repository'), head = await okJson(await api(`/git/ref/heads/${encodeURIComponent(info.default_branch)}`), 'reading the default branch');
-      await okJson(await api('/git/refs', { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: head.object.sha }) }), 'making the sync branch');
+      return r.status === 404 ? null : (await okJson(r, 'reading the sync branch')).object.sha;
     },
-    /** Write this device's next change file (never written by another device: no conflict). */
+    /** Make the branch when it is missing: only the sync's files, none of the app's. */
+    async ensureBranch() {
+      if (await this.head()) return;
+      const t = await send('POST', '/git/trees', { tree: [{ path: 'README.md', mode: '100644', type: 'blob', content: 'The Studio\'s sync between approved devices: every file here is encrypted. Written by the app.\n' }] }, 'making the sync branch');
+      const c = await send('POST', '/git/commits', { message: `Studio: the sync branch ${SKIP}`, tree: t.sha, parents: [] }, 'making the sync branch');
+      await send('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: c.sha }, 'making the sync branch').catch((e) => { if (!conflicted(e)) throw e; }); // another device made it just now
+    },
+    /** Every change file at commit `head`: [{ device, seq, sha }], each device's oldest first. */
+    async list(head) {
+      const ops = (await tree(head)).tree.find((x) => x.path === 'ops' && x.type === 'tree');
+      if (!ops) return [];
+      const all = await tree(ops.sha, true), rows = all.truncated ? [] : all.tree;
+      if (all.truncated) for (const d of (await tree(ops.sha)).tree) rows.push(...(await tree(d.sha)).tree.map((x) => ({ ...x, path: `${d.path}/${x.path}` })));
+      return rows.map((x) => ({ m: x.type === 'blob' && x.path.match(/^([^/]+)\/(\d+)\.json$/), sha: x.sha })).filter((x) => x.m)
+        .map((x) => ({ device: x.m[1], seq: Number(x.m[2]), sha: x.sha })).sort((a, b) => a.device.localeCompare(b.device) || a.seq - b.seq);
+    },
+    /** One change file's text. */
+    async read({ sha }) { return atob((await okJson(await api(`/git/blobs/${sha}`), 'fetching changes')).content.replace(/\s/g, '')); },
+    /** Write this device's change file number `seq` (refused, `conflicted`, when it is there already). */
     async push(device, seq, text) {
-      await okJson(await api(`/contents/ops/${device}/${String(seq).padStart(8, '0')}.json`, { method: 'PUT', body: JSON.stringify({ message: `Studio: changes ${device} ${seq}`, content: btoa(text), branch }) }), 'sending changes');
+      await send('PUT', `/contents/ops/${device}/${num(seq)}.json`, { message: `Studio: changes ${SKIP}`, content: btoa(text), branch }, 'sending changes');
     },
-    /** A JSON file on the sync branch (the keys file): { json, sha }, or null when there is none yet. */
+    /** In one commit after `head`: write this device's files `parts` ([{ seq, text }]) and take away its files `old`, whose content is in them. */
+    async replace(device, parts, old, head) {
+      const base = await okJson(await api(`/git/commits/${head}`), 'reading the sync branch'), at = (seq) => ({ path: `ops/${device}/${num(seq)}.json`, mode: '100644', type: 'blob' });
+      const t = await send('POST', '/git/trees', { base_tree: base.tree.sha, tree: [...parts.map((p) => ({ ...at(p.seq), content: p.text })), ...old.map((n) => ({ ...at(n), sha: null }))] }, 'tidying the changes');
+      const c = await send('POST', '/git/commits', { message: `Studio: ${old.length} change files made one ${SKIP}`, tree: t.sha, parents: [head] }, 'tidying the changes');
+      await send('PATCH', `/git/refs/heads/${branch}`, { sha: c.sha, force: false }, 'tidying the changes');
+    },
+    /** A JSON file on the sync branch (the keys file): { json, sha }, or null when there is none yet. One that is not JSON reads as empty. */
     async getJSON(path) {
       const r = await api(`/contents/${path}?ref=${branch}`);
       if (r.status === 404) return null;
       const f = await okJson(r, `reading ${path}`);
-      return { json: JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(f.content.replace(/\s/g, '')), (c) => c.charCodeAt(0)))), sha: f.sha };
+      let json = null;
+      try { json = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(f.content.replace(/\s/g, '')), (c) => c.charCodeAt(0)))); } catch { /* spoiled */ }
+      return { json: json ?? {}, sha: f.sha };
     },
-    /** Write a JSON file on the sync branch; `sha` the version read (refused if someone changed it since). */
+    /** Write a JSON file on the sync branch; `sha` the version read (refused, `conflicted`, if someone changed it since). */
     async putJSON(path, json, sha, message) {
       const bytes = new TextEncoder().encode(JSON.stringify(json, null, 1)); let bin = '';
       for (const b of bytes) bin += String.fromCharCode(b);
-      await okJson(await api(`/contents/${path}`, { method: 'PUT', body: JSON.stringify({ message, content: btoa(bin), branch, ...(sha ? { sha } : {}) }) }), `saving ${path}`);
-    },
-    /** Every device's files after the ones already seen: [{ device, seq, text }]. `seen`: { device: lastSeq }. */
-    async pull(seen = {}) {
-      const top = await api(`/contents/ops?ref=${branch}`);
-      if (top.status === 404) return [];
-      const out = [];
-      for (const d of (await okJson(top, 'listing changes')).filter((x) => x.type === 'dir')) {
-        const files = await okJson(await api(`/contents/ops/${d.name}?ref=${branch}`), 'listing a device\'s changes');
-        for (const f of files.sort((a, b) => a.name.localeCompare(b.name))) {
-          const seq = Number(f.name.replace('.json', ''));
-          if (seq <= (seen[d.name] ?? 0)) continue;
-          const blob = await okJson(await api(`/git/blobs/${f.sha}`), 'fetching changes');
-          out.push({ device: d.name, seq, text: atob(blob.content.replace(/\s/g, '')) });
-        }
-      }
-      return out;
+      await send('PUT', `/contents/${path}`, { message: `${message} ${SKIP}`, content: btoa(bin), branch, ...(sha ? { sha } : {}) }, `saving ${path}`);
     },
   };
-}
-
-/**
- * One sync round: push what is waiting here, pull the others, merge. `outbox`: [{ seq, changes }] not yet sent.
- * Returns { state, seen, sent } — what was sent leaves the outbox ("Saved on this device" → "Synced").
- */
-export async function syncOnce({ state, seen = {}, outbox = [], device, rem, seal, open }) {
-  await rem.ensureBranch();
-  const sent = [];
-  for (const o of outbox) { await rem.push(device, o.seq, await seal(JSON.stringify(o.changes))); sent.push(o.seq); }
-  let next = state;
-  const now = { ...seen };
-  for (const f of await rem.pull(seen)) {
-    if (f.device === device) { now[device] = Math.max(now[device] ?? 0, f.seq); continue; } // our own, already merged
-    next = merge(next, JSON.parse(await open(f.text)));
-    now[f.device] = Math.max(now[f.device] ?? 0, f.seq);
-  }
-  return { state: next, seen: now, sent };
 }

@@ -1,80 +1,65 @@
-// Studio sync (story 11.0 G2, G5; spec studio-data "Offline edits on two devices", "A payment entered twice"):
-// two devices offline, each changing a different field, then syncing through a fake GitHub. Made-up data only.
+// The Studio's clock and its side of GitHub (story 11.0 G2, G5; spec studio-data): the sync branch holds only the sync's
+// files, starts no builds, and says plainly what went wrong. A stand-in GitHub (tests/helpers/github.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hlcClock, hlcMs, merge, view, remote, syncOnce } from '../js/studio/sync.js';
+import { hlcClock, remote, conflicted, GitHubError } from '../js/studio/sync.js';
+import { fakeGitHub } from './helpers/github.mjs';
 
-function fakeGitHub({ fail = null } = {}) {
-  const g = { files: {}, refs: { main: 'a'.repeat(40) }, blobs: {} };
-  g.fetch = async (url, init = {}) => {
-    const u = new URL(url), path = u.pathname.replace('/repos/me/app', ''), m = init.method ?? 'GET';
-    const res = (status, body = {}) => ({ ok: status < 300, status, json: async () => body });
-    if (fail?.(m, path)) return res(500);
-    if (path === '') return res(200, { default_branch: 'main' });
-    if (path.startsWith('/git/ref/heads/')) { const b = decodeURIComponent(path.slice(15)); return g.refs[b] ? res(200, { object: { sha: g.refs[b] } }) : res(404); }
-    if (path === '/git/refs') { const b = JSON.parse(init.body); g.refs[b.ref.slice(11)] = b.sha; return res(201); }
-    if (path.startsWith('/git/blobs/')) return res(200, { content: g.blobs[path.slice(11)] });
-    const file = path.slice(10);
-    if (m === 'PUT') { if (g.files[file]) return res(422); const sha = `s${Object.keys(g.files).length}`; g.files[file] = sha; g.blobs[sha] = JSON.parse(init.body).content; return res(201); }
-    const kids = Object.keys(g.files).filter((f) => f.startsWith(`${file}/`)).map((f) => f.slice(file.length + 1));
-    if (!kids.length) return res(404);
-    const names = [...new Set(kids.map((k) => k.split('/')[0]))];
-    return res(200, names.map((n) => (kids.includes(n) ? { name: n, type: 'file', sha: g.files[`${file}/${n}`] } : { name: n, type: 'dir' })));
-  };
-  return g;
-}
-const repo = { owner: 'me', repo: 'app' }, plain = async (t) => t;
+const repo = { owner: 'me', repo: 'app' };
+const to = (gh) => remote({ token: 't', repo, fetchFn: gh.fetch });
 
 test('clock: ordered, monotonic, takes in what it sees', () => {
   let t = 1000; const c = hlcClock('ipad', () => t);
   const a = c(), b = c(); t = 900; const d = c(); assert.ok(a < b && b < d, 'never goes back');
-  c.see('000000000005000-000000-iphone'); assert.ok(c() > '000000000005000', 'jumps past a later clock'); assert.equal(hlcMs(a), 1000);
-  c.see('000000000000001-000000-x'); assert.ok(c() > '000000000005000');
-  assert.ok(hlcMs(hlcClock('real')()) > 1.7e12, 'the real clock by default');
+  c.see('000000000005000-000007-iphone'); assert.equal(c(), '000000000005000-000008-ipad', 'after a later clock, its counter too');
+  c.see('000000000000001-000000-x'); c.see('odd'); assert.ok(c() > '000000000005000');
+  assert.ok(Number(hlcClock('real')().split('-')[0]) > 1.7e12, 'the real clock by default');
 });
-test('merge: field by field, latest wins, order and repeats do not matter; events once', () => {
-  const c1 = { kind: 'set', id: 'c1', type: 'client', fields: { phone: '1', notes: 'a' }, hlc: '1' }, c2 = { kind: 'set', id: 'c1', fields: { notes: 'b' }, hlc: '2' };
-  const e = { kind: 'event', event: { id: 'pay1', kind: 'payment', amount: '9500.63' } };
-  const a = merge({ records: {}, events: {} }, [c1, c2, e, e]), b = merge({ records: {}, events: {} }, [c2, e, c1]);
-  assert.deepEqual(view(a.records.c1), view(b.records.c1)); assert.equal(view(a.records.c1).notes, 'b'); assert.equal(view(a.records.c1).phone, '1');
-  assert.equal(Object.keys(a.events).length, 1, 'the payment counted once');
-  const ar = merge(a, [{ kind: 'archive', id: 'c1', hlc: '3' }, { kind: 'restore', id: 'c1', hlc: '0' }]);
-  assert.equal(view(ar.records.c1).archived, true, 'the later archive wins over an older restore');
-  assert.throws(() => merge(a, [{ kind: 'event', event: {} }]), /needs an id/);
-  assert.throws(() => merge(a, [{ kind: 'set', id: 'x' }]), /needs an id and a clock/);
-  assert.throws(() => merge(a, [{ kind: 'rename', id: 'x', hlc: '1' }]), /Not a change/);
+test('the sync branch: made once, with none of the app\'s files, and no commit on it starts a build', async () => {
+  const gh = fakeGitHub(), rem = to(gh);
+  assert.equal(await rem.head(), null); assert.equal(await rem.getJSON('keys.json'), null);
+  await rem.ensureBranch(); await rem.ensureBranch();
+  assert.deepEqual(gh.paths(), ['README.md']); assert.ok(!gh.text('README.md').includes('html'));
+  assert.deepEqual(await rem.list(await rem.head()), [], 'nothing written yet');
+  await rem.push('ipad', 2, 'two'); await rem.push('ipad', 10, 'ten'); await rem.push('iphone', 1, 'één'.normalize('NFC').replace(/é/g, 'e'));
+  await rem.putJSON('keys.json', { v: 1, who: 'ñ ₱' }, null, 'Studio: the first device');
+  const files = await rem.list(await rem.head());
+  assert.deepEqual(files.map((f) => [f.device, f.seq]), [['ipad', 2], ['ipad', 10], ['iphone', 1]]);
+  assert.equal(await rem.read(files[1]), 'ten');
+  const got = await rem.getJSON('keys.json'); assert.equal(got.json.who, 'ñ ₱', 'any letters, whole');
+  await rem.putJSON('keys.json', { v: 2 }, got.sha, 'Studio: a role');
+  for (const [, c] of gh.commits) if (c.message !== 'start') assert.match(c.message, /\[skip ci\]$/);
+  assert.deepEqual(gh.paths('main'), ['index.html'], 'the app\'s own branch is untouched');
 });
-test('two devices offline, then sync: both changes kept, nothing lost or duplicated, no write conflict', async () => {
-  const g = fakeGitHub(), rem = remote({ token: 't', repo, fetchFn: g.fetch });
-  const base = { kind: 'set', id: 'c1', type: 'client', fields: { name: 'Made-up Client', phone: '0917', notes: '' }, hlc: '000000000000001-000000-ipad' };
-  let ipad = { state: merge({ records: {}, events: {} }, [base]), seen: {} };
-  let iphone = { state: { records: {}, events: {} }, seen: {} };
-  ipad = { ...ipad, ...(await syncOnce({ ...ipad, outbox: [{ seq: 1, changes: [base] }], device: 'ipad', rem, seal: plain, open: plain })) };
-  iphone = { ...iphone, ...(await syncOnce({ ...iphone, device: 'iphone', rem, seal: plain, open: plain })) };
-  assert.equal(view(iphone.state.records.c1).name, 'Made-up Client');
-  // offline: each changes a different field, and the same payment is recorded on both
-  const pay = { kind: 'event', event: { id: 'pay-1', amount: '9500.63' } };
-  const a = [{ kind: 'set', id: 'c1', fields: { phone: '0918' }, hlc: '000000000000005-000000-ipad' }, pay];
-  const b = [{ kind: 'set', id: 'c1', fields: { notes: 'prefers silk' }, hlc: '000000000000006-000000-iphone' }, pay];
-  ipad.state = merge(ipad.state, a); iphone.state = merge(iphone.state, b);
-  const r1 = await syncOnce({ ...ipad, outbox: [{ seq: 2, changes: a }], device: 'ipad', rem, seal: plain, open: plain });
-  const r2 = await syncOnce({ ...iphone, outbox: [{ seq: 1, changes: b }], device: 'iphone', rem, seal: plain, open: plain });
-  const r3 = await syncOnce({ state: r1.state, seen: r1.seen, device: 'ipad', rem, seal: plain, open: plain });
-  for (const s of [r2.state, r3.state]) {
-    assert.deepEqual([view(s.records.c1).phone, view(s.records.c1).notes, view(s.records.c1).name], ['0918', 'prefers silk', 'Made-up Client']);
-    assert.equal(Object.keys(s.events).length, 1);
-  }
-  assert.deepEqual(r2.sent, [1]); assert.deepEqual(Object.keys(g.files).sort(), ['ops/ipad/00000001.json', 'ops/ipad/00000002.json', 'ops/iphone/00000001.json']);
-  assert.equal(r3.seen.iphone, 1);
-  // pulling again brings nothing new
-  assert.deepEqual(await rem.pull(r3.seen), []);
+test('a file number already used, and a keys file someone else just wrote, are refused as conflicts', async () => {
+  const gh = fakeGitHub(), rem = to(gh);
+  await rem.ensureBranch(); await rem.push('ipad', 1, 'a');
+  await assert.rejects(rem.push('ipad', 1, 'b'), (e) => conflicted(e) && /sending changes failed \(GitHub 422\)/.test(e.message));
+  await rem.putJSON('keys.json', { v: 1 }, null, 'x'); const { sha } = await rem.getJSON('keys.json'); await rem.putJSON('keys.json', { v: 2 }, sha, 'x');
+  await assert.rejects(rem.putJSON('keys.json', { v: 3 }, sha, 'x'), (e) => conflicted(e) && e.status === 409);
+  assert.ok(!conflicted(new Error('no')));
 });
-test('sync failures say what failed; the branch is made once; nothing to pull before anyone wrote', async () => {
-  const g = fakeGitHub(), rem = remote({ token: 't', repo, fetchFn: g.fetch });
-  assert.deepEqual(await rem.pull(), []);
-  await rem.ensureBranch(); await rem.ensureBranch(); assert.ok(g.refs['studio-data']);
-  const down = remote({ token: 't', repo, fetchFn: fakeGitHub({ fail: (m, p) => p.startsWith('/contents/ops/') && m === 'PUT' }).fetch });
-  await assert.rejects(down.push('ipad', 1, 'x'), /sending changes failed \(GitHub 500\)/);
-  const odd = remote({ token: 't', repo, fetchFn: fakeGitHub({ fail: (m, p) => p.startsWith('/git/ref/heads/studio') }).fetch });
-  await assert.rejects(odd.ensureBranch(), /reading the sync branch failed/);
+test('many files become one in a single commit; refused when another device wrote meanwhile; long lists are read in full', async () => {
+  const gh = fakeGitHub({ treeLimit: 4 }), rem = to(gh);
+  await rem.ensureBranch();
+  for (let n = 1; n <= 4; n++) await rem.push('ipad', n, `file ${n}`);
+  await rem.push('iphone', 1, 'other');
+  const head = await rem.head();
+  assert.equal((await rem.list(head)).length, 5, 'GitHub cut the list short: read folder by folder');
+  await rem.replace('ipad', [{ seq: 5, text: 'all four' }], [1, 2, 3, 4], head);
+  assert.deepEqual(gh.paths(), ['README.md', 'ops/ipad/00000005.json', 'ops/iphone/00000001.json']); assert.equal(gh.text('ops/ipad/00000005.json'), 'all four');
+  await assert.rejects(rem.replace('ipad', [{ seq: 6, text: 'x' }], [5], head), (e) => conflicted(e)); assert.ok(gh.paths().includes('ops/ipad/00000005.json'));
+});
+test('what went wrong is said plainly: no internet, a token no longer valid, one that may not write', async () => {
+  const gh = fakeGitHub(), rem = to(gh);
+  gh.down = true; await assert.rejects(rem.head(), (e) => e instanceof GitHubError && e.status === 0 && /needs the internet: your changes stay saved here/.test(e.message));
+  gh.down = false; await rem.ensureBranch();
+  gh.before = () => 401; await assert.rejects(rem.push('ipad', 1, 'x'), /GitHub 401: the GitHub token is no longer valid/);
+  gh.before = () => 403; await assert.rejects(rem.push('ipad', 1, 'x'), /may not write to this repository/);
+  gh.before = () => 500; await assert.rejects(rem.push('ipad', 1, 'x'), /sending changes failed \(GitHub 500\)\./);
+  const odd = fakeGitHub(); odd.before = (m, p) => (p === '/git/refs' ? 500 : 0);
+  await assert.rejects(to(odd).ensureBranch(), /making the sync branch failed/);
+  // two devices make the branch at the same moment: the second goes on with the first's
+  const both = fakeGitHub(); both.before = (m, p) => { if (p === '/git/refs') { both.before = null; both.refs.set('studio-data', both.refs.get('main')); } return 0; };
+  await to(both).ensureBranch(); assert.ok(both.refs.has('studio-data'));
 });

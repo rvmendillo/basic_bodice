@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-tdr-studio. Update Purpose after archive.
+From an approved quotation to a delivered garment: orders, stages, materials drawn, fittings, quality checks and the actual cost.
 
 ## Requirements
 

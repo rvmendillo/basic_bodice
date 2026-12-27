@@ -7,6 +7,8 @@ export const DATA_KEY = 'bodice.v2';
 export const LEGACY_KEY = 'bodice.v1';
 export const LEGACY_DONE_KEY = 'bodice.done.v1';
 export const NAME_MAX = 40;
+/** Profiles kept on a device. */
+export const PROFILES_MAX = 1000;
 export const MIN_IN = 1;
 export const MAX_IN = 120;
 export const SAMPLE_NAME = 'Size 8 (class sample)';
@@ -104,7 +106,7 @@ export function defaultData() {
 export function sanitize(raw) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.profiles)) return defaultData();
   const used = new Set();
-  const profiles = raw.profiles.map((p) => cleanProfile(p, used)).filter(Boolean).slice(0, 200);
+  const profiles = raw.profiles.map((p) => cleanProfile(p, used)).filter(Boolean).slice(0, PROFILES_MAX);
   if (!profiles.length) return defaultData();
   const current = profiles.some((p) => p.id === raw.current) ? raw.current : profiles[0].id;
   const r = raw.prefs && typeof raw.prefs === 'object' ? raw.prefs : {};
