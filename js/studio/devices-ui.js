@@ -10,9 +10,9 @@ const roleOptions = Object.entries(ROLES).map(([k, r]) => [k, r.name]);
 
 /** Sync once now, joining first: { state, sent?, received?, skipped? }. Adopts the Studio's keys the first time it is let in. */
 export async function syncNow(S) {
-  const token = await S.ctx.token?.();
+  const repo = await S.ctx.repo(), token = await S.ctx.token?.();
   if (!token) throw new Error('Sync needs the GitHub token: keep it in About › Publishing (or open the class notes once, for the shared one).');
-  const rem = K.remote({ token, repo: await S.ctx.repo() });
+  const rem = K.remote({ token, repo });
   const j = await K.join({ rem, device: S.device, pair: S.pair, user: S.user, keys: S.keys });
   if (j.state === 'asked') return { state: 'asked' };
   if (j.state === 'member' && !(await S.box.get('joined'))) { // first time in: this device's records move to the Studio's keys

@@ -328,7 +328,6 @@ export function drawText(x, y, size, str, { bold = false, color = '#000000', ali
   const w = textWidth(String(str), size * (bold === 'serif' ? 1.02 : 1), bold === true);
   return text(align === 'center' ? x - w / 2 : align === 'right' ? x - w : x, y, size, str, bold, color);
 }
-export const textW = (str, size, bold = false) => textWidth(String(str), size, bold === true);
 /** A filled (and optionally stroked) rectangle. */
 export const drawRect = (x, y, w, h, fill, stroke = null) => `${rgb(fill)} rg ${stroke ? `${rgb(stroke)} RG 0.6 w ` : ''}${n(x)} ${n(y)} ${n(w)} ${n(h)} re ${stroke ? 'B' : 'f'}\n`;
 /** A line. */

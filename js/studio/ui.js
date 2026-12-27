@@ -4,11 +4,12 @@
 import { php, fixed, toJSON, fromJSON, sum, cmp, mul, ZERO } from './money.js';
 import { purchaseUnit, UNITS } from './units.js';
 import { materialLine, laborTotal, priceMethods, DEFAULT_RATES, DEFAULTS } from './costing.js';
-import { applyEvents, stockOf, lowStock } from './inventory.js';
+import { applyEvents, stockOf, lowStock, orderCost } from './inventory.js';
 import { openStore, idbBackend, newScopeKey, scopeOf, openFields } from './store.js';
 import { hlcClock } from './sync.js';
 import { kv, queue } from './link.js';
 import { devicesSection } from './devices-ui.js';
+import { stockSection, orderDetail, clientExtras, growthSection, useStages } from './more-ui.js';
 import { ROLES, can, deviceKeys } from './roles.js';
 import * as L from './ledger.js';
 
@@ -25,6 +26,7 @@ export const MEASURES = Object.freeze([
   ['thigh', 'Thigh'], ['knee', 'Knee'], ['hemCirc', 'Hem circumference'],
 ]);
 export const STAGES = Object.freeze(['Design approval', 'Pattern drafting', 'Toile/mock-up', 'Fitting', 'Pattern adjustment', 'Fabric cutting', 'Construction', 'Embellishment', 'Final fitting', 'Finishing', 'Quality inspection', 'Ready for release', 'Delivered']);
+useStages(STAGES);
 export const CATEGORIES = Object.freeze(['Chiffon', 'Organza', 'Duchess satin', 'Silk charmeuse', 'Crepe', 'Tulle', 'Mesh', 'Lace', 'Lining', 'Coutil', 'Gina fabric', 'Other fabric', 'Zipper', 'Buttons', 'Eyelets', 'Hooks', 'Boning', 'Horsehair braid', 'Elastic', 'Bias tape', 'Thread', 'Beads', 'Pearls', 'Rhinestones', 'Sequins', 'Embroidery appliqués', 'Other accessory']);
 export const METHODS = Object.freeze([['cash', 'Cash'], ['bank', 'Bank transfer'], ['gcash', 'GCash'], ['maya', 'Maya'], ['other', 'Other']]);
 export const EXPENSES = Object.freeze(Object.keys(L.EXPENSE_ACCOUNT));
@@ -87,6 +89,8 @@ async function journalOf(st) {
   for (const p of await st.list('stock')) if (p.kind === 'purchase') out.push(L.postPurchase({ id: p.id, date: p.at, amount: fromJSON(p.total), method: p.method || 'cash' }));
   for (const o of await st.list('order')) out.push(L.postSale({ id: o.id, date: o.date, order: o.number, amount: fromJSON(o.price) }));
   for (const p of await st.list('payment')) out.push(L.postPayment({ id: p.id, date: p.date, order: p.order, amount: fromJSON(p.amount), method: p.method }));
+  const state = await stockState(st);
+  for (const o of await st.list('order')) { const used = orderCost(state, o.number); if (cmp(used, ZERO) > 0) out.push(L.postMaterialsUsed({ id: o.id, date: o.date, order: o.number, amount: used })); }
   for (const e of await st.list('expense')) out.push(L.postExpense({ id: e.id, date: e.date, amount: fromJSON(e.amount), category: e.category, method: e.method, memo: e.memo }));
   return out;
 }
@@ -134,7 +138,7 @@ const TABS = {
       detail.replaceChildren(h('h2', { class: 'st-h', text: c.name }), h('p', { class: 'footnote', text: [c.phone, c.email, c.address, c.prefs, c.notes].filter(Boolean).join(' · ') }),
         ...group(`Measurement history (${sets.length})`, ...(sets.length ? sets.map((m) => h('div', { class: 'cell st-mset' }, h('span', { class: 'cell-label', text: m.date }),
           h('span', { class: 'cell-value muted', text: Object.entries(m.values).map(([k, x]) => `${MEASURES.find(([q]) => q === k)?.[1] ?? k.replace('custom:', '')} ${fixed(fromJSON(x), 2)}${m.unit === 'cm' ? ' cm' : '"'}`).join(', ') }))) : [h('div', { class: 'cell muted', text: 'None yet.' })])),
-        mform, button('Archive this client', async () => { if (!confirm(`Archive ${c.name}? Undo is in Clients › Archived.`)) return; await st.archive(id); detail.replaceChildren(); await draw(); }, 'cell cell-button danger'));
+        mform, ...await clientExtras(S, c, () => openClient(id)), button('Archive this client', async () => { if (!confirm(`Archive ${c.name}? Undo is in Clients › Archived.`)) return; await st.archive(id); detail.replaceChildren(); await draw(); }, 'cell cell-button danger'));
       detail.scrollIntoView?.({ block: 'nearest' });
     }
     root.replaceChildren(form, ...group('Clients', list), detail);
@@ -199,16 +203,17 @@ const TABS = {
     addLine(); addLabor();
     root.replaceChildren(...group('Materials in stock', ...(stockRows.length ? stockRows : [h('div', { class: 'cell muted', text: 'No materials yet.' })])), mform,
       h('div', { class: 'group-title', text: 'Garment costing' }), lines, button('Add a material line', addLine, 'cell cell-button st-add'), labor, button('Add a labor line', addLabor, 'cell cell-button st-add'),
-      extra, button('Compare the three methods', () => { try { compute(); } catch (e) { S.ctx.toast(e.message); } }, 'cell cell-button st-compare'), result);
+      extra, button('Compare the three methods', () => { try { compute(); } catch (e) { S.ctx.toast(e.message); } }, 'cell cell-button st-compare'), result, ...await stockSection(S, () => TABS.costing(root, S)));
   },
 
   async orders(root, { store: st, role }) {
     const fin = ROLES[role].finance, orders = await st.list('order');
+    const detail = root.querySelector('#st-order-detail') ?? h('div', { id: 'st-order-detail' }), redraw = () => TABS.orders(root, S);
     const orows = orders.map((o) => h('div', { class: 'cell st-order' }, h('span', { class: 'cell-label', text: `${o.number} · ${o.clientName} · ${o.garment}` }),
-      select('stage', STAGES.map((s) => [s, s]), o.stage, `${o.number} stage`)));
+      select('stage', STAGES.map((s) => [s, s]), o.stage, `${o.number} stage`), button('Details', () => orderDetail(S, o.id, detail, redraw), 'nav-text st-order-open')));
     orows.forEach((row, i) => row.querySelector('select').addEventListener('change', async (e) => { await st.update(orders[i].id, { stage: e.target.value }); S.ctx.toast(`${orders[i].number}: ${e.target.value}.`); }));
     const ordersGroup = group('Orders and their stage', ...(orows.length ? orows : [h('div', { class: 'cell muted', text: 'No orders yet.' })]));
-    root.replaceChildren(...ordersGroup, ...(fin ? await quotesSection(S, () => TABS.orders(root, S), root.querySelector('#st-quote-edit')) : []));
+    root.replaceChildren(...ordersGroup, detail, ...(fin ? await quotesSection(S, () => TABS.orders(root, S), root.querySelector('#st-quote-edit')) : []));
   },
 
   async money(root, { store: st }) {
@@ -236,7 +241,7 @@ const TABS = {
       ...group('Income statement', line('Sales', php(is.sales)), line('Cost of materials and labor', php(is.cogs)), line('Gross profit', php(is.gross)), line('Operating expenses', php(is.expenses)), line('Net income', php(is.net))),
       ...group('Balance sheet', line('Assets', php(bs.assets)), line('Liabilities', php(bs.liabilities)), line('Equity and earnings', php(bs.equity)), line('Balanced', bs.balanced ? 'Yes' : 'No')),
       ...group('Cash flow', line('Money in', php(cf.inflow)), line('Money out', php(cf.outflow)), line('Net', php(cf.net))),
-      h('p', { class: 'footnote', text: `Trial balance: debits ${php(tb.debit)}, credits ${php(tb.credit)}. ${L.ACCOUNTANT_NOTE} ${L.BIR_NOTE}` }));
+      h('p', { class: 'footnote', text: `Trial balance: debits ${php(tb.debit)}, credits ${php(tb.credit)}. ${L.ACCOUNTANT_NOTE} ${L.BIR_NOTE}` }), ...await growthSection(S, j, () => TABS.money(root, S)));
   },
 };
 

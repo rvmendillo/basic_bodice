@@ -1,0 +1,156 @@
+// More of the Studio's screens (story 11.0 §1B designs, §1D suppliers, §1G stock moves, §1H fittings, §1I QC, §1J
+// actual costing, §2 reports, Phase 4 4A–4D): drawn into the tabs by ui.js. Stock moves are immutable events
+// (inventory.js); every figure is derived (reports.js); money only for roles that hold the finance key.
+import { php, fixed, toJSON, fromJSON, mul, add, sum } from './money.js';
+import { applyEvents, stockOf } from './inventory.js';
+import { DEFAULT_RATES } from './costing.js';
+import { ROLES } from './roles.js';
+import * as L from './ledger.js';
+import * as Rp from './reports.js';
+import { h, field, input, area, select, group, button, empty, valuesOf, today, amount, pickImage } from './kit.js';
+
+const fromStock = (e) => ({ ...e, qty: fromJSON(e.qty), ...(e.price ? { price: fromJSON(e.price) } : {}) });
+const byDate = (a, b) => String(a.at ?? a.date).localeCompare(String(b.at ?? b.date));
+export const STOCK_KINDS = Object.freeze([['purchase', 'Buy more'], ['withdrawal', 'Use for an order'], ['remnant', 'Remnant back to its batch'], ['wastage', 'Wastage or damage'], ['adjustment', 'Counted correction']]);
+export const QC_ITEMS = Object.freeze([['measurements', 'Measurements match'], ['seams', 'Seams and stitching'], ['fit', 'Fit and balance'], ['finishing', 'Finishing and hems'], ['closures', 'Zips, hooks, buttons'], ['embellishment', 'Embellishment secure'], ['pressing', 'Pressed and clean']]);
+export const INQUIRY = Object.freeze([['new', 'New'], ['replied', 'Replied'], ['won', 'Became a client'], ['lost', 'Did not proceed']]);
+
+// ---------- Costing: stock moves and suppliers ----------
+/** Buy more, use for an order, remnants, wastage, corrections, and the suppliers. */
+export async function stockSection(S, redraw) {
+  const st = S.store, mats = await st.list('material'), raw = (await st.list('stock')).sort(byDate), state = applyEvents(raw.map(fromStock));
+  const orders = await st.list('order'), sups = await st.list('supplier');
+  const batchesOf = (m) => [...state.batches.values()].filter((b) => b.material === m);
+  const batch = select('batch', [], '', 'Batch');
+  const fillBatches = (m) => batch.replaceChildren(h('option', { value: '' }, 'Oldest first (FIFO)'), ...batchesOf(m).map((b) => h('option', { value: b.id }, `${b.at}${b.lot ? ` · lot ${b.lot}` : ''} · ${fixed(b.left, 2)} left at ${php(b.price)}`)));
+  const mat = select('material', mats.map((m) => [m.id, m.name]), mats[0]?.id, 'Material');
+  mat.addEventListener('change', () => fillBatches(mat.value)); fillBatches(mats[0]?.id);
+  const form = h('form', { class: 'st-form', id: 'st-stock-form' }, ...group('Stock moves', field('Material', mat), field('What happened', select('kind', STOCK_KINDS, 'purchase', 'Kind of stock move')), field('Batch', batch),
+    field('Quantity (purchase units)', input('qty', { inputmode: 'decimal' })), field('Price per unit, when buying (₱)', input('price', { inputmode: 'decimal' })),
+    field('Supplier, when buying', select('supplier', [['', '—'], ...sups.map((s) => [s.name, s.name])], '', 'Supplier')),
+    field('For order', select('order', [['', '—'], ...orders.map((o) => [o.number, `${o.number} · ${o.clientName}`])], '', 'Order')),
+    field('Wastage reason', select('reason', [['wastage', 'Cutting wastage'], ['damaged', 'Damaged'], ['unusable', 'Unusable']], 'wastage', 'Wastage reason')),
+    h('label', { class: 'cell st-whole' }, h('input', { type: 'checkbox', name: 'fromStock' }), 'Damaged in storage (take it out of stock)'), field('Note (needed for a correction)', input('note')),
+    button('Record the stock move', async () => {
+      const v = valuesOf(form);
+      try {
+        if (!v.material) throw new Error('Add a material first.');
+        const qty = amount(v.qty, 'The quantity'), e = { id: crypto.randomUUID(), kind: v.kind, material: v.material, qty: toJSON(qty), at: today(), ...(v.batch ? { batch: v.batch } : {}), ...(v.order ? { order: v.order } : {}) };
+        if (v.kind === 'purchase') { const price = amount(v.price, 'The price'); Object.assign(e, { batch: crypto.randomUUID(), price: toJSON(price), total: toJSON(mul(price, qty)), supplier: v.supplier }); }
+        if (v.kind === 'withdrawal' && !v.order) throw new Error('Choose the order the material is for.');
+        if (['remnant', 'wastage', 'adjustment'].includes(v.kind) && !v.batch) throw new Error('Choose the batch.');
+        if (v.kind === 'wastage') Object.assign(e, { reason: v.reason, fromStock: v.fromStock });
+        if (v.kind === 'adjustment') e.note = v.note;
+        applyEvents([fromStock(e)], state); // refused here, as it would be anywhere: never below zero, never more than bought
+        await st.create('stock', e); await redraw(); S.ctx.toast(`${STOCK_KINDS.find(([k]) => k === v.kind)[1]}: recorded.`);
+      } catch (err) { S.ctx.toast(err.message); }
+    }, 'cell cell-button st-stock-record')));
+  const moves = raw.slice(-8).reverse().map((e) => h('div', { class: 'cell st-move' }, h('span', { class: 'cell-label', text: `${e.at} · ${STOCK_KINDS.find(([k]) => k === e.kind)?.[1]} · ${mats.find((m) => m.id === e.material)?.name ?? ''}` }),
+    h('span', { class: 'cell-value muted', text: `${fixed(fromJSON(e.qty), 2)}${e.order ? ` · ${e.order}` : ''}${e.total ? ` · ${php(fromJSON(e.total))}` : ''}` })));
+  const sform = h('form', { class: 'st-form', id: 'st-supplier-form' }, ...group('New supplier', field('Name', input('name')), field('Contact', input('contact')), field('Rating (1–5)', select('rating', [['', '—'], ...[1, 2, 3, 4, 5].map((n) => [String(n), '★'.repeat(n)])], '', 'Rating')),
+    field('Quality, reliability, availability', input('notes')),
+    button('Add supplier', async () => { const v = valuesOf(sform); if (!v.name) { S.ctx.toast('Type the supplier\'s name.'); return; } await st.create('supplier', { ...v, rating: v.rating ? Number(v.rating) : null }); await redraw(); S.ctx.toast(`Added ${v.name}.`); }, 'cell cell-button st-supplier-add')));
+  return [form, ...group('Latest stock moves', ...(moves.length ? moves : [empty('None yet.')])), sform,
+    ...group('Stock by material', ...(mats.length ? mats.map((m) => { const s = stockOf(state, m.id); return h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: m.name }), h('span', { class: 'cell-value muted', text: `${fixed(s.qty, 2)} ${m.unit} · ${php(s.value)}` })); }) : [empty('No materials yet.')]))];
+}
+
+// ---------- Orders: fittings, QC, labor and actual cost ----------
+/** One order's production: fittings, the QC checklist, labor logged and (with money) its actual cost. */
+export async function orderDetail(S, id, box, redraw) {
+  const st = S.store, o = await st.get(id), fin = ROLES[S.role].finance;
+  const fits = (await st.list('fitting')).filter((f) => f.order === o.number).sort(byDate), qc = (await st.list('qc')).filter((q) => q.order === o.number).at(-1);
+  const again = () => orderDetail(S, id, box, redraw);
+  const fform = h('form', { class: 'st-form st-fit-form' }, ...group('Add a fitting', field('Date', input('date', { type: 'date', value: today() })), field('What was seen', input('notes')), field('Changes to make', input('changes')),
+    button('Save the fitting', async () => { const v = valuesOf(fform); if (!v.notes && !v.changes) { S.ctx.toast('Say what was seen or what to change.'); return; } await st.create('fitting', { order: o.number, ...v }); await again(); S.ctx.toast('Fitting saved.'); }, 'cell cell-button st-fit-save')));
+  const qform = h('form', { class: 'st-form st-qc-form' }, ...group('Quality check', ...QC_ITEMS.map(([k, t]) => h('label', { class: 'cell st-whole' }, h('input', { type: 'checkbox', name: k, checked: !!qc?.items?.[k] }), t)),
+    field('Notes', input('notes', { value: qc?.notes ?? '' })),
+    button('Save the check', async () => {
+      const v = valuesOf(qform), items = Object.fromEntries(QC_ITEMS.map(([k]) => [k, !!v[k]])), passed = Object.values(items).every(Boolean);
+      await st.create('qc', { order: o.number, items, notes: v.notes, passed, date: today() });
+      if (passed && o.stage === 'Quality inspection') await st.update(id, { stage: 'Ready for release' });
+      await redraw(); await again(); S.ctx.toast(passed ? 'Passed: ready for release.' : 'Saved: not everything is checked yet.');
+    }, 'cell cell-button st-qc-save')));
+  const out = [h('h2', { class: 'st-h', text: `${o.number} · ${o.clientName} · ${o.garment}` }), h('p', { class: 'footnote', text: `Stage: ${o.stage}${o.deliveredAt ? ` · delivered ${o.deliveredAt}` : ''}${qc ? ` · QC ${qc.passed ? 'passed' : 'not passed yet'} (${qc.date})` : ''}` }),
+    ...group(`Fittings (${fits.length})`, ...(fits.length ? fits.map((f) => h('div', { class: 'cell st-fit' }, h('span', { class: 'cell-label', text: f.date }), h('span', { class: 'cell-value muted', text: [f.notes, f.changes && `change: ${f.changes}`].filter(Boolean).join(' · ') }))) : [empty('None yet.')])),
+    fform, qform];
+  if (o.stage !== 'Delivered') out.push(button('Delivered to the client', async () => { await st.update(id, { stage: 'Delivered', deliveredAt: today() }); await redraw(); await again(); S.ctx.toast(`${o.number} delivered.`); }, 'cell cell-button st-deliver'));
+  if (fin) {
+    const logs = (await st.list('costing')).filter((c) => c.order === o.number && c.kind === 'labor'), state = applyEvents((await st.list('stock')).sort(byDate).map(fromStock));
+    const q = (await st.list('quotation')).find((x) => x.number === o.quotation); // the costing it was quoted from: materials and labor
+    const a = Rp.actualCost({ order: { ...o, price: fromJSON(o.price) }, state, labor: logs.map((l) => ({ hours: fromJSON(l.hours), rate: fromJSON(l.rate) })),
+      estimate: q?.inputs ? add(fromJSON(q.inputs.material), fromJSON(q.inputs.labor)) : null });
+    const lform = h('form', { class: 'st-form st-labor-form' }, ...group('Log labor', field('Activity', select('activity', DEFAULT_RATES.map((r) => [r.id, `${r.name} (₱${fixed(r.rate, 0)}/h)`]), 'construction', 'Labor activity')), field('Hours', input('hours', { inputmode: 'decimal' })),
+      button('Log the hours', async () => {
+        const v = valuesOf(lform);
+        try { const hrs = amount(v.hours, 'Hours'); if (!hrs.n) throw new Error('Type the hours.'); await st.create('costing', { order: o.number, kind: 'labor', activity: v.activity, hours: toJSON(hrs), rate: toJSON(DEFAULT_RATES.find((r) => r.id === v.activity).rate), date: today() }); await again(); S.ctx.toast('Hours logged.'); } catch (e) { await again(); S.ctx.toast(e.message); }
+      }, 'cell cell-button st-labor-log')));
+    const line = (t, v) => h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: t }), h('span', { class: 'cell-value', text: v }));
+    out.push(lform, ...group('Actual cost (for you only)', line('Materials used (net of remnants)', php(a.material)), line(`Labor, ${fixed(a.hours, 2)} h`, php(a.labor)), line('Actual cost', php(a.total)),
+      line('Price agreed', php(a.price)), line('Profit', `${php(a.profit)}${a.margin ? ` · ${fixed(mul(a.margin, 100), 1)}% of the price` : ''}`),
+      ...(a.estimate ? [line('Estimated cost (materials and labor)', php(a.estimate)), line('Over or under the estimate', php(a.diff))] : [])));
+  }
+  box.replaceChildren(...out);
+  box.scrollIntoView?.({ block: 'nearest' });
+}
+
+// ---------- Clients: designs and relationships ----------
+/** A client's designs (with a photo or sketch), their preferences and important dates, and their history. */
+export async function clientExtras(S, c, again) {
+  const st = S.store, fin = ROLES[S.role].finance, designs = (await st.list('design')).filter((d) => d.client === c.id), orders = (await st.list('order')).filter((o) => o.client === c.id);
+  const hist = Rp.clientHistory(c, { orders: orders.map((o) => ({ ...o, price: fromJSON(o.price) })), designs });
+  let image = null;
+  const picker = h('input', { type: 'file', accept: 'image/*', hidden: true, 'aria-label': 'Design photo or sketch' });
+  const dform = h('form', { class: 'st-form st-design-form' }, ...group('New design', field('Design', input('name')), field('Fabric and colours', input('colours')), field('Notes', area('notes')),
+    button('Add a photo or sketch', async () => { try { image = await pickImage(picker); if (image) S.ctx.toast('Photo ready: it is saved with the design (redrawn, encrypted).'); } catch (e) { S.ctx.toast(e.message); } }, 'cell cell-button st-design-photo'),
+    button('Save the design', async () => { const v = valuesOf(dform); if (!v.name) { S.ctx.toast('Name the design.'); return; } await st.create('design', { client: c.id, ...v, image, date: today() }); await again(); S.ctx.toast(`Design ${v.name} saved.`); }, 'cell cell-button st-design-save')), picker);
+  const crm = h('form', { class: 'st-form st-crm-form' }, ...group('Preferences and important dates', field('Preferred colours', input('colours', { value: c.colours ?? '' })), field('Important dates', input('dates', { value: c.dates ?? '', placeholder: 'birthday 3 May; wedding 14 Feb' })),
+    button('Save', async () => { await st.update(c.id, valuesOf(crm)); await again(); S.ctx.toast('Saved.'); }, 'cell cell-button st-crm-save')));
+  return [...group(`Designs (${designs.length})`, ...(designs.length ? designs.map((d) => h('div', { class: 'cell st-design' }, d.image ? h('img', { class: 'st-design-img', src: d.image.url, alt: d.name }) : null,
+    h('span', { class: 'cell-label', text: d.name }), h('span', { class: 'cell-value muted', text: [d.colours, d.notes].filter(Boolean).join(' · ') }))) : [empty('None yet.')])), dform, crm,
+  ...group(`History: ${hist.orders.length} order${hist.orders.length === 1 ? '' : 's'}${hist.repeat ? ' · a repeat client' : ''}${fin ? ` · ${php(hist.spent)}` : ''}`,
+    ...(hist.orders.length ? hist.orders.map((o) => h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: `${o.number} · ${o.garment}` }), h('span', { class: 'cell-value muted', text: `${o.date} · ${o.stage}` }))) : [empty('No orders yet.')]))];
+}
+
+// ---------- Money: reports, suppliers, exports, marketing ----------
+/** Reports and growth for roles with money: monthly figures, best sellers, fabrics, production, suppliers, CSV, marketing. */
+export async function growthSection(S, journal, redraw) {
+  const st = S.store, orders = await st.list('order'), pays = await st.list('payment'), exps = await st.list('expense'), mats = await st.list('material');
+  const stock = (await st.list('stock')).sort(byDate), state = applyEvents(stock.map(fromStock));
+  const money = (xs, k) => xs.map((x) => ({ ...x, [k]: fromJSON(x[k]) }));
+  const line = (t, v) => h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: t }), h('span', { class: 'cell-value muted', text: v }));
+  const months = Rp.monthly({ orders: money(orders, 'price'), payments: money(pays, 'amount'), expenses: money(exps, 'amount') });
+  const best = Rp.bestSellers(money(orders, 'price')), used = Rp.mostUsed(state, mats), rep = Rp.repeatRate(orders), prod = Rp.production(orders, STAGES_ALL);
+  const sups = Rp.supplierComparison({ purchases: stock.filter((e) => e.kind === 'purchase').map((e) => ({ ...e, price: fromJSON(e.price), total: fromJSON(e.total) })), materials: mats, suppliers: await st.list('supplier') });
+  const save = (rows, name) => { S.ctx.deliver(new Blob([rows], { type: 'text/csv' }), name); S.ctx.toast(`${name} saved: it is not encrypted, so keep it safe.`); };
+  const camps = await st.list('campaign'), inqs = await st.list('inquiry');
+  const cform = h('form', { class: 'st-form', id: 'st-campaign-form' }, ...group('New campaign', field('Name', input('name')), field('Channel', input('channel', { placeholder: 'Facebook, Instagram, bridal fair…' })), field('Plan and offer', input('notes')),
+    button('Add campaign', async () => { const v = valuesOf(cform); if (!v.name) { S.ctx.toast('Name the campaign.'); return; } await st.create('campaign', { ...v, start: today() }); await redraw(); S.ctx.toast(`Campaign ${v.name} added.`); }, 'cell cell-button st-campaign-add')));
+  const iform = h('form', { class: 'st-form', id: 'st-inquiry-form' }, ...group('New inquiry', field('Name', input('name')), field('Contact', input('contact')), field('Asked about', input('message')),
+    field('From campaign', select('campaign', [['', '—'], ...camps.map((c) => [c.id, c.name])], '', 'Campaign')),
+    button('Add inquiry', async () => { const v = valuesOf(iform); if (!v.name) { S.ctx.toast('Type who asked.'); return; } await st.create('inquiry', { ...v, status: 'new', date: today() }); await redraw(); S.ctx.toast('Inquiry added.'); }, 'cell cell-button st-inquiry-add')));
+  const irows = inqs.map((i) => {
+    const s = select('status', INQUIRY, i.status, `Status of ${i.name}`);
+    s.addEventListener('change', async () => {
+      await st.update(i.id, { status: s.value });
+      if (s.value === 'won' && !i.client) { const c = await st.create('client', { name: i.name, phone: i.contact, notes: i.message, created: today() }); await st.update(i.id, { client: c.id }); await redraw(); S.ctx.toast(`${i.name} is now a client.`); } else { await redraw(); S.ctx.toast(`${i.name}: ${INQUIRY.find(([k]) => k === s.value)[1]}.`); }
+    });
+    return h('div', { class: 'cell st-inquiry' }, h('span', { class: 'cell-label', text: `${i.name}${i.message ? ` · ${i.message}` : ''}` }), s);
+  });
+  return [h('h2', { class: 'st-h', text: 'Reports and growth' }),
+    ...group('By month', ...(months.length ? months.map((m) => line(m.month, `sales ${php(m.sales)} · received ${php(m.received)} · expenses ${php(m.expenses)} · net cash ${php(m.net)}`)) : [empty('Nothing yet.')])),
+    ...group('Best sellers', ...(best.length ? best.slice(0, 5).map((b) => line(b.name, `${b.count} · ${php(b.sales)}`)) : [empty('No orders yet.')])),
+    ...group('Most used materials', ...(used.length ? used.slice(0, 5).map((u) => line(u.name, `${fixed(u.qty, 2)} · ${php(u.cost)}`)) : [empty('No material used yet.')])),
+    ...group('Production', line('Active', String(prod.active)), line('Delivered', String(prod.delivered)), line('Average days to deliver', prod.avgDays == null ? '—' : String(prod.avgDays)),
+      line('Repeat clients', rep.rate ? `${rep.repeat} of ${rep.clients} (${fixed(mul(rep.rate, 100), 0)}%)` : '—')),
+    ...group('Suppliers side by side', ...(sups.length ? sups.map((s) => line(`${s.name}${s.rating ? ` ${'★'.repeat(s.rating)}` : ''}`, `${s.purchases} purchase${s.purchases === 1 ? '' : 's'} · ${php(s.spent)}${s.last ? ` · last ${s.last}` : ''}${s.prices.length ? ` · ${s.prices.map((p) => `${p.material} ${php(p.price)}/${p.unit}`).join(', ')}` : ''}${s.notes ? ` · ${s.notes}` : ''}`)) : [empty('No suppliers yet.')])),
+    ...group('Export for your accountant (CSV)', button('Journal', () => save(Rp.journalCsv(journal, L.CHART), `tdr-journal-${today()}.csv`), 'cell cell-button st-csv-journal'),
+      button('Orders and payments', () => save(Rp.csv([['order', 'client', 'garment', 'date', 'stage', 'price', 'paid'], ...orders.map((o) => [o.number, o.clientName, o.garment, o.date, o.stage, fixed(fromJSON(o.price), 2),
+        fixed(sum(pays.filter((p) => p.order === o.number).map((p) => fromJSON(p.amount))), 2)])]), `tdr-orders-${today()}.csv`), 'cell cell-button st-csv-orders'),
+      button('Expenses', () => save(Rp.csv([['date', 'category', 'amount', 'paid by', 'memo'], ...exps.map((e) => [e.date, e.category, fixed(fromJSON(e.amount), 2), e.method, e.memo])]), `tdr-expenses-${today()}.csv`), 'cell cell-button st-csv-expenses')),
+    cform, ...group('Campaigns', ...(camps.length ? Rp.campaignResults(camps, inqs).map((c) => line(c.name, `${c.inquiries} inquir${c.inquiries === 1 ? 'y' : 'ies'} · ${c.won} became clients`)) : [empty('None yet.')])),
+    iform, ...group('Inquiries', ...(irows.length ? irows : [empty('None yet.')])),
+    h('p', { class: 'footnote', text: 'Messenger: share quotations through the share sheet; replying to Messenger from here comes later (Phase 4E).' })];
+}
+let STAGES_ALL = [];
+/** The order stages, from ui.js (one list). */
+export const useStages = (s) => { STAGES_ALL = s; };

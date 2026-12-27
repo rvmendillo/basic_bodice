@@ -31,8 +31,11 @@ export function kv(name = 'bodice-studio-sync', idb = globalThis.indexedDB) {
   const run = (mode, fn) => new Promise((ok, no) => {
     const r = idb.open(name, 1);
     r.onupgradeneeded = () => r.result.createObjectStore('kv');
-    r.onerror = () => no(r.error);
-    r.onsuccess = () => { const db = r.result, t = db.transaction('kv', mode), q = fn(t.objectStore('kv')); t.oncomplete = () => { db.close(); ok(q.result); }; t.onerror = () => { db.close(); no(t.error); }; };
+    r.onsuccess = r.onerror = () => {
+      if (r.error) { no(r.error); return; }
+      const db = r.result, t = db.transaction('kv', mode), q = fn(t.objectStore('kv'));
+      t.oncomplete = t.onerror = () => { db.close(); if (t.error) no(t.error); else ok(q.result); };
+    };
   });
   return { get: (k) => run('readonly', (s) => s.get(k)), put: (k, v) => run('readwrite', (s) => s.put(v, k)) };
 }

@@ -1286,7 +1286,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   ok('studio: a third layout with Today, Clients, Costing, Orders and Money; the first user is the owner', await dm.$$eval('.tab[data-st]:not([hidden])', (t) => t.map((x) => x.dataset.st).join()) === 'today,clients,costing,orders,money'
     && (await dm.textContent('#st-today')).includes('Owner / admin') && (await dm.textContent('#toast')).includes('Studio: Today, Clients, Costing, Orders and Money'));
   await axe(dm, 'studio, today');
-  const stTab = async (t) => { await dm.click(`.tab[data-st=${t}]`); await dm.waitForFunction((x) => !document.querySelector(`#st-${x}`).textContent.startsWith('Opening'), t); };
+  const stTab = async (t) => { await dm.$eval(`#st-${t}`, (x) => { x.textContent = 'Opening'; }); await dm.click(`.tab[data-st=${t}]`); await dm.waitForFunction((x) => !document.querySelector(`#st-${x}`).textContent.startsWith('Opening'), t); };
   await stTab('clients');
   await dm.click('#st-client-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Type the client'));
   await dm.fill('#st-client-form [name=name]', 'Made-up Client'); await dm.fill('#st-client-form [name=phone]', '0917 000 0000');
@@ -1367,6 +1367,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     && (await dm.textContent('#st-quote-edit')).includes('sent'));
   await dm.evaluate(() => { navigator.canShare = () => true; navigator.share = async () => { window.__shared = true; }; });
   await dm.click('.st-quote-share'); await dm.waitForFunction(() => window.__shared && document.querySelector('.st-quote-approve') && !document.querySelector('.st-quote-sent'));
+  await dm.evaluate(() => { delete navigator.canShare; delete navigator.share; }); // the stub served its turn
   const popup = dm.waitForEvent('popup', { timeout: 5000 }).catch(() => null); await dm.click('.st-quote-print'); const pw = await popup; await pw?.close();
   await dm.click('.st-quote-approve'); await dm.waitForSelector('.st-quote-order');
   await dm.click('.st-quote-order'); await dm.waitForSelector('.st-order');
@@ -1434,19 +1435,23 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     window.__B = await import('./js/studio/ui.js?second-device');
     await window.__B.render('today', d, window.__ctx('made-up-ana', '-b'));
   });
+  await dm.evaluate(async () => { const d = document.createElement('div'); d.id = 'st-b-clients'; document.querySelector('#st-b').after(d); await window.__B.render('clients', d, window.__ctx('made-up-ana', '-b')); });
+  await dm.fill('#st-b-clients [name=name]', 'Made-up Walk-in'); await dm.click('#st-b-clients #st-client-form button'); await toastHas('Added Made-up Walk-in');
+  await dm.evaluate(() => document.querySelector('#st-b-clients').remove());
+  await dm.evaluate(async () => { await window.__B.render('today', document.querySelector('#st-b'), window.__ctx('made-up-ana', '-b')); });
   await dm.click('#st-b .st-sync'); await toastHas('Asked to join');
   await dm.click('#st-today .st-devices-show'); await dm.waitForSelector('.st-request');
   ok('studio devices: the owner sees who asks to join', (await dm.textContent('#st-devices')).includes('made-up-ana asks to join'));
   await dm.selectOption('.st-request select', 'seamstress'); await dm.click('.st-admit'); await toastHas('is in, as Seamstress');
   await dm.click('#st-b .st-sync'); await dm.waitForFunction(() => window.__toasts.at(-1)?.startsWith('Synced:'));
   ok('studio sync: let in, the seamstress\'s device takes the Studio\'s records, and the money files stay sealed from her', /kept sealed from this role/.test(await dm.evaluate(() => window.__toasts.at(-1))), await dm.evaluate(() => window.__toasts.at(-1)));
-  await dm.evaluate(async () => { const d = document.createElement('div'); d.id = 'st-b-orders'; document.querySelector('#st-b').append(d); await window.__B.render('orders', d, window.__ctx('made-up-ana', '-b')); });
+  await dm.evaluate(async () => { const d = document.createElement('div'); d.id = 'st-b-orders'; document.querySelector('#st-b').after(d); await window.__B.render('orders', d, window.__ctx('made-up-ana', '-b')); });
   ok('studio sync: the order reached her, without the quotations', (await dm.textContent('#st-b-orders')).includes('ORD-') && !(await dm.$('#st-b-orders .st-quote-row')));
   await dm.selectOption('#st-b-orders .st-order select', 'Construction'); await toastHas('Construction');
   await dm.evaluate(async () => { await window.__B.render('today', document.querySelector('#st-b'), window.__ctx('made-up-ana', '-b')); });
   await dm.click('#st-b .st-sync'); await dm.waitForFunction(() => window.__toasts.at(-1)?.includes('1 sent'));
   const nToasts = await dm.evaluate(() => window.__toasts.length);
-  await dm.click('#st-today .st-sync'); await dm.waitForFunction((n) => window.__toasts.length > n && window.__toasts.at(-1).includes('1 received'), nToasts);
+  await dm.click('#st-today .st-sync'); await dm.waitForFunction((n) => window.__toasts.length > n && /\d+ received/.test(window.__toasts.at(-1)), nToasts);
   await dm.evaluate(async () => { await window.__A.render('orders', document.querySelector('#st-orders'), window.__ctx(Object.keys(JSON.parse(localStorage.getItem('bodice-studio-roles')))[0], '')); });
   ok('studio sync: her change of stage reached the owner', await dm.$eval('#st-orders .st-order select', (x) => x.value) === 'Construction');
   await dm.evaluate(async () => { await window.__A.render('today', document.querySelector('#st-today'), window.__ctx(Object.keys(JSON.parse(localStorage.getItem('bodice-studio-roles')))[0], '')); });
@@ -1467,6 +1472,65 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   ok('studio backup: restoring keeps what is here and newer', (await dm.evaluate(() => window.__toasts.at(-1))).includes('newer ones here kept'));
   await axe(dm, 'studio, devices and backup');
   await dm.unroute('https://api.github.com/repos/me/app**');
+  // stock moves and suppliers (§1D, §1G)
+  await stTab('costing');
+  await dm.click('.st-supplier-add'); await toastHas('Type the supplier');
+  await dm.fill('#st-supplier-form [name=name]', 'Made-up Textiles'); await dm.selectOption('#st-supplier-form [name=rating]', '4'); await dm.fill('#st-supplier-form [name=notes]', 'reliable, made-up');
+  await dm.click('.st-supplier-add'); await toastHas('Added Made-up Textiles');
+  const sf = (k, v) => dm.fill(`#st-stock-form [name=${k}]`, v), sk = (k) => dm.selectOption('#st-stock-form [name=kind]', k);
+  await dm.$eval('#st-stock-form [name=material]', (x) => x.dispatchEvent(new Event('change')));
+  await sk('purchase'); await sf('qty', '5'); await sf('price', '260'); await dm.selectOption('#st-stock-form [name=supplier]', 'Made-up Textiles'); await dm.click('.st-stock-record'); await toastHas('Buy more: recorded');
+  await sk('withdrawal'); await sf('qty', '3'); await dm.click('.st-stock-record'); await toastHas('Choose the order');
+  await dm.selectOption('#st-stock-form [name=order]', { index: 1 }); await sf('qty', '999'); await dm.click('.st-stock-record'); await toastHas('Not enough in stock');
+  await sf('qty', '3'); await dm.click('.st-stock-record'); await toastHas('Use for an order: recorded');
+  await sk('remnant'); await sf('qty', '0.5'); await dm.click('.st-stock-record'); await toastHas('Choose the batch');
+  await dm.selectOption('#st-stock-form [name=batch]', { index: 1 }); await dm.selectOption('#st-stock-form [name=order]', { index: 1 }); await dm.click('.st-stock-record'); await toastHas('Remnant back to its batch: recorded');
+  await sk('wastage'); await dm.selectOption('#st-stock-form [name=batch]', { index: 1 }); await sf('qty', '0.25'); await dm.check('#st-stock-form [name=fromStock]'); await dm.click('.st-stock-record'); await toastHas('Wastage or damage: recorded');
+  await sk('adjustment'); await dm.selectOption('#st-stock-form [name=batch]', { index: 1 }); await sf('qty', '0.25'); await dm.click('.st-stock-record'); await toastHas('needs a note');
+  await sf('note', 'counted, made-up'); await dm.click('.st-stock-record'); await toastHas('Counted correction: recorded');
+  ok('studio stock: buying more, using for an order (FIFO), a remnant back, damage and a counted correction, each an event; impossible moves refused', (await dm.$$('.st-move')).length === 6 && (await dm.textContent('#st-costing')).includes('Made-up Textiles'));
+  // an order's production (§1H, §1I, §1J)
+  await stTab('orders'); await dm.click('#st-orders .st-order-open'); await dm.waitForSelector('.st-fit-form');
+  await dm.click('.st-fit-save'); await toastHas('Say what was seen');
+  await dm.fill('.st-fit-form [name=notes]', 'waist loose, made-up'); await dm.fill('.st-fit-form [name=changes]', 'take in 1/2"'); await dm.click('.st-fit-save'); await dm.waitForSelector('.st-fit');
+  await dm.selectOption('#st-orders .st-order select', 'Quality inspection'); await toastHas('Quality inspection');
+  await dm.check('.st-qc-form [name=seams]'); await dm.click('.st-qc-save'); await toastHas('not everything is checked');
+  for (const k of ['measurements', 'seams', 'fit', 'finishing', 'closures', 'embellishment', 'pressing']) await dm.check(`.st-qc-form [name=${k}]`);
+  await dm.click('.st-qc-save'); await toastHas('Passed: ready for release');
+  await dm.fill('.st-labor-form [name=hours]', '0'); await dm.click('.st-labor-log'); await toastHas('Type the hours');
+  await dm.fill('.st-labor-form [name=hours]', '34'); await dm.click('.st-labor-log'); await toastHas('Hours logged');
+  const od = await dm.textContent('#st-orders #st-order-detail');
+  ok('studio orders: fittings, a QC check that moves the order on, labor logged and the actual cost against the estimate', od.includes('take in 1/2"') && od.includes('QC passed') && od.includes('Labor, 34.00 h') && od.includes('Estimated cost') && od.includes('Actual cost')
+    && await dm.$eval('#st-orders .st-order select', (x) => x.value) === 'Ready for release', od.slice(0, 300));
+  await dm.click('.st-deliver'); await toastHas('delivered');
+  // designs and the client's relationship (§1B, 4C)
+  await stTab('clients'); await dm.click('.st-client:has-text("Made-up Client")'); await dm.waitForSelector('.st-design-form');
+  await dm.click('.st-design-save'); await toastHas('Name the design');
+  await dm.fill('.st-design-form [name=name]', 'Made-up gown sketch'); await dm.fill('.st-design-form [name=colours]', 'blush satin');
+  const [dfc] = await Promise.all([dm.waitForEvent('filechooser'), dm.click('.st-design-photo')]); await dfc.setFiles({ name: 'sketch.png', mimeType: 'image/png', buffer: sketch }); await toastHas('Photo ready');
+  await dm.click('.st-design-save'); await dm.waitForSelector('.st-design-img');
+  await dm.fill('.st-crm-form [name=colours]', 'blush, ivory'); await dm.fill('.st-crm-form [name=dates]', 'birthday 3 May'); await dm.click('.st-crm-save'); await toastHas('Saved.');
+  await dm.waitForFunction(() => document.querySelector('#st-client-detail')?.textContent.includes('History: 1 order')).catch(() => {});
+  ok('studio clients: designs with a sketch, preferences and dates, and the order history', (await dm.textContent('#st-client-detail')).includes('Made-up gown sketch') && (await dm.$eval('.st-crm-form [name=dates]', (x) => x.value)) === 'birthday 3 May'
+    && (await dm.textContent('#st-client-detail')).includes('History: 1 order'), (await dm.textContent('#st-client-detail')).slice(0, 300));
+  // reports, suppliers, exports and marketing (§2, 4A–4D)
+  await stTab('money'); await dm.waitForSelector('.st-campaign-add');
+  const rep = await dm.textContent('#st-money');
+  ok('studio reports: by month, best sellers, materials used, production, suppliers side by side', rep.includes('Reports and growth') && rep.includes('Evening gown') && rep.includes('Made-up Textiles ★★★★') && rep.includes('Delivered1') && rep.includes('Chiffon, made-up'), rep.slice(rep.indexOf('Reports'), rep.indexOf('Reports') + 500));
+  const [jcsv] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-csv-journal')]);
+  const jtext = readFileSync(await jcsv.path(), 'utf8');
+  ok('studio export: the journal as CSV for an accountant, materials used included', jtext.startsWith('date,entry,account') && jtext.includes('Cost of goods sold: materials') && jtext.includes('13105.47'));
+  const [ocsv] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-csv-orders')]); const [ecsv] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-csv-expenses')]);
+  ok('studio export: orders with what was paid, and expenses', readFileSync(await ocsv.path(), 'utf8').includes('6102.74') && readFileSync(await ecsv.path(), 'utf8').includes('8000.00'));
+  await dm.click('.st-campaign-add'); await toastHas('Name the campaign');
+  await dm.fill('#st-campaign-form [name=name]', 'Made-up bridal fair'); await dm.click('.st-campaign-add'); await toastHas('Campaign Made-up bridal fair added');
+  await dm.click('.st-inquiry-add'); await toastHas('Type who asked');
+  await dm.fill('#st-inquiry-form [name=name]', 'Made-up Lead'); await dm.fill('#st-inquiry-form [name=message]', 'debut gown'); await dm.selectOption('#st-inquiry-form [name=campaign]', { label: 'Made-up bridal fair' });
+  await dm.click('.st-inquiry-add'); await dm.waitForSelector('.st-inquiry select');
+  await dm.selectOption('.st-inquiry select', 'replied'); await toastHas('Replied');
+  await dm.selectOption('.st-inquiry select', 'won'); await toastHas('is now a client');
+  ok('studio marketing: a campaign, an inquiry from it that became a client', (await dm.textContent('#st-money')).includes('1 inquiry · 1 became clients'));
+  await axe(dm, 'studio, reports and growth');
   // a seamstress (another role) sees only Today and Orders, and no money anywhere
   await dm.evaluate(() => { const r = JSON.parse(localStorage.getItem('bodice-studio-roles')); for (const k of Object.keys(r)) r[k] = 'seamstress'; r.boss = 'owner'; localStorage.setItem('bodice-studio-roles', JSON.stringify(r)); });
   await dm.reload(); await dm.waitForSelector('.tab[data-st=today]', { state: 'attached' });
