@@ -36,6 +36,14 @@ device's IndexedDB (in the native app: under a key derived from this iPhone's Se
 from backups), never synced, exported, backed up or uploaded, and deleted with "Delete face". Tests, demos and
 store assets never use a real person's face: they use faces rendered from the avatar itself.
 
+### VII. Business records are the atelier's own (NON-NEGOTIABLE)
+The Studio's business records (clients, measurements, designs, materials, costs, quotations, orders, payments and
+accounts) are encrypted on each device (AES-256-GCM) and leave it only sealed: synced between approved devices through
+this repository's `studio-data` branch as ciphertext, never in the clear, never to another service. Costs, rates, prices,
+payments and accounts are sealed with a separate finance key, given only to devices whose user's role has finance access.
+Money is exact (no binary floats), history is never rewritten (archive, not delete; a saved quotation never changes),
+and every financial or stock event is applied once. Tests, demos and screenshots use made-up businesses and clients only.
+
 ## Process
 
 - **BMAD** owns the product level: PRD, architecture, epics and stories (`docs/`, `_bmad-output/`).
@@ -47,4 +55,4 @@ store assets never use a real person's face: they use faces rendered from the av
 
 Version in 4 places (`js/version.js`, `sw.js`, `package.json`, `tests/e2e/run.mjs`); CHANGELOG and decisions updated; privacy checks (no images outside `icons/`, `store/` and the CC0 3D textures in `assets/`, no passphrase in the repository); then commit, push, deploy to `gh-pages` and check the live version.
 
-**Version**: 1.4.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-27 (VI: the opt-in Studio render, sealed to the repository's own job; 2026-12-23 VI: the native app's face store; 2026-12-22: the opt-in free server for the profile, confirmed each time; I: vault v4)
+**Version**: 1.5.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2026-12-27 (VII: business records, the Studio; VI: the opt-in Studio render, sealed to the repository's own job; 2026-12-23 VI: the native app's face store; 2026-12-22: the opt-in free server for the profile, confirmed each time; I: vault v4)
