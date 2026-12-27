@@ -2,6 +2,24 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.50.0 (27 Dec)
+- **TDR Studio, the rest of the build:**
+  - quotations in the owner's Appendix A layout, edited before sending, kept as versions with their status, with a photo or sketch; Print, Email, Share; an approved one becomes the order;
+  - sync between devices, with joining by role, and an encrypted backup;
+  - stock moves and suppliers; fittings, QC and actual costing;
+  - designs and client history;
+  - reports, CSV exports, campaigns and inquiries. See docs/studio/README.md.
+- **Kids styles on a child's body:** in 3D, a Kids style is shown on a girl (or a boy) of its size's age: toddler (2, 86 cm), children (7, 122 cm), junior (12, 151 cm). They are made by `scripts/avatar-age.py` from the same Anny model as the adult bodies, with the same mesh, so matched faces and hair still fit. The Body switch reads Girl and Boy.
+- **TDR Studio, spec gaps closed:**
+  - production stages the owner can change;
+  - order delivery date, design references and construction notes;
+  - "Draft the pattern from the client's measurements" opens Measure with them;
+  - fitting photos and the next appointment;
+  - the QC checklist from the spec;
+  - supplier bills and payments (payables; a purchase can be on account);
+  - reports: expenses by category, inventory value, profitability by garment type.
+- **Version:** the Studio, sync and child-body work had shipped under 1.49.0; this version makes installed apps see the update.
+
 ## 1.49.0 and native 1.9.0 (26 Dec)
 - **TDR Studio, first slice** (story 11.0; in the web app only): a third layout, **Studio**, with Today, Clients, Costing, Orders and Money.
   - Clients with dated measurement sets (in or cm, custom fields; earlier sets kept).
@@ -12,13 +30,6 @@ All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) 
   - Payments (cash, bank, GCash, Maya), receivables, expenses, and the income statement, balance sheet and cash flow from a double-entry journal, with the Philippine-accountant and BIR notes.
   - Everything is encrypted on the device, and the finance key is withheld from roles without finance access.
   - Not built yet: sync between devices on the screens, the Studio's backup and export, the other Phase 1–4 screens, and the owner assigning roles in the app.
-- **TDR Studio, the rest of the build:**
-  - quotations in the owner's Appendix A layout, edited before sending, kept as versions with their status, with a photo or sketch; Print, Email, Share; an approved one becomes the order;
-  - sync between devices, with joining by role, and an encrypted backup;
-  - stock moves and suppliers; fittings, QC and actual costing;
-  - designs and client history;
-  - reports, CSV exports, campaigns and inquiries. See docs/studio/README.md.
-- **Kids styles on a child's body:** in 3D, a Kids style is shown on a girl (or a boy) of its size's age: toddler (2, 86 cm), children (7, 122 cm), junior (12, 151 cm). They are made by `scripts/avatar-age.py` from the same Anny model as the adult bodies, with the same mesh, so matched faces and hair still fit. The Body switch reads Girl and Boy.
 - **Approved devices, decluttered:** each device is one row (name, one summary line); tap it for its actions. Approve this device shows Name and the button, with the rest under More options.
 - **New pattern families from the class notes** (story 10.8), drafted from the client's measurements, in the web and iPhone apps (the iPhone's equal to the web's, tested):
   - **Pants:** pleated pants, jeans (stretch), bootleg and low-waist jeans, and the jumpsuit (the basic bodice to 2 below the waist on the pleated pants, 2 shorter), with the pocket bag, pocket facing, fly and belt-loop marks. New measurements: riser, waist to knee and to hem, knee and hem, 1st hip level.

@@ -2,7 +2,7 @@
 // actual costing, §2 reports, Phase 4 4A–4D): drawn into the tabs by ui.js. Stock moves are immutable events
 // (inventory.js); every figure is derived (reports.js); money only for roles that hold the finance key.
 import { php, fixed, toJSON, fromJSON, mul, add, sum } from './money.js';
-import { applyEvents, stockOf } from './inventory.js';
+import { applyEvents, stockOf, valuation } from './inventory.js';
 import { DEFAULT_RATES } from './costing.js';
 import { ROLES } from './roles.js';
 import * as L from './ledger.js';
@@ -12,7 +12,9 @@ import { h, field, input, area, select, group, button, empty, valuesOf, today, a
 const fromStock = (e) => ({ ...e, qty: fromJSON(e.qty), ...(e.price ? { price: fromJSON(e.price) } : {}) });
 const byDate = (a, b) => String(a.at ?? a.date).localeCompare(String(b.at ?? b.date));
 export const STOCK_KINDS = Object.freeze([['purchase', 'Buy more'], ['withdrawal', 'Use for an order'], ['remnant', 'Remnant back to its batch'], ['wastage', 'Wastage or damage'], ['adjustment', 'Counted correction']]);
-export const QC_ITEMS = Object.freeze([['measurements', 'Measurements match'], ['seams', 'Seams and stitching'], ['fit', 'Fit and balance'], ['finishing', 'Finishing and hems'], ['closures', 'Zips, hooks, buttons'], ['embellishment', 'Embellishment secure'], ['pressing', 'Pressed and clean']]);
+export const QC_ITEMS = Object.freeze([['fit', 'Fit'], ['seams', 'Seams'], ['zipper', 'Zipper'], ['lining', 'Lining'], ['hem', 'Hem'], ['embellishment', 'Embellishment secure'], ['finishing', 'Finishing'], ['pressing', 'Pressing'], ['appearance', 'Final appearance']]); // story 11.0 2E
+/** Studio measurements the drafting uses as they are (inches). */
+export const DRAFT_KEYS = Object.freeze(['bust', 'waist', 'hip']);
 export const INQUIRY = Object.freeze([['new', 'New'], ['replied', 'Replied'], ['won', 'Became a client'], ['lost', 'Did not proceed']]);
 
 // ---------- Costing: stock moves and suppliers ----------
@@ -30,7 +32,8 @@ export async function stockSection(S, redraw) {
     field('Supplier, when buying', select('supplier', [['', '—'], ...sups.map((s) => [s.name, s.name])], '', 'Supplier')),
     field('For order', select('order', [['', '—'], ...orders.map((o) => [o.number, `${o.number} · ${o.clientName}`])], '', 'Order')),
     field('Wastage reason', select('reason', [['wastage', 'Cutting wastage'], ['damaged', 'Damaged'], ['unusable', 'Unusable']], 'wastage', 'Wastage reason')),
-    h('label', { class: 'cell st-whole' }, h('input', { type: 'checkbox', name: 'fromStock' }), 'Damaged in storage (take it out of stock)'), field('Note (needed for a correction)', input('note')),
+    h('label', { class: 'cell st-whole' }, h('input', { type: 'checkbox', name: 'fromStock' }), 'Damaged in storage (take it out of stock)'),
+    h('label', { class: 'cell st-whole' }, h('input', { type: 'checkbox', name: 'onAccount' }), 'Bought on account (pay the supplier later)'), field('Note (needed for a correction)', input('note')),
     button('Record the stock move', async () => {
       const v = valuesOf(form);
       try {
@@ -42,7 +45,10 @@ export async function stockSection(S, redraw) {
         if (v.kind === 'wastage') Object.assign(e, { reason: v.reason, fromStock: v.fromStock });
         if (v.kind === 'adjustment') e.note = v.note;
         applyEvents([fromStock(e)], state); // refused here, as it would be anywhere: never below zero, never more than bought
-        await st.create('stock', e); await redraw(); S.ctx.toast(`${STOCK_KINDS.find(([k]) => k === v.kind)[1]}: recorded.`);
+        if (v.kind === 'purchase' && v.onAccount) e.method = 'account'; // posted to accounts payable, not cash
+        await st.create('stock', e);
+        if (e.method === 'account') await st.create('payable', { kind: 'bill', stock: e.id, supplier: v.supplier || 'Supplier', ref: '', owed: e.total, due: '', date: today() });
+        await redraw(); S.ctx.toast(`${STOCK_KINDS.find(([k]) => k === v.kind)[1]}: recorded.`);
       } catch (err) { S.ctx.toast(err.message); }
     }, 'cell cell-button st-stock-record')));
   const moves = raw.slice(-8).reverse().map((e) => h('div', { class: 'cell st-move' }, h('span', { class: 'cell-label', text: `${e.at} · ${STOCK_KINDS.find(([k]) => k === e.kind)?.[1]} · ${mats.find((m) => m.id === e.material)?.name ?? ''}` }),
@@ -60,8 +66,12 @@ export async function orderDetail(S, id, box, redraw) {
   const st = S.store, o = await st.get(id), fin = ROLES[S.role].finance;
   const fits = (await st.list('fitting')).filter((f) => f.order === o.number).sort(byDate), qc = (await st.list('qc')).filter((q) => q.order === o.number).at(-1);
   const again = () => orderDetail(S, id, box, redraw);
+  let fitPhoto = null;
+  const fpicker = h('input', { type: 'file', accept: 'image/*', hidden: true, 'aria-label': 'Fitting photo' });
   const fform = h('form', { class: 'st-form st-fit-form' }, ...group('Add a fitting', field('Date', input('date', { type: 'date', value: today() })), field('What was seen', input('notes')), field('Changes to make', input('changes')),
-    button('Save the fitting', async () => { const v = valuesOf(fform); if (!v.notes && !v.changes) { S.ctx.toast('Say what was seen or what to change.'); return; } await st.create('fitting', { order: o.number, ...v }); await again(); S.ctx.toast('Fitting saved.'); }, 'cell cell-button st-fit-save')));
+    field('Next appointment', input('next', { type: 'date' })),
+    button('Add a photo', async () => { try { fitPhoto = await pickImage(fpicker); if (fitPhoto) S.ctx.toast('Photo ready: saved with the fitting (redrawn, encrypted).'); } catch (e) { S.ctx.toast(e.message); } }, 'cell cell-button st-fit-photo'),
+    button('Save the fitting', async () => { const v = valuesOf(fform); if (!v.notes && !v.changes) { S.ctx.toast('Say what was seen or what to change.'); return; } await st.create('fitting', { order: o.number, client: o.client, ...v, image: fitPhoto }); await again(); S.ctx.toast('Fitting saved.'); }, 'cell cell-button st-fit-save')), fpicker);
   const qform = h('form', { class: 'st-form st-qc-form' }, ...group('Quality check', ...QC_ITEMS.map(([k, t]) => h('label', { class: 'cell st-whole' }, h('input', { type: 'checkbox', name: k, checked: !!qc?.items?.[k] }), t)),
     field('Notes', input('notes', { value: qc?.notes ?? '' })),
     button('Save the check', async () => {
@@ -70,9 +80,20 @@ export async function orderDetail(S, id, box, redraw) {
       if (passed && o.stage === 'Quality inspection') await st.update(id, { stage: 'Ready for release' });
       await redraw(); await again(); S.ctx.toast(passed ? 'Passed: ready for release.' : 'Saved: not everything is checked yet.');
     }, 'cell cell-button st-qc-save')));
+  const oform = h('form', { class: 'st-form st-order-form' }, ...group('Order', field('Delivery date', input('due', { type: 'date', value: o.due ?? '' })), field('Design references', input('refs', { value: o.refs ?? '' })),
+    field('Construction notes', area('construction', o.construction ?? '')),
+    button('Save the order', async () => { await st.update(id, valuesOf(oform)); await again(); S.ctx.toast('Order saved.'); }, 'cell cell-button st-order-save'),
+    button('Draft the pattern from the client\'s measurements', async () => {
+      const sets = (await st.list('measurement')).filter((m) => m.client === o.client).sort((a, b) => String(a.date).localeCompare(String(b.date))), last = sets.at(-1);
+      if (!last) { S.ctx.toast('Take the client\'s measurements first (Clients).'); return; }
+      const m = {};
+      for (const [k, x] of Object.entries(last.values)) if (DRAFT_KEYS.includes(k)) m[k] = Number(fixed(last.unit === 'cm' ? mul(fromJSON(x), { n: 50n, d: 127n }) : fromJSON(x), 3)); // 1 cm = 50/127 in, exact
+      S.ctx.draft?.(o.clientName, m);
+    }, 'cell cell-button st-order-draft')));
   const out = [h('h2', { class: 'st-h', text: `${o.number} · ${o.clientName} · ${o.garment}` }), h('p', { class: 'footnote', text: `Stage: ${o.stage}${o.deliveredAt ? ` · delivered ${o.deliveredAt}` : ''}${qc ? ` · QC ${qc.passed ? 'passed' : 'not passed yet'} (${qc.date})` : ''}` }),
-    ...group(`Fittings (${fits.length})`, ...(fits.length ? fits.map((f) => h('div', { class: 'cell st-fit' }, h('span', { class: 'cell-label', text: f.date }), h('span', { class: 'cell-value muted', text: [f.notes, f.changes && `change: ${f.changes}`].filter(Boolean).join(' · ') }))) : [empty('None yet.')])),
-    fform, qform];
+    ...group(`Fittings (${fits.length})`, ...(fits.length ? fits.map((f) => h('div', { class: 'cell st-fit' }, f.image ? h('img', { class: 'st-design-img', src: f.image.url, alt: `Fitting ${f.date}` }) : null, h('span', { class: 'cell-label', text: f.date }),
+      h('span', { class: 'cell-value muted', text: [f.notes, f.changes && `change: ${f.changes}`, f.next && `next ${f.next}`].filter(Boolean).join(' · ') }))) : [empty('None yet.')])),
+    oform, fform, qform];
   if (o.stage !== 'Delivered') out.push(button('Delivered to the client', async () => { await st.update(id, { stage: 'Delivered', deliveredAt: today() }); await redraw(); await again(); S.ctx.toast(`${o.number} delivered.`); }, 'cell cell-button st-deliver'));
   if (fin) {
     const logs = (await st.list('costing')).filter((c) => c.order === o.number && c.kind === 'labor'), state = applyEvents((await st.list('stock')).sort(byDate).map(fromStock));
@@ -138,6 +159,9 @@ export async function growthSection(S, journal, redraw) {
   });
   return [h('h2', { class: 'st-h', text: 'Reports and growth' }),
     ...group('By month', ...(months.length ? months.map((m) => line(m.month, `sales ${php(m.sales)} · received ${php(m.received)} · expenses ${php(m.expenses)} · net cash ${php(m.net)}`)) : [empty('Nothing yet.')])),
+    ...group('Sales and expenses by category', ...Rp.expensesBy(money(exps, 'amount')).map((e) => line(`Expenses: ${e.category}`, php(e.amount))), line('Inventory value at batch cost', php(valuation(state)))),
+    ...group('Profitability by garment type', ...(orders.length ? Rp.profitability(money(orders, 'price'), state, (await st.list('costing')).filter((c) => c.kind === 'labor').map((l) => ({ order: l.order, hours: fromJSON(l.hours), rate: fromJSON(l.rate) })))
+      .map((p) => line(p.name, `${p.orders} · sales ${php(p.sales)} · cost ${php(p.cost)} · profit ${php(p.profit)}`)) : [empty('No orders yet.')])),
     ...group('Best sellers', ...(best.length ? best.slice(0, 5).map((b) => line(b.name, `${b.count} · ${php(b.sales)}`)) : [empty('No orders yet.')])),
     ...group('Most used materials', ...(used.length ? used.slice(0, 5).map((u) => line(u.name, `${fixed(u.qty, 2)} · ${php(u.cost)}`)) : [empty('No material used yet.')])),
     ...group('Production', line('Active', String(prod.active)), line('Delivered', String(prod.delivered)), line('Average days to deliver', prod.avgDays == null ? '—' : String(prod.avgDays)),
@@ -154,3 +178,30 @@ export async function growthSection(S, journal, redraw) {
 let STAGES_ALL = [];
 /** The order stages, from ui.js (one list). */
 export const useStages = (s) => { STAGES_ALL = s; };
+
+// ---------- Money: payables (§3C) ----------
+/** Supplier bills and payments to them, with balance and status. */
+export async function payablesSection(S, redraw) {
+  const st = S.store, rows = await st.list('payable'), bills = rows.filter((r) => r.kind === 'bill'), pays = rows.filter((r) => r.kind === 'pay'), sups = await st.list('supplier');
+  const ap = Rp.payables(bills.map((b) => ({ ...b, owed: fromJSON(b.owed) })), pays.map((p) => ({ ...p, amount: fromJSON(p.amount) })), today());
+  const bform = h('form', { class: 'st-form', id: 'st-bill-form' }, ...group('A supplier bill', field('Supplier', select('supplier', [['', '—'], ...sups.map((x) => [x.name, x.name])], '', 'Supplier')), field('Invoice or reference', input('ref')),
+    field('Amount owed (₱)', input('owed', { inputmode: 'decimal' })), field('Due date', input('due', { type: 'date' })),
+    button('Record the bill', async () => {
+      const v = valuesOf(bform);
+      try { if (!v.supplier) throw new Error('Choose the supplier.'); const a = amount(v.owed, 'The amount'); await st.create('payable', { kind: 'bill', supplier: v.supplier, ref: v.ref, owed: toJSON(a), due: v.due, date: today() }); await redraw(); S.ctx.toast(`Bill from ${v.supplier} recorded.`); } catch (e) { S.ctx.toast(e.message); }
+    }, 'cell cell-button st-bill-add')));
+  const open = ap.filter((x) => x.status !== 'paid');
+  const pform = h('form', { class: 'st-form', id: 'st-billpay-form' }, ...group('Pay a supplier', field('Bill', select('bill', open.map((x) => [x.id, `${x.supplier}${x.ref ? ` · ${x.ref}` : ''} · ${php(x.balance)} left`]), open[0]?.id, 'Bill')),
+    field('Amount (₱)', input('amount', { inputmode: 'decimal' })), field('Paid by', select('method', [['cash', 'Cash'], ['bank', 'Bank transfer'], ['gcash', 'GCash'], ['maya', 'Maya'], ['other', 'Other']], 'cash', 'Paid by')),
+    button('Record the payment', async () => {
+      const v = valuesOf(pform);
+      try {
+        const bill = ap.find((x) => x.id === v.bill), a = amount(v.amount, 'The amount');
+        if (!bill || !a.n) throw new Error('Choose the bill and type the amount.');
+        if (a.n * bill.balance.d > bill.balance.n * a.d) throw new Error(`That is more than the ${php(bill.balance)} left.`);
+        await st.create('payable', { kind: 'pay', bill: bill.id, amount: toJSON(a), method: v.method, date: today() }); await redraw(); S.ctx.toast(`Paid ${php(a)} to ${bill.supplier}.`);
+      } catch (e) { S.ctx.toast(e.message); }
+    }, 'cell cell-button st-billpay-add')));
+  return [bform, pform, ...group('Payables', ...(ap.length ? ap.map((x) => h('div', { class: 'cell st-ap' }, h('span', { class: 'cell-label', text: `${x.supplier}${x.ref ? ` · ${x.ref}` : ''}${x.due ? ` · due ${x.due}` : ''}` }),
+    h('span', { class: 'cell-value muted', text: `${php(x.owed)} · paid ${php(x.paid)} · ${php(x.balance)} left · ${x.status}` }))) : [empty('No bills.')]))];
+}

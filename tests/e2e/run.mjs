@@ -648,7 +648,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.49.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.50.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -712,7 +712,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.49.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.50.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -726,7 +726,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.49.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.50.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -1495,7 +1495,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   await dm.fill('.st-fit-form [name=notes]', 'waist loose, made-up'); await dm.fill('.st-fit-form [name=changes]', 'take in 1/2"'); await dm.click('.st-fit-save'); await dm.waitForSelector('.st-fit');
   await dm.selectOption('#st-orders .st-order select', 'Quality inspection'); await toastHas('Quality inspection');
   await dm.check('.st-qc-form [name=seams]'); await dm.click('.st-qc-save'); await toastHas('not everything is checked');
-  for (const k of ['measurements', 'seams', 'fit', 'finishing', 'closures', 'embellishment', 'pressing']) await dm.check(`.st-qc-form [name=${k}]`);
+  for (const k of ['fit', 'seams', 'zipper', 'lining', 'hem', 'embellishment', 'finishing', 'pressing', 'appearance']) await dm.check(`.st-qc-form [name=${k}]`);
   await dm.click('.st-qc-save'); await toastHas('Passed: ready for release');
   await dm.fill('.st-labor-form [name=hours]', '0'); await dm.click('.st-labor-log'); await toastHas('Type the hours');
   await dm.fill('.st-labor-form [name=hours]', '34'); await dm.click('.st-labor-log'); await toastHas('Hours logged');
@@ -1531,6 +1531,35 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   await dm.selectOption('.st-inquiry select', 'won'); await toastHas('is now a client');
   ok('studio marketing: a campaign, an inquiry from it that became a client', (await dm.textContent('#st-money')).includes('1 inquiry · 1 became clients'));
   await axe(dm, 'studio, reports and growth');
+  // payables (§3C): a purchase on account, a bill, payments; the spec's other reports
+  await stTab('costing');
+  await dm.selectOption('#st-stock-form [name=kind]', 'purchase'); await dm.fill('#st-stock-form [name=qty]', '2'); await dm.fill('#st-stock-form [name=price]', '300');
+  await dm.selectOption('#st-stock-form [name=supplier]', 'Made-up Textiles'); await dm.check('#st-stock-form [name=onAccount]'); await dm.click('.st-stock-record'); await toastHas('Buy more: recorded');
+  await stTab('money');
+  await dm.click('.st-bill-add'); await toastHas('Choose the supplier');
+  await dm.selectOption('#st-bill-form [name=supplier]', 'Made-up Textiles'); await dm.fill('#st-bill-form [name=ref]', 'INV-7'); await dm.fill('#st-bill-form [name=owed]', '1500'); await dm.fill('#st-bill-form [name=due]', '2020-01-01');
+  await dm.click('.st-bill-add'); await toastHas('Bill from Made-up Textiles recorded');
+  await dm.fill('#st-billpay-form [name=amount]', '0'); await dm.click('.st-billpay-add'); await toastHas('Choose the bill');
+  await dm.fill('#st-billpay-form [name=amount]', '99999'); await dm.click('.st-billpay-add'); await toastHas('more than the');
+  await dm.fill('#st-billpay-form [name=amount]', '200'); await dm.click('.st-billpay-add'); await toastHas('Paid ₱200.00');
+  const apText = await dm.textContent('#st-money');
+  ok('studio payables: a purchase on account and a bill, a partial payment, balances and overdue status; the books still balance', apText.includes('₱600.00 · paid ₱200.00 · ₱400.00 left · partial') && apText.includes('INV-7 · due 2020-01-01') && apText.includes('overdue')
+    && apText.includes('BalancedYes'), apText.slice(apText.indexOf('Payables'), apText.indexOf('Payables') + 300));
+  ok('studio reports: expenses by category, inventory value, profitability by garment type', apText.includes('Expenses: rent') && apText.includes('Inventory value at batch cost') && apText.includes('Profitability by garment type'));
+  // custom stages, order details, and drafting from the client's measurements (2A, 2B)
+  await stTab('orders');
+  await dm.fill('#st-stages-form textarea', 'Design approval\nPattern drafting\nSewing'); await dm.click('.st-stages-save'); await toastHas('ending with Delivered');
+  await dm.fill('#st-stages-form textarea', 'Design approval\nPattern drafting\nSewing\nDelivered'); await dm.click('.st-stages-save'); await toastHas('Stages saved');
+  ok('studio orders: the owner changes the production stages', (await dm.$$eval('#st-orders .st-order select option', (o) => o.map((x) => x.value))).join() === 'Design approval,Pattern drafting,Sewing,Delivered');
+  await dm.click('#st-orders .st-order-open'); await dm.waitForSelector('.st-order-form');
+  await dm.fill('.st-order-form [name=due]', '2027-03-01'); await dm.fill('.st-order-form [name=construction]', 'french seams, made-up'); await dm.click('.st-order-save'); await toastHas('Order saved');
+  const [ffc] = await Promise.all([dm.waitForEvent('filechooser'), dm.click('.st-fit-photo')]); await ffc.setFiles({ name: 'fit.png', mimeType: 'image/png', buffer: sketch }); await toastHas('Photo ready');
+  await dm.fill('.st-fit-form [name=notes]', 'second fitting, made-up'); await dm.fill('.st-fit-form [name=next]', '2027-02-20'); await dm.click('.st-fit-save'); await dm.waitForSelector('.st-fit img');
+  ok('studio orders: delivery date and construction notes kept; a fitting with its photo and next appointment', (await dm.$eval('.st-order-form [name=construction]', (x) => x.value)) === 'french seams, made-up' && (await dm.textContent('#st-orders #st-order-detail')).includes('next 2027-02-20'));
+  await dm.click('.st-order-draft'); await dm.waitForFunction(() => document.querySelector('#view-measure').classList.contains('active'));
+  ok('studio orders: drafting from the client\'s measurements opens Measure with them (71 cm waist = 27.953")', await dm.evaluate(() => Math.abs(window.__bodice.state.m.waist - 27.953) < 0.001 && /Made-up Client/.test(document.querySelector('#profile-name').value)),
+    JSON.stringify(await dm.evaluate(() => [window.__bodice.state.m.waist, document.querySelector('#profile-name').value])));
+  await dm.evaluate(() => document.querySelector('#view-' + 'measure .seg-mode button[data-v=studio]').click()); await dm.waitForSelector('#view-st-today.active');
   // a seamstress (another role) sees only Today and Orders, and no money anywhere
   await dm.evaluate(() => { const r = JSON.parse(localStorage.getItem('bodice-studio-roles')); for (const k of Object.keys(r)) r[k] = 'seamstress'; r.boss = 'owner'; localStorage.setItem('bodice-studio-roles', JSON.stringify(r)); });
   await dm.reload(); await dm.waitForSelector('.tab[data-st=today]', { state: 'attached' });

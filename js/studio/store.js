@@ -9,7 +9,7 @@ export const SCOPES = Object.freeze(['studio', 'finance']);
 /** Record types and their scope: everything about money is finance (sealed apart, for the roles that see it). */
 export const TYPES = Object.freeze({
   client: 'studio', measurement: 'studio', design: 'studio', supplier: 'studio', material: 'studio', order: 'studio',
-  stage: 'studio', fitting: 'studio', qc: 'studio', file: 'studio', campaign: 'studio', inquiry: 'studio',
+  stage: 'studio', config: 'studio', fitting: 'studio', qc: 'studio', file: 'studio', campaign: 'studio', inquiry: 'studio',
   batch: 'finance', stock: 'finance', rate: 'finance', costing: 'finance', quotation: 'finance', payment: 'finance',
   expense: 'finance', payable: 'finance', journal: 'finance', setting: 'finance',
 });

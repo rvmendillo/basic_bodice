@@ -99,3 +99,24 @@ export function journalCsv(entries, chart) {
   return csv([['date', 'entry', 'account', 'account name', 'debit', 'credit', 'memo'],
     ...entries.flatMap((e) => e.lines.map((l) => [e.date, e.id, l.account, chart[l.account]?.name ?? '', nonzero(l.debit) ? two(l.debit) : '', nonzero(l.credit) ? two(l.credit) : '', e.memo]))]);
 }
+
+/** Profitability by garment type (§2F, report 9): each type's orders, sales, actual cost and profit. `labor`: [{ order, hours, rate }]. */
+export function profitability(orders, state, labor = []) {
+  return [...by(orders, (o) => String(o.garment || 'Custom garment').trim().toLowerCase())].map(([, os]) => {
+    const costs = os.map((o) => actualCost({ order: o, state, labor: labor.filter((l) => l.order === o.number) }));
+    const sales = sum(costs.map((c) => c.price)), cost = sum(costs.map((c) => c.total));
+    return { name: os[0].garment || 'Custom garment', orders: os.length, sales, cost, profit: sub(sales, cost) };
+  }).sort((a, b) => cmp(b.profit, a.profit));
+}
+/** Payables (§3C, report 7): each supplier bill with what was paid, the balance and its status on `today`. */
+export function payables(bills, pays, today) {
+  return bills.map((b) => {
+    const paid = sum(pays.filter((p) => p.bill === b.id).map((p) => R(p.amount))), owed = R(b.owed), balance = sub(owed, paid);
+    const status = cmp(balance, ZERO) <= 0 ? 'paid' : b.due && b.due < today ? 'overdue' : cmp(paid, ZERO) > 0 ? 'partial' : 'unpaid';
+    return { id: b.id, supplier: b.supplier, ref: b.ref ?? '', due: b.due ?? '', owed, paid, balance, status };
+  });
+}
+/** Expenses by category (report 5), largest first. */
+export function expensesBy(expenses) {
+  return [...by(expenses, (e) => e.category || 'other')].map(([category, es]) => ({ category, amount: sum(es.map((e) => R(e.amount))) })).sort((a, b) => cmp(b.amount, a.amount));
+}

@@ -1414,6 +1414,7 @@ const FIRST = { dressmaker: 'view-measure', designer: 'view-styles', studio: 'vi
 /** The TDR Studio (story 11.0), loaded on demand: its tab, drawn for the app's current user and their role. */
 const studio = () => import('./studio/ui.js');
 const studioCtx = () => ({ user: lockRec?.id ?? 'owner', toast: (t) => toast(t), deliver, repo: async () => (await publisher()).repoOf(), // sync through the app's GitHub token (story 11.0 G2)
+  draft: (name, m) => { setLayout('dressmaker'); const p = addProfile(name, { ...DEFAULTS, ...m }); showView('view-measure'); toast(`Drafting for ${p.name}: the client's measurements are in Measure.`); }, // story 11.0 2B
   token: async () => { const P = await publisher(); return (await P.loadToken(tokenOwner())) ?? (notesKey ? (await P.sharedToken(notesText, notesKey)) ?? P.sharedToken(notesBase, notesKey) : null); } });
 async function renderStudio(tab) {
   const root = $(`#st-${tab}`);

@@ -11,11 +11,11 @@
 - [x] 2.2 Materials, units, batches, remnants, wastage, valuation, low stock
 - [x] 2.3 Labor and the costing calculator (3 methods, overrides)
 - [x] 2.4 Quotation PDF and revisions; dashboard
-- [ ] 2.5 Acceptance tests 1–10 (unit and e2e)
+- [x] 2.5 Acceptance tests 1–10 (unit and e2e)
 ## 3. Phase 2 (11.3)
-- [ ] 3.1 Orders, stages (customisable, drafting link), withdrawals, fittings, QC, actual costing
+- [x] 3.1 Orders, stages (customisable, drafting link), withdrawals, fittings, QC, actual costing
 ## 4. Phase 3 (11.4)
-- [ ] 4.1 Payments, AR/AP, expenses, ledger, the nine reports, compliance notes
+- [x] 4.1 Payments, AR/AP, expenses, ledger, the nine reports, compliance notes
 ## 5. Phase 4 (11.5)
 - [x] 5.1 Analytics, supplier comparison, CRM, marketing, share-sheet messages
 ## 6. Gate

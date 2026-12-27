@@ -9,7 +9,7 @@ import { openStore, idbBackend, newScopeKey, scopeOf, openFields } from './store
 import { hlcClock } from './sync.js';
 import { kv, queue } from './link.js';
 import { devicesSection } from './devices-ui.js';
-import { stockSection, orderDetail, clientExtras, growthSection, useStages } from './more-ui.js';
+import { stockSection, orderDetail, clientExtras, growthSection, payablesSection, useStages } from './more-ui.js';
 import { ROLES, can, deviceKeys } from './roles.js';
 import * as L from './ledger.js';
 
@@ -25,8 +25,8 @@ export const MEASURES = Object.freeze([
   ['waistToKnee', 'Waist to knee'], ['waistToFloor', 'Waist to floor'], ['crotchDepth', 'Crotch depth'], ['inseam', 'Inseam'], ['outseam', 'Outseam'],
   ['thigh', 'Thigh'], ['knee', 'Knee'], ['hemCirc', 'Hem circumference'],
 ]);
-export const STAGES = Object.freeze(['Design approval', 'Pattern drafting', 'Toile/mock-up', 'Fitting', 'Pattern adjustment', 'Fabric cutting', 'Construction', 'Embellishment', 'Final fitting', 'Finishing', 'Quality inspection', 'Ready for release', 'Delivered']);
-useStages(STAGES);
+export const DEFAULT_STAGES = Object.freeze(['Design approval', 'Pattern drafting', 'Toile/mock-up', 'Fitting', 'Pattern adjustment', 'Fabric cutting', 'Construction', 'Embellishment', 'Final fitting', 'Finishing', 'Quality inspection', 'Ready for release', 'Delivered']);
+useStages(DEFAULT_STAGES);
 export const CATEGORIES = Object.freeze(['Chiffon', 'Organza', 'Duchess satin', 'Silk charmeuse', 'Crepe', 'Tulle', 'Mesh', 'Lace', 'Lining', 'Coutil', 'Gina fabric', 'Other fabric', 'Zipper', 'Buttons', 'Eyelets', 'Hooks', 'Boning', 'Horsehair braid', 'Elastic', 'Bias tape', 'Thread', 'Beads', 'Pearls', 'Rhinestones', 'Sequins', 'Embroidery appliqués', 'Other accessory']);
 export const METHODS = Object.freeze([['cash', 'Cash'], ['bank', 'Bank transfer'], ['gcash', 'GCash'], ['maya', 'Maya'], ['other', 'Other']]);
 export const EXPENSES = Object.freeze(Object.keys(L.EXPENSE_ACCOUNT));
@@ -86,7 +86,11 @@ async function stockState(st) {
 }
 async function journalOf(st) {
   const out = [];
-  for (const p of await st.list('stock')) if (p.kind === 'purchase') out.push(L.postPurchase({ id: p.id, date: p.at, amount: fromJSON(p.total), method: p.method || 'cash' }));
+  for (const p of await st.list('stock')) if (p.kind === 'purchase') out.push(L.postPurchase({ id: p.id, date: p.at, amount: fromJSON(p.total), method: p.method === 'account' ? null : p.method || 'cash', supplier: p.supplier }));
+  for (const b of await st.list('payable')) {
+    if (b.kind === 'bill' && !b.stock) out.push(L.postPurchase({ id: b.id, date: b.date, amount: fromJSON(b.owed), method: null, supplier: b.supplier })); // a bill not from a stock purchase
+    if (b.kind === 'pay') out.push(L.postPayable({ id: b.id, date: b.date, amount: fromJSON(b.amount), method: b.method }));
+  }
   for (const o of await st.list('order')) out.push(L.postSale({ id: o.id, date: o.date, order: o.number, amount: fromJSON(o.price) }));
   for (const p of await st.list('payment')) out.push(L.postPayment({ id: p.id, date: p.date, order: p.order, amount: fromJSON(p.amount), method: p.method }));
   const state = await stockState(st);
@@ -207,13 +211,21 @@ const TABS = {
   },
 
   async orders(root, { store: st, role }) {
-    const fin = ROLES[role].finance, orders = await st.list('order');
+    const fin = ROLES[role].finance, orders = await st.list('order'), cfg = (await st.list('config')).find((c) => c.key === 'stages'), STAGES = cfg?.list ?? DEFAULT_STAGES;
+    useStages(STAGES);
     const detail = root.querySelector('#st-order-detail') ?? h('div', { id: 'st-order-detail' }), redraw = () => TABS.orders(root, S);
     const orows = orders.map((o) => h('div', { class: 'cell st-order' }, h('span', { class: 'cell-label', text: `${o.number} · ${o.clientName} · ${o.garment}` }),
       select('stage', STAGES.map((s) => [s, s]), o.stage, `${o.number} stage`), button('Details', () => orderDetail(S, o.id, detail, redraw), 'nav-text st-order-open')));
     orows.forEach((row, i) => row.querySelector('select').addEventListener('change', async (e) => { await st.update(orders[i].id, { stage: e.target.value }); S.ctx.toast(`${orders[i].number}: ${e.target.value}.`); }));
     const ordersGroup = group('Orders and their stage', ...(orows.length ? orows : [h('div', { class: 'cell muted', text: 'No orders yet.' })]));
-    root.replaceChildren(...ordersGroup, detail, ...(fin ? await quotesSection(S, () => TABS.orders(root, S), root.querySelector('#st-quote-edit')) : []));
+    const sform = h('form', { class: 'st-form', id: 'st-stages-form' }, ...group('Production stages (one per line; the last is Delivered)', h('label', { class: 'cell' }, h('textarea', { name: 'stages', rows: 6, 'aria-label': 'Production stages' }, STAGES.join('\n'))),
+      button('Save the stages', async () => {
+        const list = valuesOf(sform).stages.split('\n').map((x) => x.trim()).filter(Boolean);
+        if (list.length < 2 || list.at(-1) !== 'Delivered') { S.ctx.toast('List at least two stages, ending with Delivered.'); return; }
+        if (cfg) await st.update(cfg.id, { list }); else await st.create('config', { key: 'stages', list });
+        await TABS.orders(root, S); S.ctx.toast('Stages saved.');
+      }, 'cell cell-button st-stages-save')));
+    root.replaceChildren(...ordersGroup, detail, ...(ROLES[role].manage ? [sform] : []), ...(fin ? await quotesSection(S, () => TABS.orders(root, S), root.querySelector('#st-quote-edit')) : []));
   },
 
   async money(root, { store: st }) {
@@ -241,7 +253,7 @@ const TABS = {
       ...group('Income statement', line('Sales', php(is.sales)), line('Cost of materials and labor', php(is.cogs)), line('Gross profit', php(is.gross)), line('Operating expenses', php(is.expenses)), line('Net income', php(is.net))),
       ...group('Balance sheet', line('Assets', php(bs.assets)), line('Liabilities', php(bs.liabilities)), line('Equity and earnings', php(bs.equity)), line('Balanced', bs.balanced ? 'Yes' : 'No')),
       ...group('Cash flow', line('Money in', php(cf.inflow)), line('Money out', php(cf.outflow)), line('Net', php(cf.net))),
-      h('p', { class: 'footnote', text: `Trial balance: debits ${php(tb.debit)}, credits ${php(tb.credit)}. ${L.ACCOUNTANT_NOTE} ${L.BIR_NOTE}` }), ...await growthSection(S, j, () => TABS.money(root, S)));
+      h('p', { class: 'footnote', text: `Trial balance: debits ${php(tb.debit)}, credits ${php(tb.credit)}. ${L.ACCOUNTANT_NOTE} ${L.BIR_NOTE}` }), ...await payablesSection(S, () => TABS.money(root, S)), ...await growthSection(S, j, () => TABS.money(root, S)));
   },
 };
 

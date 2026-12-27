@@ -56,3 +56,12 @@ test('CSV: quoting, and the journal for an accountant with exact two-place amoun
   assert.ok(text.includes('1020,GCash,6.67,,'), 'rounded half up to centavos');
   assert.ok(Rp.journalCsv([{ date: 'd', id: 'i', memo: '', lines: [{ account: 9999, debit: { n: -1n, d: 200n }, credit: null }] }], L.CHART).includes('9999,,-0.01,,'));
 });
+test('profitability by garment type, payables with status, expenses by category', () => {
+  const p = Rp.profitability(orders, state, [{ order: 'ORD-1', hours: '10', rate: '250' }]);
+  assert.deepEqual(p.map((x) => [x.name, x.orders, php(x.sales), php(x.cost), php(x.profit)]), [['Evening gown', 2, '₱22,105.47', '₱3,725.00', '₱18,380.47'], ['Custom garment', 1, '₱5,000.00', '₱0.00', '₱5,000.00']]);
+  const bills = [{ id: 'b1', supplier: 'Made-up Textiles', ref: 'INV-1', owed: '5000', due: '2027-02-01' }, { id: 'b2', supplier: 'Made-up Fabrics', owed: '1000', due: '2027-03-01' }, { id: 'b3', supplier: 'X', owed: '200' }, { id: 'b4', supplier: 'Y', owed: '300', due: '2027-03-01' }];
+  const ap = Rp.payables(bills, [{ bill: 'b1', amount: '2000' }, { bill: 'b3', amount: '200' }, { bill: 'b4', amount: '100' }], '2027-02-15');
+  assert.deepEqual(ap.map((x) => [x.id, php(x.balance), x.status]), [['b1', '₱3,000.00', 'overdue'], ['b2', '₱1,000.00', 'unpaid'], ['b3', '₱0.00', 'paid'], ['b4', '₱200.00', 'partial']]);
+  assert.equal(ap[1].ref, ''); assert.equal(ap[2].due, '');
+  assert.deepEqual(Rp.expensesBy([{ category: 'rent', amount: '8000' }, { amount: '50' }, { category: 'rent', amount: '1' }]).map((x) => [x.category, php(x.amount)]), [['rent', '₱8,001.00'], ['other', '₱50.00']]);
+});
