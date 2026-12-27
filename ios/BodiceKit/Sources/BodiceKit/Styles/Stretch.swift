@@ -4,9 +4,9 @@ import Foundation
 
 enum Stretch {
     static let ALLOWANCES: [String: [String: Double]] = [
-        "bodice": ["neck": 2.0 / 8, "shoulder": 4.0 / 8, "armhole": 3.0 / 8, "side": 4.0 / 8, "cb": 4.0 / 8, "hem": 4.0 / 8, "leg": 4.0 / 8, "crotch": 4.0 / 8],
-        "sleeve": ["armhole": 3.0 / 8, "side": 4.0 / 8, "hem": 4.0 / 8],
-        "butterfly": ["armhole": 4.0 / 8, "side": 4.0 / 8, "hem": 10.0 / 8],
+        "bodice": ["neck": 0.25, "shoulder": 0.5, "armhole": 0.375, "side": 0.5, "cb": 0.5, "hem": 0.5, "leg": 0.5, "crotch": 0.5],
+        "sleeve": ["armhole": 0.375, "side": 0.5, "hem": 0.5],
+        "butterfly": ["armhole": 0.5, "side": 0.5, "hem": 1.25],
     ]
     static let SLEEVE_FIELDS = [StyleField(key: "armhole", label: "Armhole", value: 15), StyleField(key: "aahd", label: "Actual armhole depth (AAHD)", value: 6),
                                 StyleField(key: "sleeveLength", label: "Sleeve length", value: 22), StyleField(key: "cuff", label: "Cuff", value: 6.5)]

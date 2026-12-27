@@ -3,7 +3,8 @@
 import Foundation
 
 enum Bustier {
-    static let ALLOWANCES: [String: Double] = BodiceStyles.ALLOWANCES.merging(["neck": 4.0 / 8, "side": 4.0 / 8, "panel": 4.0 / 8, "cb": 4.0 / 8, "hem": 4.0 / 8]) { $1 }
+    static let OWN: [String: Double] = ["neck": 0.5, "side": 0.5, "panel": 0.5, "cb": 0.5, "hem": 0.5] // 4/8 all round (the notes)
+    static let ALLOWANCES: [String: Double] = BodiceStyles.ALLOWANCES.merging(OWN) { _, b in b }
 
     /// y on a polyline (x increasing or decreasing) at x, held level past its ends.
     static func yAt(_ line: [Pt], _ x: Double) -> Double {
@@ -66,7 +67,11 @@ enum Bustier {
             o.kinds = pc.kinds.map { $0 == "armhole" ? "side" : $0 == "shoulder" ? "neck" : $0 }
             return o
         }
-        let circle = (0..<25).map { i in P(L.BP.x + L.radius * cos(Double(i) / 24 * 2 * .pi), L.BP.y + L.radius * sin(Double(i) / 24 * 2 * .pi)) }
+        let circle: [Pt] = (0..<25).map { i -> Pt in
+            let a: Double = Double(i) / 24 * 2 * Double.pi
+            let x: Double = L.BP.x + L.radius * cos(a), y: Double = L.BP.y + L.radius * sin(a)
+            return P(x, y)
+        }
         let cfIndex = pieces.firstIndex { $0.name == "CF" } ?? pieces.count - 1
         pieces[cfIndex].lines = (1..<circle.count).map { [circle[$0 - 1], circle[$0]] }
         var steps = [

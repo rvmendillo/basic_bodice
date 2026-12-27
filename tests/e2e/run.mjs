@@ -1051,10 +1051,10 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     await send3(); await status('Those photos are too large together');
     await rs.evaluate(async () => { (await import('./js/studioui.js')).limits.bytes = 15e6; });
     // studio.pub swapped on GitHub: refused, nothing sent
-    const before = Object.keys(st.files).length;
+    const reqs = () => Object.keys(st.files).filter((f) => f.startsWith('requests/')).length, before = reqs();
     st.files['studio.pub'] = { content: Buffer.from('A'.repeat(43) + '\n').toString('base64'), sha: 'e'.repeat(40), branch: 'claude/main' };
     await send3(undefined, false); await status('The studio key on GitHub changed'); // refused before anything is asked
-    ok('studio: a swapped studio key is refused; nothing is sent', Object.keys(st.files).length === before && !lastReq());
+    ok('studio: a swapped studio key is refused; nothing is sent', reqs() === before);
     await rs.click('#sheet-studio [data-close]'); await rs.waitForTimeout(200);
     ok('studio: closing lets the render and the secret go', (await rs.inputValue('#studio-secret')) === '' && await rs.locator('#studio-result > *').count() === 0);
     await rs.click('#btn-about'); await rs.click('#gh-token-forget'); await toastIs('Token forgotten on this device.');

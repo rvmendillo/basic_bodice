@@ -50,7 +50,11 @@ enum Variations {
             Bustier.band(BodiceStyles.makePiece("Bodice front", e.front, "Cut 1 on fold", "front"), { $0 > mid ? front($0) : .infinity }, bottom),
         ]
         if n.shape == "keyhole" {
-            let t = (0..<25).map { i -> Pt in let a = Double(i) / 24 * 2 * .pi; return P(fCentre.x - 0.45 * abs(sin(a)) * (1 - cos(a)) / 2 * 2, fCentre.y - 1.5 + 1.5 * cos(a)) }
+            let t: [Pt] = (0..<25).map { i -> Pt in
+                let a: Double = Double(i) / 24 * 2 * Double.pi, c: Double = cos(a)
+                let w: Double = 0.45 * abs(sin(a)) * (1 - c) / 2 * 2
+                return P(fCentre.x - w, fCentre.y - 1.5 + 1.5 * c)
+            }
             pieces[1].lines = (1..<t.count).map { [t[$0 - 1], t[$0]] }
         }
         let steps = [step("X1", n.name, "Not from class notes (standard practice). On the basic bodice: mark \(fmtIn(n.wide)) out along the shoulder from the neck point, \(fmtIn(n.depth)) down at CF and \(fmtIn(n.back)) at CB; draw the new neckline between (\(n.shape)); trace the front and back; face the neckline with a 2\" facing.")]

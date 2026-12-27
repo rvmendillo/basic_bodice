@@ -6,8 +6,8 @@ import Foundation
 
 enum Pants {
     static let ALLOWANCES: [String: [String: Double]] = [
-        "pants": ["waist": 2.0 / 8, "inseam": 4.0 / 8, "outseam": 4.0 / 8, "crotch": 4.0 / 8, "hem": 10.0 / 8, "side": 4.0 / 8],
-        "jeans": ["waist": 3.0 / 8, "inseam": 4.0 / 8, "outseam": 4.0 / 8, "crotch": 4.0 / 8, "hem": 10.0 / 8, "side": 4.0 / 8],
+        "pants": ["waist": 0.25, "inseam": 0.5, "outseam": 0.5, "crotch": 0.5, "hem": 1.25, "side": 0.5],
+        "jeans": ["waist": 0.375, "inseam": 0.5, "outseam": 0.5, "crotch": 0.5, "hem": 1.25, "side": 0.5],
     ]
     /// The fields pants add to the skirt's measurements, with the notes' Size 8 values.
     static let FIELDS: [StyleField] = [
@@ -175,7 +175,9 @@ enum Pants {
         func top(_ pc: StylePiece) -> StylePiece { var b = Bustier.band(pc, { _ in 1e9 }, { _ in -2 }); b.kinds = b.kinds.map { $0 == "hem" ? "join" : $0 }; return b }
         let pieces = [top(BodiceStyles.makePiece("Jumpsuit bodice back", e.back, "Cut 2", "back", darts: darts("back"))), top(BodiceStyles.makePiece("Jumpsuit bodice front", e.front, "Cut 1 on fold", "front", darts: darts("front1", "front2")))] + pants.pieces
         let steps = pants.steps + [step("P9", "Jumpsuit", "On the basic bodice: extend 2 below the waist (the join). Pants: the length 2 shorter (\(fmtIn(val(m, "waistHem") - 2))). Sew the bodice's join to the pants' waist; adjust the side and centre seams to meet.")]
-        let allowances = BodiceStyles.ALLOWANCES.merging(ALLOWANCES["pants"]!) { $1 }.merging(["join": 4.0 / 8]) { $1 }
+        var allowances: [String: Double] = BodiceStyles.ALLOWANCES
+        for (k, v) in ALLOWANCES["pants"]! { allowances[k] = v }
+        allowances["join"] = 0.5
         return StyleMake(pieces: pieces, steps: steps, allowances: allowances)
     }
     /// A piece's points above y cut away at y (its top lowered), kinds kept.
