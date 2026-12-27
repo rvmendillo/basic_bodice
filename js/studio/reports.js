@@ -89,7 +89,11 @@ export function campaignResults(campaigns, inquiries) {
 
 /** Rows to CSV (RFC 4180 quoting); exact amounts as decimals with two places. */
 export function csv(rows) {
-  const cell = (v) => { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const cell = (v) => {
+    let s = v == null ? '' : String(v);
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`; // never a formula in the accountant's spreadsheet
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
   return rows.map((r) => r.map(cell).join(',')).join('\r\n');
 }
 const nonzero = (x) => x != null && R(x).n !== 0n;

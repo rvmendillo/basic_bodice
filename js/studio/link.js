@@ -43,10 +43,14 @@ export function kv(name = 'bodice-studio-sync', idb = globalThis.indexedDB) {
 export function memoryKv() { const m = new Map(); return { get: async (k) => structuredClone(m.get(k)), put: async (k, v) => { m.set(k, structuredClone(v)); } }; }
 
 /** Keep a local change for the next sync, sealed at once (the outbox never holds a record in the clear). */
-export async function queue(box, keys, scope, change) {
-  const out = (await box.get('outbox')) ?? [];
-  out.push({ scope, text: await sealChanges(keys[scope], scope, [change]) });
-  await box.put('outbox', out);
+let chain = Promise.resolve(); // one outbox change at a time: two saves at once never drop each other's entry
+const serial = (fn) => { const run = chain.then(fn, fn); chain = run.catch(() => {}); return run; };
+export function queue(box, keys, scope, change) {
+  return serial(async () => {
+    const text = await sealChanges(keys[scope], scope, [change]), out = (await box.get('outbox')) ?? [];
+    out.push({ id: crypto.randomUUID(), scope, text });
+    await box.put('outbox', out);
+  });
 }
 /** How many changes wait to be sent. */
 export const waiting = async (box) => ((await box.get('outbox')) ?? []).length;
@@ -67,7 +71,8 @@ export async function syncRound({ rem, box, store, keys, device }) {
     await rem.push(device, ++seq, await sealChanges(keys[scope], scope, changes));
     await box.put('seq', seq); sent += changes.length;
   }
-  await box.put('outbox', []);
+  const sentIds = new Set(outbox.map((o) => o.id)); // only what was sent leaves: a change queued meanwhile stays
+  await serial(async () => box.put('outbox', ((await box.get('outbox')) ?? []).filter((o) => !sentIds.has(o.id))));
   const seen = (await box.get('seen')) ?? {};
   let received = 0, skipped = 0;
   for (const f of await rem.pull(seen)) {
@@ -97,8 +102,9 @@ export async function join({ rem, device, pair, user, keys }) {
   const mine = await unwrapMine(got.json, device, pair);
   if (mine) return { state: 'member', keys: mine, role: got.json.devices[device].role, gen: got.json.gen ?? 0 };
   if (!got.json.requests?.[device]) {
-    const file = { ...got.json, requests: { ...(got.json.requests ?? {}), [device]: { pub: b64(pair.publicRaw), user, at: new Date().toISOString() } } };
-    await rem.putJSON(KEYS_PATH, file, got.sha, `Studio: ${device} asks to join`);
+    const ask = (g) => rem.putJSON(KEYS_PATH, { ...g.json, requests: { ...(g.json.requests ?? {}), [device]: { pub: b64(pair.publicRaw), user, at: new Date().toISOString() } } }, g.sha, `Studio: ${device} asks to join`);
+    await ask(got).catch(async () => ask(await rem.getJSON(KEYS_PATH))) // another device wrote the file at the same moment: read it again, once
+      .catch(() => { throw new Error('Someone else just changed the Studio\'s devices: try Sync now again.'); });
   }
   return { state: 'asked' };
 }
@@ -125,15 +131,16 @@ export async function dismiss(rem, device) {
 }
 
 /**
- * A new key for a scope (after a lost device is taken out): wrapped again for each device still in, by its role.
+ * New keys (after a lost device is taken out; both scopes by default): wrapped again for each device still in, by its role.
  * Returns the new keys; the owner then re-seals its records and sends them again, so devices still in can read them.
  */
-export async function rotate(rem, keys, scope = 'finance') {
-  const got = await rem.getJSON(KEYS_PATH), next = { ...keys, [scope]: await newScopeKey() };
+export async function rotate(rem, keys, scopes = ['studio', 'finance']) {
+  const got = await rem.getJSON(KEYS_PATH), next = { ...keys };
+  for (const s of scopes) next[s] = await newScopeKey();
   let file = { ...got.json, studio: {}, finance: {} };
   for (const [d, x] of Object.entries(got.json.devices ?? {})) file = { ...(await wrapFor(file, next, { device: d, publicRaw: publicOf(got.json, d), user: x.user, role: x.role })), requests: got.json.requests ?? {} };
   file.gen = (got.json.gen ?? 0) + 1;
-  await rem.putJSON(KEYS_PATH, file, got.sha, `Studio: a new ${scope} key`);
+  await rem.putJSON(KEYS_PATH, file, got.sha, 'Studio: new keys');
   return next;
 }
 /** Re-seal every local record from the old keys to the new (a device joining adopts the Studio's keys). */
@@ -174,9 +181,15 @@ export async function readBackup(text, pass) {
   return { keys, records: f.records };
 }
 /** Put a backup's records back (a newer version here is kept). Returns how many were restored. */
-export async function restoreInto(backend, records) {
+export async function restoreInto(backend, records, then = null) {
   let n = 0;
-  for (const r of records) { const cur = await backend.get(r.id); if (!cur || cur.v < r.v) { await backend.put(r); n++; } }
+  for (const r of records) { const cur = await backend.get(r.id); if (!cur || cur.v < r.v) { await backend.put(r); await then?.(r); n++; } }
   return n;
+}
+/** Whether two sets of scope keys are the same keys (a backup of this Studio, or another's). */
+export async function sameKeys(a, b) {
+  const raw = async (k) => (k ? b64(new Uint8Array(await crypto.subtle.exportKey('raw', k))) : null);
+  for (const s of ['studio', 'finance']) if (a[s] && b[s] && (await raw(a[s])) !== (await raw(b[s]))) return false;
+  return true;
 }
 export { remote };

@@ -37,7 +37,7 @@ export function entry({ id, date, memo = '', ref = null, lines }) {
 }
 
 // The postings for each kind of business event (one entry each; ids from the event, so posting twice is a no-op).
-/** A sale is recognised when an order is delivered: AR up, sales up. */
+/** A sale, recorded when the order is made (the agreed price): AR up, sales up. */
 export const postSale = ({ id, date, order, amount }) => entry({ id: `sale:${id}`, date, ref: order, memo: `Sale, order ${order}`, lines: [{ account: 1100, debit: amount }, { account: 4000, credit: amount }] });
 /** A payment from a client: cash (or its channel) up, against AR, or against customer deposits before delivery. */
 export const postPayment = ({ id, date, order, amount, method = 'cash', deposit = false }) => entry({ id: `pay:${id}`, date, ref: order, memo: `Payment, order ${order}`, lines: [{ account: METHOD_ACCOUNT[method] ?? 1040, debit: amount }, { account: deposit ? 2100 : 1100, credit: amount }] });

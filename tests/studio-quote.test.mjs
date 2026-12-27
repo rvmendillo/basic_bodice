@@ -4,6 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { php } from '../js/studio/money.js';
 import * as Q from '../js/studio/quote.js';
+import { openStore, memoryBackend, newScopeKey } from '../js/studio/store.js';
+import { renumber, createQuote } from '../js/studio/quotes-ui.js';
 
 const q = { number: Q.quoteNumber(2027, 1), date: '2027-01-10', client: { name: 'Maria Santos', contact: '09XX XXX XXXX' },
   garment: { name: 'Custom evening gown', silhouette: 'A-line', neckline: 'Sculpted scoop', fabric: 'Duchess satin', details: 'Hand embellishment', length: 'Floor length', includes: 'Custom fitting and finishing' },
@@ -45,4 +47,19 @@ test('versions keep the earlier as it was; status goes forward only', () => {
   assert.throws(() => Q.setStatus(ok, 'draft', 'x'), /cannot go back/); assert.throws(() => Q.setStatus(ok, 'lost', 'x'), /Not a status/);
   assert.equal(Q.setStatus({ ...q }, 'declined', 'x').status, 'declined');
   assert.equal(Q.STATUSES.length, 4); assert.equal(Q.DEFAULTS.validDays, 10);
+});
+
+test('two devices offline made the same number: the later draft takes the next number; a sent one keeps its own', async () => {
+  const st = openStore({ backend: memoryBackend(), keys: { studio: await newScopeKey(), finance: await newScopeKey() } });
+  const c = { id: 'c1', name: 'Made-up Client' };
+  const a = await createQuote(st, { client: c, garment: 'Gown', price: Q.figures({ price: '100', date: '2027-01-01' }).total, date: '2027-01-02' });
+  const b = await st.create('quotation', { ...a, id: undefined, created: undefined, number: a.number, seq: a.seq, versions: a.versions });
+  const sent = await st.create('quotation', { ...a, id: undefined, versions: a.versions.map((v) => ({ ...v, status: 'sent' })) });
+  await renumber(st);
+  const nums = (await st.list('quotation')).map((q) => [q.id === a.id ? 'a' : q.id === b.id ? 'b' : 's', q.number, q.versions[0].number]);
+  assert.deepEqual(nums.find((x) => x[0] === 'a').slice(1), ['TDR-2027-001', 'TDR-2027-001']);
+  assert.deepEqual(nums.find((x) => x[0] === 'b').slice(1), ['TDR-2027-002', 'TDR-2027-002']);
+  assert.equal(nums.find((x) => x[0] === 's')[1], 'TDR-2027-001', 'sent: the client has that number');
+  assert.equal(sent.number, 'TDR-2027-001');
+  assert.equal((await createQuote(st, { client: c, price: Q.figures({ price: '1', date: '2027-01-01' }).total, date: '2027-03-01' })).number, 'TDR-2027-003');
 });

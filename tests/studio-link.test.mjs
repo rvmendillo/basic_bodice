@@ -99,7 +99,7 @@ test('two devices: the owner lets the tablet in as a seamstress; edits made offl
   // a new money key after a device is out: the devices still in get it, with a new generation
   await K.admit(own.rem, own.keys, 'tablet', 'accounting');
   const before = await K.join({ rem: tab.rem, device: 'tablet', pair: tab.pair, user: 'ana', keys: tab.keys });
-  const next = await K.rotate(own.rem, own.keys, 'finance');
+  const next = await K.rotate(own.rem, own.keys, ['finance']);
   const after = await K.join({ rem: tab.rem, device: 'tablet', pair: tab.pair, user: 'ana', keys: tab.keys });
   assert.equal(after.gen, before.gen + 1); assert.equal(after.role, 'accounting');
   const probe = await K.sealChanges(next.finance, 'finance', [{ ok: 1 }]);
@@ -134,4 +134,39 @@ test('sealed change files open only with their scope\'s key', async () => {
   assert.equal(await K.openChanges({ studio: s }, text), null);
   assert.equal((await K.openChanges({ studio: s, finance: f }, text))[0].fields.amount, '1');
   await assert.rejects(K.openChanges({ finance: s }, text));
+});
+
+test('review fixes: concurrent saves keep every outbox entry; a change queued during a sync stays; a 409 on joining retries once', async () => {
+  const keys = { studio: await newScopeKey(), finance: await newScopeKey() }, box = K.memoryKv();
+  await Promise.all([1, 2, 3, 4, 5].map((n) => K.queue(box, keys, 'studio', { kind: 'set', id: `c${n}`, type: 'client', fields: { n }, hlc: String(n) })));
+  assert.equal(await K.waiting(box), 5, 'none dropped');
+  const gh = fakeGitHub(), rem = K.remote({ token: 't', repo, fetchFn: gh.fetch }), store = openStore({ backend: memoryBackend(), keys });
+  const slow = { ...rem, push: async (...a) => { await K.queue(box, keys, 'studio', { kind: 'set', id: 'late', type: 'client', fields: { n: 9 }, hlc: '9' }); return rem.push(...a); } };
+  await K.syncRound({ rem: slow, box, store, keys, device: 'd1' });
+  assert.equal(await K.waiting(box), 1, 'the change made meanwhile waits for the next round');
+  // joining: someone else wrote keys.json between the read and the write
+  const pair = await deviceKeys();
+  await K.join({ rem, device: 'owner', pair: await deviceKeys(), user: 'boss', keys });
+  let first = true;
+  const racy = { ...rem, putJSON: async (...a) => { if (first) { first = false; throw new Error('Sync: saving keys.json failed (GitHub 409).'); } return rem.putJSON(...a); } };
+  assert.equal((await K.join({ rem: racy, device: 'd2', pair, user: 'ana', keys })).state, 'asked');
+  const never = { ...rem, putJSON: async () => { throw new Error('409'); } };
+  await assert.rejects(K.join({ rem: never, device: 'd3', pair: await deviceKeys(), user: 'x', keys }), /Someone else just changed/);
+  // backups: the same Studio's keys, or another's; restored records reported for sync
+  const other = { studio: await newScopeKey(), finance: await newScopeKey() };
+  assert.equal(await K.sameKeys(keys, keys), true); assert.equal(await K.sameKeys(keys, other), false); assert.equal(await K.sameKeys({ studio: keys.studio }, keys), true);
+  const seen = []; await K.restoreInto(memoryBackend(), [{ id: 'r1', v: 1 }], async (r) => seen.push(r.id));
+  assert.deepEqual(seen, ['r1']);
+});
+
+test('an order keeps no money: a price from before 1.50 moves to the money scope; without that key it stays for the owner', async () => {
+  const { priced } = await import('../js/studio/kit.js');
+  const keys = { studio: await newScopeKey(), finance: await newScopeKey() }, backend = memoryBackend(), st = openStore({ backend, keys });
+  const o = await st.create('order', { number: 'ORD-1', price: '100', schedule: [{ share: '100' }] });
+  const seam = openStore({ backend, keys: { studio: keys.studio } });
+  assert.equal((await priced(seam, [await seam.get(o.id)]))[0].price, null, 'a seamstress sees no price');
+  assert.equal((await seam.get(o.id)).price, '100', 'left for the owner to move');
+  const [p] = await priced(st, [await st.get(o.id)]);
+  assert.equal(p.price, '100'); assert.equal((await st.get(o.id)).price, null, 'moved out of the order');
+  assert.equal((await priced(st, [await st.get(o.id)]))[0].price, '100', 'and found again in the money scope');
 });

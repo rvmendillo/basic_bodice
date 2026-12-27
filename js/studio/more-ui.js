@@ -7,7 +7,7 @@ import { DEFAULT_RATES } from './costing.js';
 import { ROLES } from './roles.js';
 import * as L from './ledger.js';
 import * as Rp from './reports.js';
-import { h, field, input, area, select, group, button, empty, valuesOf, today, amount, pickImage } from './kit.js';
+import { h, field, input, area, select, group, button, empty, valuesOf, today, amount, pickImage, priced } from './kit.js';
 
 const fromStock = (e) => ({ ...e, qty: fromJSON(e.qty), ...(e.price ? { price: fromJSON(e.price) } : {}) });
 const byDate = (a, b) => String(a.at ?? a.date).localeCompare(String(b.at ?? b.date));
@@ -84,10 +84,10 @@ export async function orderDetail(S, id, box, redraw) {
     field('Construction notes', area('construction', o.construction ?? '')),
     button('Save the order', async () => { await st.update(id, valuesOf(oform)); await again(); S.ctx.toast('Order saved.'); }, 'cell cell-button st-order-save'),
     button('Draft the pattern from the client\'s measurements', async () => {
-      const sets = (await st.list('measurement')).filter((m) => m.client === o.client).sort((a, b) => String(a.date).localeCompare(String(b.date))), last = sets.at(-1);
-      if (!last) { S.ctx.toast('Take the client\'s measurements first (Clients).'); return; }
-      const m = {};
-      for (const [k, x] of Object.entries(last.values)) if (DRAFT_KEYS.includes(k)) m[k] = Number(fixed(last.unit === 'cm' ? mul(fromJSON(x), { n: 50n, d: 127n }) : fromJSON(x), 3)); // 1 cm = 50/127 in, exact
+      const sets = (await st.list('measurement')).filter((m) => m.client === o.client).sort((a, b) => String(a.created).localeCompare(String(b.created)));
+      if (!sets.length) { S.ctx.toast('Take the client\'s measurements first (Clients).'); return; }
+      const m = {}; // each measurement from the newest set that has it
+      for (const set of sets) for (const [k, x] of Object.entries(set.values)) if (DRAFT_KEYS.includes(k)) m[k] = Number(fixed(set.unit === 'cm' ? mul(fromJSON(x), { n: 50n, d: 127n }) : fromJSON(x), 3)); // 1 cm = 50/127 in, exact
       S.ctx.draft?.(o.clientName, m);
     }, 'cell cell-button st-order-draft')));
   const out = [h('h2', { class: 'st-h', text: `${o.number} · ${o.clientName} · ${o.garment}` }), h('p', { class: 'footnote', text: `Stage: ${o.stage}${o.deliveredAt ? ` · delivered ${o.deliveredAt}` : ''}${qc ? ` · QC ${qc.passed ? 'passed' : 'not passed yet'} (${qc.date})` : ''}` }),
@@ -98,7 +98,8 @@ export async function orderDetail(S, id, box, redraw) {
   if (fin) {
     const logs = (await st.list('costing')).filter((c) => c.order === o.number && c.kind === 'labor'), state = applyEvents((await st.list('stock')).sort(byDate).map(fromStock));
     const q = (await st.list('quotation')).find((x) => x.number === o.quotation); // the costing it was quoted from: materials and labor
-    const a = Rp.actualCost({ order: { ...o, price: fromJSON(o.price) }, state, labor: logs.map((l) => ({ hours: fromJSON(l.hours), rate: fromJSON(l.rate) })),
+    const [po] = await priced(st, [o]);
+    const a = Rp.actualCost({ order: { ...o, price: po.price ? fromJSON(po.price) : '0' }, state, labor: logs.map((l) => ({ hours: fromJSON(l.hours), rate: fromJSON(l.rate) })),
       estimate: q?.inputs ? add(fromJSON(q.inputs.material), fromJSON(q.inputs.labor)) : null });
     const lform = h('form', { class: 'st-form st-labor-form' }, ...group('Log labor', field('Activity', select('activity', DEFAULT_RATES.map((r) => [r.id, `${r.name} (₱${fixed(r.rate, 0)}/h)`]), 'construction', 'Labor activity')), field('Hours', input('hours', { inputmode: 'decimal' })),
       button('Log the hours', async () => {
@@ -117,8 +118,8 @@ export async function orderDetail(S, id, box, redraw) {
 // ---------- Clients: designs and relationships ----------
 /** A client's designs (with a photo or sketch), their preferences and important dates, and their history. */
 export async function clientExtras(S, c, again) {
-  const st = S.store, fin = ROLES[S.role].finance, designs = (await st.list('design')).filter((d) => d.client === c.id), orders = (await st.list('order')).filter((o) => o.client === c.id);
-  const hist = Rp.clientHistory(c, { orders: orders.map((o) => ({ ...o, price: fromJSON(o.price) })), designs });
+  const st = S.store, fin = ROLES[S.role].finance, designs = (await st.list('design')).filter((d) => d.client === c.id), all = (await st.list('order')).filter((o) => o.client === c.id), orders = fin ? await priced(st, all) : all;
+  const hist = Rp.clientHistory(c, { orders: orders.map((o) => ({ ...o, price: o.price ? fromJSON(o.price) : '0' })), designs });
   let image = null;
   const picker = h('input', { type: 'file', accept: 'image/*', hidden: true, 'aria-label': 'Design photo or sketch' });
   const dform = h('form', { class: 'st-form st-design-form' }, ...group('New design', field('Design', input('name')), field('Fabric and colours', input('colours')), field('Notes', area('notes')),
@@ -135,12 +136,12 @@ export async function clientExtras(S, c, again) {
 // ---------- Money: reports, suppliers, exports, marketing ----------
 /** Reports and growth for roles with money: monthly figures, best sellers, fabrics, production, suppliers, CSV, marketing. */
 export async function growthSection(S, journal, redraw) {
-  const st = S.store, orders = await st.list('order'), pays = await st.list('payment'), exps = await st.list('expense'), mats = await st.list('material');
+  const st = S.store, orders = (await priced(st, await st.list('order'))).filter((o) => o.price), pays = await st.list('payment'), exps = await st.list('expense'), mats = await st.list('material');
   const stock = (await st.list('stock')).sort(byDate), state = applyEvents(stock.map(fromStock));
   const money = (xs, k) => xs.map((x) => ({ ...x, [k]: fromJSON(x[k]) }));
   const line = (t, v) => h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: t }), h('span', { class: 'cell-value muted', text: v }));
   const months = Rp.monthly({ orders: money(orders, 'price'), payments: money(pays, 'amount'), expenses: money(exps, 'amount') });
-  const best = Rp.bestSellers(money(orders, 'price')), used = Rp.mostUsed(state, mats), rep = Rp.repeatRate(orders), prod = Rp.production(orders, STAGES_ALL);
+  const best = Rp.bestSellers(money(orders, 'price')), used = Rp.mostUsed(state, mats), rep = Rp.repeatRate(orders), prod = Rp.production(orders, (await st.list('config')).find((c) => c.key === 'stages')?.list ?? STAGES_ALL);
   const sups = Rp.supplierComparison({ purchases: stock.filter((e) => e.kind === 'purchase').map((e) => ({ ...e, price: fromJSON(e.price), total: fromJSON(e.total) })), materials: mats, suppliers: await st.list('supplier') });
   const save = (rows, name) => { S.ctx.deliver(new Blob([rows], { type: 'text/csv' }), name); S.ctx.toast(`${name} saved: it is not encrypted, so keep it safe.`); };
   const camps = await st.list('campaign'), inqs = await st.list('inquiry');

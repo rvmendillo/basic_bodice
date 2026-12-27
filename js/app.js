@@ -1415,7 +1415,7 @@ const FIRST = { dressmaker: 'view-measure', designer: 'view-styles', studio: 'vi
 const studio = () => import('./studio/ui.js');
 const studioCtx = () => ({ user: lockRec?.id ?? 'owner', toast: (t) => toast(t), deliver, repo: async () => (await publisher()).repoOf(), // sync through the app's GitHub token (story 11.0 G2)
   draft: (name, m) => { setLayout('dressmaker'); const p = addProfile(name, { ...DEFAULTS, ...m }); showView('view-measure'); toast(`Drafting for ${p.name}: the client's measurements are in Measure.`); }, // story 11.0 2B
-  token: async () => { const P = await publisher(); return (await P.loadToken(tokenOwner())) ?? (notesKey ? (await P.sharedToken(notesText, notesKey)) ?? P.sharedToken(notesBase, notesKey) : null); } });
+  token: async () => { const P = await publisher(); return (await P.loadToken(tokenOwner())) ?? (notesKey ? (await P.sharedToken(notesText, notesKey)) ?? P.sharedToken(notesBase, notesKey) : null) ?? sharedTok; } });
 async function renderStudio(tab) {
   const root = $(`#st-${tab}`);
   try { await (await studio()).render(tab, root, studioCtx()); } catch (e) { root.textContent = e instanceof TypeError ? 'Connect to the internet once to load the Studio.' : e.message; }
@@ -1766,6 +1766,7 @@ let noteURLs = []; // blob: URLs of the photos on show
 let notesRun = 0; // bumped by every unlock and every close: an unlock that ends after the sheet closed is dropped
 let notesFetch = null; // the download in progress: closing the sheet aborts it
 let notesKey = null, notesText = '', notesPending = false; // while unlocked: the data key and the vault as changed here; dropped on close
+let sharedTok = null; // the token shared in the users file, opened with the notes this session (never stored)
 let notesBase = ''; // the users file as published when the notes were opened: a publish from here must start from it
 let notesParts = null; // v4 while unlocked: the parts' files from the users file ({ name: { file, size } }); null for a v3 file
 const partLoads = new Map(); // a part being fetched and opened: one promise per name
@@ -2223,6 +2224,7 @@ async function unlockNotes(how = false) {
     return;
   }
   notesKey = opened.key; notesText = got.text; notesBase = got.raw ?? got.text; notesParts = opened.parts ?? null;
+  publisher().then((P) => P.sharedToken(notesText, notesKey)).then((t) => { if (t) sharedTok = t; }).catch(() => {}); // the Studio's sync uses it after the notes close (memory only)
   if (got.rebound) notesPending = true; // this device was restored (Face ID + PIN): the users file to publish has it
   sessionNotes = lockRec && !isOpenUser(lockRec) ? { user: lockRec.id, key: new Uint8Array(opened.key), via: opened.via } : null; // only behind the app lock
   const items = opened.items;
@@ -3067,7 +3069,7 @@ async function preNotesKey(text) {
 }
 /** Into the app as user `u`: their data in memory, writes sealed (or plain for a notes-only user). */
 async function enterAs(u, K, pre) {
-  lockRec = u; sessionNotes = null;
+  lockRec = u; sessionNotes = null; sharedTok = null;
   prime(DATA_KEY, K ? await openLocal(K, u) : u.data);
   sealData(K);
   preNotes = pre;
@@ -3289,11 +3291,11 @@ async function enableLock(passphrase, face, name = 'Owner', pin = '') {
 async function disableLock() {
   await lockWrites;
   if (users.length <= 1) {
-    unprotect(DATA_KEY); removeKey(USERS_KEY); removeKey(LAST_USER); users = []; lockRec = null; curK = null; preNotes = null; sessionNotes = null;
+    unprotect(DATA_KEY); removeKey(USERS_KEY); removeKey(LAST_USER); users = []; lockRec = null; curK = null; preNotes = null; sessionNotes = null; sharedTok = null;
     writeJSON(DATA_KEY, data);
     return 'The app no longer locks on this device.';
   }
-  sessionNotes = null; // no lock now: the notes ask every time
+  sessionNotes = null; sharedTok = null; // no lock now: the notes ask every time
   const { iv: _i, data: _d, pass: _p, passkey: _k, v: _v, ...rest } = lockRec; // eslint-disable-line no-unused-vars
   users = users.map((u) => (u.id === lockRec.id ? (lockRec = { ...rest, scope: 'notes', data: JSON.stringify(data) }) : u)); saveUsers();
   sealData(null);

@@ -49,6 +49,7 @@ test('suppliers side by side, client history, campaigns', () => {
 });
 test('CSV: quoting, and the journal for an accountant with exact two-place amounts', () => {
   assert.equal(Rp.csv([['a', 'b,c', 'say "hi"', null], ['x\ny']]), 'a,"b,c","say ""hi""",\r\n"x\ny"');
+  assert.equal(Rp.csv([['=HYPERLINK(1)', '+1', '@x', '-12.50', -3]]), "'=HYPERLINK(1),'+1,'@x,-12.50,-3", 'no formulas');
   const j = [L.postSale({ id: 'o1', date: '2027-01-08', order: 'ORD-1', amount: R('13105.47') }), L.postPayment({ id: 'p1', date: '2027-01-09', order: 'ORD-1', amount: { n: 20n, d: 3n }, method: 'gcash' })];
   const text = Rp.journalCsv(j, L.CHART);
   assert.ok(text.startsWith('date,entry,account,account name,debit,credit,memo'));

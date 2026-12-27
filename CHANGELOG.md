@@ -2,6 +2,21 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.50.1 (27 Dec)
+- **Studio sync uses the shared GitHub token** after the class notes have been opened once this session. Before, it found the token only while the notes were open.
+- **BMAD review fixes** (`_bmad-output/review-1-50-0.md`):
+  - an order's price is kept in the money scope, so it is never on a device without money access;
+  - changes made during a sync are kept;
+  - two saves at once no longer drop a change;
+  - taking a device out renews both keys;
+  - a backup from another Studio is refused on a device that has joined, and restored records are synced;
+  - a duplicate quotation number made offline is renumbered while still a draft;
+  - photos are kept once, not in every version;
+  - CSV cells can't run as formulas;
+  - drafting takes each measurement from the newest set that has it;
+  - an order keeps a stage that left the list;
+  - joining retries once when two devices write at the same moment.
+
 ## 1.50.0 (27 Dec)
 - **TDR Studio, the rest of the build:**
   - quotations in the owner's Appendix A layout, edited before sending, kept as versions with their status, with a photo or sketch; Print, Email, Share; an approved one becomes the order;

@@ -13,7 +13,7 @@ import { stockSection, orderDetail, clientExtras, growthSection, payablesSection
 import { ROLES, can, deviceKeys } from './roles.js';
 import * as L from './ledger.js';
 
-import { h, field, input, select, group, button, valuesOf, today, amount } from './kit.js';
+import { h, field, input, select, group, button, valuesOf, today, amount, priced } from './kit.js';
 import { createQuote, quotesSection, latest } from './quotes-ui.js';
 export { amount };
 
@@ -91,10 +91,11 @@ async function journalOf(st) {
     if (b.kind === 'bill' && !b.stock) out.push(L.postPurchase({ id: b.id, date: b.date, amount: fromJSON(b.owed), method: null, supplier: b.supplier })); // a bill not from a stock purchase
     if (b.kind === 'pay') out.push(L.postPayable({ id: b.id, date: b.date, amount: fromJSON(b.amount), method: b.method }));
   }
-  for (const o of await st.list('order')) out.push(L.postSale({ id: o.id, date: o.date, order: o.number, amount: fromJSON(o.price) }));
+  const orders = await priced(st, await st.list('order'));
+  for (const o of orders) if (o.price) out.push(L.postSale({ id: o.id, date: o.date, order: o.number, amount: fromJSON(o.price) }));
   for (const p of await st.list('payment')) out.push(L.postPayment({ id: p.id, date: p.date, order: p.order, amount: fromJSON(p.amount), method: p.method }));
   const state = await stockState(st);
-  for (const o of await st.list('order')) { const used = orderCost(state, o.number); if (cmp(used, ZERO) > 0) out.push(L.postMaterialsUsed({ id: o.id, date: o.date, order: o.number, amount: used })); }
+  for (const o of orders) { const used = orderCost(state, o.number); if (cmp(used, ZERO) > 0) out.push(L.postMaterialsUsed({ id: o.id, date: o.date, order: o.number, amount: used })); }
   for (const e of await st.list('expense')) out.push(L.postExpense({ id: e.id, date: e.date, amount: fromJSON(e.amount), category: e.category, method: e.method, memo: e.memo }));
   return out;
 }
@@ -102,12 +103,12 @@ async function journalOf(st) {
 // ---------- the tabs ----------
 const TABS = {
   async today(root, { store: st, role }) {
-    const fin = ROLES[role].finance, clients = await st.list('client'), orders = await st.list('order');
+    const fin = ROLES[role].finance, clients = await st.list('client'), orders = fin ? await priced(st, await st.list('order')) : await st.list('order');
     const active = orders.filter((o) => o.stage !== 'Delivered');
     const cards = [['Active clients', clients.length], ['Active garment projects', active.length]];
     if (fin) {
       const quotes = await st.list('quotation'), state = await stockState(st), mats = await st.list('material');
-      const pays = await st.list('payment'), owed = sum(orders.map((o) => L.receivable({ total: fromJSON(o.price), payments: pays.filter((p) => p.order === o.number).map((p) => ({ amount: fromJSON(p.amount) })) }).balance));
+      const pays = await st.list('payment'), owed = sum(orders.filter((o) => o.price).map((o) => L.receivable({ total: fromJSON(o.price), payments: pays.filter((p) => p.order === o.number).map((p) => ({ amount: fromJSON(p.amount) })) }).balance));
       cards.push(['Current quotations', quotes.filter((q) => ['draft', 'sent'].includes(latest(q).status)).length], ['Pending approvals', quotes.filter((q) => latest(q).status === 'sent').length],
         ['Materials running low', lowStock(state, mats).length], ['Recent purchases', (await st.list('stock')).filter((e) => e.kind === 'purchase').length], ['Outstanding balances', php(owed)]);
     }
@@ -202,7 +203,7 @@ const TABS = {
         inputs: { material: toJSON(last.material), labor: toJSON(last.labor.cost), hours: toJSON(last.labor.hours), other: ex.other, overhead: ex.overhead, profit: ex.profit } });
       S.ctx.toast(`Quotation ${rec.number} made (${m.name}): edit and send it in Orders.`);
       const { pdfOf } = await import('./quotes-ui.js');
-      S.ctx.deliver(pdfOf(rec), `${rec.number}.pdf`);
+      S.ctx.deliver(await pdfOf(st, rec), `${rec.number}.pdf`);
     };
     addLine(); addLabor();
     root.replaceChildren(...group('Materials in stock', ...(stockRows.length ? stockRows : [h('div', { class: 'cell muted', text: 'No materials yet.' })])), mform,
@@ -215,7 +216,7 @@ const TABS = {
     useStages(STAGES);
     const detail = root.querySelector('#st-order-detail') ?? h('div', { id: 'st-order-detail' }), redraw = () => TABS.orders(root, S);
     const orows = orders.map((o) => h('div', { class: 'cell st-order' }, h('span', { class: 'cell-label', text: `${o.number} · ${o.clientName} · ${o.garment}` }),
-      select('stage', STAGES.map((s) => [s, s]), o.stage, `${o.number} stage`), button('Details', () => orderDetail(S, o.id, detail, redraw), 'nav-text st-order-open')));
+      select('stage', [...STAGES.map((s) => [s, s]), ...(STAGES.includes(o.stage) ? [] : [[o.stage, `${o.stage} (not in the list)`]])], o.stage, `${o.number} stage`), button('Details', () => orderDetail(S, o.id, detail, redraw), 'nav-text st-order-open')));
     orows.forEach((row, i) => row.querySelector('select').addEventListener('change', async (e) => { await st.update(orders[i].id, { stage: e.target.value }); S.ctx.toast(`${orders[i].number}: ${e.target.value}.`); }));
     const ordersGroup = group('Orders and their stage', ...(orows.length ? orows : [h('div', { class: 'cell muted', text: 'No orders yet.' })]));
     const sform = h('form', { class: 'st-form', id: 'st-stages-form' }, ...group('Production stages (one per line; the last is Delivered)', h('label', { class: 'cell' }, h('textarea', { name: 'stages', rows: 6, 'aria-label': 'Production stages' }, STAGES.join('\n'))),
@@ -229,7 +230,7 @@ const TABS = {
   },
 
   async money(root, { store: st }) {
-    const orders = await st.list('order'), pays = await st.list('payment');
+    const orders = (await priced(st, await st.list('order'))).filter((o) => o.price), pays = await st.list('payment');
     const pform = h('form', { class: 'st-form', id: 'st-pay-form' }, ...group('Record a payment', field('Order', select('order', orders.map((o) => [o.number, `${o.number} · ${o.clientName}`]), orders[0]?.number)),
       field('Amount (₱)', input('amount', { inputmode: 'decimal' })), field('Method', select('method', METHODS, 'cash')), field('Reference', input('ref')), field('Notes', input('notes')),
       button('Record payment', async () => {

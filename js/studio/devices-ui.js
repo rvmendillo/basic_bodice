@@ -55,8 +55,9 @@ export async function devicesSection(S, redraw) {
     if (!f) return;
     try {
       const got = await K.readBackup(await f.text(), pass.value);
+      if (await S.box.get('joined') && !(await K.sameKeys(got.keys, S.all))) throw new Error('This backup is from another Studio: restoring it here would stop sync. Restore it on a device that has not joined.');
       await K.rekey(S.store.backend, S.keys, got.keys); await S.saveKeys(got.keys); await S.reopen(got.keys);
-      const n = await K.restoreInto(S.store.backend, got.records);
+      const n = await K.restoreInto(S.store.backend, got.records, S.requeue); // restored records go to the other devices too
       pass.value = ''; S.ctx.toast(`Restored ${n} record${n === 1 ? '' : 's'} (newer ones here kept).`); await redraw();
     } catch (e) { S.ctx.toast(e.message); }
   };
@@ -82,10 +83,10 @@ async function drawDevices(S, box) {
         if (!confirm(`Take ${x.user}'s device out of the Studio? It keeps what it has, but gets nothing new.`)) return;
         await K.dismiss(rem, d);
         // a new money key, so what is added from now on stays closed to the device taken out
-        const next = await K.rotate(rem, S.all, 'finance');
-        await K.rekey(S.store.backend, S.all, next); await S.saveKeys(next); await S.reopen(next);
-        for (const r of await S.store.backend.all()) if (r.scope === 'finance') await S.requeue(r); // sent again under the new key
-        await redraw(); S.ctx.toast(`${x.user}'s device is out; money has a new key (sync to send it).`);
+        const next = await K.rotate(rem, S.all); // new keys for both scopes: the device taken out keeps only what it had
+        await K.rekey(S.store.backend, S.all, next); await S.saveKeys(next); await S.reopen(next); await S.box.put('outbox', []);
+        for (const r of await S.store.backend.all()) await S.requeue(r); // everything sent again under the new keys
+        await redraw(); S.ctx.toast(`${x.user}'s device is out; the Studio has new keys (Sync now to send them).`);
       }, 'nav-text danger st-dismiss'));
   });
   box.replaceChildren(...group('Asking to join', ...(asking.length ? asking : [empty('No one is asking.')])), ...group('In the Studio', ...(ins.length ? ins : [empty('Sync once to put this device in.')])));

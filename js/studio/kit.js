@@ -48,3 +48,23 @@ export const pickImage = (inputEl) => new Promise((ok, no) => {
   inputEl.onchange = async () => { const f = inputEl.files?.[0]; inputEl.value = ''; if (!f) { ok(null); return; } try { ok(await photo(f)); } catch (e) { no(e); } };
   inputEl.click();
 });
+
+/**
+ * Orders with their price joined back from the finance scope (constitution VII: an order record, which every role
+ * reads, never holds money). An order that still carries a price from before 1.50 has it moved out, once, by a
+ * role that holds the finance key. Without that key the price is null.
+ */
+export async function priced(st, orders) {
+  const costs = new Map((await st.list('costing')).filter((c) => c.kind === 'order').map((c) => [c.order, c])), out = [];
+  for (const o of orders) {
+    let c = costs.get(o.number);
+    if (o.price != null) {
+      try {
+        c ??= await st.create('costing', { kind: 'order', order: o.number, price: o.price, schedule: o.schedule ?? [] });
+        await st.update(o.id, { price: null, schedule: null });
+      } catch { /* no finance key here: leave it for the owner's device */ }
+    }
+    out.push({ ...o, price: c?.price ?? null, schedule: c?.schedule ?? null });
+  }
+  return out;
+}
