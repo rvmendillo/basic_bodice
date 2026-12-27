@@ -8,6 +8,7 @@ As the owner of TDR Atelier, I want the atelier run from this app: clients and m
 
 ## Decisions (owner, 27 Dec 2026)
 - **Scope:** all four phases, built in slices in the spec's order. The Phase 1 MVP comes first.
+- **Platform:** the PWA only; no native iOS (owner, 27 Dec).
 - **Placement:** a Studio view in this app, next to the Dressmaker and Designer layouts. Clients and measurements are shared with drafting.
 - **Data:** kept encrypted on each device and synced between approved devices through this repository, sealed like the class notes. It works offline, syncs when online, and handles conflicts.
 - **Roles:** the app's existing users (app lock, Who's sewing) each get a role set by the owner.
@@ -227,4 +228,4 @@ The owner keeps access to the source code (the repository), the admin account (t
 - **11.3** Phase 2: orders, production stages, withdrawals, fittings, QC, actual costing.
 - **11.4** Phase 3: payments, AR/AP, expenses, double-entry accounting, the 9 reports.
 - **11.5** Phase 4: analytics, supplier comparison, CRM, marketing, Messenger (share-sheet now; API later).
-- **11.6** Native iOS parity for the Studio (after the web is accepted).
+- No native iOS work: the Studio is in the PWA only (owner, 27 Dec: "skip native ipa all goes to pwa"). On iPad and iPhone it runs from the Home Screen.

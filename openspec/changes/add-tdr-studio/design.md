@@ -11,7 +11,7 @@ Story 11.0 (TDR Studio spec v1.1). Decisions: all four phases in slices; a Studi
   - BIR-compliant invoicing;
   - a server or database host;
   - Messenger API (needs Meta app review; share sheet instead);
-  - native parity in this change (story 11.6).
+  - any native iOS work (PWA only, the owner's decision).
 
 ## Decisions
 1. **Money** (`js/studio/money.js`): exact rationals over BigInt, in centavos. Values are kept as fractions until shown, then rounded half up to ₱0.01. Rationale: ₱250 ÷ 36 × 45 must be ₱312.50 exactly, and rule 13 (an old quotation never changes) needs stored exact inputs.

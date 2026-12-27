@@ -44,5 +44,5 @@ TDR Atelier's owner sent the TDR Studio handover specification (v1.1, story 11.0
 - New `js/studio/*` modules, loaded on demand: `store.js`, `money.js`, `units.js`, `costing.js`, `inventory.js`, `quote.js`, `ledger.js`, `sync.js`, `roles.js`, and views.
 - `index.html`, `css/styles.css`, `js/app.js` (layout, tabs); `sw.js` and `js/offline.js` (offline packages).
 - Constitution amendment VII (business records).
-- Native parity (story 11.6) later.
+- PWA only: no native iOS work (the owner's decision).
 - No change to the vault, users-file or lock formats: the Studio keys ride in their own sealed file.
