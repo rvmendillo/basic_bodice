@@ -1,0 +1,16 @@
+{
+ "v": 1,
+ "devices": {
+  "345ee48a": {
+   "pub": "uVw33GvzOhBye3h0HKEHhICY2NqWA0OfnRbWf79y0Qs",
+   "user": "uFlVYlzkL",
+   "role": "owner"
+  }
+ },
+ "studio": {
+  "345ee48a": "{\"v\":1,\"epk\":\"EpM_boHynxJ4iYWj-nuKgQuFFRJZ_g23OnV8S8U3yBs\",\"iv\":\"Of3UAUOD3rpZCs2l\",\"ct\":\"ERnsjiVxYWTC5BlN-VeGAoDeIG0KHu9lisr9PcvR1D7Gs4YCuZtsjtXX9J55dyWo\"}"
+ },
+ "finance": {
+  "345ee48a": "{\"v\":1,\"epk\":\"lfY__M7Y6bVrOZfKqixsENAIjD3h-640enMh5NwK_Ww\",\"iv\":\"sKuH5M2iwUHhPPl-\",\"ct\":\"HJIxW7AGWBWTmk1P7Qk7Btn0D5LtYmINyItwDgkF6NrW4Kk5FwDviOUMsH1B7PF7\"}"
+ }
+}
