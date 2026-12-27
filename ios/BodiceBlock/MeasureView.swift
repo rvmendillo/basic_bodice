@@ -30,7 +30,7 @@ struct MeasureView: View {
                 .accessibilityIdentifier("style-row")
             }
             Section("Measurements (inches, e.g. 35 4/8, or cm)") {
-                ForEach(fieldsFor(model.garment), id: \.key) { f in
+                ForEach(fieldsFor(model.garment, both: model.style.bodice), id: \.key) { f in
                     MeasureRow(key: f.key, label: f.label)
                 }
             }

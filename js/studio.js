@@ -98,11 +98,14 @@ export async function publishStudioKey(publicRaw, { token, repo, fetchFn = (...a
   const sha = cur.ok ? (await cur.json()).sha : undefined;
   await ok(await call(repo, '/contents/studio.pub', { method: 'PUT', body: JSON.stringify({ message: 'Studio: the studio key (public half)', content: btoa(url64(publicRaw) + '\n'), branch: info.default_branch, ...(sha ? { sha } : {}) }) }), 'publishing the studio key');
 }
-export async function studioKey({ token, repo, fetchFn = (...a) => fetch(...a) }) {
+export const KEY_CHANGED = 'The studio key on GitHub changed since this phone last used it: if you made a new one, set up the studio again on this phone; otherwise do not send photos.';
+/** The studio's public key from studio.pub, or null if not set up. `pinned` (base64url): the key this phone trusts. */
+export async function studioKey({ token, repo, fetchFn = (...a) => fetch(...a), pinned = null }) {
   const r = await gh(token, fetchFn)(repo, '/contents/studio.pub');
   if (r.status === 404) return null;
   const raw = from64(atob((await ok(r, 'reading the studio key')).content.replace(/\s/g, '')).trim());
   if (raw.length !== 32) throw new Error('Studio: studio.pub is not a key.');
+  if (pinned && url64(raw) !== pinned) throw new Error(KEY_CHANGED); // someone with write access swapped it
   return raw;
 }
 
@@ -120,15 +123,21 @@ export async function submitRender(photos, look, { studioRaw, token, repo, fetch
   return { id, reply };
 }
 
-/** The render, once the job has made it: its files ({ 'front.png': bytes, …, 'turn.mp4': bytes }), or null if not yet. */
+/**
+ * The render, once the job has made it: { files: { 'front.png': bytes, …, 'turn.mp4': bytes }, deleted }, or null if
+ * not yet. A failed render is deleted too, and throws with `failed` set.
+ */
 export async function fetchRender(id, reply, { token, repo, fetchFn = (...a) => fetch(...a), remove = true }) {
   const call = gh(token, fetchFn), meta = await call(repo, `/contents/results/${id}.json?ref=${BRANCH}`);
   if (meta.status === 404) return null;
   const { sha } = await ok(meta, 'reading the render');
   const blob = await ok(await call(repo, `/git/blobs/${sha}`), 'fetching the render'); // the blob API: up to 100 MB
   const text = new TextDecoder().decode(from64(blob.content.replace(/\s/g, '').replace(/\+/g, '-').replace(/\//g, '_')));
-  if (text.startsWith('{"error"')) throw new Error(`Studio: the render failed: ${JSON.parse(text).error}`);
+  const del = async () => (await call(repo, `/contents/results/${id}.json`, { method: 'DELETE', body: JSON.stringify({ message: `Studio: render ${id} fetched`, sha, branch: BRANCH }) })).ok;
+  if (text.startsWith('{"error"')) {
+    await del();
+    throw Object.assign(new Error(`Studio: the render failed: ${JSON.parse(text).error}`), { failed: true });
+  }
   const files = unpackFiles(await open(text, reply.privateKey, reply.publicRaw, 'result'));
-  if (remove) await call(repo, `/contents/results/${id}.json`, { method: 'DELETE', body: JSON.stringify({ message: `Studio: render ${id} fetched`, sha, branch: BRANCH }) });
-  return files;
+  return { files, deleted: remove ? await del() : false };
 }

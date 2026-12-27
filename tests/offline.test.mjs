@@ -96,6 +96,7 @@ test('autoDownload: off, Save-Data or 2G skip; missing files fetched; an update 
   kept = { on: true };
   assert.equal(await autoDownload('https://x.example/', '1.0', { store, cachesApi, fetchFn: ok, connection: { saveData: true } }), null);
   assert.equal(await autoDownload('https://x.example/', '1.0', { store, cachesApi, fetchFn: ok, connection: { effectiveType: 'slow-2g' } }), null);
+  assert.equal(await autoDownload('https://x.example/', '1.0', { store, cachesApi: undefined, fetchFn: ok }), null, 'no Cache Storage (private mode): nothing to do');
   kept = { on: true, version: '1.0' };
   const r = await autoDownload('https://x.example/', '1.0', { store, cachesApi, fetchFn: ok, connection: {} });
   assert.equal(r.count, 2); assert.equal(r.ok, true);

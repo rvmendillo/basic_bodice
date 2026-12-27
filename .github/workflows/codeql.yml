@@ -2,7 +2,7 @@
 name: codeql
 on:
   push:
-    branches-ignore: [gh-pages]
+    branches-ignore: [gh-pages, studio]
   schedule:
     - cron: '17 3 * * 1'
 permissions: read-all

@@ -93,7 +93,8 @@ look, reply, photos = unpack_request(open_(sys.stdin.read(), private_from_b64(os
 assert look == {'sex': 'female'} and [p[3] for p in photos] == [1, 2, 3]
 print(seal(reply, job.pack(sys.argv[1]), 'result'))`, dir], { input: reqText, encoding: 'utf8', env: { ...process.env, K: k.secret } }).trim();
   g.files['results/r1.json'] = { content: Buffer.from(sealed).toString('base64'), sha: 'f'.repeat(40) };
-  const files = await fetchRender(id, reply, a);
+  const { files, deleted } = await fetchRender(id, reply, a);
+  assert.ok(deleted);
   assert.deepEqual(Object.keys(files), ['front.png', 'turn.mp4']);
   assert.equal(new TextDecoder().decode(files['turn.mp4']), 'mp4!');
   assert.ok(!g.files['results/r1.json'], 'deleted from GitHub once fetched');
@@ -101,6 +102,27 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, dir], { input: reqText, en
   g.files['results/r1.json'] = { content: Buffer.from(sealed).toString('base64'), sha: 'f'.repeat(40) };
   await assert.rejects(fetchRender(id, other, { ...a, remove: false }), 'another key cannot open it');
   assert.ok(g.files['results/r1.json'], 'kept when asked');
+  // the delete refused by GitHub: the render still comes, and says it was not deleted
+  const stuck = fakeGitHub({ fail: (m) => m === 'DELETE' });
+  stuck.files['results/r1.json'] = g.files['results/r1.json'];
+  const got = await fetchRender(id, reply, { token, repo, fetchFn: stuck.fetch });
+  assert.equal(got.deleted, false);
+  assert.ok(got.files['turn.mp4']);
+});
+
+test('studio: a failed render is deleted from GitHub and says why', async () => {
+  const g = fakeGitHub();
+  g.files['results/x.json'] = { content: Buffer.from(JSON.stringify({ error: 'the render could not be made (ValueError)' })).toString('base64'), sha: 'e'.repeat(40) };
+  await assert.rejects(fetchRender('x', await newKeyPair(), { token, repo, fetchFn: g.fetch }), (e) => e.failed === true && /could not be made/.test(e.message));
+  assert.ok(!g.files['results/x.json'], 'the failed render is deleted too');
+});
+
+test('studio: the key is pinned: a studio.pub changed elsewhere is refused', async () => {
+  const g = fakeGitHub(), a = { token, repo, fetchFn: g.fetch }, k1 = await makeStudioKey(), k2 = await makeStudioKey();
+  await publishStudioKey(k1.publicRaw, a);
+  assert.deepEqual([...await studioKey({ ...a, pinned: url64(k1.publicRaw) })], [...k1.publicRaw]);
+  await publishStudioKey(k2.publicRaw, a);
+  await assert.rejects(studioKey({ ...a, pinned: url64(k1.publicRaw) }), /The studio key on GitHub changed/);
 });
 
 test('studio: failures say what failed, never what was sent', async () => {
@@ -111,7 +133,6 @@ test('studio: failures say what failed, never what was sent', async () => {
   g.files['studio.pub'] = { content: Buffer.from('AAAA').toString('base64'), sha: '1' };
   await assert.rejects(studioKey({ token, repo, fetchFn: g.fetch }), /not a key/);
   g.files['results/x.json'] = { content: Buffer.from(JSON.stringify({ error: 'the render could not be made (ValueError)' })).toString('base64'), sha: 'e'.repeat(40) };
-  await assert.rejects(fetchRender('x', await newKeyPair(), { token, repo, fetchFn: g.fetch }), /the render failed: the render could not be made \(ValueError\)/);
   const noRepo = fakeGitHub({ fail: (m, p) => p === '' });
   await assert.rejects(publishStudioKey(k.publicRaw, { token, repo, fetchFn: noRepo.fetch }), /reading the repository failed/);
 });

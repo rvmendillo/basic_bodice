@@ -21,6 +21,8 @@ public struct StyleInfo: Equatable, Sendable {
     public var blazer = false
     /// Drafted as its own shape (circles, pleats), not from the block's pieces.
     public var shape = false
+    /// Also takes the bodice measurements (a jumpsuit): Measure shows them all.
+    public var bodice = false
     public var fields: [StyleField] = []
 }
 
@@ -97,7 +99,7 @@ public enum Styles {
         StyleInfo(id: "pants-pleated", family: "pants", name: "Pleated pants", fromNotes: "notes", base: "skirt-basic", fields: Pants.FIELDS),
         StyleInfo(id: "pants-jeans", family: "pants", name: "Jeans (stretch)", fromNotes: "notes", base: "skirt-basic", fields: Pants.FIELDS),
         StyleInfo(id: "pants-bootleg", family: "pants", name: "Bootleg jeans", fromNotes: "notes", base: "pants-jeans", fields: Pants.FIELDS),
-        StyleInfo(id: "pants-jumpsuit", family: "pants", name: "Jumpsuit", fromNotes: "notes", base: "pants-pleated", fields: Pants.FIELDS),
+        StyleInfo(id: "pants-jumpsuit", family: "pants", name: "Jumpsuit", fromNotes: "notes", base: "pants-pleated", bodice: true, fields: Pants.FIELDS),
         StyleInfo(id: "pants-low-waist", family: "pants", name: "Low-waist jeans", fromNotes: "notes", base: "pants-jeans", fields: Pants.FIELDS),
         StyleInfo(id: "bustier-contour", family: "bustier", name: "Bustier I: contour fit", fromNotes: "notes", base: "bodice-princess-shoulder"),
         StyleInfo(id: "bustier-cup", family: "bustier", name: "Bustier III: with cup", fromNotes: "notes", base: "bustier-contour"),

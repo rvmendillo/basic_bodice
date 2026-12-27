@@ -80,7 +80,8 @@ public let FIELDS: [(key: String, label: String)] = [
 public let SKIRT_KEYS = ["waist", "hip", "bustDistance", "waistHipLevel", "skirtLength"]
 public let BODICE_FIELDS = FIELDS.filter { $0.key != "skirtLength" }
 public let SKIRT_FIELDS = FIELDS.filter { SKIRT_KEYS.contains($0.key) }
-public func fieldsFor(_ g: Garment) -> [(key: String, label: String)] { g == .skirt ? SKIRT_FIELDS : BODICE_FIELDS }
+/// The measurements Measure shows: a skirt's, a bodice's, or all of them (`both`: a jumpsuit, story 10.8).
+public func fieldsFor(_ g: Garment, both: Bool = false) -> [(key: String, label: String)] { both ? FIELDS : g == .skirt ? SKIRT_FIELDS : BODICE_FIELDS }
 
 /// Gap between the front and back pieces, inches.
 public let GAP = 3.0

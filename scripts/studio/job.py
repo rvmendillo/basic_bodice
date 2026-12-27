@@ -21,7 +21,7 @@ def pack(folder):
     return struct.pack('>I', len(head)) + head + b''.join(b for _, b in parts)
 
 
-def one(path, key, quick, blender):
+def one(path, key, quick, blender, fit_cmd, env):
     rid = os.path.basename(path)[:-5]
     look, reply, photos = unpack_request(open_(open(path).read(), key, 'request'))
     work = tempfile.mkdtemp(prefix='studio-')
@@ -31,9 +31,9 @@ def one(path, key, quick, blender):
         for i, p in enumerate(photos):
             open(os.path.join(pics, '%02d.jpg' % i), 'wb').write(p)
         json.dump({k: look[k] for k in ('sex', 'skin', 'eyes', 'hairColor', 'hair') if isinstance(look, dict) and k in look}, open(os.path.join(pics, 'look.json'), 'w'))
-        subprocess.run(['node', os.path.join(HERE, 'fit.mjs'), pics, fit], check=True)
+        subprocess.run(fit_cmd + [os.path.join(HERE, 'fit.mjs'), pics, fit], check=True, env=env)
         subprocess.run(blender + [os.path.join(HERE, 'render.py'), '--', fit, out] + (['--quick'] if quick else []), check=True,
-                       stdout=subprocess.DEVNULL)
+                       stdout=subprocess.DEVNULL, env=env)
         return rid, seal(reply, pack(out), 'result')
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -44,6 +44,8 @@ def main():
     quick = '--quick' in sys.argv
     key = private_from_b64(os.environ['STUDIO_KEY'].strip())
     blender = os.environ.get('BLENDER', '').split() or [sys.executable]
+    fit_cmd = os.environ.get('FIT', '').split() or ['node']
+    env = {k: v for k, v in os.environ.items() if k != 'STUDIO_KEY'}  # the fit and the render never see the secret
     req, res = os.path.join(branch, 'requests'), os.path.join(branch, 'results')
     os.makedirs(res, exist_ok=True)
     done = 0
@@ -52,7 +54,7 @@ def main():
             continue
         t0 = time.time()
         try:
-            rid, sealed = one(os.path.join(req, name), key, quick, blender)
+            rid, sealed = one(os.path.join(req, name), key, quick, blender, fit_cmd, env)
         except Exception as e:  # say why without what is in it: the kind of failure only
             rid, sealed = name[:-5], json.dumps({'error': 'the render could not be made (%s)' % type(e).__name__})
         open(os.path.join(res, rid + '.json'), 'w').write(sealed)

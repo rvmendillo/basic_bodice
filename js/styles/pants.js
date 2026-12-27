@@ -5,7 +5,7 @@
 // then laid out as two pieces.
 import { P, dist, smooth } from './ops.js';
 import { step, fmtIn, BACK, FRONT } from './skirts.js';
-import { blockEdges, makePiece, BODICE_ALLOWANCES } from './bodice.js';
+import { blockEdges, makePiece, dartVs, BODICE_ALLOWANCES } from './bodice.js';
 import { band } from './bustier.js';
 import { compute } from '../calc.js';
 
@@ -195,9 +195,10 @@ const fields = PANTS_FIELDS.map((f) => [...f]);
  */
 export function jumpsuit(m) {
   const pants = pleatedPants({ ...m, waistHem: val(m, 'waistHem') - 2 });
-  const e = blockEdges(compute(m, { pattern: 1 })), below = () => -2;
+  const c = compute(m, { pattern: 1 }), e = blockEdges(c), below = () => -2;
+  const darts = (...k) => k.filter((n) => c.darts[n]).flatMap((n) => dartVs(c.darts[n])); // the block's waist darts (band keeps those above the join)
   const top = (pc) => { const b = band(pc, () => 1e9, below); return { ...b, kinds: b.kinds.map((k) => (k === 'hem' ? 'join' : k)) }; };
-  const pieces = [top(makePiece('Jumpsuit bodice back', e.back, 'Cut 2', BACK)), top(makePiece('Jumpsuit bodice front', e.front, 'Cut 1 on fold', FRONT)), ...pants.pieces];
+  const pieces = [top(makePiece('Jumpsuit bodice back', e.back, 'Cut 2', BACK, { darts: darts('back') })), top(makePiece('Jumpsuit bodice front', e.front, 'Cut 1 on fold', FRONT, { darts: darts('front1', 'front2') })), ...pants.pieces];
   const steps = [...pants.steps, step('P9', 'Jumpsuit', `On the basic bodice: extend 2 below the waist (the join). Pants: the length 2 shorter (${fmtIn(val(m, 'waistHem') - 2)}). Sew the bodice's join to the pants' waist; adjust the side and centre seams to meet.`)];
   return { pieces, steps, allowances: { ...BODICE_ALLOWANCES, ...PANTS_ALLOWANCES.pants, join: 4 / 8 }, numbers: pants.numbers };
 }
@@ -206,6 +207,6 @@ export const PANTS_STYLES = Object.freeze([
   { id: 'pants-pleated', name: 'Pleated pants', base: 'skirt-basic', fromNotes: true, fields, make: (b, m) => pleatedPants(m) },
   { id: 'pants-jeans', name: 'Jeans (stretch)', base: 'skirt-basic', fromNotes: true, fields, make: (b, m) => jeans(m) },
   { id: 'pants-bootleg', name: 'Bootleg jeans', base: 'pants-jeans', fromNotes: true, fields, make: (b, m) => jeans(m, { bootleg: true }) },
-  { id: 'pants-jumpsuit', name: 'Jumpsuit', base: 'pants-pleated', fromNotes: true, fields, make: (b, m) => jumpsuit(m) },
+  { id: 'pants-jumpsuit', name: 'Jumpsuit', base: 'pants-pleated', fromNotes: true, bodice: true, fields, make: (b, m) => jumpsuit(m) },
   { id: 'pants-low-waist', name: 'Low-waist jeans', base: 'pants-jeans', fromNotes: true, fields, make: (b, m) => jeans(m, { lowWaist: true }) },
 ]);

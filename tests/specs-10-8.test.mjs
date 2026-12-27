@@ -67,3 +67,16 @@ test('style library: the new families, and every variation marked not from the c
   assert.ok(v.every((s) => s.fromNotes === false));
   assert.ok(v.every((s) => texts(draftStyle(s.id, DEFAULTS, {})).includes('Not from class notes')));
 });
+
+test('pants: the jumpsuit shows the bodice measurements on Measure too', async () => {
+  const { fieldsFor, FIELDS } = await import('../js/calc.js'), { styleById: byId } = await import('../js/styles/index.js');
+  assert.equal(byId('pants-jumpsuit').bodice, true);
+  assert.deepEqual(fieldsFor('skirt', byId('pants-jumpsuit').bodice), FIELDS);
+  assert.ok(!fieldsFor('skirt', byId('pants-jeans').bodice).some(([k]) => k === 'frontWaistLength'));
+});
+
+test('pants: the jumpsuit bodice keeps the block\'s waist darts', () => {
+  const j = jumpsuit(DEFAULTS);
+  assert.ok(j.pieces[0].darts.length >= 1, 'back dart'); assert.ok(j.pieces[1].darts.length >= 1, 'front dart');
+  assert.ok([...j.pieces[0].darts, ...j.pieces[1].darts].every((d) => d.apex.y > -2), 'only the darts above the join');
+});

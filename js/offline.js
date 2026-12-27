@@ -60,7 +60,7 @@ export async function downloadAll(base, { fetchFn = fetch, onProgress = () => {}
  */
 export async function autoDownload(base, version, { store, connection = globalThis.navigator?.connection, cachesApi = globalThis.caches, fetchFn = fetch } = {}) {
   const was = store.get() ?? {};
-  if (!was.on || connection?.saveData || /2g/.test(connection?.effectiveType ?? '')) return null;
+  if (!was.on || !cachesApi || connection?.saveData || /2g/.test(connection?.effectiveType ?? '')) return null;
   const files = [];
   for (const f of OFFLINE_FILES) if (was.version !== version || !(await cachesApi.match(new URL(f, base).href, { ignoreSearch: true }))) files.push(f);
   const r = await downloadAll(base, { fetchFn, files });

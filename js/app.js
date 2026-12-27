@@ -98,7 +98,7 @@ const saveDone = save;
 function buildFields() {
   const g = $('#fields');
   g.innerHTML = '';
-  for (const [k, label, dflt] of [...fieldsFor(state.garment), ...styleFields(state.style)]) {
+  for (const [k, label, dflt] of [...fieldsFor(state.garment, !!styleById(state.style)?.bodice), ...styleFields(state.style)]) {
     if (dflt != null && !(k in state.m)) state.m[k] = dflt; // a style's own measure starts at the notes' example
     const cell = document.createElement('label');
     cell.className = 'cell';
@@ -385,7 +385,7 @@ function bindAutoDownload() {
   box.checked = !!autoStore.get()?.on;
   box.onchange = () => { autoStore.set({ ...(autoStore.get() ?? {}), on: box.checked }); if (box.checked) { navigator.storage?.persist?.().catch(() => false); runAutoDownload().then(showOffline); } };
   addEventListener('online', () => runAutoDownload());
-  (globalThis.requestIdleCallback ?? setTimeout)(() => runAutoDownload(), { timeout: 5000 }); // after the app is up
+  setTimeout(() => runAutoDownload(), 4000); // after the start has settled (Safari has no idle callback)
 }
 async function getOffline() {
   const bar = $('#offline-progress'), btn = $('#offline-get');
@@ -1128,7 +1128,7 @@ function stepsItems() {
   const c = state.result;
   const items = [{ text: title(), size: 15, bold: true }, { text: `Generated ${stamp()} - all values in inches, rounded to 1/${state.den}".`, size: 9, color: '#666666' }];
   items.push({ text: 'Measurements', size: 12, bold: true, gap: 10 });
-  for (const [k, label] of fieldsFor(state.garment)) items.push({ text: `${label}: ${fmt(state.m[k], 16)}`, size: 10, indent: 10 });
+  for (const [k, label] of fieldsFor(state.garment, !!styleById(state.style)?.bodice)) items.push({ text: `${label}: ${fmt(state.m[k], 16)}`, size: 10, indent: 10 });
   if (c.garment === 'skirt') {
     items.push({ text: 'Measurement table (Exact / +1 / 1/2 / 1/4)', size: 12, bold: true, gap: 10 });
     for (const [n, ...vs] of skirtTableRows(c.table)) {
@@ -1154,7 +1154,7 @@ export const stepsPdf = () => assemble(textPages(stepsItems(), state.paper));
 export function calculationsText() {
   const c = state.result;
   const out = [title(), `Inches, rounded to 1/${state.den}".`, '', 'MEASUREMENTS'];
-  for (const [k, label] of fieldsFor(state.garment)) out.push(`${label}: ${fmt(state.m[k], 16)}`);
+  for (const [k, label] of fieldsFor(state.garment, !!styleById(state.style)?.bodice)) out.push(`${label}: ${fmt(state.m[k], 16)}`);
   for (const s of c.steps) {
     out.push('', `${s.n}. ${s.title.toUpperCase()}`);
     for (const l of s.lines) out.push(`  ${l.label}: ${l.formula}${l.display ? ` = ${l.display}"` : ''}${l.extra ? ` (${l.extra})` : ''}`);
@@ -1533,7 +1533,7 @@ function renderSpec() {
   $('#spec-pdf').disabled = $('#spec-draft').disabled = !c; // nothing to put on a sheet until the measurements draft
   if (!c) { for (const id of ['#spec-pom', '#spec-pieces', '#spec-grade']) $(id).replaceChildren(); $('#spec-flat').replaceChildren(); $('#spec-fabric').textContent = $('#error').textContent; return; }
   const inch = (v) => `${fmt(v, 8)}"`, row = (cells, cls = []) => elem('tr', cells.map((x, i) => elem(i ? 'td' : 'th', [txt(x)], cls[i] ?? '')));
-  const fields = [...fieldsFor(state.garment), ...styleFields(state.style).map(([k, label]) => [k, label])];
+  const fields = [...fieldsFor(state.garment, !!styleById(state.style)?.bodice), ...styleFields(state.style).map(([k, label]) => [k, label])];
   $('#spec-pom').replaceChildren(elem('thead', [row(['Point of measure', 'Body'])]), elem('tbody', fields.map(([k, label]) => row([label, inch(state.m[k])]))));
   const list = cuttingList(c);
   $('#spec-pieces').replaceChildren(elem('thead', [row(['Piece', 'Cut', 'Fold', 'Size'])]), elem('tbody', list.map((q) => row([q.name, String(q.qty), q.fold ? 'On the fold' : '–', `${inch(q.w)} × ${inch(q.h)}`]))));
@@ -1541,7 +1541,7 @@ function renderSpec() {
   const S = 6, all = buildOps(c, { labels: false, guides: false, all: true }), bounds = contentBounds(all, 0.2, 0.3, screenEm);
   $('#spec-flat').innerHTML = toSVG(all, bounds, { pxPerIn: S, textIn: 0.2, strokeScale: 0.6, grid: false });
   $('#spec-flat svg').setAttribute('role', 'img'); $('#spec-flat svg').setAttribute('aria-label', `The pattern pieces of ${styleById(state.style)?.name ?? `the ${state.garment} block`}`);
-  const sizes = grade(state.m, base, rules()), keys = fieldsFor(state.garment);
+  const sizes = grade(state.m, base, rules()), keys = fieldsFor(state.garment, !!styleById(state.style)?.bodice);
   $('#spec-grade').replaceChildren(elem('thead', [row(['Size', ...sizes.map((x) => String(x.size))], ['', ...sizes.map((x) => (x.size === base ? 'base' : ''))])]),
     elem('tbody', keys.map(([k, label]) => row([label, ...sizes.map((x) => fmt(x.m[k], 8))], ['', ...sizes.map((x) => (x.size === base ? 'base' : ''))]))));
   $('#spec-size').replaceChildren(...sizes.filter((x) => x.size !== base).map((x) => { const o = elem('option', [txt(`Size ${x.size}`)]); o.value = String(x.size); return o; }));
@@ -1557,14 +1557,14 @@ function specPdf() {
   const name = styleById(state.style)?.name ?? (state.garment === 'skirt' ? 'Skirt block' : 'Bodice block');
   const it = (text, size = 10, extra = {}) => ({ text, size, ...extra });
   const items = [it(`Spec sheet: ${name}`, 15, { bold: true }), it(`${p.name} · base size ${base} · ${stamp()} · inches`, 9, { color: '#666666' }),
-    it('Points of measure', 12, { bold: true, gap: 10 }), ...[...fieldsFor(state.garment), ...styleFields(state.style)].map(([k, label]) => it(`${label}: ${fmt(state.m[k], 8)}`, 10, { indent: 10 })),
+    it('Points of measure', 12, { bold: true, gap: 10 }), ...[...fieldsFor(state.garment, !!styleById(state.style)?.bodice), ...styleFields(state.style)].map(([k, label]) => it(`${label}: ${fmt(state.m[k], 8)}`, 10, { indent: 10 })),
     it('Pieces', 12, { bold: true, gap: 10 }), ...list.map((q) => it(`${q.name}: cut ${q.qty}${q.fold ? ', on the fold' : ''}, ${fmt(q.w, 8)} x ${fmt(q.h, 8)}`, 10, { indent: 10 })),
     it(`Seam allowance: ${state.seam ? `${fmt(state.seam, 8)}"` : 'none'}. Fabric (folded, plus 10%): ${[45, 54, 60].map((w) => `${eighths(yardage(layOut(list, w).length).yards)} yd of ${w}"`).join(', ')}.`, 10, { gap: 6 }),
     it('Materials and notions', 12, { bold: true, gap: 10 }), it(p.spec?.materials?.trim() || '-', 10, { indent: 10 }),
-    it(`Grading (base size ${base}; rules per size step: ${fieldsFor(state.garment).map(([k, label]) => `${label} ${fmt(rules()[k], 8)}`).join(', ')})`, 12, { bold: true, gap: 10 })];
+    it(`Grading (base size ${base}; rules per size step: ${fieldsFor(state.garment, !!styleById(state.style)?.bodice).map(([k, label]) => `${label} ${fmt(rules()[k], 8)}`).join(', ')})`, 12, { bold: true, gap: 10 })];
   const sizes = grade(state.m, base, rules());
   items.push(it(`Size: ${sizes.map((x) => x.size).join(' / ')}`, 10, { indent: 10, bold: true }));
-  for (const [k, label] of fieldsFor(state.garment)) items.push(it(`${label}: ${sizes.map((x) => fmt(x.m[k], 8)).join(' / ')}`, 10, { indent: 10 }));
+  for (const [k, label] of fieldsFor(state.garment, !!styleById(state.style)?.bodice)) items.push(it(`${label}: ${sizes.map((x) => fmt(x.m[k], 8)).join(' / ')}`, 10, { indent: 10 }));
   return assemble([...textPages(items, state.paper), fitPage(patternOps(), title(), state.paper, summaryLines())]);
 }
 function bindSpec() {

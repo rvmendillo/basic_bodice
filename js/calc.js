@@ -38,7 +38,8 @@ export const SKIRT_KEYS = ['waist', 'hip', 'bustDistance', 'waistHipLevel', 'ski
 export const BODICE_FIELDS = FIELDS.filter(([k]) => k !== 'skirtLength');
 export const SKIRT_FIELDS = FIELDS.filter(([k]) => SKIRT_KEYS.includes(k));
 /** Fields shown and exported for a garment ('bodice' or 'skirt'). */
-export const fieldsFor = (garment) => (garment === 'skirt' ? SKIRT_FIELDS : BODICE_FIELDS);
+/** The measurements Measure shows: a skirt's, a bodice's, or all of them (`both`: a jumpsuit, story 10.8). */
+export const fieldsFor = (garment, both = false) => (both ? FIELDS : garment === 'skirt' ? SKIRT_FIELDS : BODICE_FIELDS);
 
 // ---------- fractions ----------
 

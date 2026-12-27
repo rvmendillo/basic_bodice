@@ -1009,7 +1009,7 @@ try {
     provoked.add(`restore: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/rvmendillo/basic_bodice/contents/results/${reqName.slice(9)}`); // not rendered yet
     const reqText = Buffer.from(st.files[reqName].content, 'base64').toString();
     ok('studio: the request goes to the studio branch, sealed: no picture or look in the clear', st.files[reqName].branch === 'studio' && st.refs.studio && Object.keys(JSON.parse(reqText)).join() === 'v,epk,iv,ct' && !Buffer.from(JSON.parse(reqText).ct, 'base64url').includes('"look"'));
-    rs.once('dialog', (d) => d.accept());
+    // refused before anything is asked: no confirmation
     await rs.setInputFiles('#studio-file', ['icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-1024.png']);
     await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('A render is already on its way'));
     await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('Your render is being made'));
@@ -1026,6 +1026,35 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     ok('studio: the render opens here, is shown, and is deleted from GitHub', await rs.locator('#studio-result img').count() === 1 && await rs.locator('#studio-result video').count() === 1
       && !Object.keys(st.files).some((f) => f.startsWith('results/')) && st.calls.some((c) => c.startsWith('DELETE /contents/results/')));
     await rs.click('#studio-check'); await rs.waitForTimeout(200);
+    const send3 = async (files = ['icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-1024.png'], asks = true) => { if (asks) rs.once('dialog', (d) => d.accept()); await rs.setInputFiles('#studio-file', files); };
+    const status = (t) => rs.waitForFunction((x) => document.querySelector('#studio-status').textContent.startsWith(x), t);
+    const lastReq = () => Object.keys(st.files).find((f) => f.startsWith('requests/'));
+    // a render the job could not make: said, deleted from GitHub, and the phone can send again
+    await send3(); await status('Sent.');
+    const failed = lastReq().slice(9); delete st.files[lastReq()];
+    provoked.add(`restore: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/rvmendillo/basic_bodice/contents/results/${failed}`);
+    st.files[`results/${failed}`] = { content: Buffer.from(JSON.stringify({ error: 'the render could not be made (ValueError)' })).toString('base64'), sha: 'd'.repeat(40) };
+    await rs.click('#studio-check'); await status('Studio: the render failed: the render could not be made (ValueError)');
+    ok('studio: a failed render is said, deleted from GitHub, and forgotten here', !st.files[`results/${failed}`] && await rs.evaluate(async () => !(await (await import('./js/studioui.js')).pending())));
+    // a render not fetched within a day has expired
+    await send3(); await status('Sent.');
+    provoked.add(`restore: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/rvmendillo/basic_bodice/contents/results/${lastReq().slice(9)}`);
+    await rs.evaluate(() => new Promise((ok) => { const r = indexedDB.open('bodice-studio', 1); r.onsuccess = () => { const t = r.result.transaction('pending', 'readwrite'), s = t.objectStore('pending'), g = s.get('render'); g.onsuccess = () => s.put({ ...g.result, at: 0 }, 'render'); t.oncomplete = () => { r.result.close(); ok(); }; }; }));
+    await rs.click('#studio-check'); await status('That render was not fetched within a day and has expired');
+    // Forget the render on its way
+    await send3(); await status('Sent.');
+    await rs.click('#studio-cancel'); await status('Forgotten on this phone.');
+    ok('studio: a render on its way can be forgotten, and then another sent', await rs.evaluate(async () => !(await (await import('./js/studioui.js')).pending())));
+    // a photo that cannot be read, and too much at once
+    await send3(['package.json', 'package.json', 'package.json']); await status('package.json could not be read here');
+    await rs.evaluate(async () => { (await import('./js/studioui.js')).limits.bytes = 1000; });
+    await send3(); await status('Those photos are too large together');
+    await rs.evaluate(async () => { (await import('./js/studioui.js')).limits.bytes = 15e6; });
+    // studio.pub swapped on GitHub: refused, nothing sent
+    const before = Object.keys(st.files).length;
+    st.files['studio.pub'] = { content: Buffer.from('A'.repeat(43) + '\n').toString('base64'), sha: 'e'.repeat(40), branch: 'claude/main' };
+    await send3(undefined, false); await status('The studio key on GitHub changed'); // refused before anything is asked
+    ok('studio: a swapped studio key is refused; nothing is sent', Object.keys(st.files).length === before && !lastReq());
     await rs.click('#sheet-studio [data-close]'); await rs.waitForTimeout(200);
     ok('studio: closing lets the render and the secret go', (await rs.inputValue('#studio-secret')) === '' && await rs.locator('#studio-result > *').count() === 0);
     await rs.click('#btn-about'); await rs.click('#gh-token-forget'); await toastIs('Token forgotten on this device.');

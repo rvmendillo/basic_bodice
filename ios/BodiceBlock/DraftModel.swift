@@ -59,7 +59,7 @@ final class DraftModel {
 
     /// The fields that do not parse: the garment's, and a style's own fields that are typed but not a measurement.
     var invalidFields: [String] {
-        fieldsFor(garment).map(\.key).filter { value($0) == nil } + style.fields.map(\.key).filter { !isEmpty($0) && value($0) == nil }
+        fieldsFor(garment, both: style.bodice).map(\.key).filter { value($0) == nil } + style.fields.map(\.key).filter { !isEmpty($0) && value($0) == nil }
     }
 
     func redraft() {

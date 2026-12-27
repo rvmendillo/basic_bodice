@@ -23,12 +23,17 @@ export const pending = () => store('readonly', (s) => s.get('render'));
 const keep = (v) => store('readwrite', (s) => s.put(v, 'render'));
 const drop = () => store('readwrite', (s) => s.delete('render'));
 
-/** A photo as JPEG bytes, at most 2048 px: redrawn, so nothing but the picture goes (no location, no camera details). */
-export async function asJpeg(file, max = 2048) {
-  const bm = await createImageBitmap(file), k = Math.min(1, max / Math.max(bm.width, bm.height));
+const PIN = 'bodice.studio.pin.v1'; // the studio's public key this phone trusts (public, not a secret)
+export const EXPIRES = 26 * 3600e3; // the job deletes a render not fetched within a day
+export const limits = { bytes: 15e6 }; // what one request may carry (GitHub's API takes the file in one go)
+/** A photo as JPEG bytes, at most 1600 px: redrawn, so nothing but the picture goes (no location, no camera details). */
+export async function asJpeg(file, max = 1600) {
+  let bm;
+  try { bm = await createImageBitmap(file); } catch { throw new Error(`${file.name || 'A photo'} could not be read here: choose JPEG photos (on iPhone, Settings › Camera › Formats › Most Compatible).`); }
+  const k = Math.min(1, max / Math.max(bm.width, bm.height));
   const c = new OffscreenCanvas(Math.round(bm.width * k), Math.round(bm.height * k));
   c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); bm.close?.();
-  return new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 })).arrayBuffer());
+  return new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.85 })).arrayBuffer());
 }
 
 let deps = null, urls = [];
@@ -54,17 +59,22 @@ export async function check() {
   const p = await pending();
   if (!p) return false;
   try {
-    const files = await S.fetchRender(p.id, p.reply, await auth());
-    if (!files) { say(`Your render is being made (sent ${new Date(p.at).toLocaleTimeString()}). It takes about 10–20 minutes; check again later.`); return false; }
-    await drop(); show(files); say('Your render is here. It was deleted from GitHub when it came; save what you want to keep.');
+    const got = await S.fetchRender(p.id, p.reply, await auth());
+    if (!got) {
+      if (Date.now() - p.at > EXPIRES) { await drop(); say('That render was not fetched within a day and has expired: send the photos again.'); return false; }
+      say(`Your render is being made (sent ${new Date(p.at).toLocaleTimeString()}). It takes about 10–20 minutes; check again later.`); return false;
+    }
+    await drop(); show(got.files);
+    say(got.deleted ? 'Your render is here. It was deleted from GitHub when it came; save what you want to keep.' : 'Your render is here, but GitHub did not delete it: delete results/ on the studio branch, or it goes within a day.');
     return true;
-  } catch (e) { say(e.message); return false; }
+  } catch (e) { if (e.failed) await drop(); say(e.message); return false; }
 }
 
 export async function setUp() {
   try {
     const a = await auth(), k = await S.makeStudioKey();
     await S.publishStudioKey(k.publicRaw, a);
+    localStorage.setItem(PIN, S.url64(k.publicRaw)); // this phone trusts the key it made
     $('#studio-secret').value = k.secret; $('#studio-secret-group').hidden = false;
     say('The studio key is made. Copy the secret below into the repository (Settings › Secrets and variables › Actions › New repository secret, named STUDIO_KEY). It is shown once and not kept on this phone.');
   } catch (e) { say(e.message); }
@@ -74,12 +84,14 @@ export async function send(files) {
   try {
     if (files.length < 3 || files.length > 22) throw new RangeError('Choose 3 to 22 photos of your face: front, turned a little either way, and in profile.');
     if (await pending()) throw new Error('A render is already on its way: check for it first.');
-    const a = await auth(), studioRaw = await S.studioKey(a);
+    const a = await auth(), studioRaw = await S.studioKey({ ...a, pinned: localStorage.getItem(PIN) });
     if (!studioRaw) throw new Error(S.NO_KEY);
     if (!deps.confirm(`Send ${files.length} photos to the studio? They go to GitHub, sealed so that only this repository's studio job can open them, and are deleted once rendered.`)) return;
     say('Preparing the photos…');
     const photos = [];
     for (const f of files) photos.push(await asJpeg(f));
+    if (photos.reduce((n, p) => n + p.length, 0) > limits.bytes) throw new RangeError('Those photos are too large together: choose fewer (12 is plenty).');
+    localStorage.setItem(PIN, S.url64(studioRaw)); // first use on this phone: trust this key from now on
     say('Sending…');
     const { id, reply } = await S.submitRender(photos, deps.look(), { studioRaw, ...a });
     await keep({ id, reply, at: Date.now() });
@@ -95,5 +107,6 @@ export function setup(d) {
   $('#studio-pick').onclick = () => $('#studio-file').click();
   $('#studio-file').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) send(f); };
   $('#studio-check').onclick = () => check();
+  $('#studio-cancel').onclick = async () => { await drop(); say('Forgotten on this phone. A render already on its way is deleted from GitHub within a day.'); };
   $('#sheet-studio').addEventListener('close', () => { $('#studio-secret').value = ''; $('#studio-secret-group').hidden = true; for (const u of urls) URL.revokeObjectURL(u); urls = []; $('#studio-result').replaceChildren(); $('#studio-result').hidden = true; });
 }
