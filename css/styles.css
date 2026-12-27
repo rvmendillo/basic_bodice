@@ -582,3 +582,13 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 .studio-result { display: grid; gap: 8px; padding: 0 16px 16px; }
 .studio-shot { width: 100%; border-radius: 12px; background: #222; }
 .studio-save { font-size: 15px; min-height: 44px; display: inline-flex; align-items: center; }
+
+/* Approved devices: one tidy row each; the actions are in its Edit panel */
+.faceid-row { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 56px; }
+.faceid-row .faceid-head { display: flex; align-items: center; gap: 8px; flex: 1 1 60%; min-width: 0; }
+.faceid-row .faceid-sub { display: flex; gap: 6px; flex-basis: 100%; order: 3; font-size: 13px; }
+.faceid-row .chev { margin-left: auto; }
+.badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: var(--fill, rgba(120,120,128,.16)); color: var(--label2, #6b6b6b); }
+.cell-button.danger { color: #d70015; }
+.more-options > summary { list-style: none; cursor: pointer; color: var(--blue); min-height: 44px; }
+.more-options > summary::-webkit-details-marker { display: none; }

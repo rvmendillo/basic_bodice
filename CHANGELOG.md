@@ -14,7 +14,7 @@ All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) 
 - **Photo view:** 3D › Photo shows the face as in the photo: its expression, its own colours and light (unlit), and a long lens. On iPhone, the expression menu's "As in the photo".
 - **Hairstyle:** a guess under 50% sure is no longer applied; the match says to pick yours in Customize.
 - **iPhone 3D face:** the eyes are no longer black, the teeth no longer show through the lips on a scanned face, and the hair and lashes are no longer broken up.
-- **Downloads:** About › Downloads › **Download and update automatically** keeps the offline copy whole on its own, after each update and off a metered or 2G connection. Downloads fetch 6 files at a time.
+- **Downloads and updates:** About › Downloads › **Download and update automatically** installs new versions by itself (it restarts into one when you return with nothing open, then says so) and keeps the offline copy whole, but not on a metered or 2G connection. "A new version is ready" now appears only for a real new version. Downloads fetch 6 files at a time.
 - The style family rows scroll sideways (ten families now).
 - **Studio render** (opt-in, story 10.7): 3D › Customize › Studio render. Send 3 to 22 photos of your face and get back a photo-real render (Blender Cycles): front, three-quarter and side stills and a turn. It is made by this app's own GitHub repository (Actions), not by anyone else's server. The photos go sealed to the repository's studio key; the render comes back sealed to a key that never leaves the phone. Both are deleted from GitHub when done. Set up once: Studio › Set up the studio, then paste the secret it shows as the repository's `STUDIO_KEY`.
 

@@ -358,7 +358,10 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 - **Choose photos and render…**, confirm, and come back in 10 to 20 minutes: the sheet checks for your render when you open it. Save the stills and the clip you want to keep.
 - It needs your GitHub token (About › Publishing). The photos are uploaded, sealed so that only the repository's studio job can open them, and deleted once rendered.
 
-**Downloads (1.49.0).** About › Downloads › **Download and update automatically**: the app keeps its offline copy whole by itself after each update, but not on a metered or 2G connection.
+**Downloads and updates (1.49.0).** About › Downloads › **Download and update automatically**:
+- New versions install by themselves: the app restarts into a new version when you come back to it with nothing open (no sheet, no notes), then says "Updated to version X". With the switch off, you see "Version X is ready" with Reload.
+- "Ready" appears only for a real new version, never when the browser merely reinstalls the same one.
+- The offline copy is kept whole after each update, but not on a metered or 2G connection.
 
 **Hair and face shape (1.48.0, native 1.8.0).**
 - Customize › **Hair**: any of 65 hairstyles, on either body.

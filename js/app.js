@@ -2253,7 +2253,9 @@ async function bindNow(id) {
   await changeNotes(async () => ({ convert: await convertRequestEntry(d, notesKey) }), `Updated ${d.name} to this device's ID. ${pendingNote}`);
 }
 /** Face ID unlock on devices that have it; while unlocked, the approved devices, the passphrase switch and the pending download. */
+const rowActions = new Map(); // a device row's actions, shown in its Edit panel
 async function syncFaceId() {
+  rowActions.clear();
   $('#faceid-manage').hidden = !notesKey;
   const ok = await faceIdAvailable(), keys = !!globalThis.PublicKeyCredential; // security keys need no built-in check
   const totp = vaultHasTotp(notesText);
@@ -2280,10 +2282,17 @@ async function syncFaceId() {
     const pinBtn = d.pin && (d.pinOptional || canOpt) ? elem('button', [txt(d.pinOptional ? 'PIN required' : 'PIN optional')], 'nav-text pin-toggle') : null;
     if (pinBtn) { pinBtn.dataset.id = d.id; pinBtn.dataset.on = d.pinOptional ? '1' : ''; pinBtn.setAttribute('aria-label', `${d.name}: make the PIN ${d.pinOptional ? 'required' : 'optional'}`); }
     const who = [d.owner, d.registered].filter(Boolean).join(', '); // registered devices: owner and date
-    const edit = elem('button', [txt('Edit')], 'nav-text faceid-edit'); edit.dataset.id = d.id; edit.setAttribute('aria-label', `Edit ${d.name}`);
-    const bind = bindable(d) ? elem('button', [txt('Update to this device\'s ID')], 'nav-text faceid-bind') : null;
+    const bind = bindable(d) ? elem('button', [txt('Update to this device\'s ID')], 'cell cell-button faceid-bind') : null;
     if (bind) { bind.dataset.id = d.id; bind.setAttribute('aria-label', `${d.name}: update to this device's ID`); }
-    return elem('div', [elem('span', [txt(label(d))], 'cell-label'), ...(mine(d) ? [elem('span', [txt('(this device)')], 'muted small this-dev')] : []), ...(who ? [elem('span', [txt(who)], 'muted small reg-who')] : []), elem('span', [txt(tags)], 'cell-value muted'), ...(totp ? [codeSwitch(d.id, d.name, d.code !== false)] : []), ...(pinBtn ? [pinBtn] : []), ...(bind ? [bind] : []), edit, remove], 'cell');
+    // the row: its name and one summary; the actions are in its Edit panel (tap the row)
+    if (pinBtn) pinBtn.className = 'cell cell-button pin-toggle';
+    remove.className = 'cell cell-button danger faceid-remove';
+    const codeRow = totp ? elem('label', [elem('span', [txt('Also needs the authenticator code')], 'cell-label'), codeSwitch(d.id, d.name, d.code !== false)], 'cell') : null;
+    rowActions.set(d.id, [...(codeRow ? [codeRow] : []), ...(pinBtn ? [pinBtn] : []), ...(bind ? [bind] : []), remove]);
+    const row = elem('div', [elem('span', [elem('span', [txt(label(d))], 'cell-label'), ...(mine(d) ? [elem('span', [txt('(this device)')], 'badge this-dev')] : [])], 'faceid-head'),
+      elem('span', [elem('span', [txt(tags)], 'cell-value muted'), ...(who ? [elem('span', [txt(who)], 'muted small reg-who')] : [])], 'faceid-sub'), elem('span', [txt('›')], 'chev')], 'cell faceid-row faceid-edit');
+    row.dataset.id = d.id; row.tabIndex = 0; row.setAttribute('role', 'button'); // named by its own text (the device's name and summary)
+    return row;
   });
   const typed = rs.find((x) => x.type === 'passphrase') ?? rs.find((x) => x.type === 'recovery');
   if (totp && typed) { // the passphrase (or recovery code) can ask for the code too
@@ -2431,6 +2440,7 @@ function openEdit(id) {
     ? (d.type === 'tag' ? 'A new PIN uses the tag you just opened the notes with.' : bindable(d) ? `A new or removed PIN, or the update, binds ${d.name} to its own device's ID with Face ID: only on that device.` : 'A new or removed PIN asks for Face ID with this device.')
     : d.type === 'tag' ? 'To change this tag\'s PIN, open the notes with the tag first.' : 'This entry\'s PIN cannot be changed here.';
   $('#edit-tag-link').hidden = !(d.type === 'tag' && tagRead?.id === d.id);
+  $('#edit-extra').replaceChildren(...(rowActions.get(id) ?? []));
   $('#edit-panel').hidden = false;
   $('#edit-panel').scrollIntoView({ block: 'nearest' });
   $('#edit-name').focus();
@@ -2651,17 +2661,22 @@ function bindNotes() {
   };
   $('#totp-apply').onclick = applyTotp;
   $('#totp-remove').onclick = () => changeNotes(() => ({ totp: null }), `The app no longer asks for a code. ${pendingNote}`);
-  $('#faceid-list').addEventListener('click', (e) => {
+  $('#faceid-manage').addEventListener('click', (e) => {
     const b = e.target.closest('.faceid-remove');
-    if (b) changeNotes(() => ({ remove: b.dataset.id }), `Removed. ${pendingNote}`);
+    if (!b) return;
+    const d = vaultRecipients(notesText).find((x) => x.id === b.dataset.id);
+    if (!confirm(`Remove ${d?.name ?? 'this device'}? It can no longer open the notes once this is published.`)) return;
+    closeEdit(); changeNotes(() => ({ remove: b.dataset.id }), `Removed. ${pendingNote}`);
   });
-  $('#faceid-list').addEventListener('click', (e) => {
+  $('#faceid-list').addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.faceid-row')) { e.preventDefault(); openEdit(e.target.closest('.faceid-row').dataset.id); } });
+  $('#faceid-manage').addEventListener('click', (e) => {
     const ed = e.target.closest('.faceid-edit');
     if (ed) { openEdit(ed.dataset.id); return; }
     const bd = e.target.closest('.faceid-bind');
-    if (bd) { bindNow(bd.dataset.id); return; }
+    if (bd) { closeEdit(); bindNow(bd.dataset.id); return; }
     const b = e.target.closest('.pin-toggle');
     if (!b) return;
+    closeEdit();
     const { id } = b.dataset, d = vaultRecipients(notesText).find((x) => x.id === id);
     if (!d) return; // the list changed since it was drawn
     const pk = passkeyRecipients(notesText).find((x) => x.id === id);
@@ -2672,8 +2687,9 @@ function bindNotes() {
     if (b.dataset.on) changeNotes(() => ({ dropAlt: id }), `${d.name} needs its PIN again. ${pendingNote}`);
     else changeNotes(async () => ({ setAlt: { id, alt: d.type === 'tag' ? await altForTag(tagRead, notesKey) : await altFor(passkeyRecipients(notesText).find((x) => x.id === id), notesKey) } }), `${d.name} opens with or without its PIN. ${pendingNote}`);
   });
-  $('#faceid-list').addEventListener('change', (e) => {
+  $('#faceid-manage').addEventListener('change', (e) => {
     const t = e.target.closest('.code-toggle');
+    if (t && $('#edit-panel').contains(t)) closeEdit();
     if (t) changeNotes(() => ({ setCode: { ref: t.dataset.ref, on: t.checked } }), `${t.checked ? 'Needs' : 'No longer needs'} the authenticator code. ${pendingNote}`);
   });
   $('#strict-start').onclick = startStrict;

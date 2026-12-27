@@ -456,7 +456,7 @@
   <div class="group" id="pkg-list" role="list" aria-label="Downloads"></div>
   <div class="group">
     <div class="cell"><span class="cell-label">Stored for offline</span><span class="cell-value" id="offline-state" role="status"></span></div>
-    <label class="cell"><span class="cell-label">Download and update automatically<br><small>Off a metered or slow connection; after each update</small></span><input type="checkbox" id="offline-auto" class="switch"></label>
+    <label class="cell"><span class="cell-label">Download and update automatically<br><small>Installs new versions by itself when nothing is open; keeps the offline copy whole; not on a metered or slow connection</small></span><input type="checkbox" id="offline-auto" class="switch"></label>
     <button class="cell cell-button" id="offline-get">Download everything for offline <span class="chev">›</span></button>
     <button class="cell cell-button destructive" id="offline-remove">Remove all downloads</button>
   </div>
@@ -574,10 +574,12 @@
         <button class="cell cell-button" id="edit-save">Save <span class="chev">›</span></button>
         <button class="cell cell-button" id="edit-cancel">Cancel</button>
       </div>
+      <div class="group" id="edit-extra"></div>
       <p class="footnote" id="edit-note"></p>
     </div>
     <div class="group">
       <label class="cell"><span class="cell-label">Name</span><input type="text" id="faceid-name" maxlength="40" autocomplete="off" placeholder="e.g. Ana's iPhone"></label>
+      <details class="more-options" id="faceid-more"><summary class="cell">More options</summary>
       <label class="cell"><span class="cell-label">Use my existing passkey</span><input type="checkbox" class="switch" id="faceid-existing" checked></label>
       <label class="cell"><span class="cell-label">This is</span><select id="faceid-group" aria-label="This is"><option value="">A new device</option></select></label>
       <label class="cell"><span class="cell-label">Owner (optional)</span><input type="text" id="faceid-owner" maxlength="40" autocomplete="off" placeholder="Who uses it"></label>
@@ -595,6 +597,7 @@
         <div class="cell"><span class="cell-label">Key</span><code class="recovery" id="code-key"></code></div>
         <label class="cell"><span class="cell-label">Code from the app</span><input type="text" id="code-first" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
       </div>
+      </details>
       <button class="cell cell-button" id="faceid-add">Approve this device <span class="chev">›</span></button>
       <button class="cell cell-button" id="faceid-key">Approve a security key <span class="chev">›</span></button>
       <button class="cell cell-button" id="tag-add">Add an NFC tag <span class="chev">›</span></button>
