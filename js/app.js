@@ -1413,7 +1413,8 @@ const FIRST = { dressmaker: 'view-measure', designer: 'view-styles', studio: 'vi
 /** Show the tabs of the current layout (Dressmaker | Designer) and fit the back buttons to it. */
 /** The TDR Studio (story 11.0), loaded on demand: its tab, drawn for the app's current user and their role. */
 const studio = () => import('./studio/ui.js');
-const studioCtx = () => ({ user: lockRec?.id ?? 'owner', toast: (t) => toast(t), deliver });
+const studioCtx = () => ({ user: lockRec?.id ?? 'owner', toast: (t) => toast(t), deliver, repo: async () => (await publisher()).repoOf(), // sync through the app's GitHub token (story 11.0 G2)
+  token: async () => { const P = await publisher(); return (await P.loadToken(tokenOwner())) ?? (notesKey ? (await P.sharedToken(notesText, notesKey)) ?? P.sharedToken(notesBase, notesKey) : null); } });
 async function renderStudio(tab) {
   const root = $(`#st-${tab}`);
   try { await (await studio()).render(tab, root, studioCtx()); } catch (e) { root.textContent = e instanceof TypeError ? 'Connect to the internet once to load the Studio.' : e.message; }

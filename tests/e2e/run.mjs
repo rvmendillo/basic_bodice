@@ -1390,6 +1390,83 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   await stTab('today'); await dm.waitForFunction(() => document.querySelector('#st-today').textContent.includes('₱7,002.73')).catch(() => {});
   ok('studio today: the dashboard counts what is there', (await dm.textContent('#st-today')).includes('Outstanding balances') && (await dm.textContent('#st-today')).includes('₱7,002.73'));
   ok('studio: tap targets >= 44px', (await dm.evaluate(smallTargets)).length === 0, (await dm.evaluate(smallTargets)).join(' '));
+  // sync between two devices through a fake GitHub (story 11.0 G2, G5): this iPad (the owner) and a second device
+  const toastHas = (t) => dm.waitForFunction((x) => document.querySelector('#toast')?.textContent.includes(x), t);
+  await dm.click('.st-sync'); await toastHas('Sync needs the GitHub token');
+  await dm.click('.st-devices-show'); await toastHas('needs the GitHub token');
+  const gh = { files: {}, refs: {}, n: 0, down: false };
+  await dm.route('https://api.github.com/repos/me/app**', async (route) => {
+    const r = route.request(), path = new URL(r.url()).pathname.replace('/repos/me/app', ''), m = r.method();
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, PUT, POST' };
+    if (gh.down) return route.abort();
+    if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const json = (status, body = {}) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body), headers: cors });
+    if (path === '') return json(200, { default_branch: 'main' });
+    if (path.startsWith('/git/ref/heads/')) { const b = decodeURIComponent(path.slice(15)); return b === 'main' || gh.refs[b] ? json(200, { object: { sha: 'a'.repeat(40) } }) : json(404); }
+    if (path === '/git/refs') { gh.refs[JSON.parse(r.postData()).ref.slice(11)] = true; return json(201); }
+    if (path.startsWith('/git/blobs/')) return json(200, { content: Object.values(gh.files).find((x) => x.sha === path.slice(11)).content });
+    const file = path.slice(10);
+    if (m === 'PUT') { const b = JSON.parse(r.postData()), cur = gh.files[file]; if (cur && cur.sha !== b.sha) return json(409); gh.files[file] = { sha: `s${++gh.n}`, content: b.content }; return json(201); }
+    if (gh.files[file]) return json(200, { sha: gh.files[file].sha, content: gh.files[file].content });
+    const kids = Object.keys(gh.files).filter((f) => f.startsWith(`${file}/`)).map((f) => f.slice(file.length + 1));
+    if (!kids.length) return json(404);
+    return json(200, [...new Set(kids.map((k) => k.split('/')[0]))].map((x) => (kids.includes(x) ? { name: x, type: 'file', sha: gh.files[`${file}/${x}`].sha } : { name: x, type: 'dir' })));
+  });
+  await dm.evaluate(async () => {
+    window.__toasts = [];
+    window.__ctx = (user, space) => ({ user, space, toast: (t) => { window.__toasts.push(t); document.querySelector('#toast').textContent = t; }, deliver: (b, n) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = n; a.click(); },
+      token: async () => 'made-up-token', repo: async () => ({ owner: 'me', repo: 'app' }) });
+    window.__A = await import('./js/studio/ui.js');
+    await window.__A.render('today', document.querySelector('#st-today'), window.__ctx(Object.keys(JSON.parse(localStorage.getItem('bodice-studio-roles')))[0], ''));
+  });
+  gh.down = true; await dm.click('#st-today .st-sync'); await toastHas('Sync needs the internet'); gh.down = false;
+  await dm.click('#st-today .st-sync'); await toastHas('Synced:');
+  for (const f of ['git/ref/heads/studio-data', 'contents/keys.json', 'contents/ops?ref=studio-data']) provoked.add(`dressmaker: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/me/app/${f}`); // no branch, keys or changes yet
+  provoked.add('dressmaker: Failed to load resource: net::ERR_FAILED @ /repos/me/app/git/ref/heads/studio-data'); // offline on purpose
+  await dm.waitForFunction(() => document.querySelector('#st-today .st-sync-state')?.textContent.includes('Nothing waiting'));
+  const plainGh = Object.values(gh.files).map((f) => Buffer.from(f.content, 'base64').toString('latin1')).join('\n');
+  ok('studio sync: the first device makes the keys file and sends its changes as sealed files on the studio-data branch', gh.refs['studio-data'] && gh.files['keys.json'] && Object.keys(gh.files).some((f) => /^ops\/[\w-]+\/00000001\.json$/.test(f))
+    && !plainGh.includes('Made-up') && !plainGh.includes('13,105'), Object.keys(gh.files).join());
+  ok('studio sync: nothing waits after syncing', (await dm.textContent('#st-today .st-sync-state')).includes('Nothing waiting'));
+  // the second device (another IndexedDB space, as another phone): asks; the owner lets it in as a seamstress
+  await dm.evaluate(async () => {
+    const d = document.createElement('div'); d.id = 'st-b'; d.className = 'st-root'; document.querySelector('#st-today').after(d);
+    window.__B = await import('./js/studio/ui.js?second-device');
+    await window.__B.render('today', d, window.__ctx('made-up-ana', '-b'));
+  });
+  await dm.click('#st-b .st-sync'); await toastHas('Asked to join');
+  await dm.click('#st-today .st-devices-show'); await dm.waitForSelector('.st-request');
+  ok('studio devices: the owner sees who asks to join', (await dm.textContent('#st-devices')).includes('made-up-ana asks to join'));
+  await dm.selectOption('.st-request select', 'seamstress'); await dm.click('.st-admit'); await toastHas('is in, as Seamstress');
+  await dm.click('#st-b .st-sync'); await dm.waitForFunction(() => window.__toasts.at(-1)?.startsWith('Synced:'));
+  ok('studio sync: let in, the seamstress\'s device takes the Studio\'s records, and the money files stay sealed from her', /kept sealed from this role/.test(await dm.evaluate(() => window.__toasts.at(-1))), await dm.evaluate(() => window.__toasts.at(-1)));
+  await dm.evaluate(async () => { const d = document.createElement('div'); d.id = 'st-b-orders'; document.querySelector('#st-b').append(d); await window.__B.render('orders', d, window.__ctx('made-up-ana', '-b')); });
+  ok('studio sync: the order reached her, without the quotations', (await dm.textContent('#st-b-orders')).includes('ORD-') && !(await dm.$('#st-b-orders .st-quote-row')));
+  await dm.selectOption('#st-b-orders .st-order select', 'Construction'); await toastHas('Construction');
+  await dm.evaluate(async () => { await window.__B.render('today', document.querySelector('#st-b'), window.__ctx('made-up-ana', '-b')); });
+  await dm.click('#st-b .st-sync'); await dm.waitForFunction(() => window.__toasts.at(-1)?.includes('1 sent'));
+  const nToasts = await dm.evaluate(() => window.__toasts.length);
+  await dm.click('#st-today .st-sync'); await dm.waitForFunction((n) => window.__toasts.length > n && window.__toasts.at(-1).includes('1 received'), nToasts);
+  await dm.evaluate(async () => { await window.__A.render('orders', document.querySelector('#st-orders'), window.__ctx(Object.keys(JSON.parse(localStorage.getItem('bodice-studio-roles')))[0], '')); });
+  ok('studio sync: her change of stage reached the owner', await dm.$eval('#st-orders .st-order select', (x) => x.value) === 'Construction');
+  await dm.evaluate(async () => { await window.__A.render('today', document.querySelector('#st-today'), window.__ctx(Object.keys(JSON.parse(localStorage.getItem('bodice-studio-roles')))[0], '')); });
+  await dm.click('#st-today .st-devices-show'); await dm.waitForSelector('.st-member select:not([disabled])');
+  await dm.selectOption('.st-member select:not([disabled])', 'designer'); await toastHas('is now Designer');
+  dm.once('dialog', (d) => d.dismiss()); await dm.click('.st-dismiss'); await dm.waitForTimeout(200);
+  dm.once('dialog', (d) => d.accept()); await dm.click('.st-dismiss'); await toastHas('device is out');
+  ok('studio devices: a role changed, and a lost device taken out (asked first)', !(await dm.textContent('#st-devices')).includes('made-up-ana') && (await dm.textContent('#st-devices')).includes('this device'));
+  // backup and restore
+  await dm.fill('#st-today [name=pass]', 'short'); await dm.click('.st-backup'); await toastHas('at least 10');
+  await dm.fill('#st-today [name=pass]', 'made-up passphrase 1'); const [bk] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-backup')]);
+  const bkPath = await bk.path(), bkText = readFileSync(bkPath, 'utf8');
+  ok('studio backup: a file whose records stay encrypted and whose keys open only with the passphrase', /^tdr-studio-backup-\d{4}-\d\d-\d\d\.json$/.test(bk.suggestedFilename()) && !bkText.includes('Made-up') && JSON.parse(bkText).records.length > 5);
+  await dm.fill('#st-today [name=pass]', 'the wrong passphrase');
+  const [fc1] = await Promise.all([dm.waitForEvent('filechooser'), dm.click('.st-restore')]); await fc1.setFiles(bkPath); await toastHas('Wrong passphrase');
+  await dm.fill('#st-today [name=pass]', 'made-up passphrase 1');
+  const [fc2] = await Promise.all([dm.waitForEvent('filechooser'), dm.click('.st-restore')]); await fc2.setFiles(bkPath); await toastHas('Restored 0 records');
+  ok('studio backup: restoring keeps what is here and newer', (await dm.evaluate(() => window.__toasts.at(-1))).includes('newer ones here kept'));
+  await axe(dm, 'studio, devices and backup');
+  await dm.unroute('https://api.github.com/repos/me/app**');
   // a seamstress (another role) sees only Today and Orders, and no money anywhere
   await dm.evaluate(() => { const r = JSON.parse(localStorage.getItem('bodice-studio-roles')); for (const k of Object.keys(r)) r[k] = 'seamstress'; r.boss = 'owner'; localStorage.setItem('bodice-studio-roles', JSON.stringify(r)); });
   await dm.reload(); await dm.waitForSelector('.tab[data-st=today]', { state: 'attached' });

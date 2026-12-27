@@ -65,51 +65,88 @@ export function idbBackend(name = 'bodice-studio-data', idb = globalThis.indexed
 }
 
 const newId = () => crypto.randomUUID();
+const later = (a, b) => b == null || String(a) > String(b); // clocks compare as text (hlc strings are zero-padded)
+const shown = ({ _hlc, ...fields }) => fields; // eslint-disable-line no-unused-vars -- each field's clock stays inside the sealed body
 /**
  * The store: keys { studio, finance? } (a role without finance access has no finance key: those records stay sealed),
- * the user making changes, a clock (hlc() from sync.js, or Date.now for one device).
+ * the user making changes, a clock (hlcClock() from sync.js, or Date.now for one device). `onWrite(change)` hears
+ * every local change for sync (sync.js merge's shape); `applyRemote(change)` takes another device's, field by field,
+ * the later clock winning, and is not heard again. Each field's clock is kept sealed in the record (`_hlc`).
  */
-export function openStore({ backend = memoryBackend(), keys, user = 'owner', device = 'this', clock = () => Date.now() } = {}) {
+export function openStore({ backend = memoryBackend(), keys, user = 'owner', device = 'this', clock = () => Date.now(), onWrite = null } = {}) {
   const keyFor = (type) => { const k = keys?.[scopeOf(type)]; if (!k) throw new Error(`This role cannot see ${type} records.`); return k; };
   const stamp = () => ({ at: new Date().toISOString(), hlc: clock(), user, device });
-  async function write(type, id, fields, base, action) {
-    const k = keyFor(type), t = stamp();
+  async function write(type, id, fields, base, action, t = stamp()) {
+    const k = keyFor(type);
     const rec = { id, type, scope: scopeOf(type), v: (base?.v ?? 0) + 1, hlc: t.hlc, created: base?.created ?? t.at, updated: t.at, archived: base?.archived ?? false };
-    rec.body = await sealFields(k, rec, fields);
     if (action === 'archive') rec.archived = true;
     if (action === 'restore') rec.archived = false;
+    if (action === 'sync') rec.archived = !!fields._archived;
+    const { _archived, ...kept } = fields; // eslint-disable-line no-unused-vars
+    rec.body = await sealFields(k, rec, kept);
     await backend.put(rec);
     await backend.log({ ...t, action, type, id, v: rec.v }); // who, when, what (never the fields themselves)
-    return { ...fields, id, type, v: rec.v, archived: rec.archived };
+    return { ...shown(kept), id, type, v: rec.v, archived: rec.archived };
+  }
+  const stampFields = (fields, keys, hlc, old = {}) => ({ ...fields, _hlc: { ...old, ...Object.fromEntries(keys.map((x) => [x, hlc])) } });
+  const tell = (change) => onWrite?.(change);
+  async function setArchived(id, on) {
+    const base = await backend.get(id);
+    if (!base) throw new Error(`No record ${id}.`);
+    const cur = await openFields(keyFor(base.type), base), t = stamp(), out = await write(base.type, id, stampFields(cur, ['$archived'], t.hlc, cur._hlc), base, on ? 'archive' : 'restore', t);
+    await tell({ kind: on ? 'archive' : 'restore', id, type: base.type, hlc: t.hlc });
+    return out;
   }
   return {
     /** Create a record; returns it with its id. */
-    create: (type, { id = newId(), ...fields }) => write(type, id, fields, null, 'create'),
+    async create(type, { id = newId(), ...fields }) {
+      const t = stamp(), out = await write(type, id, stampFields(fields, Object.keys(fields), t.hlc), null, 'create', t);
+      await tell({ kind: 'set', id, type, fields, hlc: t.hlc });
+      return out;
+    },
     /** Change fields (a new version; the earlier version stays in the audit, the record keeps its history id). */
     async update(id, patch) {
       const base = await backend.get(id);
       if (!base) throw new Error(`No record ${id}.`);
-      const cur = await openFields(keyFor(base.type), base);
-      return write(base.type, id, { ...cur, ...patch }, base, 'update');
+      const cur = await openFields(keyFor(base.type), base), t = stamp();
+      const out = await write(base.type, id, stampFields({ ...cur, ...patch }, Object.keys(patch), t.hlc, cur._hlc), base, 'update', t);
+      await tell({ kind: 'set', id, type: base.type, fields: patch, hlc: t.hlc });
+      return out;
     },
     /** Read one record (null when missing or not visible to this role). */
     async get(id) {
       const r = await backend.get(id);
       if (!r || !keys?.[r.scope]) return null;
-      return { id: r.id, type: r.type, v: r.v, archived: r.archived, created: r.created, updated: r.updated, ...(await openFields(keys[r.scope], r)) };
+      return { id: r.id, type: r.type, v: r.v, archived: r.archived, created: r.created, updated: r.updated, ...shown(await openFields(keys[r.scope], r)) };
     },
     /** All visible records of a type (archived ones only when asked). */
     async list(type, { archived = false } = {}) {
       const out = [];
       for (const r of await backend.all()) {
         if (r.type !== type || (r.archived && !archived) || !keys?.[r.scope]) continue;
-        out.push({ id: r.id, type: r.type, v: r.v, archived: r.archived, created: r.created, updated: r.updated, ...(await openFields(keys[r.scope], r)) });
+        out.push({ id: r.id, type: r.type, v: r.v, archived: r.archived, created: r.created, updated: r.updated, ...shown(await openFields(keys[r.scope], r)) });
       }
       return out.sort((a, b) => String(a.created).localeCompare(String(b.created)));
     },
     /** Delete = archive (kept, with its history; Undo restores it). */
-    async archive(id) { const base = await backend.get(id); if (!base) throw new Error(`No record ${id}.`); return write(base.type, id, await openFields(keyFor(base.type), base), base, 'archive'); },
-    async restore(id) { const base = await backend.get(id); if (!base) throw new Error(`No record ${id}.`); return write(base.type, id, await openFields(keyFor(base.type), base), base, 'restore'); },
+    archive: (id) => setArchived(id, true),
+    restore: (id) => setArchived(id, false),
+    /**
+     * Another device's change (sync.js shape): each field taken only when its clock is later than this device's, so
+     * the same change twice, or changes in any order, end the same. Returns false when this role holds no key for it.
+     */
+    async applyRemote(c) {
+      if (!keys?.[scopeOf(c.type)]) return false;
+      const base = await backend.get(c.id), cur = base ? await openFields(keyFor(c.type), base) : {}, clocks = { ...(cur._hlc ?? {}) };
+      const next = { ...cur, _archived: base?.archived ?? false };
+      if (c.kind === 'set') for (const [f, v] of Object.entries(c.fields)) { if (later(c.hlc, clocks[f])) { next[f] = v; clocks[f] = c.hlc; } }
+      else if (later(c.hlc, clocks.$archived)) { next._archived = c.kind === 'archive'; clocks.$archived = c.hlc; }
+      next._hlc = clocks;
+      await write(c.type, c.id, next, base, 'sync', { at: new Date().toISOString(), hlc: c.hlc, user: 'sync', device: 'sync' });
+      return true;
+    },
+    /** Every record sealed as it is (for a backup: it stays encrypted). */
+    sealed: () => backend.all(),
     audit: () => backend.audit(),
     backend,
   };

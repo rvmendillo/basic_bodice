@@ -78,13 +78,13 @@ export async function openQuote(S, id, box, onChange) {
   const save = async () => {
     const changes = read(), versions = locked ? Q.revise(rec.versions, { ...changes, date: today() }) : [...rec.versions.slice(0, -1), { ...v, ...changes }];
     await st.update(id, { versions, status: 'draft' });
-    S.ctx.toast(locked ? `Saved as a new version, ${versions.at(-1).number}; the sent one is kept.` : 'Quotation saved.');
     await refresh();
+    S.ctx.toast(locked ? `Saved as a new version, ${versions.at(-1).number}; the sent one is kept.` : 'Quotation saved.');
   };
   const refresh = async () => { await onChange?.(); await openQuote(S, id, box, onChange); };
   const status = async (to) => {
     const versions = [...rec.versions.slice(0, -1), Q.setStatus(v, to, today())];
-    await st.update(id, { versions, status: to }); S.ctx.toast(`${v.number}: ${to}.`); await refresh();
+    await st.update(id, { versions, status: to }); await refresh(); S.ctx.toast(`${v.number}: ${to}.`);
   };
   const name = `${v.number}.pdf`, text = Q.clientText(view(rec, v));
   const share = async () => {

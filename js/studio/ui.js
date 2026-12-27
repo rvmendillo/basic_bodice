@@ -5,8 +5,11 @@ import { php, fixed, toJSON, fromJSON, sum, cmp, mul, ZERO } from './money.js';
 import { purchaseUnit, UNITS } from './units.js';
 import { materialLine, laborTotal, priceMethods, DEFAULT_RATES, DEFAULTS } from './costing.js';
 import { applyEvents, stockOf, lowStock } from './inventory.js';
-import { openStore, idbBackend, newScopeKey } from './store.js';
-import { ROLES, can } from './roles.js';
+import { openStore, idbBackend, newScopeKey, scopeOf, openFields } from './store.js';
+import { hlcClock } from './sync.js';
+import { kv, queue } from './link.js';
+import { devicesSection } from './devices-ui.js';
+import { ROLES, can, deviceKeys } from './roles.js';
 import * as L from './ledger.js';
 
 import { h, field, input, select, group, button, valuesOf, today, amount } from './kit.js';
@@ -27,13 +30,14 @@ export const METHODS = Object.freeze([['cash', 'Cash'], ['bank', 'Bank transfer'
 export const EXPENSES = Object.freeze(Object.keys(L.EXPENSE_ACCOUNT));
 
 // ---------- the keys and the store ----------
-/** This device's Studio keys, made once and kept in IndexedDB (`bodice-studio-keys`); null where there is none. */
-async function localKeys(idb = globalThis.indexedDB) {
-  const req = (r) => new Promise((ok, no) => { r.onsuccess = r.onerror = () => (r.error ? no(r.error) : ok(r.result)); });
-  const open = idb.open('bodice-studio-keys', 1);
+const req = (r) => new Promise((ok, no) => { r.onsuccess = r.onerror = () => (r.error ? no(r.error) : ok(r.result)); });
+/** This device's Studio keys, made once and kept in IndexedDB (`bodice-studio-keys`); replaced when it joins the Studio. */
+async function localKeys(name, replace = null, idb = globalThis.indexedDB) {
+  const open = idb.open(name, 1);
   open.onupgradeneeded = () => open.result.createObjectStore('k');
   const db = await req(open);
   try {
+    if (replace) { await req(db.transaction('k', 'readwrite').objectStore('k').put(replace, 'keys')); return replace; }
     let keys = await req(db.transaction('k').objectStore('k').get('keys'));
     if (!keys) { keys = { studio: await newScopeKey(), finance: await newScopeKey() }; await req(db.transaction('k', 'readwrite').objectStore('k').put(keys, 'keys')); }
     return keys;
@@ -41,18 +45,35 @@ async function localKeys(idb = globalThis.indexedDB) {
 }
 const ROLES_KEY = 'bodice-studio-roles';
 /** Roles of the app's users: the first to open the Studio is the owner. */
-export function rolesFor(user, storage = globalThis.localStorage) {
-  const roles = JSON.parse(storage.getItem(ROLES_KEY) ?? '{}');
-  if (!Object.values(roles).includes('owner')) { roles[user] = 'owner'; storage.setItem(ROLES_KEY, JSON.stringify(roles)); }
+export function rolesFor(user, storage = globalThis.localStorage, key = ROLES_KEY) {
+  const roles = JSON.parse(storage.getItem(key) ?? '{}');
+  if (!Object.values(roles).includes('owner')) { roles[user] = 'owner'; storage.setItem(key, JSON.stringify(roles)); }
   return roles;
 }
 
-let S = null; // { store, role, user, ctx }
+let S = null; // { store, role, user, ctx, box, device, pair, keys, … }
 async function boot(ctx) {
   if (S) return S;
-  const user = ctx.user || 'owner', roles = rolesFor(user), role = roles[user] ?? 'seamstress', keys = await localKeys();
-  // a role without finance access is not given the finance key, even on this device
-  S = { store: openStore({ backend: idbBackend(), keys: ROLES[role].finance ? keys : { studio: keys.studio }, user, device: 'this' }), role, user, roles, ctx };
+  const space = ctx.space ?? '', user = ctx.user || 'owner', roles = rolesFor(user, localStorage, ROLES_KEY + space), role = roles[user] ?? 'seamstress';
+  const box = kv(`bodice-studio-sync${space}`);
+  let device = await box.get('device'), pair = await box.get('pair');
+  if (!device) { device = crypto.randomUUID().slice(0, 8); await box.put('device', device); }
+  if (!pair) { pair = await deviceKeys(); await box.put('pair', pair); }
+  const all = await localKeys(`bodice-studio-keys${space}`), clock = hlcClock(device);
+  S = { role, user, roles, ctx, box, device, pair };
+  S.reopen = async (keys) => {
+    S.all = keys; S.keys = ROLES[S.role].finance ? keys : { studio: keys.studio }; // a role without finance access is not given the finance key, even here
+    S.store = openStore({ backend: idbBackend(`bodice-studio-data${space}`), keys: S.keys, user, device, clock, onWrite: (c) => queue(box, S.keys, scopeOf(c.type), c) });
+  };
+  S.saveKeys = (keys) => localKeys(`bodice-studio-keys${space}`, keys);
+  S.setRole = (r) => { const all2 = JSON.parse(localStorage.getItem(ROLES_KEY + space) ?? '{}'); all2[user] = r; localStorage.setItem(ROLES_KEY + space, JSON.stringify(all2)); S.role = r; };
+  S.requeue = async (r) => { // a record made here before joining, sent as a change
+    if (!S.keys[r.scope]) return;
+    const { _hlc, ...fields } = await openFields(S.keys[r.scope], r); // eslint-disable-line no-unused-vars
+    await queue(box, S.keys, r.scope, { kind: 'set', id: r.id, type: r.type, fields, hlc: clock() });
+    if (r.archived) await queue(box, S.keys, r.scope, { kind: 'archive', id: r.id, type: r.type, hlc: clock() });
+  };
+  await S.reopen(all);
   return S;
 }
 
@@ -83,7 +104,7 @@ const TABS = {
         ['Materials running low', lowStock(state, mats).length], ['Recent purchases', (await st.list('stock')).filter((e) => e.kind === 'purchase').length], ['Outstanding balances', php(owed)]);
     }
     root.replaceChildren(h('div', { class: 'st-cards' }, ...cards.map(([t, v]) => h('div', { class: 'st-card' }, h('div', { class: 'st-card-v', text: String(v) }), h('div', { class: 'st-card-t', text: t })))),
-      h('p', { class: 'footnote', text: `Signed in as ${ROLES[role].name}. Everything here is encrypted on this device.` }));
+      h('p', { class: 'footnote', text: `Signed in as ${ROLES[role].name}. Everything here is encrypted on this device.` }), ...await devicesSection(S, () => TABS.today(root, S)));
   },
 
   async clients(root, { store: st }) {

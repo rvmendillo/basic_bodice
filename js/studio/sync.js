@@ -60,6 +60,19 @@ export function remote({ token, repo, fetchFn = globalThis.fetch?.bind(globalThi
     async push(device, seq, text) {
       await okJson(await api(`/contents/ops/${device}/${String(seq).padStart(8, '0')}.json`, { method: 'PUT', body: JSON.stringify({ message: `Studio: changes ${device} ${seq}`, content: btoa(text), branch }) }), 'sending changes');
     },
+    /** A JSON file on the sync branch (the keys file): { json, sha }, or null when there is none yet. */
+    async getJSON(path) {
+      const r = await api(`/contents/${path}?ref=${branch}`);
+      if (r.status === 404) return null;
+      const f = await okJson(r, `reading ${path}`);
+      return { json: JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(f.content.replace(/\s/g, '')), (c) => c.charCodeAt(0)))), sha: f.sha };
+    },
+    /** Write a JSON file on the sync branch; `sha` the version read (refused if someone changed it since). */
+    async putJSON(path, json, sha, message) {
+      const bytes = new TextEncoder().encode(JSON.stringify(json, null, 1)); let bin = '';
+      for (const b of bytes) bin += String.fromCharCode(b);
+      await okJson(await api(`/contents/${path}`, { method: 'PUT', body: JSON.stringify({ message, content: btoa(bin), branch, ...(sha ? { sha } : {}) }) }), `saving ${path}`);
+    },
     /** Every device's files after the ones already seen: [{ device, seq, text }]. `seen`: { device: lastSeq }. */
     async pull(seen = {}) {
       const top = await api(`/contents/ops?ref=${branch}`);
