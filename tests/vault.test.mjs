@@ -254,7 +254,9 @@ test('the committed notes files are only base64 of AES-GCM ciphertext (structure
   const read = (f) => readFileSync(new URL(`../notes/${f}`, import.meta.url), 'utf8');
   // The users file (vault v4): the ways in, each a wrapped key; a key check; the parts' files and sizes; nothing readable.
   const users = JSON.parse(read('users.enc.json'));
-  assert.deepEqual(Object.keys(users).filter((k) => !['totp', 'retired', 'publish'].includes(k)).sort(), ['check', 'parts', 'recipients', 'v']);
+  assert.deepEqual(Object.keys(users).filter((k) => !['totp', 'retired', 'publish', 'apk', 'ask'].includes(k)).sort(), ['check', 'parts', 'recipients', 'v']);
+  if (users.apk) assert.ok(/^[A-Za-z0-9_-]{43}$/.test(users.apk.x) && /^[A-Za-z0-9_-]{43}$/.test(users.apk.y) && Object.keys(users.apk).length === 2, 'the approvers\' public key (request v2): public by design');
+  if (users.ask) assert.deepEqual([b64ToBytes(users.ask.iv).length, Object.keys(users.ask).sort().join()], [12, 'iv,wrapped'], 'the approvers\' signing key: sealed');
   if (users.totp) assert.deepEqual([b64ToBytes(users.totp.iv).length, Object.keys(users.totp).sort().join()], [12, 'iv,wrapped'], 'the authenticator secret: sealed');
   if (users.publish) assert.deepEqual([b64ToBytes(users.publish.iv).length, Object.keys(users.publish).sort().join()], [12, 'data,iv,v'], 'the shared GitHub token (1.43.0): sealed');
   assert.ok(!/gh[pousr]_|github_pat_/.test(JSON.stringify(users)), 'no GitHub token in plain text');
