@@ -648,7 +648,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.52.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.53.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -712,7 +712,7 @@ try {
   const checkUpd = async () => { await pg.click('#btn-check-updates'); await pg.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…'); return pg.evaluate(() => ({ msg: document.getElementById('update-status').textContent, reload: !document.getElementById('update-reload').hidden })); };
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForFunction(() => navigator.serviceWorker.controller);
   let upd = await checkUpd();
-  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.52.0).' && upd.reload, JSON.stringify(upd));
+  ok('Check for updates: the latest version, with Reload', upd.msg === 'You have the latest version (1.53.0).' && upd.reload, JSON.stringify(upd));
   await pg.evaluate(() => { const f = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : f(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version is available, with Reload', upd.msg === 'Version 9.9.9 is available.' && upd.reload, JSON.stringify(upd));
@@ -726,7 +726,7 @@ try {
   await ctx.setOffline(true);
   await pg.$eval('#btn-about', (b) => b.click());
   upd = await checkUpd();
-  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.52.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
+  ok('Check for updates offline: says the saved version and offers Reload', upd.msg === 'Offline: you have version 1.53.0 saved on this device.' && upd.reload && await pg.isVisible('#update-reload'), JSON.stringify(upd));
   await axe(pg, 'about, check for updates');
   await pg.evaluate(() => { window.__old = true; });
   await Promise.all([pg.waitForEvent('load'), pg.click('#update-reload')]);
@@ -1037,15 +1037,17 @@ try {
     await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('A render is already on its way'));
     await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.startsWith('Your render is being made'));
     ok('studio render: without Actions access it gives the usual time', (await rs.textContent('#studio-status')).includes('about 10–20 minutes'));
+    st.run = { id: 6, status: 'completed', conclusion: 'failure', created_at: '2020-01-01T00:00:00Z' }; // an earlier render's run
+    await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.includes('Waiting for a GitHub runner'));
     st.run = { id: 7, status: 'queued', created_at: new Date().toISOString() };
     await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.includes('Waiting for a GitHub runner'));
-    st.run = { id: 7, status: 'in_progress', run_started_at: new Date().toISOString() };
+    st.run = { id: 7, status: 'in_progress', created_at: new Date().toISOString(), run_started_at: new Date().toISOString() };
     st.steps = [{ name: 'Set up job', status: 'completed' }, { name: 'Tools', status: 'completed' }, { name: 'Render', status: 'in_progress' }, { name: 'Leave the renders', status: 'queued' }];
     await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.includes('Step 3 of 4: Render.'));
     ok('studio render: shows the job\'s progress, step by step, and keeps checking while the sheet is open', (await rs.textContent('#studio-status')).includes('updates by itself'));
-    st.steps = null; st.run = { id: 7, status: 'completed', conclusion: 'failure' };
+    st.steps = null; st.run = { id: 7, status: 'completed', conclusion: 'failure', created_at: new Date().toISOString() };
     await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.includes('The studio job failed'));
-    st.run = { id: 7, status: 'completed', conclusion: 'success' };
+    st.run = { id: 7, status: 'completed', conclusion: 'success', created_at: new Date().toISOString() };
     await rs.click('#studio-check'); await rs.waitForFunction(() => document.querySelector('#studio-status').textContent.includes('Finishing'));
     st.run = null;
     provoked.add('restore: Failed to load resource: the server responded with a status of 403 (Forbidden) @ /repos/rvmendillo/basic_bodice/actions/workflows/studio.yml/runs'); // a token without Actions: Read
@@ -1306,8 +1308,10 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   await stTab('clients');
   await dm.click('#st-client-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Type the client'));
   await dm.fill('#st-client-form [name=name]', 'Made-up Client'); await dm.fill('#st-client-form [name=phone]', '0917 000 0000');
-  await dm.click('#st-client-form button'); await dm.waitForSelector('.st-client');
-  await dm.click('.st-client'); await dm.waitForSelector('#st-client-detail form');
+  await dm.click('#st-client-form button'); await dm.waitForSelector('.st-client:has-text("Made-up Client")');
+  ok('studio clients: one list with the Dressmaker: the new client has a profile, and the profiles are Studio clients', await dm.evaluate(() => JSON.parse(localStorage.getItem('bodice.v2')).profiles.some((p) => p.name === 'Made-up Client'))
+    && (await dm.$$('.st-client')).length === await dm.evaluate(() => JSON.parse(localStorage.getItem('bodice.v2')).profiles.length));
+  await dm.click('.st-client:has-text("Made-up Client")'); await dm.waitForSelector('#st-client-detail form');
   await dm.fill('#st-client-detail [name=bust]', '35.5'); await dm.fill('#st-client-detail [name=custom]', 'Bicep = 11; nothing');
   await dm.click('#st-client-detail form button'); await dm.waitForSelector('.st-mset');
   await dm.selectOption('#st-client-detail [name=unit]', 'cm'); await dm.fill('#st-client-detail [name=waist]', '71'); await dm.click('#st-client-detail form button');
@@ -1316,11 +1320,12 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
     && (await dm.textContent('#st-client-detail')).includes('Bicep 11.00"'));
   ok('studio: the records are sealed in IndexedDB (no client name in the clear)', await dm.evaluate(() => new Promise((ok) => { const r = indexedDB.open('bodice-studio-data', 1); r.onsuccess = () => { const q = r.result.transaction('records').objectStore('records').getAll(); q.onsuccess = () => { ok(q.result.length >= 3 && !JSON.stringify(q.result).includes('Made-up')); r.result.close(); }; }; })));
   await axe(dm, 'studio, clients');
-  await dm.fill('#st-client-form [name=name]', 'Made-up Second'); await dm.click('#st-client-form button'); await dm.waitForFunction(() => document.querySelectorAll('.st-client').length === 2);
+  const nClients = (await dm.$$('.st-client')).length;
+  await dm.fill('#st-client-form [name=name]', 'Made-up Second'); await dm.click('#st-client-form button'); await dm.waitForFunction((n) => document.querySelectorAll('.st-client').length === n + 1, nClients);
   await dm.click('.st-client:has-text("Made-up Second")'); await dm.waitForFunction(() => document.querySelector('#st-client-detail .st-h')?.textContent === 'Made-up Second');
   dm.once('dialog', (d) => d.dismiss()); await dm.click('#st-client-detail .danger'); await dm.waitForTimeout(200);
-  ok('studio clients: archiving asks first', (await dm.$$('.st-client')).length === 2);
-  dm.once('dialog', (d) => d.accept()); await dm.click('#st-client-detail .danger'); await dm.waitForFunction(() => document.querySelectorAll('.st-client').length === 1);
+  ok('studio clients: archiving asks first', (await dm.$$('.st-client')).length === nClients + 1);
+  dm.once('dialog', (d) => d.accept()); await dm.click('#st-client-detail .danger'); await dm.waitForFunction((n) => document.querySelectorAll('.st-client').length === n, nClients);
   ok('studio clients: an archived client leaves the list (kept, with its history)', (await dm.textContent('#st-client-list')).includes('Made-up Client') && !(await dm.textContent('#st-client-list')).includes('Second'));
   await stTab('costing');
   const mf = (k, v) => dm.fill(`#st-material-form [name=${k}]`, v);
@@ -1497,6 +1502,12 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: reqText,
   await dm.waitForSelector('.st-person select');
   await dm.selectOption('.st-person:has-text("Made-up Helper") select', 'accounting'); await toastHas('Made-up Helper is now Accounting staff');
   await dm.selectOption('.st-person:has-text("Made-up Owner") select', 'seamstress'); await toastHas('only owner');
+  await dm.selectOption('.st-person:has-text("Made-up Helper") select', 'owner'); await toastHas('Made-up Helper is now Owner / admin');
+  await dm.selectOption('.st-person:has-text("Made-up Owner") select', 'designer'); await toastHas('Made-up Owner is now Designer');
+  ok('studio roles: stepping down when another owner exists applies at once (no money tab, no money key)', (await dm.textContent('#st-today')).includes('Signed in as Designer') && !(await dm.$('.st-person')));
+  await dm.evaluate(() => { const r = JSON.parse(localStorage.getItem('bodice-studio-roles')); r[window.__owner] = 'owner'; r['made-up-helper'] = 'accounting'; localStorage.setItem('bodice-studio-roles', JSON.stringify(r)); });
+  await dm.evaluate(async () => { await window.__A.render('today', document.querySelector('#st-today'), { ...window.__ctx('made-up-helper', ''), people: window.__people }); await window.__A.render('today', document.querySelector('#st-today'), { ...window.__ctx(window.__owner, ''), people: window.__people }); });
+  await dm.waitForSelector('.st-person select');
   ok('studio roles: on a shared phone the owner sets each person\'s role; the only owner cannot step down', (await dm.$eval('.st-person:has-text("Made-up Owner") select', (x) => x.value)) === 'owner'
     && JSON.parse(await dm.evaluate(() => localStorage.getItem('bodice-studio-roles')))['made-up-helper'] === 'accounting');
   await dm.evaluate(async () => { await window.__A.render('today', document.querySelector('#st-today'), { ...window.__ctx('made-up-helper', ''), people: window.__people }); });

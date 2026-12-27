@@ -1413,8 +1413,17 @@ const FIRST = { dressmaker: 'view-measure', designer: 'view-styles', studio: 'vi
 /** Show the tabs of the current layout (Dressmaker | Designer) and fit the back buttons to it. */
 /** The TDR Studio (story 11.0), loaded on demand: its tab, drawn for the app's current user and their role. */
 const studio = () => import('./studio/ui.js');
-const studioCtx = () => ({ user: lockRec?.id ?? 'owner', people: () => users.map((u) => ({ id: u.id, name: u.name })), toast: (t) => toast(t), deliver, repo: async () => (await publisher()).repoOf(), // sync through the app's GitHub token (story 11.0 G2)
-  draft: (name, m) => { setLayout('dressmaker'); const p = addProfile(name, { ...DEFAULTS, ...m }); showView('view-measure'); toast(`Drafting for ${p.name}: the client's measurements are in Measure.`); }, // story 11.0 2B
+const studioCtx = () => ({ user: lockRec?.id ?? 'owner', defaults: DEFAULTS,
+  // one list of clients (the Dressmaker's profiles are the Studio's clients): read them, and add one without leaving the Studio
+  profiles: () => { save(); return data.profiles.map((p) => ({ id: p.id, name: p.name, m: { ...p.m }, updated: p.updated })); },
+  newProfile: (name, m) => { const p = makeProfile(uniqueName(name, data.profiles), { ...DEFAULTS, ...m }); data.profiles.push(p); writeJSON(DATA_KEY, data); renderProfileHeader(); return p.id; },
+  people: () => users.map((u) => ({ id: u.id, name: u.name })), toast: (t) => toast(t), deliver, repo: async () => (await publisher()).repoOf(), // sync through the app's GitHub token (story 11.0 G2)
+  draft: (name, m, id = null) => { // story 11.0 2B: the client's own profile (one list of clients), with these measurements
+    setLayout('dressmaker');
+    const own = data.profiles.find((x) => x.id === id);
+    if (own) { own.m = { ...own.m, ...m }; switchProfile(own.id); } else addProfile(name, { ...DEFAULTS, ...m });
+    showView('view-measure'); toast(`Drafting for ${current().name}: the client's measurements are in Measure.`);
+  },
   token: async () => { const P = await publisher(); return (await P.loadToken(tokenOwner())) ?? (notesKey ? (await P.sharedToken(notesText, notesKey)) ?? P.sharedToken(notesBase, notesKey) : null) ?? sharedTok; } });
 async function renderStudio(tab) {
   const root = $(`#st-${tab}`);

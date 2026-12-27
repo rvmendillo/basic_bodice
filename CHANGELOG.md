@@ -2,6 +2,17 @@
 
 All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.53.0 (27 Dec)
+- **One list of clients:** the Dressmaker's clients and the Studio's clients are the same people.
+  - A client added in either place shows in both, and the name follows the Dressmaker profile.
+  - When a profile's bust, waist or hip changes, it is kept in the Studio as a new dated measurement set; the earlier sets stay.
+  - "Draft the pattern" opens the client's own profile.
+- **Code review fixes** (`_bmad-output/code-review-1-52-0.md`):
+  - render progress no longer shows an earlier render's run;
+  - stepping down from owner applies at once;
+  - roles are read fresh before a change.
+- **Walkthrough video (portrait):** new chapters for the newer styles and the TDR Studio (`store/video/walkthrough-1080x1920.mp4`). The recorder no longer reads the real users file.
+
 ## 1.52.0 (27 Dec)
 - **Studio roles on a shared phone:** Today › People on this phone. The owner sets each app user's role, and the only owner can't step down. Each person who signs in opens the Studio with their own role. Before, the Studio kept the first person's role until the app reloaded.
 

@@ -88,7 +88,7 @@ export async function orderDetail(S, id, box, redraw) {
       if (!sets.length) { S.ctx.toast('Take the client\'s measurements first (Clients).'); return; }
       const m = {}; // each measurement from the newest set that has it
       for (const set of sets) for (const [k, x] of Object.entries(set.values)) if (DRAFT_KEYS.includes(k)) m[k] = Number(fixed(set.unit === 'cm' ? mul(fromJSON(x), { n: 50n, d: 127n }) : fromJSON(x), 3)); // 1 cm = 50/127 in, exact
-      S.ctx.draft?.(o.clientName, m);
+      S.ctx.draft?.(o.clientName, m, (await st.get(o.client))?.profile ?? null);
     }, 'cell cell-button st-order-draft')));
   const out = [h('h2', { class: 'st-h', text: `${o.number} · ${o.clientName} · ${o.garment}` }), h('p', { class: 'footnote', text: `Stage: ${o.stage}${o.deliveredAt ? ` · delivered ${o.deliveredAt}` : ''}${qc ? ` · QC ${qc.passed ? 'passed' : 'not passed yet'} (${qc.date})` : ''}` }),
     ...group(`Fittings (${fits.length})`, ...(fits.length ? fits.map((f) => h('div', { class: 'cell st-fit' }, f.image ? h('img', { class: 'st-design-img', src: f.image.url, alt: `Fitting ${f.date}` }) : null, h('span', { class: 'cell-label', text: f.date }),

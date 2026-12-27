@@ -231,7 +231,53 @@ say('Unlocked at startup, the notes open without asking again, and reopen the sa
   await click(p, '#btn-notes'); await waitMsg(p, 'Unlocked'); await p.waitForTimeout(700); await closeSheets(p);
 });
 
-ch('14 · Private by design', 'Nothing leaves your device');
+ch('14 · New styles', 'Pants, bustiers, stretch and kids');
+say('Kids styles drape on a child of their size: a toddler, a child of seven, or a junior of twelve.', 'Kids on a child\'s body', async (p) => {
+  await pickStyle(p, 'kids', 'kids-skirt-children'); await click(p, '#view-3d');
+  await p.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 }).catch(() => {}); await p.waitForTimeout(1500);
+});
+
+ch('15 · TDR Studio', 'Clients, costing, orders and money');
+say('Choose Studio in the layout switch. The Studio keeps clients, costing, orders and money, encrypted on this phone.', 'The Studio', async (p) => {
+  await tab(p, 'view-measure'); await p.evaluate(() => document.querySelector('#view-measure .seg-mode button[data-v=studio]').click());
+  await p.waitForSelector('#st-today .st-cards', { timeout: 15000 }); await p.waitForTimeout(800);
+});
+say('Add a client, and keep their measurements as dated sets. An earlier set is never overwritten.', 'Clients and measurements', async (p) => {
+  await click(p, '.tab[data-st=clients]'); await p.waitForSelector('#st-client-form');
+  await type(p, '#st-client-form [name=name]', 'Sample Client'); await type(p, '#st-client-form [name=phone]', '0917 000 0000');
+  await click(p, '#st-client-form button'); await p.waitForSelector('.st-client'); await click(p, '.st-client');
+  await p.waitForSelector('#st-client-detail form'); await type(p, '#st-client-detail [name=bust]', '35.5'); await click(p, '#st-client-detail form button'); await p.waitForTimeout(600);
+});
+say('Costing buys material in batches, adds labor by the hour, and compares three ways to price the garment side by side.', 'Costing', async (p) => {
+  await click(p, '.tab[data-st=costing]'); await p.waitForSelector('#st-material-form');
+  await type(p, '#st-material-form [name=name]', 'Chiffon'); await type(p, '#st-material-form [name=price]', '250'); await type(p, '#st-material-form [name=qty]', '10');
+  await click(p, '#st-material-form button'); await p.waitForTimeout(800);
+  await type(p, '.st-line [name=qty]', '45');
+  const rows = await p.$$('.st-labor'); await (await rows[0].$('input')).fill('34');
+  await p.selectOption('#st-costing [name=client]', { label: 'Sample Client' }).catch(() => {}); await type(p, '#st-costing [name=garment]', 'Evening gown');
+  await click(p, '.st-compare'); await p.waitForSelector('.st-method'); await scrollTo(p, '.st-methods'); await p.waitForTimeout(1500);
+});
+say('Quote at one price, and the quotation comes out in the TDR Atelier layout: the final price and what is included, never the costs or the profit.', 'The quotation', async (p) => {
+  await click(p, '.st-quote'); await p.waitForTimeout(1200);
+  await click(p, '.tab[data-st=orders]'); await p.waitForSelector('.st-quote-row'); await click(p, '.st-quote-row'); await p.waitForSelector('#st-quote-form');
+  await type(p, '#st-quote-form [name=silhouette]', 'A-line'); await type(p, '#st-quote-form [name=services]', 'Matching shawl = 1800');
+  await click(p, '.st-quote-save'); await p.waitForTimeout(900); await scrollTo(p, '.st-quote-print'); await p.waitForTimeout(1200);
+});
+say('Edit it before sending, add a design photo, then print, email, or share it to Messenger. When the client approves, it becomes the production order.', 'Send, approve, produce', async (p) => {
+  await click(p, '.st-quote-approve'); await p.waitForSelector('.st-quote-order', { timeout: 5000 }).catch(() => {}); await click(p, '.st-quote-order');
+  await p.waitForSelector('.st-order', { timeout: 5000 }).catch(() => {}); await top(p); await p.waitForTimeout(1200);
+});
+say('Money records payments and expenses in exact pesos, with the income statement, balance sheet and cash flow, and exports for your accountant.', 'Money', async (p) => {
+  await click(p, '.tab[data-st=money]'); await p.waitForSelector('#st-pay-form');
+  await type(p, '#st-pay-form [name=amount]', '5000'); await click(p, '#st-pay-form button'); await p.waitForTimeout(900);
+  await scrollTo(p, '#st-money .st-ar'); await p.waitForTimeout(1500);
+});
+say('Each person has a role. A seamstress sees orders, not money. Sync shares the Studio between approved phones, sealed.', 'Roles and sync', async (p) => {
+  await click(p, '.tab[data-st=today]'); await p.waitForTimeout(700); await scrollTo(p, '.st-sync'); await p.waitForTimeout(1500);
+  await tab(p, 'view-measure').catch(() => {});
+});
+
+ch('16 · Private by design', 'Nothing leaves your device');
 say('About shows the version. Check for updates says whether a newer one is ready, even offline.', 'Check for updates', async (p) => {
   await closeSheets(p); await click(p, '#btn-about'); await sheetTo(p, '#btn-check-updates'); await click(p, '#btn-check-updates');
   await p.waitForFunction(() => !document.getElementById('btn-check-updates').disabled && document.getElementById('update-status').textContent !== 'Checking…', null, { timeout: 8000 }).catch(() => {});
@@ -306,6 +352,7 @@ async function record(name, VW, VH) {
   const p = await ctx.newPage();
   live = VAULT;
   await p.route('**/notes/notes.enc.json', (r) => r.fulfill({ contentType: 'application/json', body: live })); // demo notes only
+  await p.route(/\/notes\/(users|voice|comic)\.enc\.json(\?.*)?$/, (r) => r.fulfill({ status: 404, body: '' })); // never the real users file: the demo vault is a single file
   const cdp = await ctx.newCDPSession(p);
   await cdp.send('WebAuthn.enable'); // a simulated Face ID, so the device scenes really run
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true, hasPrf: true } });
@@ -358,7 +405,8 @@ async function record(name, VW, VH) {
   return { raw: `${tmp}${name}.webm`, secs, cues };
 }
 const portrait = await record('portrait', 540, 960);
-const landscape = await record('landscape', 960, 540);
+const ONLY_PORTRAIT = process.env.PORTRAIT_ONLY === '1';
+const landscape = ONLY_PORTRAIT ? null : await record('landscape', 960, 540);
 await browser.close();
 srv.close();
 
@@ -378,10 +426,10 @@ function make(take, name, vf, file) {
     '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', file], { stdio: 'inherit' });
 }
 make(portrait, 'portrait', 'scale=1080:1920:flags=lanczos,setsar=1', `${vdir}walkthrough-1080x1920.mp4`);
-make(landscape, 'landscape', 'scale=1920:1080:flags=lanczos,setsar=1', `${vdir}walkthrough-1920x1080.mp4`);
+if (landscape) make(landscape, 'landscape', 'scale=1920:1080:flags=lanczos,setsar=1', `${vdir}walkthrough-1920x1080.mp4`);
 
 // ---------- chapters and captions (WebVTT, portrait timing) ----------
 const ts = (s) => { const t = Math.max(0, s - TRIM); const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = (t % 60).toFixed(3).padStart(6, '0'); return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${sec}`; };
 writeFileSync(`${vdir}walkthrough.vtt`, `WEBVTT\n\n${portrait.cues.map((c, i) => `${i + 1}\n${ts(c.start)} --> ${ts(c.end)}\n${c.chapter ? `[${c.text}]` : c.text}\n`).join('\n')}`);
 rmSync(tmp, { recursive: true, force: true });
-console.log(`walkthrough: ${(portrait.secs - TRIM).toFixed(0)} s portrait, ${(landscape.secs - TRIM).toFixed(0)} s landscape`);
+console.log(`walkthrough: ${(portrait.secs - TRIM).toFixed(0)} s portrait${landscape ? `, ${(landscape.secs - TRIM).toFixed(0)} s landscape` : ''}`);

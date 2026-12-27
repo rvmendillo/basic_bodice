@@ -42,7 +42,11 @@ export async function devicesSection(S, redraw) {
     const rows = people.map((p) => {
       const sel = select('role', roleOptions, S.roles[p.id] ?? 'seamstress', `Role for ${p.name}`);
       sel.addEventListener('change', async () => {
-        try { S.roles = S.saveRoles(setRole(S.roles, p.id, sel.value, S.user)); await redraw(); S.ctx.toast(`${p.name} is now ${ROLES[sel.value].name}.`); } catch (e) { sel.value = S.roles[p.id] ?? 'seamstress'; S.ctx.toast(e.message); }
+        try {
+          S.roles = S.saveRoles(setRole(S.loadRoles(), p.id, sel.value, S.user)); // read fresh: another tab may have changed them
+          if (p.id === S.user) { S.role = sel.value; await S.reopen(S.all); } // your own role: its keys and tabs now
+          await redraw(); S.ctx.toast(`${p.name} is now ${ROLES[sel.value].name}.`);
+        } catch (e) { sel.value = S.roles[p.id] ?? 'seamstress'; S.ctx.toast(e.message); }
       });
       return h('div', { class: 'cell st-person' }, h('span', { class: 'cell-label', text: `${p.name}${p.id === S.user ? ' (you)' : ''}` }), sel);
     });

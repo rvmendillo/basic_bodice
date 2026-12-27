@@ -68,6 +68,7 @@ async function boot(ctx) {
     S.store = openStore({ backend: idbBackend(`bodice-studio-data${space}`), keys: S.keys, user, device, clock, onWrite: (c) => queue(box, S.keys, scopeOf(c.type), c) });
   };
   S.saveKeys = (keys) => localKeys(`bodice-studio-keys${space}`, keys);
+  S.loadRoles = () => JSON.parse(localStorage.getItem(ROLES_KEY + space) ?? '{}');
   S.saveRoles = (r) => { localStorage.setItem(ROLES_KEY + space, JSON.stringify(r)); return { ...r }; };
   S.setRole = (r) => { const all2 = JSON.parse(localStorage.getItem(ROLES_KEY + space) ?? '{}'); all2[user] = r; localStorage.setItem(ROLES_KEY + space, JSON.stringify(all2)); S.role = r; };
   S.requeue = async (r) => { // a record made here before joining, sent as a change
@@ -101,6 +102,28 @@ async function journalOf(st) {
   return out;
 }
 
+// ---------- one list of clients: the Dressmaker's profiles and the Studio's clients ----------
+const DRAFT_FIELDS = ['bust', 'waist', 'hip'];
+/**
+ * Each app profile is a Studio client (linked by `profile`), and each Studio client has a profile: a client added in
+ * either place shows in both. The name follows the profile; the profile's bust, waist and hip, when they change, are
+ * kept as a new dated measurement set (the earlier sets stay).
+ */
+export async function linkProfiles(s) {
+  if (!s.ctx.profiles) return;
+  const st = s.store, profiles = s.ctx.profiles(), clients = await st.list('client', { archived: true }), sets = await st.list('measurement');
+  for (const p of profiles) {
+    let c = clients.find((x) => x.profile === p.id);
+    if (!c) c = await st.create('client', { name: p.name, profile: p.id, created: today(), from: 'dressmaker' });
+    else if (c.name !== p.name) await st.update(c.id, { name: p.name });
+    const values = Object.fromEntries(DRAFT_FIELDS.filter((k) => Number.isFinite(p.m[k])).map((k) => [k, toJSON(amount(String(p.m[k]), k))]));
+    const last = sets.filter((m) => m.client === c.id && m.from === 'dressmaker').sort((a, b) => String(a.created).localeCompare(String(b.created))).at(-1);
+    const untouched = DRAFT_FIELDS.every((k) => p.m[k] === s.ctx.defaults?.[k]); // a profile still at the Size 8 values has no measurements of its own
+    if (Object.keys(values).length && !untouched && JSON.stringify(last?.values) !== JSON.stringify(values)) await st.create('measurement', { client: c.id, date: today(), unit: 'in', values, from: 'dressmaker' });
+  }
+  for (const c of clients) if (!c.profile && !c.archived) await st.update(c.id, { profile: s.ctx.newProfile(c.name, {}) }); // a Studio client gets a Dressmaker profile
+}
+
 // ---------- the tabs ----------
 const TABS = {
   async today(root, { store: st, role }) {
@@ -118,6 +141,7 @@ const TABS = {
   },
 
   async clients(root, { store: st }) {
+    await linkProfiles(S);
     const list = h('div', { class: 'group', id: 'st-client-list' });
     const draw = async () => {
       const cs = await st.list('client');
@@ -128,7 +152,7 @@ const TABS = {
       button('Add client', async () => {
         const v = valuesOf(form);
         if (!v.name) { S.ctx.toast('Type the client\'s name.'); return; }
-        await st.create('client', { ...v, created: today() }); form.reset(); await draw(); S.ctx.toast(`Added ${v.name}.`);
+        await st.create('client', { ...v, created: today() }); form.reset(); await linkProfiles(S); await draw(); S.ctx.toast(`Added ${v.name}: also in the Dressmaker's clients.`);
       })));
     const detail = h('div', { id: 'st-client-detail' });
     async function openClient(id) {

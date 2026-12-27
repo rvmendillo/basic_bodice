@@ -66,7 +66,7 @@ export async function check(auto = false) {
     const got = await S.fetchRender(p.id, p.reply, await auth());
     if (!got) {
       if (Date.now() - p.at > EXPIRES) { await drop(); say('That render was not fetched within a day and has expired: send the photos again.'); return false; }
-      const pr = await S.renderProgress(await auth()).catch(() => null), mins = Math.max(0, Math.round((Date.now() - p.at) / 60000));
+      const pr = await S.renderProgress({ ...(await auth()), since: p.at }).catch(() => null), mins = Math.max(0, Math.round((Date.now() - p.at) / 60000));
       const where = !pr ? 'It takes about 10–20 minutes.' : pr.status === 'queued' ? 'Waiting for a GitHub runner to start.'
         : pr.status === 'in_progress' ? `Step ${Math.min(pr.done + 1, pr.steps)} of ${pr.steps}: ${pr.step}.` : pr.conclusion === 'failure' ? 'The studio job failed: see Actions › studio on GitHub.' : 'Finishing: the render is being saved.';
       say(`Your render is being made (sent ${mins} min ago). ${where} This updates by itself while this sheet is open.`); watch(); return false;

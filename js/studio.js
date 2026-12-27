@@ -127,11 +127,12 @@ export async function submitRender(photos, look, { studioRaw, token, repo, fetch
  * How the studio job is getting on (GitHub Actions, the newest run on the studio branch): { status, step, done, steps,
  * started } or null when the token cannot read Actions (a fine-grained token without "Actions: Read") or none ran.
  */
-export async function renderProgress({ token, repo, fetchFn = (...a) => fetch(...a) }) {
+export async function renderProgress({ token, repo, fetchFn = (...a) => fetch(...a), since = 0 }) {
   const call = gh(token, fetchFn), r = await call(repo, `/actions/workflows/studio.yml/runs?branch=${BRANCH}&per_page=1`);
   if (!r.ok) return null;
   const run = (await r.json()).workflow_runs?.[0];
   if (!run) return null;
+  if (Date.parse(run.created_at ?? run.run_started_at ?? 0) < since - 60000) return { status: 'queued', step: '', done: 0, steps: 0 }; // the newest run is an earlier render's: ours has not started
   const jr = await call(repo, `/actions/runs/${run.id}/jobs`), steps = jr.ok ? ((await jr.json()).jobs?.[0]?.steps ?? []) : [];
   const now = steps.find((x) => x.status === 'in_progress') ?? steps.filter((x) => x.status === 'completed').at(-1);
   return { status: run.status, conclusion: run.conclusion, step: now?.name ?? '', done: steps.filter((x) => x.status === 'completed').length, steps: steps.length, started: run.run_started_at ?? run.created_at };
