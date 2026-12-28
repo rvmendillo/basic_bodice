@@ -1,6 +1,6 @@
 # Story 11.1: The Studio on several devices, run from the approved devices page
 
-Status: review
+Status: done (1.54.0, 28 December 2026)
 Parent: story 11.0 (G2, G3, G5, 4F)
 
 ## Story

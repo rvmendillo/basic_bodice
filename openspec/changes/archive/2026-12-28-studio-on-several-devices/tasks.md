@@ -24,4 +24,4 @@
 
 ## 5. Gate and ship
 - [x] 5.1 `npm run check` with 100% lines and functions, budgets
-- [ ] 5.2 Version 1.54.0, deploy, check the live site
+- [x] 5.2 Version 1.54.0, deploy, check the live site

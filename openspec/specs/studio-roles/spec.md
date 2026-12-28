@@ -7,13 +7,52 @@ Who may see and do what in the TDR Studio: six roles, how a device gets and lose
 ## Requirements
 
 ### Requirement: Roles on the app's users
-The owner SHALL assign each app user one role: owner/admin, designer, pattern maker, seamstress, production assistant or accounting staff. The role decides which Studio views and actions are offered. Owner/admin has full access.
+The owner SHALL assign each app user one role: owner/admin, designer, pattern maker, seamstress, production assistant or accounting staff. The role decides which Studio views and actions are offered. Owner/admin has full access. On a shared device each person SHALL open the Studio with their own role, and a person without money access SHALL NOT mark money records as read or sent.
+
 #### Scenario: A seamstress opens the Studio
 - **WHEN** a user with the seamstress role opens the Studio
 - **THEN** she sees orders, production stages, fittings and her assigned work; prices, costs, rates and accounting are not shown
+
+#### Scenario: After a restart
+- **WHEN** a device that joined as a seamstress's is opened again
+- **THEN** its role SHALL still be seamstress
 
 ### Requirement: Finance data sealed by role
 Costs, purchase prices, labor rates, markups, prices, payments and accounting SHALL be encrypted with a separate finance key, wrapped only for the devices of owner/admin and accounting staff users. Hiding is not left to the screen.
 #### Scenario: A device without finance access
 - **WHEN** a production assistant's device syncs
 - **THEN** it receives the finance records only as ciphertext it cannot open
+
+### Requirement: Roles set on the approved devices page
+The Studio's owner SHALL give, change and take away a device's Studio role in Approved devices › Edit, also before that device has opened the Studio. The list of approved devices SHALL show each device's role. Only the owner SHALL see and use these controls.
+
+#### Scenario: A role given beforehand
+- **WHEN** the owner gives a device a role without money, and the device opens the Studio later
+- **THEN** it SHALL be let in by itself with that role, the first time it asks
+
+#### Scenario: A role that sees money
+- **WHEN** a device with such a role given beforehand asks to join
+- **THEN** it SHALL wait for the owner's tap, and the page SHALL show the same 6-digit safety code as the asking device
+
+#### Scenario: Taken out
+- **WHEN** the owner takes a device out, or removes it from the approved devices
+- **THEN** the Studio SHALL get new keys, and that device SHALL get nothing new
+
+### Requirement: The owner's word
+The list of devices, their keys and roles, the roles given beforehand, the backups and the sealed keys SHALL be signed by the owner. A device SHALL NOT follow a list that the owner it knows did not sign, or an older one. It SHALL keep what it has and say so. The owner's next sync SHALL put the list right.
+
+#### Scenario: A role changed by someone else
+- **WHEN** a device that is not the owner's writes itself another role in the list
+- **THEN** no device SHALL follow it, and the owner's next sync SHALL restore the owner's list
+
+#### Scenario: The list is deleted
+- **WHEN** the files are deleted from GitHub
+- **THEN** the owner's Sync now SHALL put the list back, and each device SHALL send again what it alone still has
+
+#### Scenario: Started again by another device
+- **WHEN** the list was made anew by another owner
+- **THEN** each person SHALL be asked, and nothing SHALL change until they answer
+
+#### Scenario: A Studio from before 1.54
+- **WHEN** the owner's device syncs for the first time after updating
+- **THEN** the list SHALL be signed, with every device, role and record as it was

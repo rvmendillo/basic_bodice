@@ -36,10 +36,10 @@ The first real render ran on 27 Dec 2026. The job opened the four photos and fit
 - [x] `js/sealedbox.js`, `vendor/noble-ciphers/`: the secret saved by the app; key state, code, Use the new key
 - [x] `js/avatar.js`, `js/view3d.js`, `scripts/studio/render.py`: the eyes, skin and hair
 - [x] Tests, docs
-- [ ] The user's waiting photos rendered, and the render opened on their phone
+- [ ] A real render opened on the user's phone. The waiting request (27 December) was run again with 1.54.0 on 28 December: the job answered in 20 seconds that its photos were sealed to an earlier studio key, and deleted them. The saved secret matches the key now in use, so photos sent again can be opened.
 
 ## Dev Notes
 - The constitution (VI) holds: the private half exists only as the repository's `STUDIO_KEY` secret. Saved by the app, it is not even shown.
-- Measured on four cores with the avatar's test face at full size: three stills and 72 frames in 913 s (15 min 13 s). With the rounder shapes and the new materials a frame takes 8 to 11 s instead of 7 to 9 s, and the limits keep the whole within 18 minutes.
+- Measured on four cores with the avatar's test face at full size: three stills and a 60-frame turn in 957 s (15 min 57 s). A still has at most 120 s and a frame takes about 9.5 s; the limits keep the whole within 18 minutes.
 - Match my face's point map (`assets/face-landmarks.json`) has 38 of its 478 points on hidden pieces of the mesh (the tongue, the eyeballs). A map without them was measured on four made-up faces and was no better (lips 1.3 to 1.7 mm against 1.2 to 1.5 mm; eyes and face 2 to 8% better), so the map is unchanged.
 - GitHub never gives a secret's value back, only its dates. That is how the sheet knows a key is newer than its secret.

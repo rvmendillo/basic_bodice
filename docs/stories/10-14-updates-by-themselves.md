@@ -1,6 +1,6 @@
 # Story 10.14: A new version arrives by itself, whole, whichever version the phone has now
 
-Status: review
+Status: done (1.54.0, 28 December 2026)
 
 ## Story
 As someone who uses the app every day, I want a new version to download and start by itself, at a moment that loses nothing, whichever version my phone has now. I never want half of one version with half of another, and I want to hear about an update only when there is one.
