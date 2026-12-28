@@ -15,6 +15,7 @@ import { BRAND, logoSVG } from './brand.js';
 import { makeBackup, readBackup, restoreInto, backupKeyFrom, makeFaceBackup, readFaceBackup, backupInfo, keepAutoBackup, autoBackups, dropAutoBackups } from './backup.js';
 import { readJSON, writeJSON, storageAvailable, protect, unprotect, prime, removeKey } from './store.js';
 import { today } from './day.js';
+import { onDemand } from './ondemand.js';
 import { LOCK_KEY, LOCK_ERROR, USERS_KEY, loadUsers, newUserId, cleanUserName, makeLock, openLock, openLocal, sealLocal, isOpenUser, needsLockScreen, rewrapPass, LOCK_PIN_ERROR } from './applock.js';
 import { openVault, openPart, changeVault, vaultRecipients, passkeyRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR, retiredCreds, withApprovers, openApprovers } from './vault.js';
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
@@ -290,8 +291,7 @@ function renderPattern() {
 
 const geoCache = new WeakMap();
 // The geometry libraries (FreeSewing, JSTS, Clipper2: about 95 KB gzipped) load with the first pattern, not at startup.
-let geoModule = null;
-const geometry = () => (geoModule ??= import('./geometry.js').catch((e) => { geoModule = null; throw e; })); // no connection: tried again the next time
+const geometry = onDemand((again) => import(`./geometry.js${again}`));
 /** Geometry check of the drafted pieces (js/geometry.js), shown under the pattern. */
 async function renderGeometry(c) {
   const el = $('#geo-check'), lib = await geometry().catch(() => null);

@@ -27,6 +27,7 @@ All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) 
 
 **Also fixed**
 - A double tap on a button in the Studio could record a payment twice.
+- In older browsers, a part of the app that failed to load once (for example the geometry check, offline) did not load later either, until the app was opened again.
 - Dates follow your own day: before 8:00 in the Philippines, records were dated the day before.
 - "Draft the pattern from the client's measurements" now also changes the client already on screen.
 - About and Class notes open from the Studio layout.

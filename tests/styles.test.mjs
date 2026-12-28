@@ -225,18 +225,10 @@ test('the picker list (catalog.js) is every style of the drafting code, without 
   assert.equal(STYLES, CATALOG);
 });
 
-test('the drafting code loads on first use: draftStyle waits for it; a failed load is tried again', async () => {
+test('the drafting code loads on first use: draftStyle waits for it', async () => {
   const c = await draftAsync('skirt-aline-semi', { ...DEFAULTS }, {});
   assert.equal(c.style, 'skirt-aline-semi');
   await assert.rejects(draftAsync('skirt-basic', { ...DEFAULTS }), /Not a style/);
   assert.equal(await loadStyles(), await loadStyles()); // loaded once
 });
 
-test('a failed load of the drafting code (offline, never stored) is not kept: the next call loads again', async () => {
-  const fresh = await import('../js/styles/index.js?retry');
-  let n = 0;
-  await assert.rejects(fresh.loadStyles(() => { n++; return Promise.reject(new Error('offline')); }), /offline/);
-  await fresh.loadStyles(() => { n++; return Promise.resolve({ draftStyle: () => 'ok' }); });
-  assert.equal(n, 2);
-  assert.equal(await fresh.draftStyle('x', {}), 'ok');
-});

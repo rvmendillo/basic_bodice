@@ -22,7 +22,7 @@ const ASSETS = [
   './js/codeserver.js', './js/colorpicker.js', './js/comic-art.js', './js/comic.js', './js/cutting.js', './js/day.js', './js/devicekey.js', './js/drape.js',
   './js/drapestyle.js', './js/drapeworker.js', './js/draw.js', './js/dxf.js', './js/ebook.js', './js/facecloud.js', './js/facefit.js',
   './js/faceid.js', './js/facelive.js', './js/facematch.js', './js/facestore.js', './js/facetex.js', './js/faceworker.js', './js/geometry.js',
-  './js/grading.js', './js/look.js', './js/md.js', './js/offline.js', './js/pdf.js', './js/png.js', './js/profiles.js', './js/publish.js',
+  './js/grading.js', './js/look.js', './js/md.js', './js/offline.js', './js/ondemand.js', './js/pdf.js', './js/png.js', './js/profiles.js', './js/publish.js',
   './js/qrscan.js', './js/sealedbox.js', './js/skirt.js', './js/store.js', './js/studio.js', './js/studioui.js', './js/tag.js', './js/totp.js', './js/tour.js',
   './js/tt.js', './js/update.js', './js/vault.js', './js/version.js', './js/view3d.js', './js/styles/blazer.js', './js/styles/bodice.js', './js/styles/bustier.js',
   './js/styles/catalog.js', './js/styles/collars.js', './js/styles/draft.js', './js/styles/index.js', './js/styles/kids.js', './js/styles/ops.js',

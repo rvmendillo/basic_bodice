@@ -18,6 +18,7 @@ A static ES-module PWA. It runs from the source as it is; the published site is 
 | `js/update.js` | When a new version starts by itself, and when it is offered (pure but for the browser it is given). |
 | `js/qrscan.js` | Reads a request's QR code from the camera or a photo (the browser's own detector, else `vendor/jsqr`). |
 | `js/day.js` | Dates of the person's own day. |
+| `js/ondemand.js` | Parts that load when first needed (the geometry libraries, the drafting code): after a failed load, the next try asks at an address of its own, because some browsers remember a failed one until the app is opened again. |
 | `js/version.js` | `VERSION`. Must match `sw.js`, `package.json` and the e2e script (unit test). |
 | `js/app.js` | UI: views, sheets, pattern canvas, exports, toasts. |
 

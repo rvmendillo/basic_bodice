@@ -2,6 +2,7 @@
 // Run: npm run e2e   (OUT=dir keeps screenshots and downloads). Every part side by side (parts.mjs); E2E_PART=notes,lock
 // runs only those, here.
 // COV_DIR=dir also writes the V8 coverage of js/*.js from every page there, for c8 (npm run coverage).
+// E2E_BROWSER=path runs another Chromium than Playwright's: the version GitHub uses, where the one here is newer.
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -158,7 +159,7 @@ const srv = await serve(process.env.E2E_ROOT ? join(root, process.env.E2E_ROOT) 
 const URL0 = srv.url + 'index.html';
 // With RenderDocument, each navigation gets a new frame and V8 drops the old document's coverage: keep frames for coverage runs.
 const FAKE_CAM = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']; // Copy my face live: a test pattern, no real camera
-const b = await chromium.launch({ args: [...(COV_DIR ? ['--disable-features=RenderDocument'] : []), ...FAKE_CAM] });
+const b = await chromium.launch({ executablePath: process.env.E2E_BROWSER || undefined, args: [...(COV_DIR ? ['--disable-features=RenderDocument'] : []), ...FAKE_CAM] });
 try {
   if (want('iphone')) {
   // ---------------- iPhone ----------------
@@ -1577,12 +1578,11 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   const nctx = await b.newContext();
   await nctx.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('denied', 'SecurityError'); } }); });
   const np = await newPage(nctx, 'nostorage');
-  await np.route('**/js/geometry.js', (r) => r.abort()); provoked.add('nostorage: Failed to load resource: net::ERR_FAILED @ /js/geometry.js'); // and no connection yet for the geometry libraries
+  await np.route('**/js/geometry.js', (r) => r.abort()); provoked.add('nostorage: Failed to load resource: net::ERR_FAILED @ /js/geometry.js'); // and no connection yet for the geometry libraries; a browser may remember that (Chrome 153): the next try has an address of its own
   await np.goto(URL0); await np.waitForSelector('#mtable tr', { state: 'attached' });
   ok('starts without storage', (await np.$$eval('#mtable tr', (r) => r.length)) === 4);
   const geoSays = (t) => np.waitForFunction((x) => document.getElementById('geo-check').textContent.startsWith(x), t).then(() => true, () => false);
   ok('geometry: without a connection the check says so, and no error is shown', await geoSays('Geometry check: not done') && !(await np.textContent('#toast')).includes('Something went wrong'));
-  await np.unroute('**/js/geometry.js');
   await np.evaluate(() => { const f = document.getElementById('f-bust'); f.value = '37'; f.dispatchEvent(new Event('input', { bubbles: true })); });
   ok('geometry: with the next change it tries again, and checks', await geoSays('Geometry check: every piece is closed'));
   await np.click('#btn-about');

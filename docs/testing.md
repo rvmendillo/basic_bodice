@@ -12,7 +12,7 @@ npx playwright install chromium
 |---|---|
 | `npm run lint` | ESLint over the whole repo. |
 | `npm test` | Unit tests (`node --test tests/*.test.mjs`). |
-| `npm run e2e` | Browser tests: Playwright with Chromium, plus axe accessibility checks. |
+| `npm run e2e` | Browser tests: Playwright with Chromium, plus axe accessibility checks. `E2E_BROWSER=<path>` runs them in another build of it: GitHub's is older than the one here, and they differ (see below). |
 | `npm run coverage` | Unit tests and browser tests together under coverage. Fails if any file in `js/` is below 100% of lines or functions. |
 | `npm run test:integration` | Integration tests (`tests/integration/`): modules chained as the app chains them, with the real CAD engines. |
 | `npm run e2e:pages` | Builds the published site (`_site/`, minified) and runs the whole browser suite on it. |
@@ -64,6 +64,8 @@ The test server gzips like GitHub Pages, so transfer sizes are real.
 - The brand logo is tested in `profiles.test.mjs`, and the SVG title, logo and test-square options in `calc.test.mjs`.
 
 ## Browser tests (`tests/e2e/run.mjs`)
+
+**Two browser versions.** Before a release, one of the two full runs (`check` or `e2e:pages`) is made in the version GitHub uses. In Chromium up to 153 a file that failed to load once is never asked for again until the page is opened anew; in newer ones it is. A retry that the newer version hides stopped the first push of 1.54.0 (`js/ondemand.js`).
 
 One script drives Chromium against a local static server (`tests/e2e/server.mjs`). The contexts are:
 - iPhone, in dark mode, in landscape, and on iPad;
