@@ -33,7 +33,7 @@
     "playwright": "1.63.0"
   },
   "overrides": {
-    "glob": "15.0.5",
-    "minimatch": "11.0.13"
+    "glob": "15.0.20",
+    "minimatch": "11.0.31"
   }
 }

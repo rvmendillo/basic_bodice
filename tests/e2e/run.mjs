@@ -286,15 +286,16 @@ try {
   // 3D view: the body shaped to the measurements, the bodice sewn and draped; turn, colour, seams; portrait and landscape.
   await pg.click('#view-3d');
   const draped = await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 }).then(() => true, () => false);
-  await pg.waitForTimeout(400);
-  const pixels = () => pg.evaluate(() => { // what the canvas shows: how many pixels are skin-like, fabric-like and background
+  /** What `count` finds on the canvas once `good` says the picture is there: a slow machine needs seconds for it. After 20 s, as it is. */
+  const drawn = async (count, good) => { let n = await pg.evaluate(count); for (let i = 0; i < 100 && !good(n); i++) { await pg.waitForTimeout(200); n = await pg.evaluate(count); } return n; };
+  const pixels = () => { // what the canvas shows: how many pixels are skin-like, fabric-like and background
     const cv = document.querySelector('#view3d-stage canvas'), c = document.createElement('canvas');
     c.width = 60; c.height = 80; const g = c.getContext('2d'); g.drawImage(cv, 0, 0, 60, 80);
     const d = g.getImageData(0, 0, 60, 80).data; let skin = 0, fabric = 0;
     for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 10) continue; if (d[i] > 90 && d[i] - d[i + 2] > 30 && d[i + 1] > d[i + 2]) skin++; /* the textured skin: warm, red over blue */ else if (d[i] > 120 && d[i + 1] < 110 && d[i + 2] < 140) fabric++; }
     return { skin, fabric };
-  });
-  const px = await pixels();
+  };
+  const px = await drawn(pixels, (n) => n.skin > 150 && n.fabric > 150);
   ok('3D: the body and the draped bodice are drawn (WebGL)', draped && px.skin > 150 && px.fabric > 150, JSON.stringify(px));
   await pg.click('#seg-look [data-v=side]');
   ok('3D: Side turns the view and is pressed', (await pg.getAttribute('#seg-look [data-v=side]', 'aria-pressed')) === 'true');
@@ -307,8 +308,8 @@ try {
   await pg.click('#look-toggle'); await pg.waitForSelector('#look-picker .cp');
   ok('look: Customize offers the body, every hairstyle (65 and None) and four colours', (await pg.getAttribute('#look-toggle', 'aria-expanded')) === 'true'
     && (await pg.$$('#hair-styles button')).length === 66 && (await pg.getAttribute('#seg-sex [data-v=female]', 'aria-pressed')) === 'true' && (await pg.getAttribute('#seg-colour [data-v=fabric]', 'aria-pressed')) === 'true');
-  await pg.fill('#look-picker .cp-hex', '#3D5A8099'); await pg.waitForTimeout(300);
-  const blue = await pg.evaluate(() => { const cv = document.querySelector('#view3d-stage canvas'), c = document.createElement('canvas'); c.width = 60; c.height = 80; const g = c.getContext('2d'); g.drawImage(cv, 0, 0, 60, 80); const d = g.getImageData(0, 0, 60, 80).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 2] > d[i] + 8 && d[i + 3] > 10) n++; return n; });
+  await pg.fill('#look-picker .cp-hex', '#3D5A8099');
+  const blue = await drawn(() => { const cv = document.querySelector('#view3d-stage canvas'), c = document.createElement('canvas'); c.width = 60; c.height = 80; const g = c.getContext('2d'); g.drawImage(cv, 0, 0, 60, 80); const d = g.getImageData(0, 0, 60, 80).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 2] > d[i] + 8 && d[i + 3] > 10) n++; return n; }, (n) => n > 50);
   ok('look: a fabric typed as #RRGGBBAA recolours the garment, half see-through, and is kept', blue > 50 && (await look3d()).fabric === '#3d5a8099'
     && (await pg.inputValue('#look-picker .cp-rgba')) === 'rgba(61, 90, 128, 0.6)', String(blue));
   await pg.fill('#look-picker .cp-hex', 'not a colour');
