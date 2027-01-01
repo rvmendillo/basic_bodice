@@ -1,6 +1,6 @@
 # Story 11.3: The Studio works on the iPhone: orders get paid, roles are seen, keys stay
 
-Status: in progress (1.54.1)
+Status: done (1.54.1, 1 January 2027)
 Parent: story 11.0 (§3, G2, §4F), after stories 11.1 and 10.15
 
 ## Story

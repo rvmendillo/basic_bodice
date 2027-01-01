@@ -25,4 +25,4 @@
 
 ## 6. Gate and ship
 - [x] 6.1 `npm run check` with 100% lines and functions, budgets, one full run in Chrome 153
-- [ ] 6.2 Version 1.54.1, deploy, check the live site
+- [x] 6.2 Version 1.54.1, deploy, check the live site

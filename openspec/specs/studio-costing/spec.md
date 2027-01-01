@@ -28,7 +28,11 @@ The calculator SHALL compute cost-plus, 2.5× labor and 3× labor side by side, 
   - 3× is ₱31,446.00.
 
 ### Requirement: Exact money
-Money SHALL be computed in exact integers (centavos, with fractions kept until display) and shown in PHP, rounded half up to the centavo.
+Money SHALL be computed exactly, without binary floats, and shown in PHP, rounded half up to the centavo. Costs SHALL keep their fractions until they are shown. A price agreed with a client, a payment, a bill and an entry in the books SHALL be whole centavos.
 #### Scenario: No float drift
 - **WHEN** ₱250 ÷ 36 × 45 is computed
 - **THEN** the result is exactly ₱312.50
+
+#### Scenario: An agreed price
+- **WHEN** a quotation is made from a price worked out as 29515/36 pesos
+- **THEN** the quotation, its order and the balance owed SHALL be exactly ₱819.86
