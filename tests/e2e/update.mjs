@@ -5,16 +5,18 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
-import { hashOf } from '../../scripts/build-pages.mjs';
+import { site as build } from '../../scripts/build-pages.mjs';
 import { VERSION } from '../../js/version.js';
+import { SAFARI } from './parts.mjs';
+import { listen } from './server.mjs';
 
 const NEXT = '9.9.9';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.webp': 'image/webp' };
 
 /** The site: `dir` with `over` (path → text) laid on top; `late` (path → how often) still answers with the older file. */
-function pages(dir, users) {
+async function pages(dir, users) {
   const site = { over: {}, before: {}, late: {}, asked: [] };
-  const srv = createServer((q, r) => {
+  return { site, ...await listen(createServer((q, r) => {
     const path = new URL(q.url, 'http://x').pathname.slice(1) || 'index.html', file = join(dir, path);
     site.asked.push(path);
     let body = path === 'notes/users.enc.json' ? users : site.over[path];
@@ -24,15 +26,14 @@ function pages(dir, users) {
     const etag = `"${createHash('sha1').update(body).digest('hex')}"`, h = { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream', 'cache-control': 'max-age=600', etag };
     if (q.headers['if-none-match'] === etag) { r.writeHead(304, h); r.end(); return; }
     r.writeHead(200, h); r.end(body);
-  });
-  return new Promise((ok) => { srv.listen(0, '127.0.0.1', () => ok({ ...site, site, url: `http://localhost:${srv.address().port}/`, close: () => srv.close() })); });
+  })) };
 }
-/** The build in `dir` as version `v`: its version file, and the worker that knows it. */
+/** Version `v` of the build in `dir`, built the same way: the files that are not the same (path → text). */
 function newer(dir, v) {
-  const text = (f) => readFileSync(join(dir, f), 'utf8'), old = text('js/version.js'), now = old.replaceAll(VERSION, v), was = hashOf(Buffer.from(old));
-  const sw = text('sw.js').replaceAll(`"${VERSION}"`, `"${v}"`).replace(`"${was}"`, `"${hashOf(Buffer.from(now))}"`).replace(/"[0-9a-f]{10}"/, '"feedfeed00"');
-  if (now === old || sw === text('sw.js')) throw new Error('the build does not name its version as expected');
-  return { 'js/version.js': now, 'sw.js': sw };
+  const { texts } = build((f, text) => (['js/version.js', 'sw.js'].includes(f) ? text.replaceAll(`'${VERSION}'`, `'${v}'`) : text));
+  const next = Object.fromEntries(Object.entries(texts).filter(([f, text]) => text !== readFileSync(join(dir, f), 'utf8')));
+  if (!['index.html', 'js/app.js', 'js/version.js', 'sw.js'].every((f) => next[f])) throw new Error(`the next version changes only ${Object.keys(next).join(', ')}`);
+  return next;
 }
 
 export async function updateChecks({ browser, device, ok, watch, out, users }) {
@@ -42,7 +43,7 @@ export async function updateChecks({ browser, device, ok, watch, out, users }) {
 
   /** This version installed on a new device, its site, and the helpers a check needs. `prepare(page)`: set up before it is used. */
   async function device1({ init = () => {}, sw = null, clock = false } = {}) {
-    const { site, url, close } = await pages(dir, users), ctx = await browser.newContext({ ...device, serviceWorkers: 'allow' });
+    const { site, url, close, reach } = await pages(dir, users), ctx = await browser.newContext({ ...device, serviceWorkers: 'allow' });
     await ctx.addInitScript(() => { if (localStorage.getItem('bodice.toured.v1') === null) localStorage.setItem('bodice.toured.v1', '{"dressmaker":true,"designer":true,"studio":true}'); });
     await ctx.addInitScript(init);
     if (sw) site.over['sw.js'] = sw;
@@ -54,32 +55,42 @@ export async function updateChecks({ browser, device, ok, watch, out, users }) {
     };
     const p = await open();
     await p.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated', null, { timeout: 30000 });
-    return { ctx, site, url, open, p, publish: () => { site.over = { ...next }; site.before = before; }, end: async () => { await ctx.close(); close(); } };
+    const offline = (on) => (SAFARI ? reach(!on) : ctx.setOffline(on)); // server.mjs, listen
+    return { ctx, site, url, open, p, offline, publish: () => { site.over = { ...next }; site.before = before; }, end: async () => { await ctx.close(); close(); } };
   }
-  const running = (p) => p.evaluate(async () => (await import('./js/version.js')).VERSION);
+  const running = (p) => p.evaluate(() => window.__bodice.VERSION); // what the page itself runs, whatever the worker has
   const back = (p) => p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); }); // the app comes back to the front: it looks for updates
   const toast = (p) => p.evaluate(() => (document.getElementById('toast').hidden ? '' : document.querySelector('.toast-msg')?.textContent ?? ''));
+  /** Until `how` says yes in the page, when it has to ask the browser first: waitForFunction takes the promise itself for a yes. */
+  const until = async (p, how) => { for (let i = 0; i < 100; i++) { if (await p.evaluate(how)) return true; await p.waitForTimeout(200); } return false; };
   const waits = (p, how) => p.waitForFunction(how, null, { timeout: 20000 }).then(() => true, () => false);
   const isNext = async (p) => { // it restarts meanwhile, so asked again and again
     for (let i = 0; i < 100; i++) { if (await running(p).catch(() => '') === NEXT) { await p.waitForSelector('#mtable tr, #app-lock:not([hidden])', { state: 'attached' }); return true; } await p.waitForTimeout(150).catch(() => {}); }
     return false;
   };
   /** A newer version is downloaded and waits. */
-  const downloaded = (p) => p.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting, null, { timeout: 20000 }).then(() => true, () => false);
+  const downloaded = (p) => until(p, async () => !!(await navigator.serviceWorker.getRegistration())?.waiting);
+  /** The program files the page loaded that are not the next version's own: [] when it runs that version whole. */
+  const NEW = JSON.parse(next['sw.js'].match(/=(\{"[^{}]+"\})/)[1]);
+  const foreign = async (p) => (await p.evaluate(() => [...performance.getEntriesByType('resource')].map((e) => e.name))).map((u) => new URL(u))
+    .filter((u) => /\.(js|css)$/.test(u.pathname) && u.searchParams.get('v') !== NEW[u.pathname.slice(1)]).map((u) => `${u.pathname}${u.search}`);
 
   const checks = {
     async 'left open and untouched'() {
       const d = await device1();
-      await d.ctx.setOffline(true); await d.p.reload(); await d.p.waitForSelector('#mtable tr', { state: 'attached' });
+      await d.offline(true); await d.p.reload(); await d.p.waitForSelector('#mtable tr', { state: 'attached' });
       ok('update: installed, the app and every screen open offline, also ones never opened', await d.p.evaluate(async () => !!(await import('./js/studio/ui.js')).render && !!(await import('./js/styles/kids.js')) && !!(await import('./js/tour.js'))));
-      await d.ctx.setOffline(false);
+      await d.offline(false);
       d.site.asked.length = 0; await d.p.reload(); await d.p.waitForSelector('#mtable tr', { state: 'attached' });
       ok('update: opened again, the app comes from the device: only the update check and the users file are asked', d.site.asked.every((f) => ['sw.js', 'notes/users.enc.json'].includes(f)), d.site.asked.join());
       d.publish(); d.site.late['js/version.js'] = 2; d.site.asked.length = 0; await back(d.p);
       ok('update: published within 10 minutes of the last opening, it starts by itself in the new version', await isNext(d.p) && await running(d.p) === NEXT);
-      ok('update: only what changed is downloaded (asked again while the site still gives the old file)', d.site.asked.filter((f) => f !== 'sw.js' && !f.startsWith('notes/')).join() === 'js/version.js,js/version.js,js/version.js', d.site.asked.join());
+      const changed = [...Object.keys(next).filter((f) => f !== 'sw.js'), 'js/version.js', 'js/version.js'].sort().join(), came = d.site.asked.filter((f) => f !== 'sw.js' && !f.startsWith('notes/')).sort().join();
+      ok('update: only what changed is downloaded (asked again while the site still gives the old file)', came === changed, `${came} for ${changed}`);
+      const others = await foreign(d.p); // Safari went on with the program files of the page before, until the app was closed
+      ok('update: every program file of the page that restarted is the new version\'s', others.length === 0, others.join());
       ok('update: it says so once', await waits(d.p, () => document.querySelector('.toast-msg')?.textContent === 'Updated to version 9.9.9.'), await toast(d.p));
-      await d.ctx.setOffline(true); await d.p.reload(); await d.p.waitForSelector('#mtable tr', { state: 'attached' });
+      await d.offline(true); await d.p.reload(); await d.p.waitForSelector('#mtable tr', { state: 'attached' });
       ok('update: the new version works offline', await running(d.p) === NEXT);
       await d.end();
     },
@@ -110,8 +121,8 @@ export async function updateChecks({ browser, device, ok, watch, out, users }) {
       const d = await device1();
       await d.p.click('#btn-about'); d.publish(); await back(d.p); const waiting = await downloaded(d.p);
       const other = await d.ctx.newPage(); await other.goto('about:blank'); await d.p.close(); // the app closed while a version waits
-      const p = await d.open();
-      ok('update: closed while a version waited: the next opening is the new version', waiting && await isNext(p));
+      await d.offline(true); d.site.asked.length = 0; const p = await d.open();
+      ok('update: closed while a version waited: the next opening is the new version, also without a connection', waiting && await isNext(p) && d.site.asked.length === 0, d.site.asked.join());
       await d.end();
     },
     async 'turned off'() {
@@ -143,7 +154,7 @@ export async function updateChecks({ browser, device, ok, watch, out, users }) {
       const d = await device1({ sw: readFileSync(new URL('../fixtures/sw-1.53.1.js.txt', import.meta.url)) }); // its worker, which knows nothing of waiting
       await d.p.click('#btn-about'); // in use
       d.publish(); await back(d.p);
-      ok('update: over the worker of 1.53.1, the new one takes its place at once', await d.p.waitForFunction(async () => (await caches.keys()).some((n) => n.startsWith('bodice-9.9.9')) && !(await caches.keys()).includes('bodice-1.53.1'), null, { timeout: 20000 }).then(() => true, () => false));
+      ok('update: over the worker of 1.53.1, the new one takes its place at once', await until(d.p, async () => { const all = await caches.keys(); return all.some((n) => n.startsWith('bodice-9.9.9')) && !all.includes('bodice-1.53.1'); }));
       await d.p.click('#sheet-about [data-close]'); await d.p.reload();
       ok('update: and the next start is the new version, whole', await isNext(d.p));
       await d.end();

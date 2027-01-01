@@ -1,18 +1,19 @@
 // More of the Studio's screens (story 11.0 §1B designs, §1D suppliers, §1G stock moves, §1H fittings, §1I QC, §1J
 // actual costing, §2 reports, Phase 4 4A–4D): drawn into the tabs by ui.js. Stock moves are immutable events
 // (inventory.js); every figure is derived (reports.js); money only for roles that hold the finance key.
-import { php, fixed, toJSON, fromJSON, mul, add, sum } from './money.js';
+import { php, fixed, toJSON, fromJSON, mul, add, sub, cmp, round, ZERO } from './money.js';
 import { applyEvents, stockOf, valuation } from './inventory.js';
 import { DEFAULT_RATES } from './costing.js';
 import { ROLES } from './roles.js';
 import { currentOf, profileOf } from './people.js';
 import * as L from './ledger.js';
 import * as Rp from './reports.js';
-import { h, field, input, area, select, group, button, empty, valuesOf, changedIn, today, amount, pickImage, priced, orderIds, fromStock, stockState } from './kit.js';
+import { h, field, input, area, select, group, button, empty, valuesOf, changedIn, today, amount, paidAmount, pickImage, priced, receivables, orderIds, fromStock, stockState } from './kit.js';
 
 const byDate = (a, b) => String(a.at ?? a.date).localeCompare(String(b.at ?? b.date));
 export const STOCK_KINDS = Object.freeze([['purchase', 'Buy more'], ['withdrawal', 'Use for an order'], ['remnant', 'Remnant back to its batch'], ['wastage', 'Wastage or damage'], ['adjustment', 'Counted correction']]);
 export const QC_ITEMS = Object.freeze([['fit', 'Fit'], ['seams', 'Seams'], ['zipper', 'Zipper'], ['lining', 'Lining'], ['hem', 'Hem'], ['embellishment', 'Embellishment secure'], ['finishing', 'Finishing'], ['pressing', 'Pressing'], ['appearance', 'Final appearance']]); // story 11.0 2E
+export const METHODS = Object.freeze([['cash', 'Cash'], ['bank', 'Bank transfer'], ['gcash', 'GCash'], ['maya', 'Maya'], ['other', 'Other']]);
 export const INQUIRY = Object.freeze([['new', 'New'], ['replied', 'Replied'], ['won', 'Became a client'], ['lost', 'Did not proceed']]);
 
 // ---------- Costing: stock moves and suppliers ----------
@@ -36,7 +37,7 @@ export async function stockSection(S, redraw) {
       try {
         if (!v.material) throw new Error('Add a material first.');
         const qty = amount(v.qty, 'The quantity'), e = { id: crypto.randomUUID(), kind: v.kind, material: v.material, qty: toJSON(qty), at: today(), ...(v.batch ? { batch: v.batch } : {}), ...(v.order ? { order: orders.find((o) => o.id === v.order).number, orderId: v.order } : {}) };
-        if (v.kind === 'purchase') { const price = amount(v.price, 'The price'); Object.assign(e, { batch: crypto.randomUUID(), price: toJSON(price), total: toJSON(mul(price, qty)), supplier: v.supplier }); }
+        if (v.kind === 'purchase') { const price = amount(v.price, 'The price'); Object.assign(e, { batch: crypto.randomUUID(), price: toJSON(price), total: toJSON(round(mul(price, qty))), supplier: v.supplier }); } // what is paid or owed is whole centavos
         if (v.kind === 'withdrawal' && !v.order) throw new Error('Choose the order the material is for.');
         if (['remnant', 'wastage', 'adjustment'].includes(v.kind) && !v.batch) throw new Error('Choose the batch.');
         if (v.kind === 'wastage') Object.assign(e, { reason: v.reason, fromStock: v.fromStock });
@@ -59,8 +60,56 @@ export async function stockSection(S, redraw) {
     ...group('Stock by material', ...(mats.length ? mats.map((m) => { const s = stockOf(state, m.id); return h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: m.name }), h('span', { class: 'cell-value muted', text: `${fixed(s.qty, 2)} ${m.unit} · ${php(s.value)}` })); }) : [empty('No materials yet.')]))];
 }
 
+// ---------- Payments from clients ----------
+const owes = (r) => cmp(r.balance, ZERO) > 0, methodName = (id) => METHODS.find(([k]) => k === id)?.[1] ?? id;
+/** Receive a payment for order `o` (`r`: from receivables()): what is left, today and the way the last one came in are filled in, so one tap records it. */
+async function payForm(S, o, r, done) {
+  const st = S.store, last = (await st.list('payment')).sort((a, b) => a.created.localeCompare(b.created)).at(-1);
+  const form = h('form', { class: 'st-form st-pay-form' }, field('Amount (₱)', input('amount', { inputmode: 'decimal', value: fixed(r.balance, 2) })), field('Date', input('date', { type: 'date', value: today() })),
+    field('Method', select('method', METHODS, last?.method ?? 'cash')), field('Reference', input('ref')), field('Notes', input('notes')),
+    button('Record payment', async () => {
+      const v = valuesOf(form);
+      try {
+        const a = paidAmount(v.amount), left = sub(r.balance, a);
+        if (cmp(left, ZERO) < 0 && !confirm(`${php(a)} is more than the ${php(r.balance)} left on this order. Record it?`)) return;
+        await st.create('payment', { order: o.number, orderId: o.id, amount: toJSON(a), method: v.method, ref: v.ref, notes: v.notes, date: v.date || today() });
+        S.shown.pay = null; await done();
+        S.ctx.toast(`Recorded ${php(a)} from ${o.clientName}: ${cmp(left, ZERO) > 0 ? `${php(left)} left` : 'paid in full'}.`);
+      } catch (e) { S.ctx.toast(e.message); }
+    }, 'cell cell-button st-pay-record'));
+  return form;
+}
+/**
+ * What one order owes, as a row that starts with `label`; with money left, Receive payment opens its form under it, one at a
+ * time. It stays open while the tab is drawn again (S.shown.pay). `done()`: draw the tab again, once a payment is recorded.
+ */
+export async function owedRow(S, o, r, label, done) {
+  const row = h('div', { class: 'cell st-ar' }, h('span', { class: 'cell-label', text: label }), h('span', { class: 'cell-value muted', text: `${php(r.total)} · paid ${php(r.paid)} · ${php(r.balance)} left · ${r.status}` }));
+  if (!owes(r)) return [row];
+  const toggle = button('Receive payment', async () => {
+    const mine = toggle.getAttribute('aria-expanded') === 'true';
+    for (const f of document.querySelectorAll('.st-pay-form')) { f.previousElementSibling?.querySelector('.st-receive')?.setAttribute('aria-expanded', 'false'); f.remove(); }
+    S.shown.pay = mine ? null : o.id;
+    if (mine) return;
+    const form = await payForm(S, o, r, done);
+    row.after(form); toggle.setAttribute('aria-expanded', 'true'); form.scrollIntoView?.({ block: 'nearest' });
+  }, 'nav-text st-receive');
+  const open = S.shown.pay === o.id;
+  toggle.setAttribute('aria-expanded', String(open)); row.append(toggle);
+  return open ? [row, await payForm(S, o, r, done)] : [row];
+}
+
 // ---------- Orders: fittings, QC, labor and actual cost ----------
-/** One order's production: fittings, the QC checklist, labor logged and (with money) its actual cost. `go`: bring it into view. */
+/** Order `id` is delivered. With money still owed (for a role that sees it), its page opens with Receive payment. */
+export async function delivered(S, id, redraw) {
+  const st = S.store, o = await st.update(id, { stage: 'Delivered', deliveredAt: today() });
+  const all = ROLES[S.role].finance ? await priced(st, await st.list('order')) : [], r = (await receivables(st, all)).get(id), left = r && owes(r);
+  if (left) S.shown.order = S.shown.pay = id;
+  await redraw();
+  if (left) document.querySelector('#st-order-detail .st-owed')?.scrollIntoView?.({ block: 'start' });
+  S.ctx.toast(`${o.number} delivered.${left ? ` ${php(r.balance)} is still owed: record it when it is paid.` : ''}`);
+}
+/** One order's production: fittings, the QC checklist, labor logged and (with money) its payments and actual cost. `go`: bring it into view. */
 export async function orderDetail(S, id, box, redraw, go = false) {
   const st = S.store, o = await st.get(id).catch(() => null), fin = ROLES[S.role].finance;
   S.shown.order = o && !o.archived ? id : null;
@@ -94,11 +143,13 @@ export async function orderDetail(S, id, box, redraw, go = false) {
     ...group(`Fittings (${fits.length})`, ...(fits.length ? fits.map((f) => h('div', { class: 'cell st-fit' }, f.image ? h('img', { class: 'st-design-img', src: f.image.url, alt: `Fitting ${f.date}` }) : null, h('span', { class: 'cell-label', text: f.date }),
       h('span', { class: 'cell-value muted', text: [f.notes, f.changes && `change: ${f.changes}`, f.next && `next ${f.next}`].filter(Boolean).join(' · ') }))) : [empty('None yet.')])),
     oform, fform, qform];
-  if (o.stage !== 'Delivered') out.push(button('Delivered to the client', async () => { await st.update(id, { stage: 'Delivered', deliveredAt: today() }); await redraw(); S.ctx.toast(`${o.number} delivered.`); }, 'cell cell-button st-deliver'));
+  if (o.stage !== 'Delivered') out.push(button('Delivered to the client', () => delivered(S, id, redraw), 'cell cell-button st-deliver'));
   if (fin) {
     const logs = (await its('costing')).filter((c) => c.kind === 'labor'), state = await stockState(st, orders);
     const q = (await st.list('quotation')).find((x) => (o.quotationId ? x.id === o.quotationId : x.number === o.quotation)); // the costing it was quoted from: materials and labor
-    const [po] = await priced(st, [o]);
+    const all = await priced(st, orders), po = all.find((x) => x.id === id), r = (await receivables(st, all)).get(id);
+    if (r) out.splice(2, 0, h('div', { class: 'st-owed' }, ...group('Payment', ...await owedRow(S, o, r, 'Agreed price', again), // what it owes comes first, under its name and stage
+      ...r.pays.map((p) => h('div', { class: 'cell st-paid' }, h('span', { class: 'cell-label', text: p.date }), h('span', { class: 'cell-value muted', text: [php(fromJSON(p.amount)), methodName(p.method), p.ref, p.notes].filter(Boolean).join(' · ') }))))));
     const a = Rp.actualCost({ order: { ...o, price: po.price ? fromJSON(po.price) : '0' }, state, labor: logs.map((l) => ({ hours: fromJSON(l.hours), rate: fromJSON(l.rate) })),
       estimate: q?.inputs ? add(fromJSON(q.inputs.material), fromJSON(q.inputs.labor)) : null });
     const lform = h('form', { class: 'st-form st-labor-form' }, ...group('Log labor', field('Activity', select('activity', DEFAULT_RATES.map((r) => [r.id, `${r.name} (₱${fixed(r.rate, 0)}/h)`]), 'construction', 'Labor activity')), field('Hours', input('hours', { inputmode: 'decimal' })),
@@ -136,7 +187,7 @@ export async function clientExtras(S, c, again) {
 // ---------- Money: reports, suppliers, exports, marketing ----------
 /** Reports and growth for roles with money: monthly figures, best sellers, fabrics, production, suppliers, CSV, marketing. */
 export async function growthSection(S, journal, redraw) {
-  const st = S.store, all = await priced(st, await st.list('order')), orders = all.filter((o) => o.price), idOf = orderIds(all), pays = await st.list('payment'), exps = await st.list('expense'), mats = await st.list('material');
+  const st = S.store, all = await priced(st, await st.list('order')), orders = all.filter((o) => o.price), idOf = orderIds(all), owed = await receivables(st, all), pays = await st.list('payment'), exps = await st.list('expense'), mats = await st.list('material');
   const stock = (await st.list('stock')).sort(byDate), state = await stockState(st, all);
   const money = (xs, k) => xs.map((x) => ({ ...x, [k]: fromJSON(x[k]) }));
   const line = (t, v) => h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: t }), h('span', { class: 'cell-value muted', text: v }));
@@ -169,8 +220,7 @@ export async function growthSection(S, journal, redraw) {
       line('Repeat clients', rep.rate ? `${rep.repeat} of ${rep.clients} (${fixed(mul(rep.rate, 100), 0)}%)` : '—')),
     ...group('Suppliers side by side', ...(sups.length ? sups.map((s) => line(`${s.name}${s.rating ? ` ${'★'.repeat(s.rating)}` : ''}`, `${s.purchases} purchase${s.purchases === 1 ? '' : 's'} · ${php(s.spent)}${s.last ? ` · last ${s.last}` : ''}${s.prices.length ? ` · ${s.prices.map((p) => `${p.material} ${php(p.price)}/${p.unit}`).join(', ')}` : ''}${s.notes ? ` · ${s.notes}` : ''}`)) : [empty('No suppliers yet.')])),
     ...group('Export for your accountant (CSV)', button('Journal', () => save(Rp.journalCsv(journal, L.CHART), `tdr-journal-${today()}.csv`), 'cell cell-button st-csv-journal'),
-      button('Orders and payments', () => save(Rp.csv([['order', 'client', 'garment', 'date', 'stage', 'price', 'paid'], ...orders.map((o) => [o.number, o.clientName, o.garment, o.date, o.stage, fixed(fromJSON(o.price), 2),
-        fixed(sum(pays.filter((p) => idOf(p) === o.id).map((p) => fromJSON(p.amount))), 2)])]), `tdr-orders-${today()}.csv`), 'cell cell-button st-csv-orders'),
+      button('Orders and payments', () => save(Rp.csv([['order', 'client', 'garment', 'date', 'stage', 'price', 'paid'], ...orders.map((o) => [o.number, o.clientName, o.garment, o.date, o.stage, fixed(fromJSON(o.price), 2), fixed(owed.get(o.id).paid, 2)])]), `tdr-orders-${today()}.csv`), 'cell cell-button st-csv-orders'),
       button('Expenses', () => save(Rp.csv([['date', 'category', 'amount', 'paid by', 'memo'], ...exps.map((e) => [e.date, e.category, fixed(fromJSON(e.amount), 2), e.method, e.memo])]), `tdr-expenses-${today()}.csv`), 'cell cell-button st-csv-expenses')),
     cform, ...group('Campaigns', ...(camps.length ? Rp.campaignResults(camps, inqs).map((c) => line(c.name, `${c.inquiries} inquir${c.inquiries === 1 ? 'y' : 'ies'} · ${c.won} became clients`)) : [empty('None yet.')])),
     iform, ...group('Inquiries', ...(irows.length ? irows : [empty('None yet.')])),
@@ -189,17 +239,18 @@ export async function payablesSection(S, redraw) {
     field('Amount owed (₱)', input('owed', { inputmode: 'decimal' })), field('Due date', input('due', { type: 'date' })),
     button('Record the bill', async () => {
       const v = valuesOf(bform);
-      try { if (!v.supplier) throw new Error('Choose the supplier.'); const a = amount(v.owed, 'The amount'); await st.create('payable', { kind: 'bill', supplier: v.supplier, ref: v.ref, owed: toJSON(a), due: v.due, date: today() }); await redraw(); S.ctx.toast(`Bill from ${v.supplier} recorded.`); } catch (e) { S.ctx.toast(e.message); }
+      try { if (!v.supplier) throw new Error('Choose the supplier.'); const a = paidAmount(v.owed); await st.create('payable', { kind: 'bill', supplier: v.supplier, ref: v.ref, owed: toJSON(a), due: v.due, date: today() }); await redraw(); S.ctx.toast(`Bill from ${v.supplier} recorded.`); } catch (e) { S.ctx.toast(e.message); }
     }, 'cell cell-button st-bill-add')));
   const open = ap.filter((x) => x.status !== 'paid');
   const pform = h('form', { class: 'st-form', id: 'st-billpay-form' }, ...group('Pay a supplier', field('Bill', select('bill', open.map((x) => [x.id, `${x.supplier}${x.ref ? ` · ${x.ref}` : ''} · ${php(x.balance)} left`]), open[0]?.id, 'Bill')),
-    field('Amount (₱)', input('amount', { inputmode: 'decimal' })), field('Paid by', select('method', [['cash', 'Cash'], ['bank', 'Bank transfer'], ['gcash', 'GCash'], ['maya', 'Maya'], ['other', 'Other']], 'cash', 'Paid by')),
+    field('Amount (₱)', input('amount', { inputmode: 'decimal' })), field('Paid by', select('method', METHODS, 'cash', 'Paid by')),
     button('Record the payment', async () => {
       const v = valuesOf(pform);
       try {
-        const bill = ap.find((x) => x.id === v.bill), a = amount(v.amount, 'The amount');
-        if (!bill || !a.n) throw new Error('Choose the bill and type the amount.');
-        if (a.n * bill.balance.d > bill.balance.n * a.d) throw new Error(`That is more than the ${php(bill.balance)} left.`);
+        const bill = ap.find((x) => x.id === v.bill);
+        if (!bill) throw new Error('Choose the bill.');
+        const a = paidAmount(v.amount);
+        if (cmp(a, bill.balance) > 0) throw new Error(`That is more than the ${php(bill.balance)} left.`);
         await st.create('payable', { kind: 'pay', bill: bill.id, amount: toJSON(a), method: v.method, date: today() }); await redraw(); S.ctx.toast(`Paid ${php(a)} to ${bill.supplier}.`);
       } catch (e) { S.ctx.toast(e.message); }
     }, 'cell cell-button st-billpay-add')));

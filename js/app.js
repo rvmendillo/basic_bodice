@@ -2556,17 +2556,15 @@ function openEdit(id) {
   $('#edit-panel').scrollIntoView({ block: 'nearest' });
   $('#edit-name').focus();
 }
-// ---------- the Studio's roles, set here for each approved device (story 11.0 §4F): only for the Studio's owner ----------
-let desk = null; // while the notes are open: what the owner can do about the Studio's devices (js/studio/devices-ui.js ownerDesk), or null
-/** Asked once per opening of the notes. The Studio is not even loaded for a person who does not own it here. */
-const studioDesk = () => (desk ??= (async () => {
-  if (readJSON('bodice-studio-roles')?.[lockRec?.id ?? 'owner'] !== 'owner') return null;
-  return (await studio()).ownerDesk(studioCtx());
-})().catch((e) => ({ error: e.message })));
+// ---------- the Studio role and safety code on each approved device's page (story 11.0 §4F, 11.3): always shown; only the Studio's owner changes the role ----------
+let desk = null; // while the notes are open: what the Studio says of the devices (js/studio/devices-ui.js studioDesk)
+/** Asked once per opening of the notes. Where the Studio was never opened it is not even loaded. */
+const studioDesk = () => (desk ??= (async () => (localStorage.getItem('bodice-studio-roles') ? (await studio()).studioDesk(studioCtx())
+  : { why: 'The Studio was never opened on this device. Open it, and under Today tap “Share the Studio, or ask to join it”.', next: true }))().catch((e) => ({ why: e.message })));
 /** Each approved device's place in the Studio, on its row. */
 async function studioBadges() {
   const run = notesRun, D = notesKey && await studioDesk();
-  if (!D || D.error || run !== notesRun) return;
+  if (!D?.stateOf || run !== notesRun) return;
   for (const row of $$('#faceid-list .faceid-row')) {
     const dev = vaultRecipients(notesText).find((x) => x.id === row.dataset.id)?.dev, st = await D.stateOf(dev);
     const says = { in: D.roles[st.role], asking: 'asks to join the Studio', preset: `${D.roles[st.role]} (has not joined yet)` }[st.state];
@@ -2574,21 +2572,22 @@ async function studioBadges() {
     if (says) row.querySelector('.faceid-head').append(elem('span', [txt(says)], 'badge studio-badge'));
   }
 }
-/** The Edit panel's "Studio role": the role a device has, or gets when it joins; one that asks is let in here. */
+/** The Edit panel's Studio part: the role a device has, or gets when it joins, and its safety code. One that asks is let in here. Where that cannot be done, it says why and what to do. */
 async function editStudioRole(d) {
-  const box = $('#edit-studio'), sel = $('#edit-role'), admit = $('#edit-admit'), note = $('#edit-role-note');
-  box.hidden = true;
-  const D = d.dev ? await studioDesk() : null;
-  if (!D || editId !== d.id) return; // not the Studio's owner; or another device opened meanwhile
-  box.hidden = false; $('#edit-role-cell').hidden = !!D.error; admit.hidden = true;
-  if (D.error) { note.textContent = D.error; return; }
-  sel.replaceChildren(...[['none', 'Not in the Studio'], ...Object.entries(D.roles)].map(([v, t]) => { const o = elem('option', [txt(t)]); o.value = v; return o; }));
+  const sel = $('#edit-role'), admit = $('#edit-admit'), note = $('#edit-role-note'), code = $('#edit-code');
+  const offer = (all) => sel.replaceChildren(...Object.entries(all).map(([v, t]) => { const o = elem('option', [txt(t)]); o.value = v; return o; }));
+  offer({ none: 'Looking…' }); sel.disabled = true; admit.hidden = $('#edit-studio-open').hidden = true; code.textContent = $('#edit-role-says').textContent = ''; note.textContent = 'Looking…';
+  const D = d.dev ? await studioDesk() : { why: 'A Studio role belongs to one device, and this way in is not tied to one: a tag, a key, or an approval from before devices had an id of their own.' };
+  if (editId !== d.id) return; // another device opened meanwhile
+  const own = !!d.dev && d.dev === D.here;
+  $('#edit-studio-open').hidden = !D.next; offer({ none: 'Not in the Studio', ...D.roles });
   let st;
   const show = (now) => {
-    st = now; sel.value = st.role ?? 'none'; sel.disabled = d.dev === D.here; admit.hidden = st.state !== 'asking';
-    note.textContent = d.dev === D.here ? 'This device is yours, the Studio\'s owner. To change that, make another device owner first.'
-      : { in: `In the Studio as ${D.roles[st.role]}.`, preset: `It gets this role when it opens the Studio${D.money.includes(st.role) ? ': a role that sees money waits for your tap here, with its safety code' : ''}.`, none: 'Not in the Studio.',
-        asking: `It asks to join. Let it in only if its Studio shows the same safety code: ${st.code}.` }[st.state];
+    st = now; sel.value = st.role ?? 'none'; sel.disabled = !D.can || own; admit.hidden = !D.can || st.state !== 'asking';
+    code.textContent = st.code ?? (own ? D.code : 'None until it opens the Studio'); $('#edit-role-says').textContent = D.says?.[st.role] ?? '';
+    const says = { in: `In the Studio as ${D.roles?.[st.role]}.`, none: 'Not in the Studio.', asking: `It asks to join. Let it in only if its Studio shows the same safety code: ${st.code}.`,
+      preset: `It gets this role when it opens the Studio${D.money?.includes(st.role) ? ': a role that sees money waits for your tap here, with its safety code' : ''}.` }[st.state];
+    note.textContent = D.can && own ? 'This device is yours, the Studio\'s owner. To change that, make another device owner first.' : [says, !D.can && D.why].filter(Boolean).join(' ');
   };
   const act = async (fn, done) => {
     note.textContent = 'Saving…'; sel.disabled = admit.disabled = true;
@@ -2602,15 +2601,15 @@ async function editStudioRole(d) {
     } else if (st.state !== 'asking') act(() => D.give(d.dev, role), () => D.roles[role]);
   };
   admit.onclick = () => { const role = sel.value === 'none' ? 'seamstress' : sel.value; act(() => D.admit(d.dev, role), () => `in the Studio as ${D.roles[role]}`); };
-  show(await D.stateOf(d.dev));
+  show(d.dev && D.stateOf ? await D.stateOf(d.dev) : {});
 }
 /** A device removed from the notes (a lost phone) also leaves the Studio, which gets new keys. Returns what to add to the message. */
 async function leaveStudio(d) {
   const D = d?.dev ? await studioDesk() : null;
-  if (!D || d.dev === D.here || vaultRecipients(notesText).some((x) => x.dev === d.dev && x.id !== d.id)) return ''; // it still has another way in
+  if (!D?.stateOf || d.dev === D.here || vaultRecipients(notesText).some((x) => x.dev === d.dev && x.id !== d.id)) return ''; // nothing to leave; or it still has another way in
   try {
-    if (D.error) throw new Error(D.error);
     if ((await D.stateOf(d.dev)).state === 'none') return '';
+    if (!D.can) throw new Error(D.why);
     await D.takeOut(d.dev); return ' It is out of the Studio too.';
   } catch (e) { return ` Check that it is out of the Studio too (Studio › Today › Devices): ${e.message}`; }
 }
@@ -2814,6 +2813,7 @@ function bindNotes() {
   $('#edit-save').onclick = () => saveEdit();
   $('#edit-bind').onclick = () => saveEdit(true);
   $('#edit-cancel').onclick = closeEdit;
+  $('#edit-studio-open').onclick = () => { closeSheet('#sheet-notes'); setLayout('studio'); showView(FIRST.studio); };
   $('#edit-tag-link').onclick = () => {
     $('#tag-url').value = tagLink(tagRead, location.origin + location.pathname);
     $('#tag-write').hidden = !webNfc(); $('#tag-new').hidden = false;

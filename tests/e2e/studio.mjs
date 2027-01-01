@@ -3,17 +3,19 @@
 // its own storage, Face ID and approval, one small GitHub between them (the app's site and its Studio branch), driven as a
 // person would: the second phone registers with its QR code, gets its role on the Approved devices page, and the records,
 // clients and money follow the role; then a phone two people share, the files deleted on GitHub, the Studio started again by
-// another device, a lost phone, and a new one from the backup.
+// another device, a lost phone, and a new one from the backup. studioOwnerChecks: what the Approved devices page says before
+// the Studio is used and shared, the owner's iPhone as Safari left it (its key lost) is the owner again, and a second person on it.
 import { readFileSync } from 'node:fs';
 import { sealFiles } from '../../js/vault.js';
 import { shareToken } from '../../js/publish.js';
 import { join, requestCode } from '../../js/studio/link.js';
 import { remote } from '../../js/studio/sync.js';
-import { deviceKeys } from '../../js/studio/roles.js';
+import { newKeyPair, url64 } from '../../js/studio.js';
+import { wrapFor } from '../../js/studio/roles.js';
 import { newScopeKey } from '../../js/studio/store.js';
 import { fakeGitHub } from '../helpers/github.mjs';
 
-export async function studioChecks({ b, devices, ok, axe, newPage, closeContext, smallTargets, URL0 }) {
+export async function studioChecks({ b, devices, ok, axe, newPage, closeContext, smallTargets, URL0, at }) {
   // TDR Studio (story 11.0): the third layout; made-up atelier data only (constitution VII)
   const ctx = await b.newContext({ ...devices['iPhone 13'], viewport: { width: 1180, height: 820 } }); // an iPad, landscape
   const dm = await newPage(ctx, 'studio');
@@ -23,6 +25,7 @@ export async function studioChecks({ b, devices, ok, axe, newPage, closeContext,
   await dm.waitForFunction(() => document.querySelector('#view-st-today').classList.contains('active') && document.querySelector('#st-today .st-cards'));
   ok('studio: a third layout with Today, Clients, Costing, Orders and Money; the first user is the owner', await dm.$$eval('.tab[data-st]:not([hidden])', (t) => t.map((x) => x.dataset.st).join()) === 'today,clients,costing,orders,money'
     && (await dm.textContent('#st-today')).includes('Owner / admin') && (await dm.textContent('#toast')).includes('Studio: Today, Clients, Costing, Orders and Money'));
+  ok('studio: the Dressmaker\'s clients are the Studio\'s from the first tab on', (await dm.textContent('#st-today .st-card:has-text("Active clients") .st-card-v')) === '1', await dm.textContent('#st-today .st-cards'));
   await axe(dm, 'studio, today');
   const stTab = async (t) => { await dm.$eval(`#st-${t}`, (x) => { x.textContent = 'Opening'; }); await dm.click(`.tab[data-st=${t}]`); await dm.waitForFunction((x) => !document.querySelector(`#st-${x}`).textContent.startsWith('Opening'), t); };
   await stTab('clients');
@@ -38,6 +41,13 @@ export async function studioChecks({ b, devices, ok, axe, newPage, closeContext,
   await dm.fill('.st-measure-form [name=waist]', 'wide'); await dm.click('.st-measure-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Waist: type a number'));
   await dm.selectOption('.st-measure-form [name=unit]', 'cm'); await dm.fill('.st-measure-form [name=waist]', '71'); await dm.click('.st-measure-form button');
   await dm.waitForFunction(() => document.querySelectorAll('.st-mset').length === 2);
+  /** What sticks out at the side on an iPhone (390 px wide): a person could neither read nor tap it. */
+  const fits = async (what) => {
+    await dm.setViewportSize({ width: 390, height: 844 });
+    const out = await dm.$$eval('.view.active .st-root .group *, .view.active .st-root .st-cards *', (l) => l.filter((x) => x.offsetParent && x.getBoundingClientRect().right > x.closest('.group, .st-cards').getBoundingClientRect().right + 1).map((x) => `${x.className || x.tagName}: ${x.textContent.slice(0, 50)}`));
+    await dm.setViewportSize({ width: 1180, height: 820 });
+    ok(`studio: on an iPhone nothing is cut off at the side - ${what}`, out.length === 0, out.join(' | ').slice(0, 600));
+  };
   const profileOf = (n) => dm.evaluate((x) => window.__bodice.data().profiles.find((p) => p.name === x), n);
   ok('studio clients: measured in the Studio, their Dressmaker profile follows (71 cm = 27.953")', await (async () => { const p = await profileOf('Made-up Client'); return p.m.bust === 35.5 && Math.abs(p.m.waist - 27.952756) < 1e-5; })());
   ok('studio clients: a client, and dated measurement sets kept in a history (in and cm, custom fields)', (await dm.textContent('#st-client-detail')).includes('Bust 35.50"') && (await dm.textContent('#st-client-detail')).includes('Waist 71.00 cm')
@@ -50,7 +60,7 @@ export async function studioChecks({ b, devices, ok, axe, newPage, closeContext,
   ok('studio clients: the details can be changed; the Dressmaker\'s profile takes the new name', !!(await profileOf('Made-up Client B')) && (await dm.inputValue('.st-client-edit [name=notes]')) === 'allergic to wool, made-up' && (await dm.inputValue('.st-client-edit [name=phone]')) === '0917 000 0000');
   await dm.fill('.st-client-edit [name=name]', 'Made-up Client'); await dm.click('.st-client-save'); await dm.waitForFunction(() => document.querySelector('#st-client-detail .st-h')?.textContent === 'Made-up Client');
   ok('studio clients: listed by name', await dm.$$eval('.st-client', (l) => { const n = l.map((x) => x.textContent); return n.join() === [...n].sort((a, b) => a.localeCompare(b)).join() && n.length > 1; }));
-  await axe(dm, 'studio, clients');
+  await axe(dm, 'studio, clients'); await fits('clients');
   const nClients = (await dm.$$('.st-client')).length;
   await dm.fill('#st-client-form [name=name]', 'Made-up Second'); await dm.click('#st-client-form button'); await dm.waitForFunction((n) => document.querySelectorAll('.st-client').length === n + 1, nClients);
   await dm.click('.st-client:has-text("Made-up Second")'); await dm.waitForFunction(() => document.querySelector('#st-client-detail .st-h')?.textContent === 'Made-up Second');
@@ -133,9 +143,19 @@ export async function studioChecks({ b, devices, ok, axe, newPage, closeContext,
   ok('studio quotation: the owner sees the costing behind it, marked as never on the quotation', (await dm.textContent('.st-internal')).includes('never on the quotation'));
   await axe(dm, 'studio, quotation editor');
   await stTab('money');
-  await dm.fill('#st-pay-form [name=amount]', '-5'); await dm.click('#st-pay-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('cannot be negative'));
-  await dm.fill('#st-pay-form [name=amount]', '0'); await dm.click('#st-pay-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Choose the order'));
-  await dm.fill('#st-pay-form [name=amount]', '6102.74'); await dm.selectOption('#st-pay-form [name=method]', 'gcash'); await dm.$eval('#st-pay-form button', (b) => { b.click(); b.click(); }); // tapped twice: one payment
+  await dm.click('.st-ar .st-receive'); await dm.waitForSelector('.st-pay-form');
+  const filled = await dm.$$eval('.st-pay-form [name]', (l) => l.map((x) => x.value).join('|')), thisDay = await dm.evaluate(() => new Date().toLocaleDateString('sv'));
+  ok('studio money: Receive payment, on the line of who owes: what is left, today and the way of paying are filled in', filled === `13105.47|${thisDay}|cash||` && (await dm.getAttribute('.st-receive', 'aria-expanded')) === 'true', filled);
+  await axe(dm, 'studio, receive payment'); await fits('receive payment');
+  await dm.click('.st-ar .st-receive'); await dm.waitForSelector('.st-pay-form', { state: 'detached' });
+  ok('studio money: a second tap closes the payment form', (await dm.getAttribute('.st-receive', 'aria-expanded')) === 'false');
+  await dm.click('.st-ar .st-receive');
+  await dm.fill('.st-pay-form [name=amount]', '-5'); await dm.click('.st-pay-record'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('cannot be negative'));
+  await dm.fill('.st-pay-form [name=amount]', '0'); await dm.click('.st-pay-record'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Type the amount'));
+  const asked = dm.waitForEvent('dialog').then(async (d) => { await d.dismiss(); return d.message(); });
+  await dm.fill('.st-pay-form [name=amount]', '13105.48'); await dm.click('.st-pay-record');
+  ok('studio money: more than is left is recorded only when confirmed', (await asked) === '₱13,105.48 is more than the ₱13,105.47 left on this order. Record it?' && (await dm.textContent('.st-ar')).includes('paid ₱0.00 · ₱13,105.47 left · unpaid'), await dm.textContent('.st-ar'));
+  await dm.fill('.st-pay-form [name=amount]', '6102.74'); await dm.selectOption('.st-pay-form [name=method]', 'gcash'); await dm.$eval('.st-pay-record', (b) => { b.click(); b.click(); }); // tapped twice: one payment
   await dm.waitForFunction(() => document.querySelector('.st-ar')?.textContent.includes('partial'));
   ok('studio money: a partial payment leaves the balance and says partial', (await dm.textContent('.st-ar')).includes('paid ₱6,102.74 · ₱7,002.73 left · partial'), await dm.textContent('.st-ar'));
   await dm.fill('#st-exp-form [name=amount]', 'x'); await dm.click('#st-exp-form button'); await dm.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('type a number'));
@@ -161,7 +181,7 @@ export async function studioChecks({ b, devices, ok, axe, newPage, closeContext,
   await dm.fill('#st-today [name=pass]', 'made-up passphrase 1');
   const [fc2] = await Promise.all([dm.waitForEvent('filechooser'), dm.click('.st-restore')]); await fc2.setFiles(bkPath); await toastHas('Restored 0 records');
   ok('studio backup: restoring keeps what is here and newer', (await dm.textContent('#toast')).includes('what was newer here is kept'));
-  await axe(dm, 'studio, sync and backup');
+  await axe(dm, 'studio, sync and backup'); await fits('today');
   // stock moves and suppliers (§1D, §1G)
   await stTab('costing');
   await dm.click('.st-supplier-add'); await toastHas('Type the supplier');
@@ -179,6 +199,7 @@ export async function studioChecks({ b, devices, ok, axe, newPage, closeContext,
   await sk('adjustment'); await dm.selectOption('#st-stock-form [name=batch]', { index: 1 }); await sf('qty', '0.25'); await dm.click('.st-stock-record'); await toastHas('needs a note');
   await sf('note', 'counted, made-up'); await dm.click('.st-stock-record'); await toastHas('Counted correction: recorded');
   ok('studio stock: buying more, using for an order (FIFO), a remnant back, damage and a counted correction, each an event; impossible moves refused', (await dm.$$('.st-move')).length === 6 && (await dm.textContent('#st-costing')).includes('Made-up Textiles'));
+  await fits('costing');
   // an order's production (§1H, §1I, §1J)
   await stTab('orders'); await dm.click('#st-orders .st-order-open'); await dm.waitForSelector('.st-fit-form');
   await dm.click('.st-fit-save'); await toastHas('Say what was seen');
@@ -194,7 +215,14 @@ export async function studioChecks({ b, devices, ok, axe, newPage, closeContext,
   const od = await dm.textContent('#st-orders #st-order-detail');
   ok('studio orders: fittings, a QC check that moves the order on, labor logged and the actual cost against the estimate', od.includes('take in 1/2"') && od.includes('QC passed') && od.includes('Labor, 34.00 h') && od.includes('Estimated cost') && od.includes('Actual cost')
     && await dm.$eval('#st-orders .st-order select', (x) => x.value) === 'Ready for release', od.slice(0, 300));
-  await dm.click('.st-deliver'); await toastHas('delivered');
+  await dm.click('.st-deliver'); await toastHas('delivered. ₱7,002.73 is still owed');
+  const owing = '#st-order-detail .st-owed';
+  ok('studio orders: delivered with money owed, it says how much and opens Receive payment with it, paid the way the last one was', (await dm.inputValue(`${owing} [name=amount]`)) === '7002.73' && (await dm.inputValue(`${owing} [name=method]`)) === 'gcash'
+    && await dm.$eval('#st-orders .st-order select', (x) => x.value) === 'Delivered' && (await dm.textContent('#st-order-detail')).includes(`delivered ${thisDay}`), await dm.textContent(owing));
+  await axe(dm, 'studio, delivered with money owed'); await fits('an order');
+  await dm.click(`${owing} .st-pay-record`); await toastHas('paid in full');
+  ok('studio orders: one tap later the order is paid, with both payments on its page', (await dm.textContent(`${owing} .st-ar`)).includes('paid ₱13,105.47 · ₱0.00 left · paid') && (await dm.$$(`${owing} .st-paid`)).length === 2 && !(await dm.$(`${owing} .st-receive`)) && !(await dm.$('.st-pay-form')),
+    await dm.textContent(owing));
   // designs and the client's relationship (§1B, 4C)
   await stTab('clients'); await dm.click('.st-client:has-text("Made-up Client")'); await dm.waitForSelector('.st-design-form');
   await dm.click('.st-design-save'); await toastHas('Name the design');
@@ -216,7 +244,7 @@ export async function studioChecks({ b, devices, ok, axe, newPage, closeContext,
   const jtext = readFileSync(await jcsv.path(), 'utf8');
   ok('studio export: the journal as CSV for an accountant, materials used included', jtext.startsWith('date,entry,account') && jtext.includes('Cost of goods sold: materials') && jtext.includes('13105.47'));
   const [ocsv] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-csv-orders')]); const [ecsv] = await Promise.all([dm.waitForEvent('download'), dm.click('.st-csv-expenses')]);
-  ok('studio export: orders with what was paid, and expenses', readFileSync(await ocsv.path(), 'utf8').includes('6102.74') && readFileSync(await ecsv.path(), 'utf8').includes('8000.00'));
+  ok('studio export: orders with what was paid, and expenses', readFileSync(await ocsv.path(), 'utf8').includes('13105.47,13105.47') && readFileSync(await ecsv.path(), 'utf8').includes('8000.00'));
   await dm.click('.st-campaign-add'); await toastHas('Name the campaign');
   await dm.fill('#st-campaign-form [name=name]', 'Made-up bridal fair'); await dm.click('.st-campaign-add'); await toastHas('Campaign Made-up bridal fair added');
   await dm.click('.st-inquiry-add'); await toastHas('Type who asked');
@@ -225,7 +253,7 @@ export async function studioChecks({ b, devices, ok, axe, newPage, closeContext,
   await dm.selectOption('.st-inquiry select', 'replied'); await toastHas('Replied');
   await dm.selectOption('.st-inquiry select', 'won'); await toastHas('is now a client');
   ok('studio marketing: a campaign, an inquiry from it that became a client', (await dm.textContent('#st-money')).includes('1 inquiry · 1 became clients'));
-  await axe(dm, 'studio, reports and growth');
+  await axe(dm, 'studio, reports and growth'); await fits('money');
   // payables (§3C): a purchase on account, a bill, payments; the spec's other reports
   await stTab('costing');
   await dm.selectOption('#st-stock-form [name=kind]', 'purchase'); await dm.fill('#st-stock-form [name=qty]', '2'); await dm.fill('#st-stock-form [name=price]', '300');
@@ -234,7 +262,7 @@ export async function studioChecks({ b, devices, ok, axe, newPage, closeContext,
   await dm.click('.st-bill-add'); await toastHas('Choose the supplier');
   await dm.selectOption('#st-bill-form [name=supplier]', 'Made-up Textiles'); await dm.fill('#st-bill-form [name=ref]', 'INV-7'); await dm.fill('#st-bill-form [name=owed]', '1500'); await dm.fill('#st-bill-form [name=due]', '2020-01-01');
   await dm.click('.st-bill-add'); await toastHas('Bill from Made-up Textiles recorded');
-  await dm.fill('#st-billpay-form [name=amount]', '0'); await dm.click('.st-billpay-add'); await toastHas('Choose the bill');
+  await dm.fill('#st-billpay-form [name=amount]', '0'); await dm.click('.st-billpay-add'); await toastHas('Type the amount');
   await dm.fill('#st-billpay-form [name=amount]', '99999'); await dm.click('.st-billpay-add'); await toastHas('more than the');
   await dm.fill('#st-billpay-form [name=amount]', '200'); await dm.click('.st-billpay-add'); await toastHas('Paid ₱200.00');
   const apText = await dm.textContent('#st-money');
@@ -253,18 +281,43 @@ export async function studioChecks({ b, devices, ok, axe, newPage, closeContext,
   await dm.fill('.st-fit-form [name=notes]', 'second fitting, made-up'); await dm.fill('.st-fit-form [name=next]', '2027-02-20'); await dm.click('.st-fit-save'); await dm.waitForSelector('.st-fit img');
   ok('studio orders: delivery date and construction notes kept; a fitting with its photo and next appointment', (await dm.$eval('.st-order-form [name=construction]', (x) => x.value)) === 'french seams, made-up' && (await dm.textContent('#st-orders #st-order-detail')).includes('next 2027-02-20'),
     JSON.stringify([await dm.$eval('.st-order-form [name=construction]', (x) => x.value), await dm.textContent('#st-orders #st-order-detail')]).slice(0, 400));
+  await dm.selectOption('#st-orders .st-order select', 'Sewing'); await toastHas('Sewing'); await dm.selectOption('#st-orders .st-order select', 'Delivered'); await toastHas('delivered.');
+  ok('studio orders: Delivered chosen in the list: the day is kept, and with nothing owed there is nothing more to do', (await dm.textContent('#st-order-detail')).includes(`delivered ${thisDay}`) && !(await dm.textContent('#toast')).includes('owed') && !(await dm.$('.st-pay-form')), await dm.textContent('#toast'));
+  // orders as versions before 1.54.1 kept them: a price with a fraction of a centavo behind it (₱819.8611…), and one at ₱0
+  await dm.evaluate(async (url) => {
+    const { session } = await import(url), { store } = await session({ user: Object.keys(JSON.parse(localStorage.getItem('bodice-studio-roles')))[0] });
+    for (const [number, price] of [['ORD-OLD-1', '29515/36'], ['ORD-OLD-2', '0']]) {
+      const o = await store.create('order', { number, client: null, clientName: 'Made-up Old', garment: 'Old gown', stage: 'Design approval', date: '2026-12-01' });
+      await store.create('costing', { kind: 'order', order: number, orderId: o.id, price, schedule: [] });
+    }
+  }, at('js/studio/session.js'));
+  await stTab('money');
+  const line = (n) => dm.textContent(`.st-ar:has-text("ORD-OLD-${n}")`);
+  ok('studio money: an order at ₱0 is paid, and does not stop the books', (await line(2)).includes('₱0.00 left · paid') && (await dm.textContent('#st-money')).includes('BalancedYes'), await dm.textContent('#st-money').then((t) => t.slice(0, 300)));
+  const unpaid = await line(1);
+  await dm.click('.st-ar:has-text("ORD-OLD-1") .st-receive'); await dm.click('.st-pay-record'); await toastHas('Recorded ₱819.86 from Made-up Old: paid in full.');
+  ok('studio money: an old price with a hidden fraction of a centavo is paid by the amount shown, in one tap', unpaid.includes('₱819.86 · paid ₱0.00 · ₱819.86 left · unpaid') && (await line(1)).includes('paid ₱819.86 · ₱0.00 left · paid') && (await dm.textContent('#st-money')).includes('BalancedYes'), await line(1));
+  await stTab('orders'); await dm.click('#st-orders .st-order:has-text("Made-up Client") .st-order-open'); await dm.waitForSelector('.st-order-draft');
   await dm.click('.st-order-draft'); await dm.waitForFunction(() => document.querySelector('#view-measure').classList.contains('active'));
   ok('studio orders: drafting from the client\'s measurements opens Measure with them (71 cm waist = 27.953")', await dm.evaluate(() => Math.abs(window.__bodice.state.m.waist - 27.953) < 0.001 && /Made-up Client/.test(document.querySelector('#profile-name').value)),
     JSON.stringify(await dm.evaluate(() => [window.__bodice.state.m.waist, document.querySelector('#profile-name').value])));
   await dm.click('#view-measure .seg-mode button[data-v=studio]'); await dm.waitForSelector('#view-st-today.active');
+  // the person who owned this phone's Studio is not on it any more (a lock set up later, or access restored, gives the same person a new id)
+  await dm.evaluate(() => localStorage.setItem('bodice-studio-roles', '{"gone":"owner"}')); await dm.reload(); await dm.waitForSelector('.tab[data-st=today]', { state: 'attached' });
+  await dm.evaluate(() => document.querySelector('.tab[data-st=today]').click()); await dm.waitForSelector('#st-today .st-cards');
+  ok('studio roles: an owner who is no longer on the phone does not lock its Studio', await dm.$$eval('.tab[data-st]:not([hidden])', (t) => t.map((x) => x.dataset.st).join()) === 'today,clients,costing,orders,money' && (await dm.textContent('#st-today')).includes('Signed in as Owner / admin'));
+  await dm.evaluate(() => { const r = JSON.parse(localStorage.getItem('bodice-studio-roles')); delete r.gone; localStorage.setItem('bodice-studio-roles', JSON.stringify(r)); });
   // a seamstress (another role) sees only Today and Orders, and no money anywhere
-  await dm.evaluate(() => { const r = JSON.parse(localStorage.getItem('bodice-studio-roles')); for (const k of Object.keys(r)) r[k] = 'seamstress'; r.boss = 'owner'; localStorage.setItem('bodice-studio-roles', JSON.stringify(r)); });
+  await dm.evaluate(() => new Promise((done) => { // as on a phone that joined the Studio as a seamstress's
+    const r = JSON.parse(localStorage.getItem('bodice-studio-roles')); for (const k of Object.keys(r)) r[k] = 'seamstress'; localStorage.setItem('bodice-studio-roles', JSON.stringify(r));
+    const d = indexedDB.open('bodice-studio-sync', 1); d.onsuccess = () => { const q = d.result.transaction('kv', 'readwrite').objectStore('kv').put({ state: 'in', role: 'seamstress', user: 'x', gen: 0 }, 'place'); q.onsuccess = () => { d.result.close(); done(); }; };
+  }));
   await dm.reload(); await dm.waitForSelector('.tab[data-st=today]', { state: 'attached' });
   await dm.evaluate(() => document.querySelector('.tab[data-st=today]').click());
   await dm.waitForFunction(() => document.querySelector('#st-today .st-cards') && !document.querySelector('#st-today').textContent.includes('₱') && document.querySelectorAll('.tab[data-st]:not([hidden])').length === 2).catch(() => {});
   ok('studio roles: a seamstress opens Today and Orders only, without prices or balances', await dm.$$eval('.tab[data-st]:not([hidden])', (t) => t.map((x) => x.dataset.st).join()) === 'today,orders'
     && !(await dm.textContent('#st-today')).includes('₱'), JSON.stringify({ tabs: await dm.$$eval('.tab[data-st]:not([hidden])', (t) => t.map((x) => x.dataset.st)), today: (await dm.textContent('#st-today')).slice(0, 200), roles: await dm.evaluate(() => localStorage.getItem('bodice-studio-roles')), layout: await dm.evaluate(() => window.__bodice?.state?.layout) }));
-  await dm.evaluate(async () => { await import('./js/studio/ui.js').then((m) => m.render('money', document.querySelector('#st-money'), { user: Object.keys(JSON.parse(localStorage.getItem('bodice-studio-roles'))).find((k) => k !== 'boss'), toast() {}, deliver() {} })); });
+  await dm.evaluate(async (url) => { await import(url).then((m) => m.render('money', document.querySelector('#st-money'), { user: Object.keys(JSON.parse(localStorage.getItem('bodice-studio-roles')))[0], toast() {}, deliver() {} })); }, at('js/studio/ui.js'));
   ok('studio roles: Money refuses a seamstress', (await dm.textContent('#st-money')) === 'Money is not for your role here (Seamstress).');
   await closeContext(ctx);
 }
@@ -272,7 +325,8 @@ export async function studioChecks({ b, devices, ok, axe, newPage, closeContext,
 const REPO = 'rvmendillo/basic_bodice', TOKEN = `github_pat_${'MadeUp7'.repeat(6)}`, PASS = 'e2e-pass';
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, accept', 'access-control-allow-methods': 'GET, PUT, POST, PATCH, DELETE' };
 
-export async function studioSyncChecks({ b, devices, ok, axe, newPage, closeContext, provoked, smallTargets, URL0, OUT, newPasskeys, authOpts }) {
+/** One published site and its GitHub, and phones that use it: { site, live, studio, auths, phones, phone, approveHere }. */
+async function sharedStudio({ b, devices, newPage, provoked, newPasskeys, authOpts, URL0 }) {
   // the published site: a users file with a passphrase and the shared GitHub token, no devices approved yet
   const key = crypto.getRandomValues(new Uint8Array(32)), made = await sealFiles({ notes: [{ name: 'zz Class notes (typed).md', caption: 'Class notes (typed)', type: 'text/markdown', data: Buffer.from('# Made-up notes').toString('base64') }] }, key, { passphrase: PASS, argon2: { m: 64, t: 1, p: 1 } });
   const site = fakeGitHub({ name: REPO, branch: 'claude/main', files: { 'notes/users.enc.json': await shareToken(made.users, key, TOKEN) } });
@@ -327,6 +381,16 @@ export async function studioSyncChecks({ b, devices, ok, axe, newPage, closeCont
     await it.pg.fill('#faceid-name', name); await it.pg.fill('#faceid-owner', owner); await it.pg.click('#faceid-add'); await it.notes('Published: live in about a minute');
     await it.close(); await it.pg.reload(); await it.unlock();
   };
+  return { site, live, studio, auths, phones, phone, approveHere };
+}
+/** The Edit panel of the device named `n` on `it`'s Approved devices page, and the start of what it says of its Studio role. */
+const deviceRow = (n) => `#faceid-list .faceid-row:has-text("${n}")`;
+const editDevice = async (it, n) => { await it.pg.click(deviceRow(n)); await it.pg.waitForFunction((x) => !document.querySelector('#edit-panel').hidden && document.querySelector('#edit-title').textContent === `Edit ${x}`, n); };
+const roleNote = (it, t) => it.pg.waitForFunction((x) => document.querySelector('#edit-role-note').textContent.startsWith(x), t, { timeout: 20000 })
+  .catch(async () => { throw new Error(`${it.tag}: waited for "${t}"; the Studio role says "${await it.pg.textContent('#edit-role-note')}"`); });
+
+export async function studioSyncChecks({ ok, axe, closeContext, provoked, smallTargets, OUT, ...kit }) {
+  const { site, live, studio, auths, phones, phone, approveHere } = await sharedStudio({ provoked, ...kit });
 
   // ---------- the owner's phone: approved, then the Studio shared ----------
   const own = await phone('studio-owner');
@@ -371,15 +435,16 @@ export async function studioSyncChecks({ b, devices, ok, axe, newPage, closeCont
   await own.pg.click('#reg-approve'); await own.notes('Approved: Mia tablet (Mia).'); await own.notes('Published: live in about a minute');
 
   // ---------- its Studio role, on the Approved devices page ----------
-  const row = (n) => `#faceid-list .faceid-row:has-text("${n}")`, badge = (n) => own.pg.waitForFunction(([s, t]) => [...document.querySelectorAll('#faceid-list .faceid-row')].find((r) => r.textContent.includes(s))?.querySelector('.studio-badge')?.textContent === t, n, { timeout: 20000 });
-  const note = (t) => own.pg.waitForFunction((x) => document.querySelector('#edit-role-note').textContent.startsWith(x), t, { timeout: 20000 });
-  const edit = async (n) => { await own.pg.click(row(n)); await own.pg.waitForSelector('#edit-studio', { state: 'visible', timeout: 20000 }); };
+  const row = deviceRow, badge = (n) => own.pg.waitForFunction(([s, t]) => [...document.querySelectorAll('#faceid-list .faceid-row')].find((r) => r.textContent.includes(s))?.querySelector('.studio-badge')?.textContent === t, n, { timeout: 20000 });
+  const note = (t) => roleNote(own, t), edit = (n) => editDevice(own, n);
   await badge(['Ana phone', 'Owner / admin']);
   ok('approved devices: each one shows its Studio role; one that is not in it shows none', !(await own.pg.$(`${row('Mia tablet')} .studio-badge`)));
-  await edit('Ana phone'); ok('approved devices: the owner\'s own phone keeps its role (another owner first)', await own.pg.isDisabled('#edit-role') && (await own.pg.textContent('#edit-role-note')).includes('This device is yours'));
+  await edit('Ana phone'); await note('This device is yours');
+  ok('approved devices: the owner\'s own phone keeps its role (another owner first), and shows what the role decides and its safety code', await own.pg.isDisabled('#edit-role') && (await own.pg.inputValue('#edit-role')) === 'owner'
+    && (await own.pg.textContent('#edit-role-says')) === 'Owner / admin: sees Today, Clients, Costing, Orders and Money, with prices and money, and gives the others their role.' && (await own.pg.textContent('#edit-code')) === (await own.pg.textContent('#st-today .st-code')), await own.pg.textContent('#edit-studio'));
   await edit('Mia tablet'); await note('Not in the Studio.');
-  ok('approved devices: the Edit panel is grouped: way in, Studio role, remove; the role lists all six and "Not in the Studio"', (await own.pg.$$eval('#edit-panel .group-title', (l) => l.filter((x) => x.offsetParent).map((x) => x.textContent).join())) === 'Edit Mia tablet,Way in,Studio role,Remove'
-    && (await own.pg.$$('#edit-role option')).length === 7);
+  ok('approved devices: the Edit panel is grouped: way in, Studio role and safety code, remove; the role lists all six and "Not in the Studio"', (await own.pg.$$eval('#edit-panel .group-title', (l) => l.filter((x) => x.offsetParent).map((x) => x.textContent).join())) === 'Edit Mia tablet,Way in,Studio role and safety code,Remove'
+    && (await own.pg.$$('#edit-role option')).length === 7 && (await own.pg.textContent('#edit-code')) === 'None until it opens the Studio' && await own.pg.isHidden('#edit-studio-open'), await own.pg.textContent('#edit-studio'));
   await axe(own.pg, 'approved devices, edit with a Studio role');
   ok('approved devices: tap targets >= 44px', (await own.pg.evaluate(smallTargets)).length === 0, (await own.pg.evaluate(smallTargets)).join(' '));
   await own.pg.screenshot({ path: `${OUT}/m-device-role.png` });
@@ -398,8 +463,18 @@ export async function studioSyncChecks({ b, devices, ok, axe, newPage, closeCont
   const got = await mia.pg.evaluate(() => window.said.at(-1));
   ok('studio sync: the seamstress gets the Studio\'s records; the money files stay sealed from her role', got.includes('kept sealed from this role'), got);
   ok('studio roles: her role decides the tabs, and nothing shows money', (await mia.tabs()) === 'today,orders' && (await mia.pg.textContent('#st-today')).includes('Signed in as Seamstress') && !(await mia.pg.textContent('#st-today')).includes('₱'), `${await mia.tabs()} | ${await mia.pg.textContent('#st-today')}`);
+  // her own Approved devices page: roles and safety codes are there to read, and who changes them
+  const hers = await mia.pg.textContent('#st-today .st-code');
+  await mia.devices(); await editDevice(mia, 'Mia tablet'); await roleNote(mia, 'In the Studio as Seamstress. Only the Studio\'s owner gives roles');
+  ok('approved devices: whoever is in the Studio sees each device\'s role, what it decides and its safety code; only the owner can change it', await mia.pg.isDisabled('#edit-role') && (await mia.pg.inputValue('#edit-role')) === 'seamstress' && /^\d{3} \d{3}$/.test(hers)
+    && (await mia.pg.textContent('#edit-code')) === hers && (await mia.pg.textContent('#edit-role-says')) === 'Seamstress: sees Today and Orders, no prices or money.' && (await mia.pg.$$('#faceid-list .studio-badge')).length === 2, await mia.pg.textContent('#edit-studio'));
+  await editDevice(mia, 'Ana phone'); await roleNote(mia, 'In the Studio as Owner / admin. Only the Studio\'s owner gives roles');
+  ok('approved devices: the owner\'s device shows its own code there', (await mia.pg.textContent('#edit-code')) === (await own.pg.textContent('#st-today .st-code')));
+  await mia.pg.click('#edit-cancel'); await mia.close();
   await mia.tab('orders');
   ok('studio sync: the order is there, without the quotation or a price', (await mia.pg.textContent('#st-orders')).includes('Made-up Rosa · Barong gown') && !(await mia.pg.$('.st-quote-row')) && !(await mia.pg.textContent('#st-orders')).includes('₱'));
+  await mia.pg.evaluate(() => { window.said.length = 0; }); await mia.pg.selectOption('.st-order select', 'Delivered'); await mia.says(' delivered.');
+  ok('studio orders: delivered by someone without a money role, with money owed: nothing is said of it', !/₱|owed/.test(await mia.pg.evaluate(() => window.said.join())) && !(await mia.pg.$('.st-pay-form')) && !(await mia.pg.textContent('#st-orders')).includes('₱'), await mia.pg.evaluate(() => window.said.join()));
   // a change goes by itself, and arrives by itself
   await mia.pg.selectOption('.st-order select', 'Construction'); await mia.pg.waitForFunction(() => document.querySelector('#st-orders .st-status')?.textContent.startsWith('1 change saved on this device'), null, { timeout: 10000 });
   await mia.synced();
@@ -409,6 +484,7 @@ export async function studioSyncChecks({ b, devices, ok, axe, newPage, closeCont
 
   // ---------- another role: clients, on both phones ----------
   await own.devices(); await badge(['Mia tablet', 'Seamstress']); await edit('Mia tablet'); await note('In the Studio as Seamstress.');
+  ok('approved devices: the owner sees the same safety code for it as it shows itself', (await own.pg.textContent('#edit-code')) === hers, `${hers} | ${await own.pg.textContent('#edit-code')}`);
   await own.pg.selectOption('#edit-role', 'designer'); await note('In the Studio as Designer.'); await badge(['Mia tablet', 'Designer']); await own.pg.click('#edit-cancel'); await own.close();
   await mia.sync(); await mia.pg.waitForFunction(() => document.querySelectorAll('.tab[data-st]:not([hidden])').length === 3);
   ok('studio roles: a new role reaches the device at its next sync', (await mia.tabs()) === 'today,clients,orders' && (await mia.pg.textContent('#st-today')).includes('Signed in as Designer'));
@@ -445,7 +521,7 @@ export async function studioSyncChecks({ b, devices, ok, axe, newPage, closeCont
   await own.devices(); await edit('Mia tablet'); await own.pg.selectOption('#edit-role', 'accounting'); await note('In the Studio as Accounting staff.'); await own.pg.click('#edit-cancel'); await own.close();
   await mia.sync(); await mia.pg.waitForSelector('.tab[data-st=money]:not([hidden])'); await mia.tab('money');
   ok('studio roles: with a money role, the prices written before reach the device', (await mia.pg.textContent('.st-ar')).includes('Made-up Rosa') && (await mia.pg.textContent('.st-ar')).includes('₱'), await mia.pg.textContent('#st-money').then((t) => t.slice(0, 200)));
-  await mia.offline(true); await mia.pg.fill('#st-pay-form [name=amount]', '500'); await mia.tap('#st-pay-form button', 'Recorded ₱500.00'); // recorded while away: not sent yet
+  await mia.offline(true); await mia.pg.click('.st-ar .st-receive'); await mia.pg.fill('.st-pay-form [name=amount]', '500'); await mia.tap('.st-pay-record', 'Recorded ₱500.00'); // recorded while away: not sent yet
   const gen = studio().gen ?? 0;
   await own.devices(); await edit('Mia tablet'); await own.pg.selectOption('#edit-role', 'patternmaker'); await note('In the Studio as Pattern maker.'); await own.pg.click('#edit-cancel'); await own.close();
   ok('studio roles: a money role taken back gives the Studio new keys', studio().gen === gen + 1 && Object.keys(studio().finance).length === 1);
@@ -462,7 +538,7 @@ export async function studioSyncChecks({ b, devices, ok, axe, newPage, closeCont
   const backup = await saveBackup('Backup saved: the records stay encrypted'); await own.pg.waitForFunction(() => document.querySelector('.st-backup-state')?.textContent.startsWith('Last backup at'));
   ok('studio backup: one saved online can make a new phone the owner, and Today says when that was', Object.values(studio().backups).length === 1);
   await own.pg.click('.st-devices-show'); await own.pg.waitForSelector('.st-member');
-  ok('studio devices: Today lists who is in, by the approved devices\' names, and leads to where the roles are set', (await own.pg.$$eval('.st-member', (l) => l.map((x) => x.textContent).sort().join())) === 'Mia tabletPattern maker,This deviceOwner / admin');
+  ok('studio devices: Today lists who is in, by the approved devices\' names, and leads to where the roles are set', (await own.pg.$$eval('.st-member', (l) => l.map((x) => x.textContent).sort().join())) === `Mia tablet · safety code ${hers}Pattern maker,This device · safety code ${await own.pg.textContent('#st-today .st-code')}Owner / admin`, await own.pg.$$eval('.st-member', (l) => l.map((x) => x.textContent).join()));
   await axe(own.pg, 'studio, devices');
   await own.pg.click('.st-open-devices'); await own.notes('Unlocked'); await own.close();
   await own.about(); await own.pg.fill('#user-name', 'Helper'); await own.pg.fill('#user-pass', 'helper-pass-1'); await own.pg.click('#user-add'); await own.says('Added Helper.'); await own.pg.click('#sheet-about [data-close]');
@@ -494,7 +570,7 @@ export async function studioSyncChecks({ b, devices, ok, axe, newPage, closeCont
 
   // ---------- the Studio started again by another device ----------
   site.refs.delete('studio-data');
-  await join({ rem: remote({ token: 't', repo: { owner: REPO.split('/')[0], repo: REPO.split('/')[1] }, fetchFn: site.fetch }), me: { device: 'other', pair: await deviceKeys() }, user: 'x', keys: { studio: await newScopeKey(), finance: await newScopeKey() } });
+  await join({ rem: remote({ token: 't', repo: { owner: REPO.split('/')[0], repo: REPO.split('/')[1] }, fetchFn: site.fetch }), me: { device: 'other', pair: await newKeyPair() }, user: 'x', keys: { studio: await newScopeKey(), finance: await newScopeKey() } });
   const answer = (it, yes) => { const seen = []; it.pg.once('dialog', (d) => { seen.push(d.message()); if (yes) d.accept(); else d.dismiss(); }); return seen; };
   const asked = answer(mia, true); await mia.tap('.st-sync', 'Asked to join: ');
   ok('studio devices: started again by another device: a member may ask to join that one, on its owner\'s word', asked[0].includes('started again by another device') && asked[0].includes('Ask to join it') && Object.keys(studio().requests).length === 1);
@@ -545,7 +621,7 @@ export async function studioSyncChecks({ b, devices, ok, axe, newPage, closeCont
   await own.pg.selectOption('#edit-role', 'accounting'); ok('approved devices: choosing its role lets nothing in yet', Object.keys(studio().devices).length === 1);
   await own.pg.click('#edit-admit'); await note('In the Studio as Accounting staff.'); await badge(['Ana new phone', 'Accounting staff']); await own.pg.click('#edit-cancel'); await own.close();
   await fresh.sync(); ok('approved devices: let in with a tap, it is in with that role', (await fresh.tabs()) === 'today,costing,orders,money', await fresh.tabs());
-  const rem = remote({ token: 't', repo: { owner: REPO.split('/')[0], repo: REPO.split('/')[1] }, fetchFn: site.fetch }), asks = async (device) => join({ rem, me: { device, pair: await deviceKeys() }, user: 'x', keys: { studio: await newScopeKey(), finance: await newScopeKey() } });
+  const rem = remote({ token: 't', repo: { owner: REPO.split('/')[0], repo: REPO.split('/')[1] }, fetchFn: site.fetch }), asks = async (device) => join({ rem, me: { device, pair: await newKeyPair() }, user: 'x', keys: { studio: await newScopeKey(), finance: await newScopeKey() } });
   const list = async () => { await own.tab('today'); await own.pg.click('.st-devices-show'); await own.pg.waitForSelector('.st-member'); };
   await asks('desk-one'); const code = await requestCode(studio().requests['desk-one']); await list();
   ok('studio devices: one that is not on the approved list asks in the Studio itself, with its safety code', (await own.pg.textContent('.st-request')).includes(`Device desk-o asks to join · safety code ${code}`), await own.pg.textContent('.st-request'));
@@ -556,5 +632,57 @@ export async function studioSyncChecks({ b, devices, ok, axe, newPage, closeCont
   await own.pg.waitForFunction(() => document.querySelector('.st-member select')?.value === 'patternmaker'); own.pg.once('dialog', (d) => d.dismiss()); await own.pg.click('.st-dismiss');
   own.pg.once('dialog', (d) => d.accept()); await own.tap('.st-dismiss', 'Device second is out; the Studio has new keys.');
   ok('studio devices: taken out there too, after a question', Object.keys(studio().devices).length === 2);
+  for (const it of phones) await closeContext(it.ctx);
+}
+
+/** Write this phone's Studio as 1.54.0 left the owner's iPhone: never signed, its key pair read back as nothing, its person under another id, and asking itself to join. */
+async function asSafariLeftIt(it, site) {
+  const f = site.json('keys.json'), [id, mine] = Object.entries(f.devices)[0], lost = await newKeyPair();
+  const { studio, finance } = await wrapFor({}, { studio: await newScopeKey(), finance: await newScopeKey() }, { device: id, publicRaw: lost.publicRaw, user: mine.user, role: 'accounting' });
+  site.write('keys.json', JSON.stringify({ v: 1, studio, finance, devices: { [id]: { ...mine, pub: url64(lost.publicRaw), user: 'their-first-id' } }, requests: { [id]: { pub: Buffer.from((await newKeyPair()).publicRaw).toString('base64'), user: mine.user, appDev: mine.appDev, at: '2026-12-28T01:15:47.000Z' } } }));
+  await it.pg.evaluate(async () => {
+    localStorage.setItem('bodice-studio-roles', '{"their-first-id":"owner"}');
+    await new Promise((done) => { const r = indexedDB.open('bodice-studio-sync', 1); r.onsuccess = () => { const t = r.result.transaction('kv', 'readwrite'), s = t.objectStore('kv');
+      s.put(null, 'pair'); s.put(null, 'trust'); s.put({ state: 'asked', role: 'owner', user: 'their-first-id', gen: null }, 'place'); t.oncomplete = () => { r.result.close(); done(); }; }; });
+  });
+  return id;
+}
+export async function studioOwnerChecks({ ok, axe, closeContext, provoked, ...kit }) {
+  const { site, studio, phones, phone, approveHere } = await sharedStudio({ provoked, ...kit });
+  const own = await phone('studio-back');
+  await approveHere(own, 'Ana phone', 'Ana');
+  // before the Studio is used, and before it is shared: the page says so, and leads there
+  await own.pg.click('#btn-notes'); await own.notes('Unlocked'); await editDevice(own, 'Ana phone'); await roleNote(own, 'The Studio was never opened on this device. Open it, and under Today tap');
+  ok('approved devices: the Studio role and safety code are on the page before the Studio is used, with what they are for and what to do', await own.pg.isVisible('#edit-studio') && await own.pg.isDisabled('#edit-role') && (await own.pg.textContent('#edit-code')) === 'None until it opens the Studio'
+    && (await own.pg.textContent('#edit-studio')).includes('whether they see prices and money') && (await own.pg.textContent('#edit-studio')).includes('Compare them before you let it in'), await own.pg.textContent('#edit-studio'));
+  await axe(own.pg, 'approved devices, the Studio not used yet');
+  await own.pg.click('#edit-studio-open'); await own.pg.waitForSelector('#view-st-today.active .st-cards');
+  ok('approved devices: Open the Studio closes the notes and opens it', await own.pg.isHidden('#sheet-notes'));
+  await own.devices(); await editDevice(own, 'Ana phone'); await roleNote(own, 'The Studio is on this device only');
+  ok('approved devices: not shared yet: this device has its safety code, and the way to share it is named', /^\d{3} \d{3}$/.test(await own.pg.textContent('#edit-code')) && await own.pg.isVisible('#edit-studio-open'), await own.pg.textContent('#edit-studio'));
+  await own.close();
+  // a client, and an expense for the money side; shared; then what Safari made of it
+  await own.tab('clients'); await own.pg.fill('#st-client-form [name=name]', 'Made-up Rosa'); await own.tap('#st-client-form button', 'Added Made-up Rosa');
+  await own.tab('money'); await own.pg.fill('#st-exp-form [name=amount]', '750'); await own.tap('#st-exp-form button', 'Recorded ₱750.00');
+  await own.tab('today'); await own.tap('.st-sync', 'Synced: ');
+  const id = await asSafariLeftIt(own, site), files = site.paths().filter((p) => p.startsWith('ops/')).length;
+  await own.pg.reload(); await own.unlock(); await own.devices();
+  await own.pg.waitForFunction(() => document.querySelector('#faceid-list .studio-badge')?.textContent === 'Owner / admin', null, { timeout: 20000 }).catch(async () => { throw new Error(`no badge; ${await own.pg.textContent('#faceid-list')}; ${site.text('keys.json').slice(0, 300)}`); });
+  await editDevice(own, 'Ana phone'); await roleNote(own, 'This device is yours, the Studio\'s owner.');
+  ok('the owner\'s iPhone that lost its key: opening Approved devices is enough, it is the owner again, and the list is signed now', !!studio().word && studio().devices[id].role === 'owner' && !Object.keys(studio().requests).length && studio().devices[id].user !== 'their-first-id'
+    && (await own.pg.evaluate(() => window.said.join())).includes('This device is the Studio\'s owner again.'), `${JSON.stringify(studio()).slice(0, 300)} | ${await own.pg.evaluate(() => window.said.join())}`);
+  await own.close(); await own.tab('today'); await own.synced();
+  ok('the owner\'s iPhone that lost its key: everything it has went to GitHub again', site.paths().filter((p) => p.startsWith('ops/')).length >= files + 2, site.paths().join());
+  await own.tab('clients'); const clients = await own.pg.textContent('#st-client-list'); await own.tab('money');
+  ok('the owner\'s iPhone that lost its key: with every record, and the money', clients.includes('Made-up Rosa') && (await own.pg.textContent('#st-money')).includes('₱750.00'));
+  const code = await (async () => { await own.tab('today'); return own.pg.textContent('#st-today .st-code'); })();
+  await own.pg.reload(); await own.unlock(); await own.studio(); await own.synced();
+  ok('the owner\'s iPhone: closed and opened again, it has the same safety code and asks nobody', (await own.pg.textContent('#st-today .st-code')) === code && !Object.keys(studio().requests).length);
+  // a second person on that phone, without a role of their own
+  await own.about(); await own.pg.fill('#user-name', 'Helper'); await own.pg.fill('#user-pass', 'helper-pass-1'); await own.pg.click('#user-add'); await own.says('Added Helper.');
+  await own.pg.click('#user-switch'); await own.pg.waitForSelector('#lock-users', { state: 'visible' });
+  await own.pg.click('#lock-users button:has-text("Helper")'); await own.pg.fill('#lock-pass', 'helper-pass-1'); await own.pg.click('#lock-unlock'); await own.pg.waitForSelector('#app-lock', { state: 'hidden' });
+  await own.studio();
+  ok('studio roles: a second person on the owner\'s phone sees no money until the owner gives them a role', (await own.tabs()) === 'today,orders' && (await own.pg.textContent('#st-today')).includes('Signed in as Seamstress') && !(await own.pg.textContent('#st-today')).includes('₱'), await own.tabs());
   for (const it of phones) await closeContext(it.ctx);
 }

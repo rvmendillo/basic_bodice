@@ -7,6 +7,7 @@
 import { SCOPES, openScoped, b64, unb64 } from './store.js';
 import { rawKey, importKey } from './roles.js';
 import { makeStudioKey, url64, from64 } from '../studio.js';
+import { keepPair } from '../keybox.js';
 import { makeLock, openLock, openLocal } from '../applock.js';
 
 const KIND = 'tdr-studio-backup';
@@ -31,7 +32,7 @@ export async function backup(store, keys, pass, { now = new Date().toISOString()
   const { record: lock } = await makeLock(JSON.stringify(raw), { passphrase: pass, argon2 });
   return JSON.stringify({ v: 2, kind: KIND, made: now, lock, records: await store.sealed() });
 }
-/** Read a backup with its passphrase: { keys, records, back: { id, pair, root } or null }. Refused plainly on a wrong passphrase or another file. */
+/** Read a backup with its passphrase: { keys, records, back: { id, pair (as keybox.js keeps it), root } or null }. Refused plainly on a wrong passphrase or another file. */
 export async function readBackup(text, pass) {
   let f;
   try { f = JSON.parse(text); } catch { f = null; }
@@ -39,7 +40,7 @@ export async function readBackup(text, pass) {
   if (f.v !== 1 && f.v !== 2) throw new Error('That backup is from a newer version of the app. Update the app, then restore it.');
   let raw;
   try { raw = JSON.parse(f.v === 1 ? await openV1(f, pass) : await openLocal(await openLock(f.lock, { passphrase: pass }), f.lock)); } catch { throw new Error('Wrong passphrase.'); }
-  const b = raw.back, back = b ? { id: b.id, root: b.root, pair: { publicRaw: from64(b.pub), privateKey: await crypto.subtle.importKey('jwk', { kty: 'OKP', crv: 'X25519', x: b.pub, d: b.secret }, { name: 'X25519' }, false, ['deriveBits']) } } : null;
+  const b = raw.back, back = b ? { id: b.id, root: b.root, pair: await keepPair({ x: b.pub, d: b.secret }, from64(b.pub)) } : null;
   return { keys: { ...(await keysOf(raw)), old: await Promise.all((raw.old ?? []).map(keysOf)) }, records: f.records, back };
 }
 /** Merge a backup's records into the open store: { restored, unread }. */

@@ -1,7 +1,7 @@
 // The Studio render's sheet (story 10.7): set up the studio, send photos, and get the render back. Loaded on demand.
 // The photos are redrawn as JPEG here (no location or other details), sealed to the studio key and sent to the
 // repository's studio branch; the render comes back sealed to a one-time key that never leaves this phone and is
-// deleted from GitHub once fetched. The one-time key (not extractable) and the last render, still sealed to it, are kept in
+// deleted from GitHub once fetched. The one-time key (keybox.js) and the last render, still sealed to it, are kept in
 // IndexedDB: each person's own on a shared phone, never in a backup, and gone with "Delete this render".
 import * as S from './studio.js';
 

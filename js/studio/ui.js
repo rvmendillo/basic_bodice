@@ -1,22 +1,22 @@
 // The Studio's screens (story 11.0): Today, Clients, Costing, Orders and Money, loaded on demand when the Studio
 // layout opens. Built from DOM nodes (never HTML strings). Everything is kept in the encrypted store (store.js);
 // money is exact (money.js); each role sees only its tabs, and prices and costs only with finance access (roles.js).
-import { php, fixed, toJSON, fromJSON, sum, cmp, mul, ZERO } from './money.js';
+import { php, fixed, toJSON, fromJSON, sum, cmp, mul, round, ZERO } from './money.js';
 import { purchaseUnit, UNITS } from './units.js';
 import { materialLine, laborTotal, priceMethods, DEFAULT_RATES, DEFAULTS } from './costing.js';
 import { stockOf, lowStock, orderCost } from './inventory.js';
 import { session } from './session.js';
 import { devicesSection, statusLine } from './devices-ui.js';
-import { stockSection, orderDetail, clientExtras, growthSection, payablesSection, useStages } from './more-ui.js';
+import { stockSection, orderDetail, delivered, owedRow, clientExtras, growthSection, payablesSection, useStages, METHODS } from './more-ui.js';
 import { ROLES, can } from './roles.js';
 import * as L from './ledger.js';
 
-import { h, field, input, area, select, group, button, empty, valuesOf, changedIn, today, amount, priced, orderIds, stockState } from './kit.js';
+import { h, field, input, area, select, group, button, empty, valuesOf, changedIn, today, amount, paidAmount, priced, receivables, stockState } from './kit.js';
 import { createQuote, quotesSection, latest } from './quotes-ui.js';
-import { linkProfiles } from './people.js';
+import { linkProfiles, linkDue } from './people.js';
 export { amount };
 export { rolesFor } from './session.js';
-export { ownerDesk } from './devices-ui.js';
+export { studioDesk } from './devices-ui.js';
 
 // ---------- measurement fields (story 11.0 §1C), with the drafting's own where they are the same ----------
 export const MEASURES = Object.freeze([
@@ -29,29 +29,22 @@ export const MEASURES = Object.freeze([
 export const DEFAULT_STAGES = Object.freeze(['Design approval', 'Pattern drafting', 'Toile/mock-up', 'Fitting', 'Pattern adjustment', 'Fabric cutting', 'Construction', 'Embellishment', 'Final fitting', 'Finishing', 'Quality inspection', 'Ready for release', 'Delivered']);
 useStages(DEFAULT_STAGES);
 export const CATEGORIES = Object.freeze(['Chiffon', 'Organza', 'Duchess satin', 'Silk charmeuse', 'Crepe', 'Tulle', 'Mesh', 'Lace', 'Lining', 'Coutil', 'Gina fabric', 'Other fabric', 'Zipper', 'Buttons', 'Eyelets', 'Hooks', 'Boning', 'Horsehair braid', 'Elastic', 'Bias tape', 'Thread', 'Beads', 'Pearls', 'Rhinestones', 'Sequins', 'Embroidery appliqués', 'Other accessory']);
-export const METHODS = Object.freeze([['cash', 'Cash'], ['bank', 'Bank transfer'], ['gcash', 'GCash'], ['maya', 'Maya'], ['other', 'Other']]);
 export const EXPENSES = Object.freeze(Object.keys(L.EXPENSE_ACCOUNT));
 
 // ---------- data, derived ----------
 async function journalOf(st) {
-  const out = [];
-  for (const p of await st.list('stock')) if (p.kind === 'purchase') out.push(L.postPurchase({ id: p.id, date: p.at, amount: fromJSON(p.total), method: p.method === 'account' ? null : p.method || 'cash', supplier: p.supplier }));
+  const out = [], book = (post, e) => { if (cmp(round(e.amount), ZERO) > 0) out.push(post(e)); }; // what moves no money (an order at ₱0) is no entry
+  for (const p of await st.list('stock')) if (p.kind === 'purchase') book(L.postPurchase, { id: p.id, date: p.at, amount: fromJSON(p.total), method: p.method === 'account' ? null : p.method || 'cash', supplier: p.supplier });
   for (const b of await st.list('payable')) {
-    if (b.kind === 'bill' && !b.stock) out.push(L.postPurchase({ id: b.id, date: b.date, amount: fromJSON(b.owed), method: null, supplier: b.supplier })); // a bill not from a stock purchase
-    if (b.kind === 'pay') out.push(L.postPayable({ id: b.id, date: b.date, amount: fromJSON(b.amount), method: b.method }));
+    if (b.kind === 'bill' && !b.stock) book(L.postPurchase, { id: b.id, date: b.date, amount: fromJSON(b.owed), method: null, supplier: b.supplier }); // a bill not from a stock purchase
+    if (b.kind === 'pay') book(L.postPayable, { id: b.id, date: b.date, amount: fromJSON(b.amount), method: b.method });
   }
   const orders = await priced(st, await st.list('order')), state = await stockState(st, orders);
-  for (const o of orders) if (o.price) out.push(L.postSale({ id: o.id, date: o.date, order: o.number, amount: fromJSON(o.price) }));
-  for (const p of await st.list('payment')) out.push(L.postPayment({ id: p.id, date: p.date, order: p.order, amount: fromJSON(p.amount), method: p.method }));
-  for (const o of orders) { const used = orderCost(state, o.id); if (cmp(used, ZERO) > 0) out.push(L.postMaterialsUsed({ id: o.id, date: o.date, order: o.number, amount: used })); }
-  for (const e of await st.list('expense')) out.push(L.postExpense({ id: e.id, date: e.date, amount: fromJSON(e.amount), category: e.category, method: e.method, memo: e.memo }));
+  for (const o of orders) if (o.price) book(L.postSale, { id: o.id, date: o.date, order: o.number, amount: fromJSON(o.price) });
+  for (const p of await st.list('payment')) book(L.postPayment, { id: p.id, date: p.date, order: p.order, amount: fromJSON(p.amount), method: p.method });
+  for (const o of orders) book(L.postMaterialsUsed, { id: o.id, date: o.date, order: o.number, amount: orderCost(state, o.id) });
+  for (const e of await st.list('expense')) book(L.postExpense, { id: e.id, date: e.date, amount: fromJSON(e.amount), category: e.category, method: e.method, memo: e.memo });
   return out;
-}
-
-/** Each order with what was paid for it: { total, paid, balance, status }, for the orders that have a price. */
-async function receivables(st, orders) {
-  const idOf = orderIds(orders), pays = await st.list('payment');
-  return new Map(orders.filter((o) => o.price).map((o) => [o.id, L.receivable({ total: fromJSON(o.price), payments: pays.filter((p) => idOf(p) === o.id).map((p) => ({ amount: fromJSON(p.amount) })) })]));
 }
 
 // ---------- the tabs ----------
@@ -145,7 +138,7 @@ const TABS = {
         try {
           const price = amount(v.price, 'The price'), qty = amount(v.qty, 'The quantity'); purchaseUnit({ qty: v.unitQty || '1', unit: v.unit });
           const m = await st.create('material', { name: v.name, category: v.category, colour: v.colour, unit: v.unit, unitQty: v.unitQty || '1', size: v.size || null, width: v.width || null, markup: v.markup || DEFAULTS.materialMarkup, reorder: v.reorder || null });
-          await st.create('stock', { kind: 'purchase', material: m.id, batch: crypto.randomUUID(), qty: toJSON(qty), price: toJSON(price), total: toJSON(mul(price, qty)), at: today(), supplier: v.supplier, lot: v.lot });
+          await st.create('stock', { kind: 'purchase', material: m.id, batch: crypto.randomUUID(), qty: toJSON(qty), price: toJSON(price), total: toJSON(round(mul(price, qty))), at: today(), supplier: v.supplier, lot: v.lot });
           await TABS.costing(root, S); S.ctx.toast(`Added ${v.name}.`);
         } catch (e) { S.ctx.toast(e.message); }
       })));
@@ -196,7 +189,10 @@ const TABS = {
     const detail = h('div', { id: 'st-order-detail' }), redraw = () => TABS.orders(root, S);
     const orows = orders.map((o) => h('div', { class: 'cell st-order' }, h('span', { class: 'cell-label', text: `${o.number} · ${o.clientName} · ${o.garment}` }),
       select('stage', [...STAGES.map((s) => [s, s]), ...(STAGES.includes(o.stage) ? [] : [[o.stage, `${o.stage} (not in the list)`]])], o.stage, `${o.number} stage`), button('Details', () => orderDetail(S, o.id, detail, redraw, true), 'nav-text st-order-open')));
-    orows.forEach((row, i) => row.querySelector('select').addEventListener('change', async (e) => { await st.update(orders[i].id, { stage: e.target.value }); S.ctx.toast(`${orders[i].number}: ${e.target.value}.`); }));
+    orows.forEach((row, i) => row.querySelector('select').addEventListener('change', async (e) => {
+      if (e.target.value === 'Delivered') { await delivered(S, orders[i].id, redraw); return; }
+      await st.update(orders[i].id, { stage: e.target.value, deliveredAt: null }); S.ctx.toast(`${orders[i].number}: ${e.target.value}.`);
+    }));
     const ordersGroup = group('Orders and their stage', ...(orows.length ? orows : [h('div', { class: 'cell muted', text: 'No orders yet.' })]));
     const sform = h('form', { class: 'st-form', id: 'st-stages-form' }, ...group('Production stages (one per line; the last is Delivered)', h('label', { class: 'cell' }, area('stages', STAGES.join('\n'), { rows: 6, 'aria-label': 'Production stages' })),
       button('Save the stages', async () => {
@@ -211,26 +207,17 @@ const TABS = {
 
   async money(root, S) {
     const st = S.store, all = await priced(st, await st.list('order')), orders = all.filter((o) => o.price), owed = await receivables(st, all);
-    const pform = h('form', { class: 'st-form', id: 'st-pay-form' }, ...group('Record a payment', field('Order', select('order', orders.map((o) => [o.id, `${o.number} · ${o.clientName}`]), orders[0]?.id)),
-      field('Amount (₱)', input('amount', { inputmode: 'decimal' })), field('Method', select('method', METHODS, 'cash')), field('Reference', input('ref')), field('Notes', input('notes')),
-      button('Record payment', async () => {
-        const v = valuesOf(pform);
-        try {
-          const a = amount(v.amount, 'The amount'), o = orders.find((x) => x.id === v.order);
-          if (!o || cmp(a, ZERO) === 0) throw new Error('Choose the order and type the amount.');
-          await st.create('payment', { order: o.number, orderId: o.id, amount: toJSON(a), method: v.method, ref: v.ref, notes: v.notes, date: today() }); await TABS.money(root, S); S.ctx.toast(`Recorded ${php(a)}.`);
-        } catch (e) { S.ctx.toast(e.message); }
-      })));
     const eform = h('form', { class: 'st-form', id: 'st-exp-form' }, ...group('Record an expense', field('Category', select('category', EXPENSES.map((c) => [c, c[0].toUpperCase() + c.slice(1)]), 'rent')),
       field('Amount (₱)', input('amount', { inputmode: 'decimal' })), field('Paid by', select('method', METHODS, 'cash')), field('What for', input('memo')),
       button('Record expense', async () => {
         const v = valuesOf(eform);
-        try { const a = amount(v.amount, 'The amount'); await st.create('expense', { category: v.category, amount: toJSON(a), method: v.method, memo: v.memo, date: today() }); await TABS.money(root, S); S.ctx.toast(`Recorded ${php(a)}.`); } catch (e) { S.ctx.toast(e.message); }
+        try { const a = paidAmount(v.amount); await st.create('expense', { category: v.category, amount: toJSON(a), method: v.method, memo: v.memo, date: today() }); await TABS.money(root, S); S.ctx.toast(`Recorded ${php(a)}.`); } catch (e) { S.ctx.toast(e.message); }
       })));
-    const ar = orders.map((o) => { const r = owed.get(o.id); return h('div', { class: 'cell st-ar' }, h('span', { class: 'cell-label', text: `${o.number} · ${o.clientName}` }), h('span', { class: 'cell-value muted', text: `${php(r.total)} · paid ${php(r.paid)} · ${php(r.balance)} left · ${r.status}` })); });
+    const ar = []; // who owes what, the unpaid first
+    for (const o of [...orders.filter((x) => owed.get(x.id).status !== 'paid'), ...orders.filter((x) => owed.get(x.id).status === 'paid')]) ar.push(...await owedRow(S, o, owed.get(o.id), `${o.number} · ${o.clientName}`, () => TABS.money(root, S)));
     const j = await journalOf(st), is = L.incomeStatement(j), bs = L.balanceSheet(j), cf = L.cashFlow(j), tb = L.trialBalance(j);
     const line = (t, v) => h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: t }), h('span', { class: 'cell-value', text: v }));
-    root.replaceChildren(pform, ...group('Accounts receivable', ...(ar.length ? ar : [h('div', { class: 'cell muted', text: 'No orders yet.' })])), eform,
+    root.replaceChildren(...group('Accounts receivable', ...(ar.length ? ar : [h('div', { class: 'cell muted', text: 'No orders yet.' })])), eform,
       ...group('Income statement', line('Sales', php(is.sales)), line('Cost of materials and labor', php(is.cogs)), line('Gross profit', php(is.gross)), line('Operating expenses', php(is.expenses)), line('Net income', php(is.net))),
       ...group('Balance sheet', line('Assets', php(bs.assets)), line('Liabilities', php(bs.liabilities)), line('Equity and earnings', php(bs.equity)), line('Balanced', bs.balanced ? 'Yes' : 'No')),
       ...group('Cash flow', line('Money in', php(cf.inflow)), line('Money out', php(cf.outflow)), line('Net', php(cf.net))),
@@ -245,6 +232,7 @@ const TABS = {
 export async function render(tab, root, ctx) {
   const s = await session(ctx), run = root.run = (root.run ?? 0) + 1;
   if (!can(s.role, tab)) { root.replaceChildren(h('p', { class: 'footnote', text: `${tab[0].toUpperCase()}${tab.slice(1)} is not for your role here (${ROLES[s.role].name}).` })); return; }
+  if (can(s.role, 'clients') && linkDue(s)) await linkProfiles(s); // the Dressmaker's clients are in every list, whichever tab is opened first
   const body = h('div', { class: 'st-body' }); // drawn aside, then put in place at once
   await TABS[tab](body, s);
   s.touch();

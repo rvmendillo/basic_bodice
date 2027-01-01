@@ -1,7 +1,8 @@
 // Small helpers the Studio's screens share (story 11.0): DOM building without HTML strings, form fields, exact amounts,
 // dates, and images redrawn without metadata. Loaded with the screens, on demand.
-import { R, cmp, fromJSON, ZERO } from './money.js';
+import { R, cmp, fromJSON, toJSON, round, ZERO } from './money.js';
 import { replay } from './inventory.js';
+import { receivable } from './ledger.js';
 
 /** An element: h('div', { class, text, onclick, … }, ...children). Never HTML strings (the CSP's Trusted Types). */
 export const h = (tag, props = {}, ...kids) => {
@@ -38,6 +39,12 @@ export function amount(s, what = 'An amount') {
   try { r = R(String(s || '0')); } catch { throw new Error(`${what}: type a number.`); }
   if (cmp(r, ZERO) < 0) throw new Error(`${what} cannot be negative.`);
   return r;
+}
+/** A typed amount of money that changes hands: whole centavos, never nothing. */
+export function paidAmount(s) {
+  const a = round(amount(s, 'The amount'));
+  if (cmp(a, ZERO) === 0) throw new Error('Type the amount.');
+  return a;
 }
 /** Lines of a textarea, trimmed, without the empty ones. */
 export const linesOf = (s) => String(s ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
@@ -77,8 +84,9 @@ export async function stockState(st, orders = null) {
 }
 /**
  * Orders with their price joined back from the finance scope (constitution VII: an order record, which every role
- * reads, never holds money). An order that still carries a price from before 1.50 has it moved out, once, by a
- * role that holds the finance key. Without that key the price is null.
+ * reads, never holds money), in whole centavos: one agreed before 1.54.1 may keep a fraction of a centavo, which nobody
+ * can pay. An order that still carries a price from before 1.50 has it moved out, once, by a role that holds the finance
+ * key. Without that key the price is null.
  */
 export async function priced(st, orders) {
   const idOf = orderIds(orders), costs = new Map((await st.list('costing')).filter((c) => c.kind === 'order').map((c) => [idOf(c), c])), out = [];
@@ -90,7 +98,15 @@ export async function priced(st, orders) {
         await st.update(o.id, { price: null, schedule: null });
       } catch { /* no finance key here: leave it for the owner's device */ }
     }
-    out.push({ ...o, price: c?.price ?? null, schedule: c?.schedule ?? null });
+    out.push({ ...o, price: c?.price == null ? null : toJSON(round(fromJSON(c.price))), schedule: c?.schedule ?? null });
   }
   return out;
+}
+/** What was paid for each order that has a price (`orders`: from priced()): Map(order id → { total, paid, balance, status, pays }). */
+export async function receivables(st, orders) {
+  const idOf = orderIds(orders), all = await st.list('payment');
+  return new Map(orders.filter((o) => o.price).map((o) => {
+    const pays = all.filter((p) => idOf(p) === o.id).sort((a, b) => a.date.localeCompare(b.date));
+    return [o.id, { ...receivable({ total: fromJSON(o.price), payments: pays.map((p) => ({ amount: fromJSON(p.amount) })) }), pays }];
+  }));
 }

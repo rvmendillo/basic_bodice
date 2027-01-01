@@ -6,7 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openStore, memoryBackend, newScopeKey, openJSON } from '../js/studio/store.js';
 import { hlcClock, remote } from '../js/studio/sync.js';
-import { deviceKeys, wrapFor } from '../js/studio/roles.js';
+import { wrapFor } from '../js/studio/roles.js';
+import { newKeyPair } from '../js/studio.js';
 import { backup, backupPair, readBackup, restoreInto } from '../js/studio/backup.js';
 import * as K from '../js/studio/link.js';
 import { fakeGitHub } from './helpers/github.mjs';
@@ -15,7 +16,7 @@ const repo = { owner: 'me', repo: 'app' }, made = async () => ({ studio: await n
 const letIn = (own, device, role) => K.giveRole(own.rem, own.me, { device }, role, { admit: true });
 /** A device as the app runs it (js/studio/session.js): its own keys until it is in, the Studio's after. */
 async function device(name, gh, { appDev = null, now = () => Date.now() } = {}) {
-  const box = K.memoryKv(), backend = memoryBackend(), pair = await deviceKeys(), clock = hlcClock(name, now);
+  const box = K.memoryKv(), backend = memoryBackend(), pair = await newKeyPair(), clock = hlcClock(name, now);
   const d = { name, box, backend, appDev, me: { device: name, pair }, keys: await made(), clock, rem: remote({ token: 't', repo, fetchFn: gh.fetch }) };
   d.open = () => { d.store = openStore({ backend, keys: d.keys, user: name, device: name, clock }); };
   d.open();
@@ -151,7 +152,7 @@ test('the owner\'s backup on a new phone makes it the owner again, whatever happ
   const f = gh.json(K.KEYS_PATH); assert.deepEqual([Object.keys(f.backups).length, first in f.backups, first in f.studio, first in f.owner], [10, false, false, false]);
   const plain = await restored('plain', await backup(next.store, next.keys, 'correct horse battery', { argon2: { m: 64, t: 1, p: 1 } })); assert.equal(plain.back, null); assert.equal((await plain.join({ back: null })).state, 'asked');
   // a device whose key pair was lost asks again rather than stopping there
-  await letIn(next, 'plain', 'designer'); plain.me = { device: 'plain', pair: await deviceKeys() }; assert.equal((await plain.join()).state, 'asked');
+  await letIn(next, 'plain', 'designer'); plain.me = { device: 'plain', pair: await newKeyPair() }; assert.equal((await plain.join()).state, 'asked');
   await letIn(next, 'plain', 'designer'); assert.equal((await plain.join()).role, 'designer');
 });
 
@@ -228,6 +229,25 @@ test('a Studio from before 1.54: the owner\'s first sync signs its list, for eve
   const j = await own.join(); assert.deepEqual([j.role, j.first, j.file.devices['0a1b2c3d'].appDev], ['owner', false, 'app-1']); assert.ok(gh.json(K.KEYS_PATH).word);
   assert.equal((await two.join()).role, 'owner'); await K.giveRole(two.rem, two.me, { device: 'tablet' }, 'assistant'); assert.equal((await tab.join()).role, 'assistant'); assert.equal(gh.json(K.KEYS_PATH).devices['4e5f6a7b'].appDev, 'app-2');
   const n = gh.log.length; await own.join(); await two.join(); assert.ok(gh.log.slice(n).every((l) => l.startsWith('GET')), 'signed once');
+});
+
+test('the owner\'s iPhone that lost its key before the list was ever signed is the owner again by itself, with all it has; nobody else gets in that way', async () => {
+  const gh = fakeGitHub(), own = await device('0c1d2e3f', gh, { appDev: 'app-1' }), tab = await device('tablet', gh, { appDev: 'app-2' });
+  await own.store.create('client', { name: 'Made-up Client' }); await own.store.create('payment', { amount: '5' }); await own.join(); await own.sync(); await tab.join();
+  const f = gh.json(K.KEYS_PATH), { studio, finance, devices, requests } = f, old = { v: 1, studio, finance, devices: { ...devices, other: { ...devices['0c1d2e3f'], user: 'x' } }, requests }; // as 1.53 wrote it: not signed
+  const lost = (d) => { d.me = { device: d.name, pair: null }; return newKeyPair().then((p) => { d.me.pair = p; }); }, back = (d, o = {}) => d.join({ ask: 'given', make: false, owner: true, ...o });
+  gh.write(K.KEYS_PATH, JSON.stringify(old)); await lost(own); tab.me = { device: 'tablet', pair: tab.me.pair }; // neither has seen a signed list
+  assert.equal((await own.join()).state, 'asked', 'what 1.54.0 did: it asked itself'); assert.equal(gh.json(K.KEYS_PATH).requests['0c1d2e3f'].user, '0c1d2e3f');
+  // not this way: a phone that was not the owner's, one the list does not name so, one whose changes there it cannot open, one that wrote none
+  const stranger = await device('0c1d2e3f', gh), third = await device('other', gh);
+  assert.equal((await back(own, { owner: false })).state, 'asked'); assert.equal((await back(tab)).state, 'asked'); assert.equal((await back(stranger)).state, 'out'); assert.equal((await back(third)).state, 'out');
+  const j = await back(own); assert.deepEqual([j.state, j.role, j.first, j.user], ['in', 'owner', true, '0c1d2e3f']);
+  const now = gh.json(K.KEYS_PATH); assert.ok(now.word && now.sig); assert.deepEqual([Object.keys(now.devices), Object.keys(now.requests)], [['0c1d2e3f'], ['tablet']], 'signed; the others ask');
+  assert.equal(now.devices['0c1d2e3f'].appDev, 'app-1'); assert.equal((await own.sync()).sent, 2, 'everything goes again');
+  await letIn(own, 'tablet', 'accounting'); await tab.join(); await tab.sync(); assert.deepEqual([await names(tab), (await tab.store.list('payment')).map((p) => p.amount)], [['Made-up Client'], ['5']]);
+  await lost(own); assert.equal((await back(own)).state, 'out', 'once the list is signed, only a backup brings the owner back');
+  assert.deepEqual((await K.signedFile(tab.rem, tab.me)).devices, gh.json(K.KEYS_PATH).devices, 'a member reads the list');
+  const st = await K.deviceState(await K.signedFile(tab.rem, tab.me), 'app-2'); assert.deepEqual([st.state, st.role, st.code], ['in', 'accounting', await K.safetyCode(tab.me.pair.publicRaw)]);
 });
 
 test('two devices changing the keys file at once: both changes are kept; it gives up plainly when that goes on', async () => {

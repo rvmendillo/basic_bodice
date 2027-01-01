@@ -2,7 +2,8 @@
 // Run: npm run e2e   (OUT=dir keeps screenshots and downloads). Every part side by side (parts.mjs); E2E_PART=notes,lock
 // runs only those, here.
 // COV_DIR=dir also writes the V8 coverage of js/*.js from every page there, for c8 (npm run coverage).
-// E2E_BROWSER=path runs another Chromium than Playwright's: the version GitHub uses, where the one here is newer.
+// E2E_BROWSER=path runs another browser than Playwright's own: GitHub's Chromium, where the one here is newer.
+// E2E_ENGINE=webkit runs in Safari's engine (npm run e2e:safari): the parts that need no Face ID, which only Chromium can play.
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -11,10 +12,11 @@ import { glb as glbOf, head as madeHead } from '../helpers/glb.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { serve } from './server.mjs';
-import { PARTS, report, runAll } from './parts.mjs';
+import { addresses, serve } from './server.mjs';
+import { PARTS, report, runAll, SAFARI } from './parts.mjs';
 import { updateChecks } from './update.mjs';
-import { studioChecks, studioSyncChecks } from './studio.mjs';
+import { studioChecks, studioSyncChecks, studioOwnerChecks } from './studio.mjs';
+import { keyChecks, guardKeys } from './keys.mjs';
 import { sealNotes, sealFiles, openVault } from '../../js/vault.js';
 import { totpCode, STEP } from '../../js/totp.js';
 import codeWorker from '../../worker/notes-2fa.js';
@@ -26,7 +28,7 @@ for (const c of chosen) if (!PARTS.includes(c)) { console.error(`No part ${c}: $
 const want = (name) => chosen.includes(name);
 
 const require = createRequire(import.meta.url);
-const { chromium, devices } = require('playwright');
+const { chromium, webkit, devices } = require('playwright');
 const AXE = require.resolve('axe-core/axe.min.js');
 const root = new URL('../../', import.meta.url).pathname;
 const OUT = process.env.OUT || mkdtempSync(join(tmpdir(), 'bodice-e2e-'));
@@ -81,8 +83,11 @@ const V4 = await sealFiles({
 const changedByte = (text) => { const o = JSON.parse(text); o.data = o.data.slice(0, 20) + (o.data[20] === 'A' ? 'B' : 'A') + o.data.slice(21); return JSON.stringify(o); };
 
 const results = [];
+const SITE = process.env.E2E_ROOT ? join(root, process.env.E2E_ROOT) : root; // E2E_ROOT=_site: the published (minified) build
+/** The address the page itself uses for a module: another one would load a second copy, with a state of its own. */
+const at = addresses(SITE);
 /** A request read in the page as the app reads it (v2 since 1.46.0: signed, its name sealed), ids in standard Base64. */
-const readReq = (pg, code) => pg.evaluate(async (c) => { const m = await import('./js/faceid.js'); const r = await m.openRequest(c); return r; }, code);
+const readReq = (pg, code) => pg.evaluate(async ([c, url]) => { const m = await import(url); const r = await m.openRequest(c); return r; }, [code, at('js/faceid.js')]);
 const ok = (name, cond, info = '') => results.push([cond ? 'PASS' : 'FAIL', name, String(info)]);
 const errs = [];
 const where = (url) => { try { return url ? ` @ ${new URL(url).pathname}` : ''; } catch { return ` @ ${url}`; } };
@@ -96,20 +101,32 @@ const provoked = new Set();
 // Coverage (COV_DIR only): recorded per page from its first navigation, saved before the page or its context closes.
 const covPages = new Set();
 let covN = 0;
+/** A context's options with the clipboard allowed. Safari's engine has no such permission to give: there, what the app copies is remembered (copied). */
+const clipboard = SAFARI ? {} : { permissions: ['clipboard-read', 'clipboard-write'] };
+/** What the app copied, for readText(): only what the browser let it copy (Safari refuses a copy that comes too late after the tap). */
+const copied = () => {
+  if (!navigator.clipboard) return;
+  const write = navigator.clipboard.writeText.bind(navigator.clipboard); let last = '';
+  navigator.clipboard.writeText = async (text) => { await write(text); last = text; };
+  navigator.clipboard.readText = async () => last;
+};
+/** Without a connection, or with one again. In Safari's engine nobody answers at the server instead (server.mjs, listen). */
+const offline = (context, on) => (SAFARI ? srv.reach(!on) : context.setOffline(on));
+const ready = new WeakSet(); // contexts with the scripts below
 /** New page in `context`, watched for errors under `tag`. */
-const unpublished = new WeakSet(); // contexts given the default "no devices approved" users file
 async function newPage(context, tag) {
   const pg = await context.newPage();
   watch(pg, tag);
-  // No devices approved unless a test publishes some (1.39.1: the real file would keep an unregistered page locked).
-  // On the context, so the service worker's own fetches are covered too; a test's page route for the file still comes first.
-  if (!unpublished.has(context)) {
+  if (SAFARI) pg.screenshot = async () => {}; // for a picture Playwright adds a style tag there, which the app's CSP refuses
+  if (!ready.has(context)) {
+    ready.add(context);
     // The first-start tour offer (1.41.0) only where a test removes this flag: once per tab, so a reload keeps the removal.
     await context.addInitScript(() => {
       try { if (!sessionStorage.getItem('__toured')) { sessionStorage.setItem('__toured', '1'); if (localStorage.getItem('bodice.toured.v1') === null) localStorage.setItem('bodice.toured.v1', '{"dressmaker":true,"designer":true,"studio":true}'); } } catch { /* a test with storage denied */ }
     });
+    if (SAFARI) await context.addInitScript(copied);
+    await context.addInitScript(guardKeys);
   }
-  if (!unpublished.has(context)) { unpublished.add(context); await context.route(/\/notes\/users\.enc\.json(\?.*)?$/, (r) => r.fulfill({ contentType: 'application/json', body: V4.users })); } // made up: a passphrase, no device
   if (COV_DIR) { await pg.coverage.startJSCoverage({ resetOnNavigation: false }); covPages.add(pg); }
   return pg;
 }
@@ -120,6 +137,7 @@ async function saveCoverage(pg) {
     .map(({ url, scriptId, functions }) => ({ scriptId, functions, url: pathToFileURL(join(root, new URL(url).pathname)).href }));
   writeFileSync(join(COV_DIR, `coverage-e2e-${chosen[0]}-${covN++}.json`), JSON.stringify({ result: res }));
 }
+const closePage = async (pg) => { await saveCoverage(pg); await pg.close(); };
 async function closeContext(context) {
   for (const pg of context.pages()) await saveCoverage(pg);
   await context.close();
@@ -155,15 +173,20 @@ async function axe(pg, what) {
 
 // The virtual authenticator's options, as an iPhone's Face ID passkey.
 const authOpts = { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true };
-const srv = await serve(process.env.E2E_ROOT ? join(root, process.env.E2E_ROOT) : root); // E2E_ROOT=_site: the published (minified) build
+// Served in place of the repository's own files, to the service worker's own fetches too (which no route sees in Safari's
+// engine); a test's route for a file comes first. No devices approved unless a test publishes some: the real users file
+// would keep an unregistered page locked.
+const over = { 'notes/users.enc.json': V4.users }; // made up: a passphrase, no device
+const srv = await serve(SITE, over);
 const URL0 = srv.url + 'index.html';
 // With RenderDocument, each navigation gets a new frame and V8 drops the old document's coverage: keep frames for coverage runs.
 const FAKE_CAM = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']; // Copy my face live: a test pattern, no real camera
-const b = await chromium.launch({ executablePath: process.env.E2E_BROWSER || undefined, args: [...(COV_DIR ? ['--disable-features=RenderDocument'] : []), ...FAKE_CAM] });
+const b = SAFARI ? await webkit.launch({ executablePath: process.env.E2E_BROWSER || undefined })
+  : await chromium.launch({ executablePath: process.env.E2E_BROWSER || undefined, args: [...(COV_DIR ? ['--disable-features=RenderDocument'] : []), ...FAKE_CAM] });
 try {
   if (want('iphone')) {
   // ---------------- iPhone ----------------
-  const ctx = await b.newContext({ ...devices['iPhone 13'], permissions: ['clipboard-read', 'clipboard-write'] });
+  const ctx = await b.newContext({ ...devices['iPhone 13'], ...clipboard });
   await ctx.addInitScript(cspWatch);
   const pg = await newPage(ctx, 'iphone');
   await pg.goto(URL0); await pg.waitForSelector('#mtable tr', { state: 'attached' });
@@ -339,14 +362,16 @@ try {
   await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 });
   ok('face shape: Reset the face shape', Object.keys((await look3d()).face ?? {}).length === 0);
   await pg.click('#face-shape summary');
-  await pg.context().grantPermissions(['camera']);
-  await pg.click('#face-live');
-  await pg.waitForFunction(() => document.getElementById('face-live').getAttribute('aria-pressed') === 'true', null, { timeout: 20000 }).catch(() => {});
-  ok('face live: the camera turns on (a test pattern here: no face, so the face stays as it is)', (await pg.getAttribute('#face-live', 'aria-pressed')) === 'true', await pg.textContent('#view3d-status'));
-  await pg.waitForTimeout(1500);
-  await pg.click('#face-live');
-  await pg.waitForFunction(() => document.getElementById('face-live').getAttribute('aria-pressed') === 'false', null, { timeout: 10000 }).catch(() => {});
-  ok('face live: tapped again, the camera turns off', (await pg.getAttribute('#face-live', 'aria-pressed')) === 'false');
+  if (!SAFARI) { // that engine has no test camera here
+    await pg.context().grantPermissions(['camera']);
+    await pg.click('#face-live');
+    await pg.waitForFunction(() => document.getElementById('face-live').getAttribute('aria-pressed') === 'true', null, { timeout: 20000 }).catch(() => {});
+    ok('face live: the camera turns on (a test pattern here: no face, so the face stays as it is)', (await pg.getAttribute('#face-live', 'aria-pressed')) === 'true', await pg.textContent('#view3d-status'));
+    await pg.waitForTimeout(1500);
+    await pg.click('#face-live');
+    await pg.waitForFunction(() => document.getElementById('face-live').getAttribute('aria-pressed') === 'false', null, { timeout: 10000 }).catch(() => {});
+    ok('face live: tapped again, the camera turns off', (await pg.getAttribute('#face-live', 'aria-pressed')) === 'false');
+  }
   await pg.click('#look-toggle');
   ok('look: Customize folds away', await pg.isHidden('#look-panel'));
   await pg.click('label:has(#view3d-seams)');
@@ -375,102 +400,104 @@ try {
     const url = host.querySelector('canvas').toDataURL('image/png'); host.remove(); return url;
   });
   writeFileSync(`${OUT}/test-face.png`, Buffer.from(testFace.split(',')[1], 'base64'));
-  await pg.click('#look-toggle');
-  { const [chooser] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('#face-pick')]); await chooser.setFiles(`${OUT}/test-face.png`); }
-  provoked.add('iphone: INFO: Created TensorFlow Lite XNNPACK delegate for CPU. @ /vendor/mediapipe/vision_wasm_internal.js'); // MediaPipe's own start-up note, printed as an error
-  const matched = await pg.waitForFunction(() => !document.getElementById('face-report').hidden || /could not|No face|More than/.test(document.getElementById('face-status').textContent), null, { timeout: 180000 }).then(() => true, () => false);
-  const fm = await pg.evaluate(() => ({ verdict: document.getElementById('face-verdict').textContent, status: document.getElementById('face-status').textContent, rows: document.getElementById('face-numbers').children.length, w: document.getElementById('face-canvas').width }));
-  ok('face: a front-facing face is found and matched on the phone, with the checker (Good)', matched && fm.verdict === 'Good match' && fm.status === 'Matched on this phone. Nothing was uploaded.' && fm.rows === 7 && fm.w > 0, JSON.stringify(fm));
-  const likeness = Number(/likeness[^:]*: (\d+)%/.exec(await pg.textContent('#face-numbers'))?.[1] ?? -1);
-  ok('face: the checker measures the 3D face against the photo, pixel for pixel (SSIM)', likeness >= 60, `${likeness}%`);
-  const exact = await pg.evaluate(() => ({ one: [...document.getElementById('face-numbers').children].map((e) => e.textContent).find((t) => t.startsWith('1:1 shape')) ?? '',
-    checks: [...document.querySelectorAll('#face-checks li')].map((e) => e.textContent) }));
-  const worstMm = Number(/worst ([\d.]+) mm/.exec(exact.one)?.[1] ?? 99);
-  ok('face: 1:1, every face point where the photo has it (worst under 0.1 mm), and every face geometry check ✓', worstMm < 0.1 && exact.checks.length === 5 && exact.checks.every((t) => t.startsWith('✓')), JSON.stringify(exact));
-  await axe(pg, 'match my face');
-  // Higher quality (1.39.1): the free server, mocked here: it answers with a made-up head (never a real person's), which the
-  // app lines up on the photo's eyes; the photo goes only when confirmed, re-encoded, with the token if one is given.
-  const cloud = { asked: [], fail: null }, cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
-  await pg.route('https://alexnasa-pixel3dmm.hf.space/**', async (route) => {
-    const req = route.request(), path = new URL(req.url()).pathname;
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    cloud.asked.push({ path, auth: (await req.allHeaders()).authorization ?? '', body: req.postDataBuffer() });
-    const json = (x) => route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(x) });
-    if (path === '/config') return json({ dependencies: [{ id: 3, api_name: 'generate_results_and_mesh', targets: [[7, 'click']] }] });
-    if (path.endsWith('/upload')) return json(['/tmp/gradio/e2e/face.jpg']);
-    if (path.endsWith('/queue/join')) return json({ event_id: 'e2e' });
-    if (path.endsWith('/queue/data')) {
-      const done = cloud.fail ? { msg: 'process_completed', success: false, title: 'ZeroGPU quota exceeded', output: { error: cloud.fail } }
-        : { msg: 'process_completed', success: true, output: { data: ['✅ done', null, null, null, null, { path: '/tmp/gradio/e2e/00000.glb', url: 'https://alexnasa-pixel3dmm.hf.space/gradio_api/file=/tmp/gradio/e2e/00000.glb' }] } };
-      return route.fulfill({ status: 200, contentType: 'text/event-stream', headers: cors, body: [{ msg: 'estimation', rank: 1 }, { msg: 'process_starts' }, done].map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') });
-    }
-    if (path.includes('/gradio_api/file=')) { const h = madeHead({ eyeY: 0.045 }); return route.fulfill({ status: 200, contentType: 'model/gltf-binary', headers: cors, body: Buffer.from(glbOf(h.positions, h.indices)) }); }
-    return route.fulfill({ status: 404, headers: cors });
-  });
-  pg.once('dialog', (d) => d.dismiss());
-  await pg.click('#face-cloud');
-  await pg.waitForTimeout(300);
-  ok('higher quality: nothing goes to the free server unless confirmed', cloud.asked.length === 0 && (await pg.textContent('#face-cloud-status')) === '');
-  await pg.fill('#face-hf-token', 'hf_e2e_token'); await pg.check('#face-hf-remember');
-  let asked = '';
-  pg.once('dialog', (d) => { asked = d.message(); d.accept(); });
-  await pg.click('#face-cloud');
-  await pg.waitForFunction(() => /^Done:|kept\.$/.test(document.getElementById('face-cloud-status').textContent), null, { timeout: 60000 });
-  const up = cloud.asked.find((a) => a.path.endsWith('/upload'))?.body ?? Buffer.alloc(0), jpeg = up.indexOf(Buffer.from([0xff, 0xd8, 0xff]));
-  ok('higher quality: confirmed, the photo goes once, as a JPEG with no metadata, with the token, to the server only',
-    asked.startsWith('Upload this photo to the free public server') && jpeg > 0 && up.indexOf('Exif') < 0 && cloud.asked.filter((a) => a.path.endsWith('/upload')).length === 1
-    && cloud.asked.every((a) => a.auth === 'Bearer hf_e2e_token'), `${asked} | ${cloud.asked.map((a) => `${a.path} ${a.auth}`).join(', ')}`);
-  const deep = await pg.evaluate(() => ({ status: document.getElementById('face-cloud-status').textContent, checks: [...document.querySelectorAll('#face-checks li')].map((e) => e.textContent), kept: localStorage.getItem('bodice.hfToken') }));
-  ok('higher quality: the profile follows the server\'s 3D face, every face check ✓ with the profile\'s', /^Done: the profile follows the free server's 3D face at \d+ face points/.test(deep.status)
-    && deep.checks.length === 6 && deep.checks.every((t) => t.startsWith('✓')) && deep.checks.some((t) => t.includes('Profile on the 3D face\'s (1:1)')), JSON.stringify(deep));
-  ok('higher quality: the token is kept on this phone only when asked', deep.kept === '"hf_e2e_token"');
-  cloud.fail = 'You have exceeded your ZeroGPU runs limit.'; await pg.uncheck('#face-hf-remember');
-  pg.once('dialog', (d) => d.accept());
-  await pg.click('#face-cloud');
-  await pg.waitForFunction(() => /kept\.$/.test(document.getElementById('face-cloud-status').textContent), null, { timeout: 60000 });
-  ok('higher quality: the free server\'s limit says so, and the match made on the phone is kept; the token is forgotten',
-    /daily allowance is used up.* The match made on this phone is kept\.$/.test(await pg.textContent('#face-cloud-status')) && await pg.evaluate(() => localStorage.getItem('bodice.hfToken') === null), await pg.textContent('#face-cloud-status'));
-  await axe(pg, 'match my face, higher quality');
-  await pg.unroute('https://alexnasa-pixel3dmm.hf.space/**');
-  await pg.click('#face-use');
-  await pg.waitForFunction(() => document.getElementById('view3d-status').hidden && !document.querySelector('#sheet-face[open]'), null, { timeout: 60000 });
-  const used = await look3d();
-  ok('face: Use this face keeps the face shape and colours; the photo is let go and stored nowhere', Object.keys(used.face).length === 30 && /^#[0-9a-f]{8}$/.test(used.skin)
-    && await pg.evaluate(() => document.getElementById('face-canvas').width === 0 && !JSON.stringify({ ...localStorage }).includes('data:image')), JSON.stringify(used));
-  const kept = await pg.evaluate(async () => {
-    const db = await new Promise((r) => { const o = indexedDB.open('bodice-face', 1); o.onsuccess = () => r(o.result); });
-    const recs = await new Promise((r) => { const q = db.transaction('faces').objectStore('faces').getAll(); q.onsuccess = () => r(q.result); });
-    const keys = await new Promise((r) => { const q = db.transaction('faces').objectStore('faces').getAllKeys(); q.onsuccess = () => r(q.result); }); db.close();
-    const d = recs[keys.findIndex((k) => !k.endsWith(':shape'))]?.data, head = d ? String.fromCharCode(...d.slice(0, 12)) : '';
-    const sh = recs[keys.findIndex((k) => k.endsWith(':shape'))];
-    return { n: recs.length, bytes: d?.length ?? 0, plain: /RIFF|WEBP|PNG|JFIF/.test(head), shape: sh?.data?.length ?? 0, sealed: recs.every((x) => x.data instanceof Uint8Array && x.iv?.length === 12), del: !document.getElementById('face-delete').hidden };
-  });
-  ok('face: the face from the photo and its 1:1 shape are worn and kept only encrypted on this phone (no image in IndexedDB; the photo\'s expression, if any, sealed too)', (kept.n === 2 || kept.n === 3) && kept.bytes > 1000 && !kept.plain && kept.shape > 1000 && kept.sealed && kept.del, JSON.stringify(kept));
-  await pg.click('#face-delete'); await pg.waitForSelector('#face-delete', { state: 'hidden' });
-  const gone = await pg.evaluate(async () => { const db = await new Promise((r) => { const o = indexedDB.open('bodice-face', 1); o.onsuccess = () => r(o.result); }); const n = await new Promise((r) => { const q = db.transaction('faces').objectStore('faces').count(); q.onsuccess = () => r(q.result); }); db.close(); return n; });
-  ok('face: Delete face removes the texture and the 1:1 shape, and the model face is back', gone === 0 && await pg.isHidden('#face-delete') && await pg.evaluate(() => !window.__bodice.view3d().wearsFace()));
-  const blank = await pg.evaluate(() => { const c = document.createElement('canvas'); c.width = 240; c.height = 240; const g = c.getContext('2d'); g.fillStyle = '#9a9a9a'; g.fillRect(0, 0, 240, 240); return c.toDataURL('image/png'); });
-  writeFileSync(`${OUT}/blank.png`, Buffer.from(blank.split(',')[1], 'base64'));
-  await pg.click('#look-toggle');
-  await pg.setInputFiles('#face-file', `${OUT}/blank.png`);
-  await pg.waitForFunction(() => /No face found|could not be matched/.test(document.getElementById('face-status').textContent), null, { timeout: 60000 });
-  ok('face: a photo without a face is refused with a hint', (await pg.textContent('#face-status')) === 'No face found: use a clear, front-facing photo of one face.' && await pg.isHidden('#face-report'), await pg.textContent('#face-status'));
-  await pg.click('#face-again'); // the file picker opens again (nothing chosen here)
-  await pg.keyboard.press('Escape');
-  ok('face: closing with Esc lets the photo go too', await pg.waitForFunction(() => !document.querySelector('#sheet-face[open]') && document.getElementById('face-canvas').width === 0).then(() => true, () => false));
-  await pg.click('#look-toggle');
+  if (!SAFARI) { // on Linux that engine has no WebGL in workers, which MediaPipe needs (an iPhone has it since iOS 17)
+    await pg.click('#look-toggle');
+    { const [chooser] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('#face-pick')]); await chooser.setFiles(`${OUT}/test-face.png`); }
+    provoked.add('iphone: INFO: Created TensorFlow Lite XNNPACK delegate for CPU. @ /vendor/mediapipe/vision_wasm_internal.js'); // MediaPipe's own start-up note, printed as an error
+    const matched = await pg.waitForFunction(() => !document.getElementById('face-report').hidden || /could not|No face|More than/.test(document.getElementById('face-status').textContent), null, { timeout: 180000 }).then(() => true, () => false);
+    const fm = await pg.evaluate(() => ({ verdict: document.getElementById('face-verdict').textContent, status: document.getElementById('face-status').textContent, rows: document.getElementById('face-numbers').children.length, w: document.getElementById('face-canvas').width }));
+    ok('face: a front-facing face is found and matched on the phone, with the checker (Good)', matched && fm.verdict === 'Good match' && fm.status === 'Matched on this phone. Nothing was uploaded.' && fm.rows === 7 && fm.w > 0, JSON.stringify(fm));
+    const likeness = Number(/likeness[^:]*: (\d+)%/.exec(await pg.textContent('#face-numbers'))?.[1] ?? -1);
+    ok('face: the checker measures the 3D face against the photo, pixel for pixel (SSIM)', likeness >= 60, `${likeness}%`);
+    const exact = await pg.evaluate(() => ({ one: [...document.getElementById('face-numbers').children].map((e) => e.textContent).find((t) => t.startsWith('1:1 shape')) ?? '',
+      checks: [...document.querySelectorAll('#face-checks li')].map((e) => e.textContent) }));
+    const worstMm = Number(/worst ([\d.]+) mm/.exec(exact.one)?.[1] ?? 99);
+    ok('face: 1:1, every face point where the photo has it (worst under 0.1 mm), and every face geometry check ✓', worstMm < 0.1 && exact.checks.length === 5 && exact.checks.every((t) => t.startsWith('✓')), JSON.stringify(exact));
+    await axe(pg, 'match my face');
+    // Higher quality (1.39.1): the free server, mocked here: it answers with a made-up head (never a real person's), which the
+    // app lines up on the photo's eyes; the photo goes only when confirmed, re-encoded, with the token if one is given.
+    const cloud = { asked: [], fail: null }, cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    await pg.route('https://alexnasa-pixel3dmm.hf.space/**', async (route) => {
+      const req = route.request(), path = new URL(req.url()).pathname;
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      cloud.asked.push({ path, auth: (await req.allHeaders()).authorization ?? '', body: req.postDataBuffer() });
+      const json = (x) => route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(x) });
+      if (path === '/config') return json({ dependencies: [{ id: 3, api_name: 'generate_results_and_mesh', targets: [[7, 'click']] }] });
+      if (path.endsWith('/upload')) return json(['/tmp/gradio/e2e/face.jpg']);
+      if (path.endsWith('/queue/join')) return json({ event_id: 'e2e' });
+      if (path.endsWith('/queue/data')) {
+        const done = cloud.fail ? { msg: 'process_completed', success: false, title: 'ZeroGPU quota exceeded', output: { error: cloud.fail } }
+          : { msg: 'process_completed', success: true, output: { data: ['✅ done', null, null, null, null, { path: '/tmp/gradio/e2e/00000.glb', url: 'https://alexnasa-pixel3dmm.hf.space/gradio_api/file=/tmp/gradio/e2e/00000.glb' }] } };
+        return route.fulfill({ status: 200, contentType: 'text/event-stream', headers: cors, body: [{ msg: 'estimation', rank: 1 }, { msg: 'process_starts' }, done].map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') });
+      }
+      if (path.includes('/gradio_api/file=')) { const h = madeHead({ eyeY: 0.045 }); return route.fulfill({ status: 200, contentType: 'model/gltf-binary', headers: cors, body: Buffer.from(glbOf(h.positions, h.indices)) }); }
+      return route.fulfill({ status: 404, headers: cors });
+    });
+    pg.once('dialog', (d) => d.dismiss());
+    await pg.click('#face-cloud');
+    await pg.waitForTimeout(300);
+    ok('higher quality: nothing goes to the free server unless confirmed', cloud.asked.length === 0 && (await pg.textContent('#face-cloud-status')) === '');
+    await pg.fill('#face-hf-token', 'hf_e2e_token'); await pg.check('#face-hf-remember');
+    let asked = '';
+    pg.once('dialog', (d) => { asked = d.message(); d.accept(); });
+    await pg.click('#face-cloud');
+    await pg.waitForFunction(() => /^Done:|kept\.$/.test(document.getElementById('face-cloud-status').textContent), null, { timeout: 60000 });
+    const up = cloud.asked.find((a) => a.path.endsWith('/upload'))?.body ?? Buffer.alloc(0), jpeg = up.indexOf(Buffer.from([0xff, 0xd8, 0xff]));
+    ok('higher quality: confirmed, the photo goes once, as a JPEG with no metadata, with the token, to the server only',
+      asked.startsWith('Upload this photo to the free public server') && jpeg > 0 && up.indexOf('Exif') < 0 && cloud.asked.filter((a) => a.path.endsWith('/upload')).length === 1
+      && cloud.asked.every((a) => a.auth === 'Bearer hf_e2e_token'), `${asked} | ${cloud.asked.map((a) => `${a.path} ${a.auth}`).join(', ')}`);
+    const deep = await pg.evaluate(() => ({ status: document.getElementById('face-cloud-status').textContent, checks: [...document.querySelectorAll('#face-checks li')].map((e) => e.textContent), kept: localStorage.getItem('bodice.hfToken') }));
+    ok('higher quality: the profile follows the server\'s 3D face, every face check ✓ with the profile\'s', /^Done: the profile follows the free server's 3D face at \d+ face points/.test(deep.status)
+      && deep.checks.length === 6 && deep.checks.every((t) => t.startsWith('✓')) && deep.checks.some((t) => t.includes('Profile on the 3D face\'s (1:1)')), JSON.stringify(deep));
+    ok('higher quality: the token is kept on this phone only when asked', deep.kept === '"hf_e2e_token"');
+    cloud.fail = 'You have exceeded your ZeroGPU runs limit.'; await pg.uncheck('#face-hf-remember');
+    pg.once('dialog', (d) => d.accept());
+    await pg.click('#face-cloud');
+    await pg.waitForFunction(() => /kept\.$/.test(document.getElementById('face-cloud-status').textContent), null, { timeout: 60000 });
+    ok('higher quality: the free server\'s limit says so, and the match made on the phone is kept; the token is forgotten',
+      /daily allowance is used up.* The match made on this phone is kept\.$/.test(await pg.textContent('#face-cloud-status')) && await pg.evaluate(() => localStorage.getItem('bodice.hfToken') === null), await pg.textContent('#face-cloud-status'));
+    await axe(pg, 'match my face, higher quality');
+    await pg.unroute('https://alexnasa-pixel3dmm.hf.space/**');
+    await pg.click('#face-use');
+    await pg.waitForFunction(() => document.getElementById('view3d-status').hidden && !document.querySelector('#sheet-face[open]'), null, { timeout: 60000 });
+    const used = await look3d();
+    ok('face: Use this face keeps the face shape and colours; the photo is let go and stored nowhere', Object.keys(used.face).length === 30 && /^#[0-9a-f]{8}$/.test(used.skin)
+      && await pg.evaluate(() => document.getElementById('face-canvas').width === 0 && !JSON.stringify({ ...localStorage }).includes('data:image')), JSON.stringify(used));
+    const kept = await pg.evaluate(async () => {
+      const db = await new Promise((r) => { const o = indexedDB.open('bodice-face', 1); o.onsuccess = () => r(o.result); });
+      const recs = await new Promise((r) => { const q = db.transaction('faces').objectStore('faces').getAll(); q.onsuccess = () => r(q.result); });
+      const keys = await new Promise((r) => { const q = db.transaction('faces').objectStore('faces').getAllKeys(); q.onsuccess = () => r(q.result); }); db.close();
+      const d = recs[keys.findIndex((k) => !k.endsWith(':shape'))]?.data, head = d ? String.fromCharCode(...d.slice(0, 12)) : '';
+      const sh = recs[keys.findIndex((k) => k.endsWith(':shape'))];
+      return { n: recs.length, bytes: d?.length ?? 0, plain: /RIFF|WEBP|PNG|JFIF/.test(head), shape: sh?.data?.length ?? 0, sealed: recs.every((x) => x.data instanceof Uint8Array && x.iv?.length === 12), del: !document.getElementById('face-delete').hidden };
+    });
+    ok('face: the face from the photo and its 1:1 shape are worn and kept only encrypted on this phone (no image in IndexedDB; the photo\'s expression, if any, sealed too)', (kept.n === 2 || kept.n === 3) && kept.bytes > 1000 && !kept.plain && kept.shape > 1000 && kept.sealed && kept.del, JSON.stringify(kept));
+    await pg.click('#face-delete'); await pg.waitForSelector('#face-delete', { state: 'hidden' });
+    const gone = await pg.evaluate(async () => { const db = await new Promise((r) => { const o = indexedDB.open('bodice-face', 1); o.onsuccess = () => r(o.result); }); const n = await new Promise((r) => { const q = db.transaction('faces').objectStore('faces').count(); q.onsuccess = () => r(q.result); }); db.close(); return n; });
+    ok('face: Delete face removes the texture and the 1:1 shape, and the model face is back', gone === 0 && await pg.isHidden('#face-delete') && await pg.evaluate(() => !window.__bodice.view3d().wearsFace()));
+    const blank = await pg.evaluate(() => { const c = document.createElement('canvas'); c.width = 240; c.height = 240; const g = c.getContext('2d'); g.fillStyle = '#9a9a9a'; g.fillRect(0, 0, 240, 240); return c.toDataURL('image/png'); });
+    writeFileSync(`${OUT}/blank.png`, Buffer.from(blank.split(',')[1], 'base64'));
+    await pg.click('#look-toggle');
+    await pg.setInputFiles('#face-file', `${OUT}/blank.png`);
+    await pg.waitForFunction(() => /No face found|could not be matched/.test(document.getElementById('face-status').textContent), null, { timeout: 60000 });
+    ok('face: a photo without a face is refused with a hint', (await pg.textContent('#face-status')) === 'No face found: use a clear, front-facing photo of one face.' && await pg.isHidden('#face-report'), await pg.textContent('#face-status'));
+    await pg.click('#face-again'); // the file picker opens again (nothing chosen here)
+    await pg.keyboard.press('Escape');
+    ok('face: closing with Esc lets the photo go too', await pg.waitForFunction(() => !document.querySelector('#sheet-face[open]') && document.getElementById('face-canvas').width === 0).then(() => true, () => false));
+    await pg.click('#look-toggle');
+  }
   await pg.click('#sheet-3d [data-close]');
   { // failures say so and leave the buttons usable: a module that does not load, a worker that does not start
     const fp3 = await newPage(ctx, 'fail3d');
     await fp3.addInitScript(() => { window.Worker = class { constructor() { setTimeout(() => this.onerror?.(new ErrorEvent('error', { message: 'no worker here' })), 20); } postMessage() {} terminate() {} }; });
-    await fp3.route('**/js/view3d.js', (r) => r.abort());
+    await fp3.route('**/js/view3d.js*', (r) => r.abort());
     await fp3.goto(URL0); await fp3.waitForSelector('#mtable tr', { state: 'attached' });
     await toPattern(fp3); await fp3.waitForSelector('#pattern-canvas svg');
     await fp3.click('#view-3d');
     await fp3.waitForFunction(() => /could not be made/.test(document.getElementById('view3d-status').textContent));
     ok('3D: a view module that does not load says so', (await fp3.textContent('#view3d-status')).startsWith('The 3D view could not be made: '));
     await fp3.click('#sheet-3d [data-close]');
-    await fp3.unroute('**/js/view3d.js');
+    await fp3.unroute('**/js/view3d.js*');
     await fp3.click('#view-3d');
     await fp3.waitForFunction(() => /no worker here/.test(document.getElementById('view3d-status').textContent));
     ok('3D: a worker that does not start says so', (await fp3.textContent('#view3d-status')) === 'The 3D view could not be made: no worker here');
@@ -662,7 +689,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.54.0') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.54.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -707,19 +734,19 @@ try {
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForSelector('#sheet-about[open]');
   ok('updates: automatic by default, with nothing to restart into', await pg.isChecked('#update-auto') && await pg.isHidden('#update-now') && (await pg.textContent('#update-status')) === '');
   let upd = await checkUpd();
-  ok('Check for updates: the latest version', upd === 'You have the latest version (1.54.0).', upd);
+  ok('Check for updates: the latest version', upd === 'You have the latest version (1.54.1).', upd);
   await pg.evaluate(() => { window.__fetch = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : window.__fetch(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version downloads', upd === 'Downloading version 9.9.9…', upd);
   await pg.evaluate(() => { window.fetch = () => Promise.resolve(new Response('nothing here')); });
   upd = await checkUpd();
-  ok('Check for updates: an answer that is not a version counts as offline', upd === 'Offline: version 1.54.0 is on this device.', upd);
+  ok('Check for updates: an answer that is not a version counts as offline', upd === 'Offline: version 1.54.1 is on this device.', upd);
   await pg.evaluate(() => { window.fetch = window.__fetch; });
-  await ctx.setOffline(true);
+  await offline(ctx, true);
   upd = await checkUpd();
-  ok('Check for updates offline: says the version on this device', upd === 'Offline: version 1.54.0 is on this device.', upd);
+  ok('Check for updates offline: says the version on this device', upd === 'Offline: version 1.54.1 is on this device.', upd);
   await axe(pg, 'about, check for updates');
-  await ctx.setOffline(false);
+  await offline(ctx, false);
   // turned off: a new version is offered with its number, in About and with a button that stays; tapping it restarts
   await pg.uncheck('#update-auto');
   ok('updates: turning automatic updating off is kept', (await pg.evaluate(() => localStorage.getItem('bodice-auto-update'))) === '{"on":false}');
@@ -732,7 +759,7 @@ try {
   await pg.waitForSelector('#mtable tr', { state: 'attached' });
   ok('updates: Restart now restarts the app; it says "updated" only when it is', !(await pg.evaluate(() => window.__old)) && !/Updated/.test(await pg.textContent('#toast')));
   await pg.evaluate(() => localStorage.removeItem('bodice-auto-update'));
-  await ctx.setOffline(true); await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
+  await offline(ctx, true); await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
   ok('works offline', (await pg.$$eval('#mtable tr', (r) => r.length)) === 4);
   // class notes through the service worker (V4): offline before the first load, then kept for offline use
   await pg.click('.tab[data-view=view-measure]');
@@ -740,18 +767,18 @@ try {
   await pg.waitForFunction(() => !document.querySelector('#notes-unlock.busy'));
   ok('V4 class notes offline before the first load: connect once', (await pg.textContent('#notes-msg')) === 'Connect to the internet once to load the notes.' && !(await pg.$('#notes-list img')));
   provoked.add('iphone: Failed to load resource: net::ERR_FAILED @ /notes/notes.enc.json');
-  await ctx.setOffline(false);
-  await ctx.route('**/notes/notes.enc.json*', notesJSON(NOTES_PHOTOS));
+  await offline(ctx, false);
+  over['notes/notes.enc.json'] = NOTES_PHOTOS;
   await pg.click('#notes-unlock'); await pg.waitForSelector('#notes-list img', { state: 'attached' }); // photos sit in their (closed) topic
   ok('class notes load online through the service worker', (await pg.$$('#notes-list img')).length === 2 && (await pg.textContent('#notes-msg')) === 'Unlocked: 2 photos.');
   await pg.click('#sheet-notes [data-close]');
-  await ctx.unroute('**/notes/notes.enc.json*');
-  await ctx.setOffline(true);
+  delete over['notes/notes.enc.json'];
+  await offline(ctx, true);
   await pg.click('#btn-notes'); await pg.fill('#notes-pass', 'e2e-pass'); await pg.click('#notes-unlock');
   await pg.waitForSelector('#notes-list img', { state: 'attached' });
   ok('class notes open offline once loaded', (await pg.$$('#notes-list img')).length === 2);
   await pg.click('#sheet-notes [data-close]');
-  await ctx.setOffline(false);
+  await offline(ctx, false);
   // Download everything for offline (About): the CAD engines and the notes file, then the Full CAD check runs offline.
   await pg.click('#btn-about');
   await pg.waitForFunction(() => /files|Everything/.test(document.getElementById('offline-state').textContent));
@@ -784,11 +811,11 @@ try {
   ok('offline: Download everything stores every file (engines and notes) and says so', stored && (await pg.textContent('#offline-state')).startsWith('Everything') && await pg.isHidden('#offline-progress'), await pg.textContent('#offline-state'));
   await axe(pg, 'about, offline');
   await pg.click('#sheet-about [data-close]');
-  await ctx.setOffline(true); await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
+  await offline(ctx, true); await pg.reload(); await pg.waitForSelector('#mtable tr', { state: 'attached' });
   await toPattern(pg); await pg.click('#cad-run');
   const offCad = await pg.waitForFunction(() => document.querySelectorAll('#cad-out li.geo-ok').length >= 3, null, { timeout: 180000 }).then(() => true, () => false);
   ok('offline: the Full CAD check runs with no internet once stored', offCad, await pg.$$eval('#cad-out li', (l) => l.map((x) => x.textContent).join(' | ')));
-  await ctx.setOffline(false);
+  await offline(ctx, false);
   await pg.click('.tab[data-view=view-measure]');
   ok('no CSP violations (iPhone)', (await pg.evaluate(() => window.__csp.length)) === 0, await pg.evaluate(() => window.__csp.join(',')));
 
@@ -1091,7 +1118,7 @@ try {
       // no connection for a moment: said, and still on its way
       await rs.route('**/contents/results/**', (r) => r.abort()); provoked.add(`restore: Failed to load resource: net::ERR_FAILED @ /repos/rvmendillo/basic_bodice/contents/results/${id}`);
       await rs.click('#studio-check'); await status('GitHub could not be reached. Check the connection.');
-      ok('studio render: without a connection it says so, and the render stays on its way', await rs.isVisible('#studio-waiting') && await rs.evaluate(async () => !!(await (await import('./js/studioui.js')).pending())));
+      ok('studio render: without a connection it says so, and the render stays on its way', await rs.isVisible('#studio-waiting') && await rs.evaluate(async (url) => !!(await (await import(url)).pending()), at('js/studioui.js')));
       await rs.unroute('**/contents/results/**');
       // the job (scripts/studio: seal.py, job.py pack), with the secret the app saved as STUDIO_KEY: opens the request, seals a render back
       const jobOut = mkdtempSync(join(tmpdir(), 'studio-'));
@@ -1107,12 +1134,12 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
       ok('studio: the render opens here, is shown, and is deleted from GitHub', await shots() === '1,1,true' && await rs.isHidden('#studio-waiting')
         && !Object.keys(st.files).some((f) => f.startsWith('results/')) && st.calls.some((c) => c.startsWith('DELETE /contents/results/')));
       { const [dl] = await Promise.all([rs.waitForEvent('download'), rs.locator('.studio-save', { hasText: 'Save the front picture' }).click()]); ok('studio: a picture can be saved', dl.suggestedFilename() === 'studio-front.png'); }
-      await rs.evaluate(async () => { const u = await import('./js/studioui.js'); await u.check('tap'); });
+      await rs.evaluate(async (url) => { const u = await import(url); await u.check('tap'); }, at('js/studioui.js'));
       ok('studio: with the render on the screen, another check leaves it and its message', (await rs.textContent('#studio-status')).startsWith('Your render is here') && await rs.isVisible('#studio-result'));
       // the render stays on this phone, sealed, for this person only, until it is deleted
       await rs.click('#sheet-studio [data-close]'); await rs.waitForTimeout(200);
       ok('studio: closing lets the pictures go from the screen', await rs.locator('#studio-result > *').count() === 0 && (await rs.textContent('#studio-status')) === '');
-      const boxes = () => rs.evaluate(() => new Promise((yes) => { const r = indexedDB.open('bodice-studio', 1); r.onsuccess = () => { const s = r.result.transaction('pending').objectStore('pending'), k = s.getAllKeys(), v = s.getAll(); v.onsuccess = () => { r.result.close(); yes({ keys: k.result, sealed: v.result.every((x) => !x.sealed || Object.keys(JSON.parse(x.sealed)).join() === 'v,epk,iv,ct'), locked: v.result.every((x) => x.reply.privateKey.extractable === false) }); }; }; }));
+      const boxes = () => rs.evaluate(() => new Promise((yes) => { const r = indexedDB.open('bodice-studio', 1); r.onsuccess = () => { const s = r.result.transaction('pending').objectStore('pending'), k = s.getAllKeys(), v = s.getAll(); v.onsuccess = () => { r.result.close(); yes({ keys: k.result, sealed: v.result.every((x) => !x.sealed || Object.keys(JSON.parse(x.sealed)).join() === 'v,epk,iv,ct'), locked: v.result.every((x) => !x.reply.privateKey && x.reply.key.extractable === false) }); }; }; }));
       const kept = await boxes(); ok('studio: the last render is kept sealed on this phone, under the person\'s own name', kept.keys.length === 1 && /^last:.+/.test(kept.keys[0]) && kept.sealed && kept.locked, JSON.stringify(kept));
       await openStudio(); await rs.waitForSelector('#studio-result img');
       ok('studio: opened again, the last render is there', await shots() === '1,1,true');
@@ -1125,7 +1152,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
       quiet(404, 'Not Found', `contents/results/${failed}`);
       st.files[`results/${failed}`] = { content: Buffer.from(JSON.stringify({ error: 'the photos were sealed to an earlier studio key. Send them again.' })).toString('base64'), sha: 'd'.repeat(40) };
       await rs.click('#studio-check'); await status('The studio could not make your render: the photos were sealed to an earlier studio key. Send them again.');
-      ok('studio: a render that could not be made says why, is deleted from GitHub, and is forgotten here', !st.files[`results/${failed}`] && await rs.isHidden('#studio-waiting') && await rs.evaluate(async () => !(await (await import('./js/studioui.js')).pending())));
+      ok('studio: a render that could not be made says why, is deleted from GitHub, and is forgotten here', !st.files[`results/${failed}`] && await rs.isHidden('#studio-waiting') && await rs.evaluate(async (url) => !(await (await import(url)).pending()), at('js/studioui.js')));
       // sent long ago (by an app before 1.54, which kept it without a name), and the photos are gone from GitHub
       await send3(); await status('Sent.'); const old = lastReq(); quiet(404, 'Not Found', `contents/results/${old.slice(9)}`); quiet(404, 'Not Found', `contents/${old}`);
       await rs.evaluate(() => new Promise((yes) => { const r = indexedDB.open('bodice-studio', 1); r.onsuccess = () => { const t = r.result.transaction('pending', 'readwrite'), s = t.objectStore('pending'), k = s.getAllKeys(); k.onsuccess = () => { const g = s.get(k.result[0]); g.onsuccess = () => { s.delete(k.result[0]); s.put({ ...g.result, at: 0 }, 'render'); }; }; t.oncomplete = () => { r.result.close(); yes(); }; }; }));
@@ -1140,23 +1167,23 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
       await rs.route('**/contents/requests/**', (r) => r.abort()); provoked.add(`restore: Failed to load resource: net::ERR_FAILED @ /repos/rvmendillo/basic_bodice/contents/${lastReq()}`);
       await rs.click('#studio-cancel'); await status('could not be taken off GitHub just now'); await rs.unroute('**/contents/requests/**');
       // the sheet's own check and a tap at the same moment are one look: the second does not say "being made" over the render
-      ok('studio: two checks at once are one', await rs.evaluate(async () => { const u = await import('./js/studioui.js'), a = u.check('auto'), b = u.check('tap'); await a; return a === b; }));
+      ok('studio: two checks at once are one', await rs.evaluate(async (url) => { const u = await import(url), a = u.check('auto'), b = u.check('tap'); await a; return a === b; }, at('js/studioui.js')));
       // a photo that cannot be read, too much at once, and a sending that fails: nothing is left waiting
       await send3(['package.json', 'package.json', 'package.json']); await status('package.json could not be read here');
-      await rs.evaluate(async () => { (await import('./js/studioui.js')).limits.bytes = 1000; });
+      await rs.evaluate(async (url) => { (await import(url)).limits.bytes = 1000; }, at('js/studioui.js'));
       await send3(); await status('Those photos are too large together');
-      await rs.evaluate(async () => { (await import('./js/studioui.js')).limits.bytes = 15e6; });
+      await rs.evaluate(async (url) => { (await import(url)).limits.bytes = 15e6; }, at('js/studioui.js'));
       await rs.route('**/git/ref/heads/studio', (r) => r.abort()); provoked.add('restore: Failed to load resource: net::ERR_FAILED @ /repos/rvmendillo/basic_bodice/git/ref/heads/studio');
       await send3(); await status('GitHub could not be reached'); await rs.unroute('**/git/ref/heads/studio');
       ok('studio: a sending that fails leaves nothing waiting', (await boxes()).keys.length === 0);
       // a kept render that cannot be opened is said, and does not stand in the way
-      await rs.evaluate(async (name) => { const own = await (await import('./js/studio.js')).newRender(); await new Promise((yes) => { const r = indexedDB.open('bodice-studio', 1); r.onsuccess = () => { const t = r.result.transaction('pending', 'readwrite'); t.objectStore('pending').put({ ...own, at: 1, sealed: '{"v":1,"epk":"AA","iv":"AA","ct":"AA"}' }, name); t.oncomplete = () => { r.result.close(); yes(); }; }; }); await (await import('./js/studioui.js')).check('tap'); }, kept.keys[0]);
+      await rs.evaluate(async ([name, studio, ui]) => { const own = await (await import(studio)).newRender(); await new Promise((yes) => { const r = indexedDB.open('bodice-studio', 1); r.onsuccess = () => { const t = r.result.transaction('pending', 'readwrite'); t.objectStore('pending').put({ ...own, at: 1, sealed: '{"v":1,"epk":"AA","iv":"AA","ct":"AA"}' }, name); t.oncomplete = () => { r.result.close(); yes(); }; }; }); await (await import(ui)).check('tap'); }, [kept.keys[0], at('js/studio.js'), at('js/studioui.js')]);
       ok('studio: a kept render that cannot be opened is said, and let go', (await rs.textContent('#studio-status')).includes('cannot be opened here') && (await boxes()).keys.length === 0);
       // a new key from another phone: its code to compare, and Use the new key; no photos until then
       const reqs = () => Object.keys(st.files).filter((f) => f.startsWith('requests/')).length, before = reqs(), theirs = 'A'.repeat(43);
       st.files['studio.pub'] = { ...st.files['studio.pub'], content: Buffer.from(`${theirs}\n`).toString('base64'), sha: 'e'.repeat(40) }; st.secret.updated_at = now();
       await send3(undefined, false); await status('The studio has a new key. Its code is'); // refused before anything is asked
-      const code = await rs.evaluate(async () => { const u = await import('./js/studio.js'); return u.safetyCode(new Uint8Array(32)); });
+      const code = await rs.evaluate(async (url) => { const u = await import(url); return u.safetyCode(new Uint8Array(32)); }, at('js/studio.js'));
       ok('studio: a key this phone does not know is refused, with its code to compare; nothing is sent', reqs() === before && (await rs.textContent('#studio-key')).includes(code) && await rs.isVisible('#studio-use'));
       await axe(rs, 'studio, a new key');
       await rs.click('#studio-use'); await status('This phone now uses the new studio key.');
@@ -1578,7 +1605,8 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   const nctx = await b.newContext();
   await nctx.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('denied', 'SecurityError'); } }); });
   const np = await newPage(nctx, 'nostorage');
-  await np.route('**/js/geometry.js', (r) => r.abort()); provoked.add('nostorage: Failed to load resource: net::ERR_FAILED @ /js/geometry.js'); // and no connection yet for the geometry libraries; a browser may remember that (Chrome 153): the next try has an address of its own
+  const geometryOnce = (r) => (r.request().url().includes('again=') ? r.continue() : r.abort());
+  await np.route('**/js/geometry.js*', geometryOnce); provoked.add('nostorage: Failed to load resource: net::ERR_FAILED @ /js/geometry.js'); // and no connection yet for the geometry libraries; a browser may remember that (Chrome 153): the next try has an address of its own
   await np.goto(URL0); await np.waitForSelector('#mtable tr', { state: 'attached' });
   ok('starts without storage', (await np.$$eval('#mtable tr', (r) => r.length)) === 4);
   const geoSays = (t) => np.waitForFunction((x) => document.getElementById('geo-check').textContent.startsWith(x), t).then(() => true, () => false);
@@ -1610,7 +1638,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
 
   if (want('desktop')) {
   // ---------------- desktop: exports ----------------
-  const d = await b.newContext({ acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
+  const d = await b.newContext({ acceptDownloads: true, ...clipboard });
   await d.addInitScript(cspWatch);
   const p2 = await newPage(d, 'desktop');
   await p2.goto(URL0);
@@ -1892,7 +1920,8 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   ok('V4b server error: names the status, stays locked', st.msg === 'Could not load the class notes (error 404).' && st.imgs === 0 && st.locked && st.focus === 'notes-pass', JSON.stringify(st));
   notesReply = notesJSON(NOTES);
   st = await unlock('e2e-pass');
-  await vp.evaluate(() => document.querySelectorAll('#notes-list details').forEach((d) => { d.open = true; })); // a topic opened: its photos load
+  await vp.evaluate(() => document.querySelectorAll('#notes-list details').forEach((d) => { d.open = true; })); // a topic opened: its photos load, in Safari once they come near the screen
+  for (const i of await vp.$$('#notes-list img')) await i.evaluate((e) => e.scrollIntoView());
   await vp.waitForFunction(() => [...document.querySelectorAll('#notes-list img')].every((i) => i.complete && i.naturalWidth === 2));
   const shown = await vp.$$eval('#notes-list figure', (fs) => fs.map((f) => [f.querySelector('img').src.slice(0, 5), f.querySelector('img').alt, f.querySelector('figcaption').textContent]));
   ok('V1 unlock: captions and photos as blob: images', JSON.stringify(shown) === JSON.stringify(PHOTOS.map((i) => ['blob:', i.caption, i.caption])) && st.msg === 'Unlocked: typed notes and 2 photos.' && !st.locked
@@ -2118,7 +2147,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
 
   if (want('devices')) {
   // ---------------- Approved devices (passkeys with PRF, on a virtual authenticator) and strict mode ----------------
-  const fctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
+  const fctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true, ...clipboard });
   await fctx.addInitScript(newPasskeys);
   const fp = await newPage(fctx, 'faceid');
   let live = NOTES; // the published vault: a "publish" serves the downloaded file from then on
@@ -2412,7 +2441,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   if (want('codeserver')) {
   // ---------------- Authenticator codes through the code server (a mocked Worker running the real worker code) ----------------
   {
-    const sctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
+    const sctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true, ...clipboard });
     await sctx.addInitScript(newPasskeys);
     const fp = await newPage(sctx, 'codeserver');
     provoked.add('codeserver: Failed to load resource: the server responded with a status of 403 (Forbidden) @ /enroll'); // the wrong setup token, on purpose
@@ -2905,7 +2934,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   {
     let live = NOTES;
     const phone = async (tag) => {
-      const ctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
+      const ctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true, ...clipboard });
       await ctx.addInitScript(newPasskeys);
       const pg = await newPage(ctx, tag);
       await pg.route('**/notes/notes.enc.json*', (r) => notesJSON(live)(r));
@@ -2990,7 +3019,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     ok('register: the file entry has the owner, date and an ephemeral key, never the notes key in the clear', entry?.owner === 'Bea' && !!entry.epk?.x && !!entry.registered);
     // The native iOS app (1.42.0, story 9.2) asks the same way with its own Face ID key (a made-up software key here).
     const P256 = { name: 'ECDH', namedCurve: 'P-256' }, appKey = await crypto.subtle.generateKey(P256, true, ['deriveBits']), apk = await crypto.subtle.exportKey('jwk', appKey.publicKey);
-    const appReq = `BBREQ1.${Buffer.from(JSON.stringify({ v: 1, id: Buffer.from('made-up-app-id-2').toString('base64'), name: 'Bea iPhone app', owner: 'Bea', x: apk.x, y: apk.y, at: '2026-12-22', dev: Buffer.from('made-up-device-2').toString('base64'), place: 'iOS app' })).toString('base64url')}`;
+    const appReq = `BBREQ1.${Buffer.from(JSON.stringify({ v: 1, id: Buffer.from('made-up-app-id-2').toString('base64'), name: 'Bea iPhone app', owner: 'Bea', x: apk.x, y: apk.y, at: new Date().toISOString().slice(0, 10), dev: Buffer.from('made-up-device-2').toString('base64'), place: 'iOS app' })).toString('base64url')}`;
     await approver.pg.fill('#reg-paste', appReq); await approver.pg.click('#reg-approve'); await msgOf(approver.pg, 'Approved: Bea iPhone app (Bea).');
     ok('native: the iOS app is listed as such', (await approver.pg.$$eval('#faceid-list .cell', (cs) => cs.map((c) => c.textContent))).some((t) => t.includes('Bea iPhone app') && t.includes('Face ID (the iOS app, on its iPhone)')));
     { const [dl] = await Promise.all([approver.pg.waitForEvent('download'), approver.pg.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); }
@@ -3115,7 +3144,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   await p4.goto(URL0); await toExport(p4);
   await p4.click('#ex-svg'); await p4.waitForFunction(() => !document.querySelector('#ex-svg.busy'));
   ok('artifact without the downloads capability: says so', (await p4.textContent('#toast .toast-msg')) === 'Saving files is not available in this view.');
-  await a.route('**/notes/notes.enc.json*', notesJSON(NOTES)); // the context sees requests from the service worker too
+  over['notes/notes.enc.json'] = NOTES;
   await p3.click('.tab[data-view=view-measure]');
   await p3.click('#btn-notes'); await p3.fill('#notes-pass', 'e2e-pass'); await p3.click('#notes-unlock');
   await p3.waitForSelector('#notes-list img', { state: 'attached' });
@@ -3123,13 +3152,19 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   await p3.click('#sheet-notes [data-close]');
   }
 
-  const kit = { b, devices, ok, axe, newPage, closeContext, provoked, smallTargets, URL0, OUT, newPasskeys, authOpts };
+  const kit = { b, devices, ok, axe, newPage, closePage, closeContext, provoked, smallTargets, URL0, OUT, newPasskeys, authOpts, at };
   if (want('studio')) await studioChecks(kit);
   if (want('studiosync')) await studioSyncChecks(kit);
+  if (want('studioowner')) await studioOwnerChecks(kit);
+  if (want('keys')) await keyChecks(kit);
 
   if (want('update')) await updateChecks({ browser: b, device: devices['iPhone 13'], ok, watch, out: OUT, users: V4.users });
 
-  const unexpected = errs.filter((e) => !provoked.has(e));
+  // Safari's engine words the same errors its own way (a failed request counts by its file), and says more: what does not load
+  // while a test has taken the server away, the worker's answer then, and that a worker was stopped in the middle of something.
+  const plain = (e) => e.replace(/(Failed to load resource): .* @ /, '$1 @ ').replace(/^(\S+): \w*Error: /, '$1: '), known = new Set([...provoked].map(plain));
+  const noise = /Could not connect to localhost: Connection refused|Response served by service worker is an error$|: Context is stopped$/;
+  const unexpected = errs.filter((e) => !provoked.has(e) && !(SAFARI && (known.has(plain(e)) || noise.test(e))));
   ok('no console or page errors', unexpected.length === 0, unexpected.join(' | '));
 } catch (e) {
   ok('e2e run completed', false, e.stack);

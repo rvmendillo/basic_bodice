@@ -1,6 +1,6 @@
 {
   "name": "basic-bodice",
-  "version": "1.54.0",
+  "version": "1.54.1",
   "private": true,
   "description": "Basic Bodice Block: pattern-drafting PWA",
   "type": "module",
@@ -8,6 +8,7 @@
     "test": "node --test tests/*.test.mjs tests/integration/*.test.mjs",
     "lint": "eslint .",
     "e2e": "node tests/e2e/run.mjs",
+    "e2e:safari": "E2E_ENGINE=webkit node tests/e2e/run.mjs",
     "coverage": "c8 --reporter=none node --test tests/*.test.mjs tests/integration/*.test.mjs && COV_DIR=coverage/tmp node tests/e2e/run.mjs && c8 report --all --src . --include 'js/**' --per-file --check-coverage --lines 100 --functions 100 --reporter=text --reporter=html",
     "check": "npm run lint && npm run coverage",
     "pages": "node scripts/build-pages.mjs",

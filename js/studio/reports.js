@@ -1,6 +1,6 @@
 // Studio reports and growth (story 11.0 §1J actual costing, §2 reports, Phase 4 4A–4D): figures derived from the
 // records, never stored, so they cannot drift. Money stays exact (money.js). Pure functions: tested without a page.
-import { R, add, sub, mul, sum, cmp, ZERO } from './money.js';
+import { R, add, sub, mul, sum, cmp, round, ZERO } from './money.js';
 import { orderCost } from './inventory.js';
 import { laborTotal } from './costing.js';
 
@@ -112,10 +112,10 @@ export function profitability(orders, state, labor = []) {
     return { name: os[0].garment || 'Custom garment', orders: os.length, sales, cost, profit: sub(sales, cost) };
   }).sort((a, b) => cmp(b.profit, a.profit));
 }
-/** Payables (§3C, report 7): each supplier bill with what was paid, the balance and its status on `today`. */
+/** Payables (§3C, report 7): each supplier bill with what was paid, the balance and its status on `today`; in whole centavos. */
 export function payables(bills, pays, today) {
   return bills.map((b) => {
-    const paid = sum(pays.filter((p) => p.bill === b.id).map((p) => R(p.amount))), owed = R(b.owed), balance = sub(owed, paid);
+    const paid = sum(pays.filter((p) => p.bill === b.id).map((p) => round(p.amount))), owed = round(b.owed), balance = sub(owed, paid);
     const status = cmp(balance, ZERO) <= 0 ? 'paid' : b.due && b.due < today ? 'overdue' : cmp(paid, ZERO) > 0 ? 'partial' : 'unpaid';
     return { id: b.id, supplier: b.supplier, ref: b.ref ?? '', due: b.due ?? '', owed, paid, balance, status };
   });

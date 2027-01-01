@@ -1,6 +1,30 @@
 # Changelog
 
-All notable changes. Dates are 2026. See [docs/decisions.md](docs/decisions.md) for why each change was made.
+All notable changes. Dates are 2026 unless they say otherwise. See [docs/decisions.md](docs/decisions.md) for why each change was made.
+
+## 1.54.1 (1 Jan 2027)
+Faults in 1.54.0, most of them on the iPhone only (story 11.3). The browser tests had run in Chrome's engine only. They now run in Safari's too, and a version is published only when both pass.
+
+**Orders can be paid**
+- Fixed: an order could stay "partial · ₱0.00 left" for good. A price from the costing kept a fraction of a centavo, so paying the amount shown did not settle it. What is agreed, paid, billed or entered in the books is now whole centavos. Older orders and bills become right by themselves.
+- **Receive payment** is on each line of who owes what (Money) and on the order (Orders › Details). The balance, today's date and the method used last are filled in, so one tap records it. When an order becomes Delivered with money owed, the app says how much and opens it.
+- Fixed: an order at ₱0 stopped the Money tab from opening.
+- Fixed: on an iPhone, long lines in the Studio ran off the side of the screen, with amounts and buttons on them.
+
+**The Studio on the iPhone**
+- Fixed: closing the app lost the phone's Studio key, because Safari does not keep that kind of key ([WebKit bug 328001](https://bugs.webkit.org/show_bug.cgi?id=328001)). At each start the owner's iPhone made a new one and asked itself to join: no sync, no roles, no safety code. A render on its way was lost the same way. Both are now kept in a form that Safari keeps.
+- An owner's iPhone in that state is the owner again by itself: open the Studio or Approved devices once. Everything on it goes to GitHub again.
+- Fixed: a backup restored on a new iPhone could not make it the Studio's owner. **Save a new backup:** the ones saved on an iPhone in that state bring the records back, but not the owner.
+- Fixed: a second person on the owner's phone saw what the owner sees until they were given a role. Now they see what a seamstress sees.
+- Fixed: a person who set up the app lock, or restored access, after the Studio was first opened could become a seamstress in their own Studio.
+
+**Approved devices**
+- The page of every device shows its **Studio role** and its **safety code**, and says what each is for. Where you cannot change the role, it says why and what to do. Studio › Today shows this device's own code.
+- The Dressmaker's clients are in every list of the Studio, whichever tab you open first.
+
+**Updates**
+- Fixed: after an update, Safari could go on with the old version's program until the app was closed, or show an error page when it had no connection at that moment. The update from 1.54.0 to this version already starts right.
+- **Check for updates** no longer waits for ever when the browser does not answer.
 
 ## 1.54.0 (27 Dec)
 **Updates come by themselves** (story 10.14)

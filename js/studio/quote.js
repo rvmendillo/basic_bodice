@@ -2,7 +2,7 @@
 // is included, never the internals (supplier prices, material costs, hours, labor rates, profit, internal notes). Laid out
 // as the owner's sample: TDR Atelier header, prepared for, garment details with the design photo, price summary, payment
 // schedule, inclusions, terms, thank-you. Versions and status are kept; the text form is for email and Messenger.
-import { R, php, add, sum, ZERO } from './money.js';
+import { php, add, sum, round, ZERO } from './money.js';
 import { paymentPlan } from './ledger.js';
 import { assemble, drawText, drawRect, drawLine, drawImage, wrapLines, PAGE } from '../pdf.js';
 
@@ -26,10 +26,11 @@ export const addDays = (iso, days) => new Date(new Date(`${iso}T00:00:00Z`).getT
 
 /**
  * The client-facing figures of a quotation `q`: { base (garment design and construction), services [{ name, amount }],
- * total, schedule [{ share, stage, amount }], validUntil }. Amounts are exact; the schedule's parts add up to the total.
+ * total, schedule [{ share, stage, amount }], validUntil }. Every amount is whole centavos: the lines add up to the total,
+ * and so do the schedule's parts.
  */
 export function figures(q) {
-  const base = R(q.price), services = (q.services ?? []).map((s) => ({ name: s.name, amount: R(s.amount ?? 0) }));
+  const base = round(q.price), services = (q.services ?? []).map((s) => ({ name: s.name, amount: round(s.amount ?? 0) }));
   const extra = sum(services.map((s) => s.amount)), total = add(base, extra), shares = q.shares ?? DEFAULTS.shares, plan = paymentPlan(total, shares);
   return Object.freeze({ base, extra, services, total, schedule: shares.map((s, i) => ({ share: s, stage: (q.stageNames ?? STAGE_NAMES)[i] ?? `Payment ${i + 1}`, amount: plan[i] })),
     validUntil: q.validUntil ?? addDays(q.date, q.validDays ?? DEFAULTS.validDays) });

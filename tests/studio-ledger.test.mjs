@@ -2,7 +2,9 @@
 // the journal, a replayed event posts once, partial payments. Made-up business only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { php, R } from '../js/studio/money.js';
+import { php, R, cmp, fromJSON, ZERO } from '../js/studio/money.js';
+import { materialLine, priceMethods, DEFAULTS } from '../js/studio/costing.js';
+import { purchaseUnit } from '../js/studio/units.js';
 import * as L from '../js/studio/ledger.js';
 
 test('entries balance, on known accounts, with positive amounts', () => {
@@ -55,4 +57,26 @@ test('receivable status and the 50/30/20 plan to the centavo', () => {
   assert.deepEqual(L.paymentPlan('19001.25').map(php), ['₱9,500.63', '₱5,700.38', '₱3,800.24']);
   assert.deepEqual(L.paymentPlan(100, ['60', '40']).map(php), ['₱60.00', '₱40.00']);
   assert.ok(L.ACCOUNTANT_NOTE.includes('Philippine accountant')); assert.ok(L.BIR_NOTE.includes('BIR'));
+});
+test('every price the costing gives is paid by the amount shown, at once or in the three parts of the plan (1.54.1)', () => {
+  const shown = (a) => R(php(a).replace(/[₱,]/g, '')); // what the client sees, and pays
+  let prices = 0, short = 0;
+  for (let cloth = 100; cloth <= 900; cloth += 37) for (let hours = 1; hours <= 40; hours += 3) for (const inches of ['45', '61', '100']) {
+    const { cost } = materialLine({ price: cloth, unit: purchaseUnit({ qty: '1', unit: 'yd' }), qty: inches, qtyUnit: 'in', whole: false, markup: '0' });
+    for (const { price } of priceMethods({ material: cost, labor: hours * 250, other: ZERO, settings: DEFAULTS })) {
+      prices++; if (cmp(shown(price), price) < 0) short++;
+      for (const paying of [[price], L.paymentPlan(price)]) {
+        const r = L.receivable({ total: price, payments: paying.map((amount) => ({ amount: shown(amount) })) });
+        assert.deepEqual([r.status, r.balance.n, php(r.total)], ['paid', 0n, php(price)], php(price));
+      }
+    }
+  }
+  assert.deepEqual([prices, short], [2772, 1106], 'of these prices, this many lie above the amount shown: before, they were never paid');
+});
+test('what is posted is whole centavos on both sides; nothing owed is paid, whatever came in', () => {
+  const e = L.postSale({ id: 'o1', date: '2026-12-20', order: 'o1', amount: fromJSON('29515/36') });
+  assert.deepEqual(e.lines.map((l) => [l.debit, l.credit].map((x) => `${x.n}/${x.d}`)), [['40993/50', '0/1'], ['0/1', '40993/50']]); // ₱819.86
+  assert.equal(L.receivable({ total: 0, payments: [] }).status, 'paid'); assert.equal(L.receivable({ total: 10, payments: [{ amount: 11 }] }).status, 'paid');
+  assert.equal(php(L.receivable({ total: 10, payments: [{ amount: 11 }] }).balance), '−₱1.00');
+  assert.equal(L.receivable({ total: 10, payments: [{ amount: '9.99' }] }).status, 'partial');
 });

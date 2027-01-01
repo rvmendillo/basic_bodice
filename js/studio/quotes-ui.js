@@ -2,7 +2,7 @@
 // before sending (garment details, services, inclusions, terms, payment schedule, validity, a design photo or sketch),
 // kept as versions with their status, printed, emailed or shared (Messenger through the share sheet), and an approved
 // one made into the production order. The client sees the final price and what is included, never the internals.
-import { php, toJSON, fromJSON, fixed } from './money.js';
+import { php, toJSON, fromJSON, fixed, round } from './money.js';
 import * as Q from './quote.js';
 import { h, field, input, area, group, button, empty, valuesOf, today, amount, linesOf, pickImage } from './kit.js';
 
@@ -18,13 +18,13 @@ export async function pdfOf(st, rec, v = latest(rec)) {
 }
 
 /**
- * A new quotation from a costing: its first version, a draft with the chosen price, the sample's inclusions and terms,
+ * A new quotation from a costing: its first version, a draft with the chosen price (to the centavo), the sample's inclusions and terms,
  * 50/30/20, valid 10 days. The costing's inputs are kept with it for the owner (never on what the client sees).
  */
 export async function createQuote(st, { client, garment, price, method, inputs, date = today() }) {
   const all = await st.list('quotation', { archived: true }), year = Number(date.slice(0, 4)), seq = Math.max(0, ...all.filter((q) => q.year === year).map((q) => q.seq ?? 0)) + 1;
   const number = Q.quoteNumber(year, seq);
-  const v = { rev: 0, number, date, status: 'draft', garment: { name: garment || 'Custom garment' }, price: toJSON(price), services: [], inclusions: [...Q.DEFAULT_INCLUSIONS],
+  const v = { rev: 0, number, date, status: 'draft', garment: { name: garment || 'Custom garment' }, price: toJSON(round(price)), services: [], inclusions: [...Q.DEFAULT_INCLUSIONS],
     terms: [...Q.DEFAULT_TERMS], shares: [...Q.DEFAULTS.shares], validDays: Q.DEFAULTS.validDays, image: null };
   return st.create('quotation', { number, year, seq, client: client.id, clientName: client.name, contact: client.phone || client.email || '', email: client.email || '', status: 'draft', versions: [v], method, inputs });
 }
@@ -34,7 +34,7 @@ export function parseServices(text) {
   return linesOf(text).map((ln) => {
     const m = ln.match(/^(.*?)\s*[=:]\s*₱?\s*([\d,.]+)\s*$/);
     if (!m || !m[1]) throw new Error(`"${ln}": type a service as Name = amount.`);
-    return { name: m[1], amount: toJSON(amount(m[2].replace(/,/g, ''), m[1])) };
+    return { name: m[1], amount: toJSON(round(amount(m[2].replace(/,/g, ''), m[1]))) };
   });
 }
 /** The payment shares typed as "50/30/20": they must add up to 100. */
@@ -97,7 +97,7 @@ export async function openQuote(S, id, box, onChange, go = false) {
     const x = valuesOf(form), days = Number(x.validDays);
     if (!Number.isInteger(days) || days < 1) throw new Error('Valid for: a whole number of days.');
     return { garment: Object.fromEntries(['name', 'silhouette', 'neckline', 'fabric', 'details', 'length', 'includes'].filter((k) => x[k]).map((k) => [k, x[k]])),
-      price: toJSON(amount(x.price, 'The price')), services: parseServices(x.services), shares: parseShares(x.shares), validDays: days,
+      price: toJSON(round(amount(x.price, 'The price'))), services: parseServices(x.services), shares: parseShares(x.shares), validDays: days,
       inclusions: linesOf(x.inclusions), terms: linesOf(x.terms) };
   };
   const save = async () => {

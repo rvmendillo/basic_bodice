@@ -1,9 +1,9 @@
 // Studio roles and keys (story 11.0 §4F, spec studio-roles, constitution VII). Each app user has a role; the role
 // decides which views and actions are offered. Costs, rates, prices, payments and accounts are sealed with the finance
 // key, which is wrapped only for the devices of roles that may see money, so hiding them is not left to the screen.
-// Each device has its own X25519 key pair (the private half kept on the device, never extractable); the owner wraps
-// the scope keys to each approved device's public key with the same seal the Studio render uses (js/studio.js).
-import { newKeyPair, seal, open, url64 } from '../studio.js';
+// Each device has its own X25519 key pair (the private half never leaves it: js/keybox.js); the owner wraps the scope keys
+// to each approved device's public key with the same seal the Studio render uses (js/studio.js).
+import { seal, open, url64 } from '../studio.js';
 import { ownerKeyBytes, ownerKeyOf } from './word.js';
 
 /** The roles, what each may open, and whether it holds the finance key. */
@@ -26,11 +26,18 @@ export function setRole(roles, user, role, by) {
   if (roles[user] === 'owner' && role !== 'owner' && owners.length === 1) throw new Error('This is the only owner/admin: make someone else owner first.');
   return Object.freeze({ ...roles, [user]: role });
 }
+/**
+ * Roles on a phone whose Studio is its own: the first to open it is its owner. When that person is not on the phone any more
+ * (removed, or the same one under a new id: a lock set up later, access restored), it is whoever is alone on it, or the first
+ * who has no role yet. `people`: the ids on this phone. `roles` itself when nothing changes.
+ */
+export function withOwner(roles, user, people = []) {
+  const here = new Set([user, ...people]), owned = Object.entries(roles).some(([id, r]) => r === 'owner' && here.has(id));
+  return owned || (roles[user] && here.size > 1) ? roles : Object.freeze({ ...roles, [user]: 'owner' });
+}
 
 export const rawKey = async (k) => new Uint8Array(await crypto.subtle.exportKey('raw', k));
 export const importKey = (raw) => crypto.subtle.importKey('raw', raw, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
-/** This device's Studio key pair: { privateKey (not extractable), publicRaw } (kept in IndexedDB by the caller). */
-export const deviceKeys = () => newKeyPair();
 
 /**
  * The keys file (keys.json on the sync branch): each device's public key, user and role, and the keys wrapped for it.

@@ -634,13 +634,17 @@
         <button class="cell cell-button" id="edit-save">Save <span class="chev">›</span></button>
         <button class="cell cell-button" id="edit-cancel">Cancel</button>
       </div>
-      <div id="edit-studio" hidden>
-        <div class="group-title">Studio role</div>
+      <div id="edit-studio">
+        <div class="group-title">Studio role and safety code</div>
         <div class="group">
-          <label class="cell" id="edit-role-cell"><span class="cell-label">Role</span><select id="edit-role"></select></label>
+          <label class="cell"><span class="cell-label">Studio role</span><select id="edit-role"></select></label>
+          <div class="cell"><span class="cell-label">Studio safety code</span><span class="cell-value" id="edit-code"></span></div>
           <button class="cell cell-button" id="edit-admit" hidden>Let it into the Studio <span class="chev">›</span></button>
+          <button class="cell cell-button" id="edit-studio-open" hidden>Open the Studio <span class="chev">›</span></button>
         </div>
         <p class="footnote" id="edit-role-note" role="status"></p>
+        <p class="footnote">The role decides which tabs of the Studio this device's person sees, and whether they see prices and money. <span id="edit-role-says"></span></p>
+        <p class="footnote">The safety code is made from the device's own key. That device shows the same six digits in Studio › Today. Compare them before you let it in: if they differ, someone else is asking in its name.</p>
       </div>
       <div class="group-title">Remove</div>
       <div class="group" id="edit-remove"></div>

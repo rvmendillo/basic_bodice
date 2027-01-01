@@ -5,8 +5,9 @@
 import { openStore, idbBackend, newScopeKey } from './store.js';
 import { hlcClock, remote } from './sync.js';
 import * as K from './link.js';
-import { ROLES, can, deviceKeys } from './roles.js';
+import { ROLES, can, withOwner } from './roles.js';
 import { linkProfiles } from './people.js';
+import { newPair, openPair } from '../keybox.js';
 import { VERSION } from '../version.js';
 
 const req = (r) => new Promise((ok, no) => { r.onsuccess = r.onerror = () => (r.error ? no(r.error) : ok(r.result)); });
@@ -24,10 +25,10 @@ async function localKeys(replace = null) {
 const ROLES_KEY = 'bodice-studio-roles';
 const savedRoles = () => JSON.parse(localStorage.getItem(ROLES_KEY) ?? '{}');
 const saveRoles = (r) => { localStorage.setItem(ROLES_KEY, JSON.stringify(r)); };
-/** Roles of the people on a phone whose Studio is its own: the first to open it is the owner. */
-export function rolesFor(user) {
-  const roles = savedRoles();
-  if (!Object.values(roles).includes('owner')) { roles[user] = 'owner'; saveRoles(roles); }
+/** Roles of the people ([{ id }]) on a phone whose Studio is its own, with an owner among them. */
+export function rolesFor(user, people = []) {
+  const was = savedRoles(), roles = withOwner(was, user, people.map((p) => p.id));
+  if (roles !== was) saveRoles(roles);
   return roles;
 }
 /** An id for this device in the Studio, safe in a file path: the approved device's own (js/devicekey.js), or a new one. */
@@ -38,21 +39,26 @@ const AFTER_CHANGE = 5000, ON_SCREEN = 120000, ASKED = 30000, FRESH = 60000, TRO
 
 async function open(ctx, user) {
   const box = K.kv(), appDev = (await ctx.deviceId?.().catch(() => null)) ?? null; // this approved device's id (the notes' devices page)
-  let device = await box.get('device'), pair = await box.get('pair');
+  let device = await box.get('device'), pair = await openPair(await box.get('pair'));
   if (!device) { device = deviceName(appDev); await box.put('device', device); }
-  if (!pair) { pair = await deviceKeys(); await box.put('pair', pair); }
+  if (!pair) { const made = await newPair(); await box.put('pair', made); pair = await openPair(made); }
   const clock = hlcClock(device), backend = idbBackend();
   const me = { device, pair, ...(await box.get('trust')), keep: () => box.put('trust', { root: me.root, turn: me.turn, good: me.good }) }; // what it knows of the Studio's owner (link.js join)
   const S = { ctx, user, box, device, pair, appDev, me, trouble: '', running: null, all: await localKeys(), place: (await box.get('place')) ?? null, roles: savedRoles, saveRoles,
     shown: {} }; // what is open on the tabs ({ client, order, quote }), so a redraw keeps it open
   if (!S.place && await box.get('joined')) S.place = { state: 'in', role: savedRoles()[user] ?? 'seamstress', user, gen: null }; // synced before 1.54: the keys file says its role at the next sync
-  const alonePerson = () => (S.ctx.people?.() ?? []).length <= 1;
+  const people = () => S.ctx.people?.() ?? [], alonePerson = () => people().length <= 1;
 
-  /** The person's role: on a phone in the Studio, what the owner gave them here, or the phone's own when they are its only person. */
+  /**
+   * The person's role: on a phone in the Studio, what they were given here; the phone's own when nobody else on it has a role.
+   * Anyone else is a seamstress until the owner gives them a role: a second person does not see the money.
+   */
   const roleHere = () => {
-    if (!S.place?.role) return rolesFor(user)[user] ?? 'seamstress';
-    const may = [savedRoles()[user] ?? (alonePerson() ? S.place.role : null), S.place.role, 'seamstress'];
-    return may.find((r) => ROLES[r] && (S.all.finance || !ROLES[r].finance)); // no one sees money on a phone without its key
+    if (!S.place?.role) return rolesFor(user, people())[user] ?? 'seamstress';
+    const own = savedRoles()[user], phones = own || S.place.state !== 'in' || !people().some((p) => p.id !== user && savedRoles()[p.id]);
+    const role = [own, phones && S.place.role, 'seamstress'].find((r) => ROLES[r] && (S.all.finance || !ROLES[r].finance)); // no one sees money on a phone without its key
+    if (!own && role === S.place.role && S.place.state === 'in') saveRoles({ ...savedRoles(), [user]: role }); // kept: the next person is not the first
+    return role;
   };
   /** (Re)open the store with the keys the person's role sees; `whole` is the phone's own, for the sync. */
   S.open = () => {
@@ -84,7 +90,7 @@ async function open(ctx, user) {
     const token = await S.ctx.token?.();
     if (!token) { if (!manual) return null; throw new Error(noToken()); }
     const rem = remote({ token, repo: await S.ctx.repo() }), was = S.place;
-    const j = await K.join({ rem, me, user, keys: S.all, appDev, back: await box.get('back'), force, make: manual && (!was?.role || was.role === 'owner'), ask: manual || 'given' });
+    const j = await K.join({ rem, me, user, keys: S.all, appDev, back: await box.get('back'), force, make: manual && (!was?.role || was.role === 'owner'), ask: manual || 'given', owner: was?.role === 'owner' && S.role === 'owner' });
     if (j.state !== 'in') {
       if (j.state === 'none' && was?.role) throw new Error(`The Studio's files are not on GitHub any more: ${was.role === 'owner' ? 'Sync now puts them back' : 'its owner puts them back with Sync now'}.`);
       const state = j.state === 'asked' ? 'asked' : was?.role ? 'out' : null; // out: it was in, and was taken out
@@ -94,6 +100,7 @@ async function open(ctx, user) {
     }
     if (was?.state === 'in' && S.all.finance && !j.keys.finance && await S.whole.waiting()) await K.syncRound({ rem, box, store: S.whole, keys: S.all, device, clock }); // its role lost money: what was recorded here before goes first, for after this there is no key for it
     const changed = await adopt(j);
+    if (j.first && was && was.state !== 'in') S.ctx.toast('This device is the Studio\'s owner again. Everything on it goes to GitHub again.');
     await box.put('back', null);
     if (j.role === 'owner') { await K.welcome(rem, me, j.file); S.asking = Object.keys(j.file.requests ?? {}).length; } // devices given a role beforehand are let in with it
     if ((await box.get('outbox'))?.length) { await S.whole.resendAll(); await box.put('outbox', []); } // waiting since before 1.54, when changes were kept in a list of their own

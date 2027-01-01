@@ -1,13 +1,17 @@
 // The browser suite in parts: each part has its own process, browser and server, so they run side by side.
 // npm run e2e            every part, up to E2E_JOBS at once (default: the machine's cores, at most 4)
 // E2E_PART=notes,lock npm run e2e    only these parts, in this process
+// npm run e2e:safari     in Safari's engine, every part that needs no Face ID (it has no stand-in for one)
 import { spawn } from 'node:child_process';
 import { availableParallelism, tmpdir } from 'node:os';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 
+/** Safari's engine instead of Chromium (npm run e2e:safari). */
+export const SAFARI = process.env.E2E_ENGINE === 'webkit';
+const FACE = ['studiosync', 'devices', 'lock', 'restore', 'register', 'studioowner', 'codeserver'];
 /** Every part of run.mjs, longest first (so the last ones to finish are short). */
-export const PARTS = Object.freeze(['iphone', 'studiosync', 'studio', 'devices', 'desktop', 'lock', 'restore', 'notes', 'register', 'dressmaker', 'codeserver', 'update', 'designer', 'tour', 'storage', 'artifact']);
+export const PARTS = Object.freeze(['iphone', 'studiosync', 'studio', 'devices', 'desktop', 'lock', 'restore', 'notes', 'register', 'dressmaker', 'studioowner', 'codeserver', 'update', 'designer', 'keys', 'tour', 'storage', 'artifact'].filter((p) => !SAFARI || !FACE.includes(p)));
 
 /** Print these lines and wait until they are written: what is still on its way to a pipe is lost when the process exits. */
 export const report = (lines) => new Promise((ok) => { process.stdout.write(`${lines.join('\n')}\n`, ok); });

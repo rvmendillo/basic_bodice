@@ -1,6 +1,6 @@
 // The Studio's devices, sync and backup (story 11.0 G2, G3, G5, §4F; specs studio-data, studio-roles): a status line on
 // every tab (saved on this device, or synced), and on Today the sync, the people who share this phone, the devices in the
-// Studio, and the backup. Devices get their role on the class notes' Approved devices page (ownerDesk); a device that asks
+// Studio, and the backup. Devices get their role on the class notes' Approved devices page (studioDesk); a device that asks
 // can also be let in here.
 import { ROLES, setRole } from './roles.js';
 import { remote } from './sync.js';
@@ -13,6 +13,8 @@ export const roleOptions = Object.entries(ROLES).map(([k, r]) => [k, r.name]);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const at = (iso) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? `at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : `on ${d.toLocaleDateString()}`; };
 const codeHere = (S) => K.safetyCode(S.pair.publicRaw);
+/** What a role decides, in words. */
+const roleSays = ({ name, finance, tabs, manage }) => { const t = tabs.map((x) => x[0].toUpperCase() + x.slice(1)); return `${name}: sees ${t.slice(0, -1).join(', ')} and ${t.at(-1)}, ${finance ? 'with prices and money' : 'no prices or money'}${manage ? ', and gives the others their role' : ''}.`; };
 
 /** What the sync has to say: '' for a device on its own. */
 export async function syncText(S) {
@@ -65,14 +67,16 @@ export async function devicesSection(S) {
   };
   const out = [...group('Sync between devices',
     state ? statusLine(S, 'cell muted st-sync-state') : h('div', { class: 'cell muted st-sync-state', text: 'The Studio is on this device only. The first device to share it is its owner\'s; the others ask to join.' }),
-    button(SYNC_BUTTON[state] ?? 'Share the Studio, or ask to join it', syncNow, 'cell cell-button st-sync'))];
+    button(SYNC_BUTTON[state] ?? 'Share the Studio, or ask to join it', syncNow, 'cell cell-button st-sync'),
+    state ? h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: 'This device\'s safety code' }), h('span', { class: 'cell-value st-code', text: await codeHere(S) })) : null),
+  state ? h('p', { class: 'footnote', text: 'The Studio\'s owner sees the same six digits for this device in Class notes › Approved devices, and compares them before letting it in.' }) : null].filter(Boolean);
   if (S.store.unreadable.size) out.push(h('p', { class: 'footnote st-unreadable', text: `${plural(S.store.unreadable.size, 'record')} on this device cannot be opened with its keys: sync, or restore a backup.` }));
   if (!ROLES[S.role].manage) return out;
 
   const people = S.ctx.people();
   if (people.length > 1) { // a phone several people share: the owner gives each their role
     const rows = people.map((p) => {
-      const now = S.roles()[p.id] ?? 'seamstress', sel = select('role', roleOptions, now, `Role for ${p.name}`);
+      const now = p.id === S.user ? S.role : S.roles()[p.id] ?? 'seamstress', sel = select('role', roleOptions, now, `Role for ${p.name}`);
       sel.addEventListener('change', async () => {
         try {
           S.saveRoles(setRole(S.roles(), p.id, sel.value, S.user)); // read fresh: another tab may have changed them
@@ -134,31 +138,41 @@ async function drawDevices(S, box) {
       button('Let in', run(() => K.giveRole(rem, S.me, { device: d }, role.value, { admit: true }), () => `${name} is in, as ${ROLES[role.value].name}.`), 'nav-text st-admit'),
       button('Refuse', run(() => K.takeOut(rem, S.me, { device: d }, { refuse: true }), () => `${name} was refused.`), 'nav-text danger st-refuse'));
   }));
-  const ins = Object.entries(file.devices).map(([d, x]) => {
-    const name = nameOf(d, x);
-    if (d === S.device || listed(x)) return h('div', { class: 'cell st-member' }, h('span', { class: 'cell-label', text: name }), h('span', { class: 'badge', text: ROLES[x.role].name }));
+  const ins = await Promise.all(Object.entries(file.devices).map(async ([d, x]) => {
+    const name = nameOf(d, x), label = h('span', { class: 'cell-label', text: `${name} · safety code ${await K.memberCode(x)}` });
+    if (d === S.device || listed(x)) return h('div', { class: 'cell st-member' }, label, h('span', { class: 'badge', text: ROLES[x.role].name }));
     const role = select('role', roleOptions, x.role, `Role for ${name}`);
     role.addEventListener('change', run(() => K.giveRole(rem, S.me, { device: d }, role.value), () => `${name} is now ${ROLES[role.value].name}.`));
-    return h('div', { class: 'cell st-member' }, h('span', { class: 'cell-label', text: name }), role, button('Take out', async () => {
+    return h('div', { class: 'cell st-member' }, label, role, button('Take out', async () => {
       if (confirm(`Take ${name} out of the Studio? It keeps what it has, but gets nothing new.`)) await run(() => K.takeOut(rem, S.me, { device: d }), () => `${name} is out; the Studio has new keys.`)();
     }, 'nav-text danger st-dismiss'));
-  });
+  }));
   box.replaceChildren(...(asking.length ? group('Asking to join', ...asking) : []), ...group('In the Studio', ...ins, button('Open Approved devices', S.ctx.openDevices, 'cell cell-button st-open-devices')),
     h('p', { class: 'footnote', text: 'Set each device\'s role in Class notes › Approved devices: tap the device. An asking device shows a safety code: let it in when it is the same as here.' }));
 }
 
+const WHY = { // why a role cannot be given here, and what to do
+  none: 'The Studio is on this device only, so no other device has a role in it yet. Open it, and under Today tap “Share the Studio, or ask to join it”.',
+  asked: 'This device asked to join the Studio itself. Its owner lets it in on their own device, on this same page.', out: 'This device is not in the Studio any more. To ask again, open the Studio, and under Today tap “Ask to join again”.',
+  in: 'Only the Studio\'s owner gives roles, on their own device, on this same page.',
+};
 /**
- * The notes' Approved devices page, for the Studio's owner (null for anyone else): each approved device's place in the
- * Studio (`stateOf`), giving it a role (`give`), letting in the one that asks (`admit`), and taking it out (`takeOut`).
- * `here`: this device's own id there; `roles`: { id: name }; `money`: the roles that see money.
+ * The Studio on the notes' Approved devices page: each approved device's place in it with its role and safety code (`stateOf`;
+ * absent where this device cannot know), and for its owner (`can`) giving a role (`give`), letting in the one that asks
+ * (`admit`) and taking out (`takeOut`). `why`: when they cannot be given here, the reason and what to do; `next`: that is in
+ * the Studio. `here`: this device's own id there, `code`: its own code. A device that is in, or asked, syncs first: so opening
+ * the page is enough for the owner's phone to be the owner again (link.js join).
  */
-export async function ownerDesk(ctx) {
+export async function studioDesk(ctx) {
   const S = await session(ctx);
-  if (S.role !== 'owner' || S.place?.state !== 'in' || S.place.role !== 'owner') return null; // the Studio's owner on the sync branch, not only on this phone
-  const rem = await remoteOf(S);
-  let file = await K.ownerFile(rem, S.me);
+  let trouble = '', rem = null, file = null;
+  if (S.place?.role) await S.sync().then((r) => r?.changed && ctx.refresh(), (e) => { trouble = e.message; });
+  const state = S.place?.state ?? 'none', owner = state === 'in' && S.role === 'owner' && S.place.role === 'owner'; // the Studio's owner on the sync branch, not only on this phone
+  if (state === 'in') try { rem = await remoteOf(S); file = await (owner ? K.ownerFile : K.signedFile)(rem, S.me); } catch (e) { trouble = e.message; }
   const act = (fn) => async (appDev, role) => { ({ file } = await fn(appDev, role)); S.soon(300); return K.deviceState(file, appDev); };
-  return { here: S.appDev, roles: Object.fromEntries(roleOptions), money: Object.keys(ROLES).filter((r) => ROLES[r].finance), stateOf: (appDev) => K.deviceState(file, appDev),
+  return { here: S.appDev, code: await codeHere(S), can: owner && !!file, why: trouble || WHY[state], next: !trouble && (state === 'none' || state === 'out'),
+    roles: Object.fromEntries(roleOptions), says: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, roleSays(r)])), money: Object.keys(ROLES).filter((r) => ROLES[r].finance),
+    stateOf: file && ((appDev) => K.deviceState(file, appDev)),
     give: act((appDev, role) => K.giveRole(rem, S.me, { appDev }, role)), admit: act((appDev, role) => K.giveRole(rem, S.me, { appDev }, role, { admit: true })),
     takeOut: act((appDev) => K.takeOut(rem, S.me, { appDev })) };
 }

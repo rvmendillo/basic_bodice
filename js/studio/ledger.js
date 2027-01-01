@@ -1,7 +1,9 @@
 // Double-entry accounting (story 11.0 Phase 3; spec studio-accounting). Every financial event posts a balanced journal
 // entry (debits = credits) to the chart of accounts; the ledger, trial balance and statements are derived from the
-// journal, never typed in. Exact money (money.js). The design is to be reviewed by a qualified Philippine accountant
-// before it is relied on for tax or regulatory reporting; no quotation or receipt here is a BIR-compliant invoice.
+// journal, never typed in. Exact money (money.js): what is agreed, paid, billed or entered is whole centavos, so paying the
+// amount shown settles it; costs keep their fractions until then (constitution VII). The design is to be reviewed by a
+// qualified Philippine accountant before it is relied on for tax or regulatory reporting; no quotation or receipt here is a
+// BIR-compliant invoice.
 import { R, add, sub, cmp, sum, ZERO, mul, round, pct } from './money.js';
 
 export const ACCOUNTANT_NOTE = 'Have a qualified Philippine accountant review this accounting before relying on it for tax or regulatory reporting.';
@@ -36,21 +38,26 @@ export function entry({ id, date, memo = '', ref = null, lines }) {
   return Object.freeze({ id, date, memo, ref, lines: Object.freeze(ls) });
 }
 
+/** One event's entry: the same amount, in whole centavos, on both sides. */
+const posting = ({ id, date, ref = null, memo = '', amount }, debit, credit) => {
+  const a = round(amount);
+  return entry({ id, date, ref, memo, lines: [{ account: debit, debit: a }, { account: credit, credit: a }] });
+};
 // The postings for each kind of business event (one entry each; ids from the event, so posting twice is a no-op).
 /** A sale, recorded when the order is made (the agreed price): AR up, sales up. */
-export const postSale = ({ id, date, order, amount }) => entry({ id: `sale:${id}`, date, ref: order, memo: `Sale, order ${order}`, lines: [{ account: 1100, debit: amount }, { account: 4000, credit: amount }] });
+export const postSale = ({ id, date, order, amount }) => posting({ id: `sale:${id}`, date, ref: order, memo: `Sale, order ${order}`, amount }, 1100, 4000);
 /** A payment from a client: cash (or its channel) up, against AR, or against customer deposits before delivery. */
-export const postPayment = ({ id, date, order, amount, method = 'cash', deposit = false }) => entry({ id: `pay:${id}`, date, ref: order, memo: `Payment, order ${order}`, lines: [{ account: METHOD_ACCOUNT[method] ?? 1040, debit: amount }, { account: deposit ? 2100 : 1100, credit: amount }] });
+export const postPayment = ({ id, date, order, amount, method = 'cash', deposit = false }) => posting({ id: `pay:${id}`, date, ref: order, memo: `Payment, order ${order}`, amount }, METHOD_ACCOUNT[method] ?? 1040, deposit ? 2100 : 1100);
 /** On delivery, deposits received become payments on the receivable. */
-export const postDepositApplied = ({ id, date, order, amount }) => entry({ id: `dep:${id}`, date, ref: order, memo: `Deposits applied, order ${order}`, lines: [{ account: 2100, debit: amount }, { account: 1100, credit: amount }] });
+export const postDepositApplied = ({ id, date, order, amount }) => posting({ id: `dep:${id}`, date, ref: order, memo: `Deposits applied, order ${order}`, amount }, 2100, 1100);
 /** A material purchase: inventory up, paid now (channel) or owed (AP). */
-export const postPurchase = ({ id, date, amount, method = null, supplier = '' }) => entry({ id: `buy:${id}`, date, memo: `Purchase ${supplier}`.trim(), lines: [{ account: 1200, debit: amount }, { account: method ? METHOD_ACCOUNT[method] ?? 1040 : 2000, credit: amount }] });
+export const postPurchase = ({ id, date, amount, method = null, supplier = '' }) => posting({ id: `buy:${id}`, date, memo: `Purchase ${supplier}`.trim(), amount }, 1200, method ? METHOD_ACCOUNT[method] ?? 1040 : 2000);
 /** Paying a supplier: AP down, cash down. */
-export const postPayable = ({ id, date, amount, method = 'cash' }) => entry({ id: `ap:${id}`, date, memo: 'Supplier payment', lines: [{ account: 2000, debit: amount }, { account: METHOD_ACCOUNT[method] ?? 1040, credit: amount }] });
+export const postPayable = ({ id, date, amount, method = 'cash' }) => posting({ id: `ap:${id}`, date, memo: 'Supplier payment', amount }, 2000, METHOD_ACCOUNT[method] ?? 1040);
 /** Materials used on an order: COGS up, inventory down (at the batches' own cost). */
-export const postMaterialsUsed = ({ id, date, order, amount }) => entry({ id: `use:${id}`, date, ref: order, memo: `Materials, order ${order}`, lines: [{ account: 5000, debit: amount }, { account: 1200, credit: amount }] });
+export const postMaterialsUsed = ({ id, date, order, amount }) => posting({ id: `use:${id}`, date, ref: order, memo: `Materials, order ${order}`, amount }, 5000, 1200);
 /** An operating expense, paid. */
-export const postExpense = ({ id, date, amount, category = 'other', method = 'cash', memo = '' }) => entry({ id: `exp:${id}`, date, memo, lines: [{ account: EXPENSE_ACCOUNT[category] ?? 6900, debit: amount }, { account: METHOD_ACCOUNT[method] ?? 1040, credit: amount }] });
+export const postExpense = ({ id, date, amount, category = 'other', method = 'cash', memo = '' }) => posting({ id: `exp:${id}`, date, memo, amount }, EXPENSE_ACCOUNT[category] ?? 6900, METHOD_ACCOUNT[method] ?? 1040);
 
 /** The journal, each entry once by id (a replayed event posts nothing more), in date order. */
 export function journal(entries) {
@@ -98,15 +105,15 @@ export function cashFlow(entries, period = {}) {
   }
   return Object.freeze({ inflow, outflow, net: sub(inflow, outflow) });
 }
-/** Receivable of an order: total, paid (payments and deposits), balance, status. */
+/** Receivable of an order, in whole centavos: total, paid (payments and deposits), balance, status. Nothing left is paid. */
 export function receivable({ total, payments }) {
-  const t = R(total), paid = sum(payments.map((p) => R(p.amount))), balance = sub(t, paid);
-  const status = cmp(paid, ZERO) === 0 ? 'unpaid' : cmp(balance, ZERO) <= 0 ? 'paid' : 'partial';
+  const t = round(total), paid = sum(payments.map((p) => round(p.amount))), balance = sub(t, paid);
+  const status = cmp(balance, ZERO) <= 0 ? 'paid' : cmp(paid, ZERO) === 0 ? 'unpaid' : 'partial';
   return Object.freeze({ total: t, paid, balance, status });
 }
-/** The payment plan of a price (default 50 / 30 / 20): each part to the centavo (half up), the last takes the rest. */
+/** The payment plan of a price (default 50 / 30 / 20): each part to the centavo (half up), the last takes the rest of the rounded price. */
 export function paymentPlan(price, shares = ['50', '30', '20']) {
-  const p = R(price), parts = [];
+  const p = round(price), parts = [];
   let left = p;
   shares.forEach((s, i) => { const amt = i === shares.length - 1 ? left : round(mul(p, pct(s))); parts.push(amt); left = sub(left, amt); });
   return Object.freeze(parts);

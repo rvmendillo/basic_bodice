@@ -254,7 +254,10 @@ If someone published first, close the notes, open them again, and make the chang
 
 Unlock the notes and tap **Edit** on the device, key or tag. Change the **Name** or **Owner**, or the **PIN** (keep, set a new one, or remove it), and tap **Save**. A PIN change asks for that device's Face ID, so do it on that device (or another one that shares its passkey through iCloud Keychain); for an NFC tag, open the notes with that tag first. Then download the updated vault and send it to Claude, or let the token publish it.
 
-**Studio role (1.54.0).** On the Studio owner's device, **Edit** also shows **Studio role**: what that device may see and do in the TDR Studio. Each device in the list shows its role. See [the Studio on several devices](#the-studio-on-several-devices).
+**Studio role and safety code (1.54.1).** Every device's page shows both, on any device.
+- The **Studio role** decides which tabs of the TDR Studio that device's person sees, and whether they see prices and money. The Studio's owner changes it here. Anyone else sees the role, and why they cannot change it.
+- The **safety code** is six digits made from that device's own key. The device itself shows the same ones in Studio › Today. Compare the two before you let it into the Studio: if they differ, someone else is asking in its name. A device that has not opened the Studio yet has none.
+- Each device in the list shows its role. See [the Studio on several devices](#the-studio-on-several-devices).
 
 ### The whole app is locked
 
@@ -369,7 +372,8 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 - **Clients:** add a client, then their measurements (inches or cm; custom fields as "name = value; …"). Each set is dated and kept.
 - **Costing:** add a material with its first purchase. Then add material lines (the quantity used, and Whole for a piece charged whole) and labor lines, and tap **Compare the three methods**. **Quote at …** saves the quotation and downloads the client's PDF.
 - **Orders:** approve a quotation to make an order, and set its stage.
-- **Money:** record payments and expenses. The receivables and the statements update from them.
+- **Money:** who owes what, with **Receive payment** on each line: what is left, today's date and the method used last are filled in, so one tap records it. It is on the order too (Orders › Details), and opens by itself when you mark an order Delivered with money still owed. Record expenses here as well; the statements follow.
+- Amounts that are agreed, paid or billed are whole centavos: paying the amount shown settles it (1.54.1).
 - Have a qualified Philippine accountant review the accounting before relying on it for tax or regulatory reporting. A quotation or receipt here is not a BIR-compliant sales invoice.
 - **Quotations:** Costing › Quote makes one in the TDR Atelier layout. Orders › Quotations: edit it (garment details, services as `Name = amount`, inclusions, terms, payment shares such as 50/30/20, validity, a design photo), then Print, Email or Share (choose Messenger in the share sheet). Changing a sent quotation saves a new version. When the client approves, make the production order.
 - **Several devices, roles and backup:** see [below](#the-studio-on-several-devices).
@@ -407,6 +411,7 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 **Who is in, and with what role** (1.54.0). Do it where you approve devices: **Class notes › Approved devices**, tap the device, **Studio role**.
 - Choose a role before that person has ever opened the Studio: they are let in by themselves the first time they ask.
 - A role that sees money (**Owner / admin**, **Accounting staff**) waits for your tap. Compare the 6-digit safety code with the one that device shows in Studio › Today, then tap **Let it into the Studio**.
+- On the other devices the same page shows each role and safety code, to read only.
 - **Not in the Studio** takes a device out: it keeps what it has and gets nothing new. Removing a device from the approved devices takes it out of the Studio too.
 - Only you, as the owner, can change this. If someone else changes the list on GitHub, no device follows it, and your next sync puts yours back.
 
@@ -417,13 +422,14 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 | Designer, Pattern maker | Today, Clients, Orders; no prices, costs or profit |
 | Seamstress, Production assistant | Today, Orders; no prices, costs or profit |
 
-**A phone several people share.** Studio › Today › **People on this phone**: give each person their role. The Studio opens with the role of whoever is signed in. A role without money sees no prices, but the key to them is on that phone; to keep money apart, give that person a phone of their own.
+**A phone several people share.** Studio › Today › **People on this phone**: give each person their role. The Studio opens with the role of whoever is signed in. Someone without a role yet sees what a seamstress sees. A role without money sees no prices, but the key to them is on that phone; to keep money apart, give that person a phone of their own.
 
 **One list of clients.** The Dressmaker's clients and the Studio's are the same people, on every device. Add or rename one, or measure them again, in either place. Each measurement is kept with its date.
 
 **Backup, and a lost phone.**
 - Studio › Today › **Backup**: type a passphrase, tap **Save a backup**, and keep the file off the phone (Files, iCloud Drive) with the passphrase somewhere else. The page says when the last one was made.
-- **If your only owner's phone is lost:** on a new, approved device open Studio › Today, type the passphrase, **Restore a backup**, then **Sync now**. It is the owner's device again, with everything that was synced. This needs a backup saved with 1.54 or later; an older file brings back its records, but cannot make a new phone the owner. **Save a new backup after updating to 1.54.**
+- **If your only owner's phone is lost:** on a new, approved device open Studio › Today, type the passphrase, **Restore a backup**, then **Sync now**. It is the owner's device again, with everything that was synced. This needs a backup that was saved on the owner's device while it was the owner's (the page then says "Last backup"); any other file brings back its records, but cannot make a new phone the owner. **Save a new backup after updating to 1.54.1**: on an iPhone, the earlier ones may not.
+- **If your iPhone had lost its place as the owner** (it asked to join its own Studio, in 1.54.0): open the Studio or Approved devices once with 1.54.1. It is the owner again, and everything on it goes to GitHub again.
 - After any lost or stolen phone: remove it from the approved devices, take it out of the Studio, and **change the GitHub token** (revoke it on GitHub, make a new one, share it in About › Publishing). The lost phone still has the old one.
 
 ## Privacy while the notes are open

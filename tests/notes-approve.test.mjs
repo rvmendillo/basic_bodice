@@ -8,7 +8,7 @@ const url64 = (b) => bytesToB64(b).replace(/\+/g, '-').replace(/\//g, '_').repla
 async function request(name, dev) {
   const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
   const { x, y } = await crypto.subtle.exportKey('jwk', pair.publicKey);
-  return REQUEST_PREFIX + url64(new TextEncoder().encode(JSON.stringify({ v: 1, id: `id-${name}-${dev.slice(0, 4)}`, name, owner: name, x, y, at: '2026-12-21', dev })));
+  return REQUEST_PREFIX + url64(new TextEncoder().encode(JSON.stringify({ v: 1, id: `id-${name}-${dev.slice(0, 4)}`, name, owner: name, x, y, at: new Date().toISOString().slice(0, 10), dev })));
 }
 
 test('approve: old approvals with the same name go, the request is added bound to its device id', async () => {

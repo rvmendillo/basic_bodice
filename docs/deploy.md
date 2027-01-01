@@ -1,7 +1,7 @@
 # Deploy and release
 
 The app is static files. It is published in two places:
-- **GitHub Pages:** <https://rvmendillo.github.io/basic_bodice/>, from the `gh-pages` branch: `scripts/build-pages.mjs` writes the site into `_site/`, minified, with each file's hash in `sw.js`.
+- **GitHub Pages:** <https://rvmendillo.github.io/basic_bodice/>, from the `gh-pages` branch: `scripts/build-pages.mjs` writes the site into `_site/`, minified, with each file's hash in `sw.js` and in every reference to a program file (`?v=…`).
 - **A Claude artifact:** a copy of the same files.
 
 ## Release checklist
@@ -26,7 +26,7 @@ The app is static files. It is published in two places:
    npm run check
    ```
 
-5. Commit and push the default branch. CI runs lint and the coverage gate, then deploys the built site to `gh-pages`.
+5. Commit and push the default branch. CI runs two jobs, the full gate in Chrome's engine and the published build in Safari's (`npm run e2e:safari`), and deploys the built site to `gh-pages` only when both pass.
    - The app itself commits to this branch too (`notes/users.enc.json`, `studio.pub`). If the push is refused: `git fetch origin claude/elegant-hypatia-p824w3`, merge, push again.
    - Check the live site: `js/version.js` has the new version, and files match the hashes in the live `sw.js`. Browsers may keep a file for 10 minutes; the app checks the hashes, so it never mixes versions.
 6. Republish the Claude artifact (below).
@@ -34,7 +34,7 @@ The app is static files. It is published in two places:
 
 ## GitHub Pages
 
-CI (`.github/workflows/ci.yml`) deploys only from the default branch, and only after the tests pass. To deploy by hand, run `npm run check` on the default branch first, because this skips the gate and publishes what is checked out:
+CI (`.github/workflows/ci.yml`) deploys only from the default branch, and only after the tests pass in both engines. To deploy by hand, run `npm run check` on the default branch first, because this skips the gate and publishes what is checked out:
 
 ```bash
 scripts/deploy-pages.sh

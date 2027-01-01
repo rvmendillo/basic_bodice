@@ -2,7 +2,7 @@
 // the background, is checked file by file, and waits until the app starts it at a moment that loses nothing (js/update.js).
 // What is not the app itself (the class notes, the 3D person, the face model, the CAD engines) is kept once used or
 // downloaded (About › Downloads).
-const VERSION = '1.54.0'; // keep in step with js/version.js and package.json
+const VERSION = '1.54.1'; // keep in step with js/version.js and package.json
 // Filled in for the published site by scripts/build-pages.mjs: the start of each file's SHA-256, so a file is used only when
 // it is the one this version was published with (GitHub Pages and the browser may keep an older copy for 10 minutes).
 // Empty in the source tree: there every file comes fresh from the server.
@@ -22,7 +22,7 @@ const ASSETS = [
   './js/codeserver.js', './js/colorpicker.js', './js/comic-art.js', './js/comic.js', './js/cutting.js', './js/day.js', './js/devicekey.js', './js/drape.js',
   './js/drapestyle.js', './js/drapeworker.js', './js/draw.js', './js/dxf.js', './js/ebook.js', './js/facecloud.js', './js/facefit.js',
   './js/faceid.js', './js/facelive.js', './js/facematch.js', './js/facestore.js', './js/facetex.js', './js/faceworker.js', './js/geometry.js',
-  './js/grading.js', './js/look.js', './js/md.js', './js/offline.js', './js/ondemand.js', './js/pdf.js', './js/png.js', './js/profiles.js', './js/publish.js',
+  './js/grading.js', './js/keybox.js', './js/look.js', './js/md.js', './js/offline.js', './js/ondemand.js', './js/pdf.js', './js/png.js', './js/profiles.js', './js/publish.js',
   './js/qrscan.js', './js/sealedbox.js', './js/skirt.js', './js/store.js', './js/studio.js', './js/studioui.js', './js/tag.js', './js/totp.js', './js/tour.js',
   './js/tt.js', './js/update.js', './js/vault.js', './js/version.js', './js/view3d.js', './js/styles/blazer.js', './js/styles/bodice.js', './js/styles/bustier.js',
   './js/styles/catalog.js', './js/styles/collars.js', './js/styles/draft.js', './js/styles/index.js', './js/styles/kids.js', './js/styles/ops.js',
@@ -48,6 +48,11 @@ const urlOf = (path) => new URL(path, self.location).href;
 const SHELL = new Set(ASSETS.map(pathOf));
 const cacheOf = (path) => (SHELL.has(path) ? CACHE : DOWNLOADS);
 const isCode = (path) => /\.(html|js|css)$/.test(path); // never mixed between versions; other files are data
+/**
+ * The content a program file is asked for by: the hash in its address (`?v=`, put there by scripts/build-pages.mjs, so that
+ * no browser goes on with an older copy), or null. A part asked for again after a failed load has more behind it.
+ */
+const contentOf = (url) => { const m = /\.(?:js|css)\?v=([^&?#]+)/.exec(url); return m ? decodeURIComponent(m[1]) : null; };
 
 const MARK = 'x-bodice-hash'; // each kept file carries the hash of what it holds
 async function digest(buf) {
@@ -139,8 +144,12 @@ async function fresh(e, path) {
     return (await c.match(urlOf(path))) ?? (e.request.mode === 'navigate' ? await caches.match(urlOf('index.html')) : null) ?? Response.error();
   }
 }
-/** A file this version knows: the kept copy when it is the right one, else the network. */
-async function known(e, path, want) {
+/** A program file by a content this version does not have (a page of another version asks): exactly that one, or an error. */
+async function exactly(e, path, want) {
+  try { return await fetched(path, want); } catch { e.waitUntil(self.registration.update().catch(() => {})); return Response.error(); }
+}
+/** A file this version knows: the kept copy when it is the right one, else the network. `named`: asked for by its content. */
+async function known(e, path, want, named) {
   const name = cacheOf(path), hit = await held(name, path, want);
   if (hit) return hit;
   const c = await caches.open(name);
@@ -159,7 +168,7 @@ async function known(e, path, want) {
     // Offline, or a newer version was published since. This version's own page never gets another version's code: it says
     // so, and the new version is on its way. With nothing of this version kept, the site's newest is taken whole.
     e.waitUntil(self.registration.update().catch(() => {}));
-    return (await held(CACHE, 'index.html', HASHES['index.html'])) ? Response.error() : fresh(e, path);
+    return named || (await held(CACHE, 'index.html', HASHES['index.html'])) ? Response.error() : fresh(e, path);
   }
 }
 self.addEventListener('fetch', (e) => {
@@ -173,5 +182,6 @@ self.addEventListener('fetch', (e) => {
     }))));
     return;
   }
-  e.respondWith(HASHES[path] ? known(e, path, HASHES[path]) : fresh(e, path));
+  const named = BUILD ? contentOf(e.request.url) : null, want = HASHES[path];
+  e.respondWith(named && named !== want ? exactly(e, path, named) : want ? known(e, path, want, !!named) : fresh(e, path));
 });

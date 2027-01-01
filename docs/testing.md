@@ -2,10 +2,10 @@
 
 Five layers: unit, integration, end to end (browser), the published build, and performance. CI runs all of them on every push and deploys only when they pass.
 
-Before the first run on a new machine, download the browser:
+Before the first run on a new machine, download the browsers:
 
 ```bash
-npx playwright install chromium
+npx playwright install chromium webkit
 ```
 
 | Command | What it runs |
@@ -13,6 +13,7 @@ npx playwright install chromium
 | `npm run lint` | ESLint over the whole repo. |
 | `npm test` | Unit tests (`node --test tests/*.test.mjs`). |
 | `npm run e2e` | Browser tests: Playwright with Chromium, plus axe accessibility checks. `E2E_BROWSER=<path>` runs them in another build of it: GitHub's is older than the one here, and they differ (see below). |
+| `npm run e2e:safari` | The same browser tests in Safari's engine (WebKit): every part that needs no Face ID. `E2E_ROOT=_site` runs them on the published build, as CI does. |
 | `npm run coverage` | Unit tests and browser tests together under coverage. Fails if any file in `js/` is below 100% of lines or functions. |
 | `npm run test:integration` | Integration tests (`tests/integration/`): modules chained as the app chains them, with the real CAD engines. |
 | `npm run e2e:pages` | Builds the published site (`_site/`, minified) and runs the whole browser suite on it. |
@@ -67,7 +68,17 @@ The test server gzips like GitHub Pages, so transfer sizes are real.
 
 **Two browser versions.** Before a release, one of the two full runs (`check` or `e2e:pages`) is made in the version GitHub uses. In Chromium up to 153 a file that failed to load once is never asked for again until the page is opened anew; in newer ones it is. A retry that the newer version hides stopped the first push of 1.54.0 (`js/ondemand.js`).
 
-One script drives Chromium against a local static server (`tests/e2e/server.mjs`). The contexts are:
+**Two engines (1.54.1).** An iPhone keeps keys, files and updates its own way, and Chrome alone did not show it: a key kept in IndexedDB was gone once the app was closed, and after an update the old program went on running. So CI runs the parts that need no Face ID in Safari's engine too, in a job of its own, and deploys only when both jobs pass.
+- It has no stand-in for Face ID, the camera, or WebGL in workers on Linux. Those checks run in Chromium only, and on the owner's iPhone.
+- "No connection" is played there by closing the test server's port; cutting requests in the browser upsets its service worker. Pictures are not taken there, because Playwright adds a style tag for them, which the app's own policy refuses.
+- `tests/e2e/keys.mjs` closes the app and opens it again. In every browser test, a page that keeps an X25519 key in IndexedDB as it is writes an error, and the run fails.
+- At 390 px wide nothing in the Studio may stick out at the side (`fits` in `tests/e2e/studio.mjs`).
+
+**Waiting for something asynchronous.** Playwright's `waitForFunction` takes the promise of an async condition for a yes and returns at once. ESLint refuses it; ask again with `evaluate` instead.
+
+**Dates.** A made-up registration request carries today's date, or the test sets the clock: requests run out after 7 days, and a fixed date stops every release a week later.
+
+One script drives the browser against a local static server (`tests/e2e/server.mjs`). The contexts are:
 - iPhone, in dark mode, in landscape, and on iPad;
 - a share link;
 - v1 data moving to v2;

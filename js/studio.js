@@ -5,6 +5,7 @@
 // Seal (v1), the same in scripts/studio/seal.py and the native app's StudioRender.swift:
 //   X25519(eph, recipient) -> HKDF-SHA-256(salt = eph public || recipient public, info "Basic Bodice Block studio v1")
 //   -> AES-256-GCM (12-byte nonce, additional data "studio:" + purpose). JSON { v: 1, epk, iv, ct }, base64url.
+import { newPair, openPair } from './keybox.js';
 
 const enc = new TextEncoder();
 const INFO = enc.encode('Basic Bodice Block studio v1');
@@ -13,9 +14,9 @@ export const url64 = (b) => b64(b).replace(/\+/g, '-').replace(/\//g, '_').repla
 export const from64 = (s) => { const b = atob(String(s).replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (String(s).length % 4)) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
 const X = { name: 'X25519' };
 
-/** A new X25519 key pair: { privateKey (CryptoKey), publicRaw (32 bytes) }. */
+/** A new X25519 key pair, for use now: { privateKey (not extractable), publicRaw (32 bytes) }. One to keep: keybox.js. */
 export async function newKeyPair() {
-  const k = await crypto.subtle.generateKey(X, false, ['deriveBits']); // the private half never leaves (IndexedDB keeps it as is)
+  const k = await crypto.subtle.generateKey(X, false, ['deriveBits']);
   return { privateKey: k.privateKey, publicRaw: new Uint8Array(await crypto.subtle.exportKey('raw', k.publicKey)) };
 }
 /** Six digits from a public key: two people compare them, to see that both phones have the same one. */
@@ -147,8 +148,8 @@ export function keyTrouble({ raw, made, saved }) {
   return null;
 }
 
-/** A render's name and one-time key: { id, reply }. Kept on this phone before the photos go: without it nobody can open the render. */
-export const newRender = async () => ({ id: url64(crypto.getRandomValues(new Uint8Array(9))), reply: await newKeyPair() });
+/** A render's name and one-time key: { id, reply (as keybox.js keeps it) }. Kept on this phone before the photos go: without it nobody can open the render. */
+export const newRender = async () => ({ id: url64(crypto.getRandomValues(new Uint8Array(9))), reply: await newPair() });
 /** Send the photos (JPEG bytes) and the look for the render { id, reply }, sealed to the studio key. Returns when GitHub got them. */
 export async function submitRender(photos, look, { id, reply, studioRaw, token, repo, fetchFn = (...a) => fetch(...a) }) {
   const call = gh(token, fetchFn);
@@ -227,7 +228,7 @@ export function progressWords(p, sent, now = Date.now()) {
 /** A render's files ({ 'front.png': bytes, …, 'turn.mp4': bytes }), opened with the one-time key made for it. */
 export async function openRender(sealed, reply) {
   let bytes;
-  try { bytes = await open(sealed, reply.privateKey, reply.publicRaw, 'result'); } catch { throw new Error('Studio: that render was not made for this phone, so it cannot be opened here.'); } // a browser's own error for this has no words
+  try { const own = await openPair(reply); bytes = await open(sealed, own.privateKey, own.publicRaw, 'result'); } catch { throw new Error('Studio: that render was not made for this phone, so it cannot be opened here.'); } // a browser's own error for this has no words
   return unpackFiles(bytes);
 }
 /**

@@ -613,6 +613,12 @@ input, select, textarea { font-size: max(16px, 1em) !important; } /* wins over s
 .st-root label.cell:has(textarea) { flex-wrap: wrap; }
 .st-design-img { width: 56px; height: 72px; object-fit: cover; border-radius: 6px; margin-right: 10px; }
 .st-order select, .st-request select, .st-member select, .st-inquiry select { min-height: 44px; }
+/* a long value goes under its name, and a button under both: nothing is cut off at the side of a phone */
+.st-root .cell:has(> .cell-value, > select + button) { flex-wrap: wrap; }
+.st-root .cell:has(> .cell-value, > select + button) > .cell-label { flex: 1 1 45%; }
+.st-root .cell-value { flex: 0 1 auto; margin-inline: 0; overflow-wrap: anywhere; }
+.st-root .st-receive { padding: 0; }
+.st-owed, .st-pay-form { scroll-margin: calc(56px + env(safe-area-inset-top)) 0 calc(72px + env(safe-area-inset-bottom)); } /* clear of the bars */
 .st-thumb { padding: 10px 16px; } .st-thumb img { max-width: 160px; max-height: 200px; border-radius: 8px; display: block; }
 a.cell-button { text-decoration: none; display: flex; align-items: center; }
 @media (min-width: 900px) and (orientation: landscape) { .st-body { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr); gap: 0 16px; align-items: start; } }

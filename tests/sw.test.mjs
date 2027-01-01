@@ -218,6 +218,32 @@ test('in the source tree (no hashes): every file fresh from the server, kept for
   await w.fire('message', { data: { type: 'renew' } });
 });
 
+test('a program file is asked for by its content: from the device when it is this version\'s, else exactly that one or an error', async () => {
+  const files = siteOf('1.54.1'), named = (f, text) => `${f}?v=${encodeURIComponent(hashOf(Buffer.from(text)))}`;
+  let site = files;
+  const w = worker({ v: '1.54.1', files, serve: (p) => site[p] }), own = named('js/tour.js', files['js/tour.js']);
+  await w.install(); await w.activate(); w.asked.length = 0;
+  assert.equal(await w.get(own), 'js/tour.js of 1.54.1');
+  assert.equal(await w.get(`${own}?again=1`), 'js/tour.js of 1.54.1', 'asked for again after a load that failed (js/ondemand.js)');
+  assert.equal(await w.get(named('css/styles.css', files['css/styles.css'])), 'css/styles.css of 1.54.1');
+  assert.deepEqual(w.asked, [], 'nothing asked of the network');
+  // a page of the next version, opened while this one still answers: its own file, which does not take the place of this one's
+  site = siteOf('1.55.0');
+  assert.equal(await w.get(named('js/tour.js', site['js/tour.js'])), 'js/tour.js of 1.55.0');
+  assert.equal(await w.get(own), 'js/tour.js of 1.54.1');
+  assert.equal(w.self.updates, 0);
+  // a page of an older version, still open in another tab: an error, never this version's file
+  assert.equal(await w.get(named('js/tour.js', 'js/tour.js of 1.54.0')), 'error');
+  assert.equal(await w.get(named('js/gone.js', 'a file this version no longer has')), 'error');
+  assert.equal(w.self.updates, 2, 'and it looks for the new version');
+  // all of it gone from the device: still never another version's file in the place of the one asked for
+  w.storage.all.get(cacheName(w)[0]).clear();
+  assert.equal(await w.get(own), 'error');
+  assert.equal(await w.get('js/tour.js'), 'js/tour.js of 1.55.0', 'asked for by its name alone (a page from before 1.54.1): the newest, as before');
+  // what is no program file has no such address: an address typed with ?v= opens the app
+  assert.equal(await worker({ sealed: false, serve: (p) => site[p] }).get('js/app.js?v=old'), 'js/app.js of 1.55.0', 'in the source tree the newest answers');
+});
+
 test('the version, when the app asks; other messages are ignored', async () => {
   const w = worker(); let said = null;
   await w.fire('message', { data: { type: 'version' }, ports: [{ postMessage: (v) => { said = v; } }] });

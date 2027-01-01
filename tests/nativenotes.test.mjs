@@ -26,7 +26,8 @@ async function openAsTheApp(entry, jwk = app) {
 }
 const appEntry = () => passkeyRecipients(users).find((r) => (r.cred ?? r.id) === app.id && r.dev === app.dev);
 
-test('the iOS app\'s request: the web app reads it, with its place', () => {
+test('the iOS app\'s request: the web app reads it, with its place', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T12:00:00Z') }); // the day it was made: a request can be approved for 7 days
   const r = readRequest(file('request.txt'));
   assert.equal(NATIVE_PLACE, 'iOS app');
   assert.deepEqual([r.id, r.dev, r.place, r.name, r.owner], [app.id, app.dev, 'iOS app', 'Made-up iPhone app', 'Tester']);

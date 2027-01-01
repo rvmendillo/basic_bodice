@@ -85,6 +85,7 @@ export function fakeGitHub({ name = 'me/app', branch = 'main', files = { 'index.
     if (method === 'GET') return sha ? { status: 200, body: { sha, content: blobs.get(sha).replace(/(.{60})/g, '$1\n'), encoding: 'base64' } } : no(404, 'Not Found');
     if (sha && !body.sha) return no(422, 'Invalid request. "sha" wasn\'t supplied.');
     if (body.sha && sha !== body.sha) return no(409, `${file} does not match ${body.sha}`);
+    if (method === 'DELETE') { const less = new Map(map); less.delete(file); refs.set(ref, commit(tree(less), [refs.get(ref)], body.message)); return { status: 200, body: {} }; }
     const next = new Map(map), made = blob(body.content);
     next.set(file, made); refs.set(ref, commit(tree(next), [refs.get(ref)], body.message));
     return { status: sha ? 200 : 201, body: { content: { sha: made }, commit: { sha: refs.get(ref) } } };

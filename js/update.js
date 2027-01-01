@@ -33,16 +33,24 @@ export function workerVersion(worker, wait = 3000) {
   });
 }
 
+/** `worker` fully in charge, or `most` ms later. Safari loads a page past a worker that is still taking over: with no connection that is an error page. */
+const inCharge = (worker, most) => new Promise((ok) => {
+  const t = setTimeout(ok, most), look = () => { if (worker.state !== 'activating') { clearTimeout(t); ok(); } };
+  worker.addEventListener('statechange', look);
+  look();
+});
+
 const TRIED = 'bodice-restarted', TOLD = 'bodice-updated'; // in sessionStorage: the version this session restarted for; and until it is said
 
 /**
  * The updates of one open app. `sw`: navigator.serviceWorker; `version`: this app's; `auto()`: whether to start a new
  * version by itself; `state()`: the moment (goodMoment); `session`: sessionStorage; `restart()`: save and reload;
  * `offer(version, go)`: a new version waits and automatic updating is off, or did not work: `go()` starts it; `ready()`:
- * one waits (About shows it). `waits`: how often to look whether it has taken over, and how long at most when the app
- * locks (`lock`) or the person asked (`asked`), in ms.
+ * one waits (About shows it). `waits`, in ms: how often to look whether it has taken over (`look`), and how long at most
+ * when the app locks (`lock`) or the person asked (`asked`), for it to be fully in charge (`active`), and for the browser
+ * to say that it has looked for a new version (`answer`).
  */
-export function updates({ sw, version, auto, state, session, restart, offer, ready = () => {}, now = Date.now, waits = { look: 500, lock: 4000, asked: 15000 } }) {
+export function updates({ sw, version, auto, state, session, restart, offer, ready = () => {}, now = Date.now, waits = { look: 500, lock: 4000, asked: 15000, active: 3000, answer: 20000 } }) {
   let reg = null, next = null, going = null, restarting = false, checkedAt = -Infinity, offered = '';
 
   /**
@@ -54,17 +62,20 @@ export function updates({ sw, version, auto, state, session, restart, offer, rea
   function start(most = 0) {
     if (restarting || !next || (going && !most)) return;
     const { worker, version: v } = next, took = () => worker.state !== 'installed';
-    let looks = most / waits.look;
-    const leave = () => {
+    let looks = most / waits.look, leaving = false;
+    going = async () => {
+      if (leaving) return;
+      leaving = true;
+      await inCharge(worker, waits.active);
       if (restarting) return;
+      if (!most && !goodMoment(state())) { going = null; return; }
       restarting = true;
       if (took()) { session.setItem(TRIED, v); if (v !== version) session.setItem(TOLD, v); }
       restart();
     };
-    going = () => { if (most || goodMoment(state())) leave(); else going = null; };
     if (took()) { going(); return; }
     worker.postMessage({ type: 'take-over' });
-    const look = () => { if (restarting || !going) return; if (took()) going(); else if (most && --looks <= 0) leave(); else setTimeout(look, waits.look); };
+    const look = () => { if (restarting || !going) return; if (took() || (most && --looks <= 0)) going(); else setTimeout(look, waits.look); };
     setTimeout(look, waits.look); // it says so with controllerchange; looked at too, in case it does not
   }
   /** The person asked for it. */
@@ -109,7 +120,7 @@ export function updates({ sw, version, auto, state, session, restart, offer, rea
     async check(force = false) {
       if (!reg || (!force && now() - checkedAt < TIMES.check)) return;
       checkedAt = now();
-      await reg.update().catch(() => {}); // offline, or the site is being published: next time
+      await Promise.race([reg.update().catch(() => {}), new Promise((ok) => { setTimeout(ok, waits.answer); })]); // offline, or the site is being published: next time
     },
     /** About › Check for updates: { state: 'none' | 'offline' | 'ready' | 'downloading' | 'latest', version }. `published()`: the site's version. */
     async look(published) {

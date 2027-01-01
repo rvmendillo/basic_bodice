@@ -18,6 +18,7 @@ A static ES-module PWA. It runs from the source as it is; the published site is 
 | `js/update.js` | When a new version starts by itself, and when it is offered (pure but for the browser it is given). |
 | `js/qrscan.js` | Reads a request's QR code from the camera or a photo (the browser's own detector, else `vendor/jsqr`). |
 | `js/day.js` | Dates of the person's own day. |
+| `js/keybox.js` | Keeps an X25519 key pair in a form that every browser reads back: its private half as ciphertext under an AES key that cannot be read out. Used for the Studio's device key, a backup's key and a render's one-time key. |
 | `js/ondemand.js` | Parts that load when first needed (the geometry libraries, the drafting code): after a failed load, the next try asks at an address of its own, because some browsers remember a failed one until the app is opened again. |
 | `js/version.js` | `VERSION`. Must match `sw.js`, `package.json` and the e2e script (unit test). |
 | `js/app.js` | UI: views, sheets, pattern canvas, exports, toasts. |
@@ -117,9 +118,10 @@ A static ES-module PWA. It runs from the source as it is; the published site is 
 
 ## Offline and updates (1.54.0)
 - `scripts/build-pages.mjs` writes the start (96 bits) of every published file's SHA-256 into `sw.js` (`HASHES`), and a build mark that names its cache. In the repository both are empty: a page run from the source checks nothing.
+- **An address per content (1.54.1):** the build writes that hash into every reference to an own `.js` or `.css` file too (`?v=…`: imports, workers, the page's links), from the files that use no other upwards. Safari answers a module from memory when the page before had loaded it, whatever the worker would say; a new content has a new address, so the new version's own code runs. Files may therefore not import each other in a circle: the build stops and names them.
 - **Install:** the worker stores a version whole or not at all. It keeps the files the phone already has when their hash is right, fetches the others, and fetches a wrong one again past the browser's own copy (GitHub Pages lets browsers keep files for 10 minutes). Then it waits.
-- **Take over:** `js/update.js` asks the waiting worker its version, waits for a good moment (`goodMoment`), sends `take-over` and restarts the page once the new worker has taken over. The old worker finishes its work first, so a restart before that would open the old version again. Over a version before 1.54 the worker takes over at once.
-- **Use:** every file comes from the phone first, in the version of the page that asks. Code of two versions never mixes: a file of another version is an error, not a guess. The larger downloads (`js/offline.js`) have a cache of their own that stays between versions.
+- **Take over:** `js/update.js` asks the waiting worker its version, waits for a good moment (`goodMoment`), sends `take-over` and restarts the page once the new worker has taken over. The old worker finishes its work first, so a restart before that would open the old version again. Over a version before 1.54 the worker takes over at once. The page restarts only when the new worker is fully in charge (`activated`): until then Safari loads the page past it, from the network.
+- **Use:** every file comes from the phone first, in the version of the page that asks. Code of two versions never mixes: a file is given only as exactly the one its address names, and any other version's is an error, not a guess. The larger downloads (`js/offline.js`) have a cache of their own that stays between versions.
 - `notes/users.enc.json` is not checked against a version: the app publishes it by itself.
 - Only caches whose name starts with `bodice-` are ever deleted: the owner's other Pages sites share this origin.
 

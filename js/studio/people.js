@@ -83,12 +83,16 @@ async function linksOf(S) {
   const sealed = await S.box.get(linksKey(S));
   try { return sealed ? await openScoped(S.all, 'studio', linksKey(S), sealed) : {}; } catch { return {}; } // sealed with keys no longer here: linked again, by name
 }
+const profilesNow = (S) => JSON.stringify(S.ctx.profiles?.() ?? null);
+/** Whether the Dressmaker's clients here changed since they were last brought together with the Studio's (`S.linked`). */
+export const linkDue = (S) => S.linked !== profilesNow(S);
 /** Bring profiles and clients together for the open Studio session (one at a time: two at once could add a client twice). */
 export async function linkProfiles(S) {
   if (!S.ctx.profiles) return;
   const run = async () => S.box.put(linksKey(S), await sealJSON(S.all.studio, linksKey(S), await linkUp({ store: S.store, links: await linksOf(S), profiles: S.ctx.profiles(), app: { add: S.ctx.newProfile, change: S.ctx.changeProfile },
     defaults: S.ctx.defaults, sample: S.ctx.isSample })));
   await (navigator.locks ? navigator.locks.request('bodice-studio-links', run) : run());
+  S.linked = profilesNow(S);
 }
 /** This device's profile for a client, or null. */
 export async function profileOf(S, client) {
