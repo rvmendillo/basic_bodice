@@ -5,7 +5,7 @@
 // Seal (v1), the same in scripts/studio/seal.py and the native app's StudioRender.swift:
 //   X25519(eph, recipient) -> HKDF-SHA-256(salt = eph public || recipient public, info "Basic Bodice Block studio v1")
 //   -> AES-256-GCM (12-byte nonce, additional data "studio:" + purpose). JSON { v: 1, epk, iv, ct }, base64url.
-import { newPair, openPair } from './keybox.js';
+import { newPair, openPair, freshPair } from './keybox.js';
 
 const enc = new TextEncoder();
 const INFO = enc.encode('Basic Bodice Block studio v1');
@@ -16,7 +16,7 @@ const X = { name: 'X25519' };
 
 /** A new X25519 key pair, for use now: { privateKey (not extractable), publicRaw (32 bytes) }. One to keep: keybox.js. */
 export async function newKeyPair() {
-  const k = await crypto.subtle.generateKey(X, false, ['deriveBits']);
+  const k = await freshPair();
   return { privateKey: k.privateKey, publicRaw: new Uint8Array(await crypto.subtle.exportKey('raw', k.publicKey)) };
 }
 /** Six digits from a public key: two people compare them, to see that both phones have the same one. */
@@ -93,7 +93,7 @@ const SECRET = '/actions/secrets/STUDIO_KEY';
 
 /** A new studio key: { secret, publicRaw }. The secret (the private half, base64url) goes into the repository's STUDIO_KEY secret and nowhere else. */
 export async function makeStudioKey() {
-  const k = await crypto.subtle.generateKey(X, true, ['deriveBits']);
+  const k = await freshPair(true);
   const jwk = await crypto.subtle.exportKey('jwk', k.privateKey);
   return { secret: jwk.d, publicRaw: new Uint8Array(await crypto.subtle.exportKey('raw', k.publicKey)) };
 }

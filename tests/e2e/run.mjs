@@ -18,8 +18,9 @@ import { updateChecks } from './update.mjs';
 import { studioChecks, studioMoneyChecks, studioNavChecks, studioSyncChecks, studioOwnerChecks } from './studio.mjs';
 import { studioLogChecks } from './studio-log.mjs';
 import { studioDraftChecks } from './studio-draft.mjs';
+import { studioBooksChecks } from './studio-books.mjs';
 import { copiesChecks } from './copies.mjs';
-import { reopened, SEAMSTRESS } from './studio-hands.mjs';
+import { reopened, SEAMSTRESS, DESIGNER } from './studio-hands.mjs';
 import { keyChecks, guardKeys } from './keys.mjs';
 import { sealNotes, sealFiles, openVault } from '../../js/vault.js';
 import { totpCode, STEP } from '../../js/totp.js';
@@ -299,8 +300,11 @@ try {
   const cadLines = await pg.$$eval('#cad-out li', (l) => l.map((x) => x.className + ' ' + x.textContent));
   ok('CAD check in the app: OpenCascade rebuilds both pieces and ezdxf audits the DXF clean (worker, engines loaded on demand)', cadDone && cadLines.length === 3 && cadLines.every((l) => l.startsWith('geo-ok ✓')) && cadLines[2].includes('R12'), cadLines.join(' | '));
   // 3D view: the body shaped to the measurements, the bodice sewn and draped; turn, colour, seams; portrait and landscape.
+  const files3d = [], ask3d = (r) => { files3d.push(new URL(r.url()).pathname.split('/').pop()); }; pg.on('request', ask3d);
   await pg.click('#view-3d');
-  const draped = await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 }).then(() => true, () => false);
+  const draped = await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 60000 }).then(() => true, () => false); pg.off('request', ask3d);
+  ok('3D: what the first view needs is asked for at once, each file once, the hair before three.js has come', ['avatar.bin', 'face-extra.bin', 'parts.bin', 'hair-bob02.bin'].every((f) => files3d.filter((x) => x === f).length === 1) && files3d.indexOf('hair-bob02.bin') < files3d.indexOf('hair-bob02.webp') && files3d.indexOf('avatar.bin') < files3d.indexOf('eyes.webp'), files3d.join(' '));
+  ok('3D: no face shapes are prepared for a face without an expression', await pg.evaluate(() => Object.keys(window.__bodice.view3d().expressionNow()).length === 0));
   /** What `count` finds on the canvas once `good` says the picture is there: a slow machine needs seconds for it. After 20 s, as it is. */
   const drawn = async (count, good) => { let n = await pg.evaluate(count); for (let i = 0; i < 100 && !good(n); i++) { await pg.waitForTimeout(200); n = await pg.evaluate(count); } return n; };
   const pixels = () => { // what the canvas shows: how many pixels are skin-like, fabric-like and background
@@ -506,7 +510,7 @@ try {
   await pg.click('#sheet-3d [data-close]');
   { // failures say so and leave the buttons usable: a module that does not load, a worker that does not start
     const fctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' }), fp3 = await newPage(fctx, 'fail3d'); // without the offline copies, which would answer for the files that fail here
-    await fp3.addInitScript(() => { window.Worker = class { constructor() { setTimeout(() => this.onerror?.(new ErrorEvent('error', { message: 'no worker here' })), 20); } postMessage() {} terminate() {} }; });
+    await fp3.addInitScript(() => { window.Worker = class { constructor() { setTimeout(() => { if (window.__noworker) this.onerror?.(new ErrorEvent('error', { message: 'no worker here' })); }, 20); } postMessage() {} terminate() {} }; });
     await fp3.route('**/js/view3d.js*', (r) => r.abort()); await fp3.route('**/vendor/three/three.js*', (r) => r.abort());
     await fp3.goto(URL0); await fp3.waitForSelector('#mtable tr', { state: 'attached' });
     await toPattern(fp3); await fp3.waitForSelector('#pattern-canvas svg');
@@ -518,7 +522,7 @@ try {
     await fp3.click('#view-3d'); await fp3.waitForFunction(() => /could not be made/.test(document.getElementById('view3d-status').textContent));
     ok('3D: a view module that does not load says so', (await fp3.textContent('#view3d-status')) === no3d, await fp3.textContent('#view3d-status'));
     await fp3.click('#sheet-3d [data-close]');
-    await fp3.unroute('**/js/view3d.js*');
+    await fp3.unroute('**/js/view3d.js*'); await fp3.evaluate(() => { window.__noworker = true; });
     await fp3.click('#view-3d');
     await fp3.waitForFunction(() => /no worker here/.test(document.getElementById('view3d-status').textContent));
     ok('3D: a worker that does not start says so', (await fp3.textContent('#view3d-status')) === 'The 3D view could not be made: no worker here');
@@ -530,6 +534,10 @@ try {
     await fp3.click('#cad-run');
     await fp3.waitForFunction(() => /no worker here/.test(document.getElementById('cad-out').textContent));
     ok('CAD check: a worker that does not start says so; the button works again', !(await fp3.isDisabled('#cad-run')) && (await fp3.textContent('#cad-out')).includes('could not run: no worker here'));
+    await fp3.route('**/assets/avatar.bin*', (r) => r.fulfill({ status: 404, body: '' })); await fp3.reload(); await fp3.waitForSelector('#mtable tr', { state: 'attached' });
+    await toPattern(fp3); await fp3.click('#view-3d'); await fp3.waitForFunction(() => /could not be made/.test(document.getElementById('view3d-status').textContent));
+    ok('3D: a file of the person that is not there says which', (await fp3.textContent('#view3d-status')) === 'The 3D view could not be made: avatar.bin: 404', await fp3.textContent('#view3d-status'));
+    provoked.add('fail3d: Failed to load resource: the server responded with a status of 404 (Not Found) @ /assets/avatar.bin');
     for (const f of ['js/view3d.js', 'vendor/three/three.js']) provoked.add(`fail3d: Failed to load resource: net::ERR_FAILED @ /${f}`);
     await closeContext(fctx);
   }
@@ -711,7 +719,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.56.0') && (await pg.textContent('#sheet-about')).includes('It leaves this device only encrypted'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.57.0') && (await pg.textContent('#sheet-about')).includes('It leaves this device only encrypted'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -756,17 +764,17 @@ try {
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForSelector('#sheet-about[open]');
   ok('updates: automatic by default, with nothing to restart into', await pg.isChecked('#update-auto') && await pg.isHidden('#update-now') && (await pg.textContent('#update-status')) === '');
   let upd = await checkUpd();
-  ok('Check for updates: the latest version', upd === 'You have the latest version (1.56.0).', upd);
+  ok('Check for updates: the latest version', upd === 'You have the latest version (1.57.0).', upd);
   await pg.evaluate(() => { window.__fetch = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : window.__fetch(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version downloads', upd === 'Downloading version 9.9.9…', upd);
   await pg.evaluate(() => { window.fetch = () => Promise.resolve(new Response('nothing here')); });
   upd = await checkUpd();
-  ok('Check for updates: an answer that is not a version counts as offline', upd === 'Offline: version 1.56.0 is on this device.', upd);
+  ok('Check for updates: an answer that is not a version counts as offline', upd === 'Offline: version 1.57.0 is on this device.', upd);
   await pg.evaluate(() => { window.fetch = window.__fetch; });
   await offline(ctx, true);
   upd = await checkUpd();
-  ok('Check for updates offline: says the version on this device', upd === 'Offline: version 1.56.0 is on this device.', upd);
+  ok('Check for updates offline: says the version on this device', upd === 'Offline: version 1.57.0 is on this device.', upd);
   await axe(pg, 'about, check for updates');
   await offline(ctx, false);
   // turned off: a new version is offered with its number, in About and with a button that stays; tapping it restarts
@@ -1615,8 +1623,8 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   // How to use: the same steps, as instructions
   await tp.click('.tab[data-view="view-styles"]'); await tp.click('#btn-about-d'); await tp.click('#help-open');
   await tp.waitForSelector('#sheet-help[open]');
-  ok('help: How to use lists every layout\'s steps', (await tp.$$eval('#help-body .help-steps', (l) => l.map((x) => x.children.length).join())) === '10,8,12'
-    && (await tp.$$eval('#help-body .help-title', (h) => h.map((x) => x.textContent).join())) === 'Dressmaker,Designer,Studio');
+  ok('help: How to use lists every layout\'s steps', (await tp.$$eval('#help-body .help-steps', (l) => l.map((x) => x.children.length).join())) === '10,8,13,8'
+    && (await tp.$$eval('#help-body .help-title', (h) => h.map((x) => x.textContent).join())) === 'Dressmaker,Designer,Studio, for the owner and accounting,Studio, for who makes the garments');
   await axe(tp, 'how to use');
   await tp.click('#help-tour');
   await tp.waitForSelector('.tour-card');
@@ -1633,16 +1641,17 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     }
     return seen.join();
   };
-  await tp.click('#view-styles .seg-mode button[data-v="studio"]'); await tp.waitForSelector('#st-today .st-cards');
+  await tp.click('#view-styles .seg-mode button[data-v="studio"]'); await tp.waitForSelector('#st-today .st-tiles');
   await tp.waitForFunction(() => (document.querySelector('.toast-msg')?.textContent ?? '').startsWith('New here? A short tour')); await tp.click('.toast-action');
-  const whole = await walk(12);
-  ok('tour: the Studio\'s goes through every tab, and says how to make the quotation document', whole === 'Three layouts,Today,Find and Add,Clients,Clients and designs,Costing,What a piece costs,Orders,The quotation document,Money,The books,Settings' && (await tourState()).view === 'view-st-today', whole);
+  const whole = await walk(13);
+  ok('tour: the Studio\'s goes through every tab, and says how to make the quotation document', whole === 'Three layouts,Dashboard,Find and New,Sales,Invoices and payments,The quotation document,Expenses,Expenses and bills,Reports,The books,Atelier,Costing to delivery,Settings' && (await tourState()).view === 'view-st-today', whole);
   await axe(tp, 'tour card, Studio'); await tp.click('.tour-next');
-  await tp.click('.tab[data-st=clients]'); await tp.click('.view.active .st-to-client-new'); await tp.waitForSelector('.view.active .st-main[data-page="client-new"]');
+  await tp.click('.tab[data-st=expenses]'); await tp.click('.view.active .st-to-expense-new'); await tp.waitForSelector('.view.active .st-main[data-page="expense-new"]');
   await tp.click('.tab[data-st=today]'); await tp.click('#btn-about-s'); await tp.click('#tour-start');
-  ok('tour: with a page open on a tab, the Studio\'s tour shows the lists first', (await walk(12)) === whole); await tp.keyboard.press('Escape');
+  ok('tour: with a page open on a tab, the Studio\'s tour shows the lists first', (await walk(13)) === whole); await tp.keyboard.press('Escape');
+  await reopened(tp, ...DESIGNER); await tp.click('#btn-about-s'); await tp.click('#tour-start'); const theirs = await walk(8); ok('tour: a designer is shown the Studio without money', theirs === 'Three layouts,Today,Find and Add,Clients,Clients and designs,Orders,Each garment,Settings', theirs); await tp.keyboard.press('Escape');
   await reopened(tp, ...SEAMSTRESS); await tp.click('#btn-about-s'); await tp.click('#tour-start');
-  const hers = await walk(5); ok('tour: a seamstress is shown only what is there for her', hers === 'Three layouts,Today,Find and Add,Orders,Settings', hers);
+  const hers = await walk(6); ok('tour: a seamstress is shown only what is there for her', hers === 'Three layouts,Today,Find and Add,Orders,Each garment,Settings', hers);
   await tp.keyboard.press('Escape');
   await closeContext(tcctx);
   }
@@ -1904,13 +1913,19 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   await p2.waitForFunction(() => window.__bodice.state.result?.style === 'bodice-princess-armhole');
   ok('bodice: style 5 drafts CB, SB, SF, CF', await p2.evaluate(() => window.__bodice.state.result.pieces.map((p) => p.name).join() === 'CB,SB,SF,CF'));
   // Every style in 3D (story 8.6): one style per family, draped from its own pieces; a style that cannot be draped says so
-  for (const [fam, id, piece] of [['skirt', 'skirt-panel', 'SB'], ['bodice', 'bodice-princess-armhole', 'SF'], ['blazer', 'blazer-three-panel', 'Side front'], ['sleeve', 'sleeve-basic', 'Sleeve'], ['collar', 'collar-notch', 'Notch collar']]) {
+  for (const [fam, id, piece] of [['skirt', 'skirt-panel', 'SB'], ['bodice', 'bodice-princess-armhole', 'SF'], ['blazer', 'blazer-three-panel', 'Side front'], ['sleeve', 'sleeve-basic', 'Sleeve'], ['kids', 'kids-skirt-children', 'Skirt front (children)'], ['collar', 'collar-notch', 'Notch collar']]) {
     await p2.click('#btn-style'); await p2.click(`#seg-family button[data-v="${fam}"]`); await p2.click(`.style-card[data-id="${id}"]`);
     await p2.waitForFunction((x) => window.__bodice.state.result?.style === x, id);
     await toPattern(p2); await p2.click('#view-3d');
     const shown = await p2.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 90000 }).then(() => true, () => false);
     const names = await p2.evaluate(() => window.__bodice.shown3d());
     ok(`3D: ${id} is draped from its own pieces (no "not available" note)`, shown && names.includes(piece) && !/not available/.test(await p2.textContent('#sheet-3d')), names.join());
+    const chest = { 'skirt-panel': [0.066, -0.14, 0.287], 'kids-skirt-children': [0.045, -0.1, 0.19] }[id]; // (story 12.2)
+    if (chest) {
+      const seen = () => p2.evaluate((q) => { const cv = document.querySelector('#view3d-stage canvas'), c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const g = c.getContext('2d'); g.drawImage(cv, 0, 0); return [q, [-q[0], q[1], q[2]]].map((x) => { const [u, v] = window.__bodice.view3d().project(x)[0]; return [...g.getImageData(Math.round(u * cv.width), Math.round(v * cv.height), 1, 1).data]; }); }, chest);
+      const plain = ([r, g, b, a]) => a > 200 && Math.abs(r - g) < 22 && Math.abs(g - b) < 26; let spots = await seen(); for (let i = 0; i < 60 && !spots.every(plain); i++) { await p2.waitForTimeout(200); spots = await seen(); }
+      ok(`3D: with only a skirt on, the person wears the plain base garment above it (${id})`, spots.every(plain), JSON.stringify(spots));
+    }
     await p2.click('#sheet-3d [data-close]'); await p2.click('.tab[data-view="view-measure"]');
   }
   const waist = await p2.evaluate(() => { const w = window.__bodice.state.m.waist; window.__bodice.state.m.waist = 'x'; return w; }); // a measurement the style cannot be drafted from
@@ -2664,7 +2679,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     await lp.click('#btn-about');
     ok('lock: off by default on a device', !(await lp.isChecked('#lock-app')) && await lp.isHidden('#lock-setup'));
     // Backup: save, then restore (add, then replace) into a fresh profile set.
-    await lp.click('#backup-go'); await toastHas('Type a backup passphrase, or unlock the app with Face ID for a backup with no passphrase.');
+    await lp.click('#backup-go'); await toastHas('Type a backup passphrase, or lock the app with Face ID for a backup with no passphrase.');
     await lp.fill('#backup-pass', 'short'); await lp.click('#backup-go'); await toastHas('Use a lock passphrase of at least 8 characters.');
     await lp.fill('#backup-pass', 'backup-pass-1');
     const [bdl] = await Promise.all([lp.waitForEvent('download'), lp.click('#backup-go')]); await toastHas('Backup saved.');
@@ -3202,6 +3217,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   if (want('studionav')) await studioNavChecks(kit);
   if (want('studiolog')) await studioLogChecks(kit);
   if (want('studiodraft')) await studioDraftChecks(kit);
+  if (want('studiobooks')) await studioBooksChecks(kit);
   if (want('copies')) await copiesChecks(kit);
   if (want('studiosync')) await studioSyncChecks(kit);
   if (want('studioowner')) await studioOwnerChecks(kit);

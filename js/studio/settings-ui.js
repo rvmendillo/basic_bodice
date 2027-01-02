@@ -7,7 +7,7 @@ import { saveRate, showRate, readPricing, PRICING_ID, METHODS, addMethod } from 
 import { DEFAULTS } from './costing.js';
 import { LAST } from './orders-ui.js';
 import { syncCells, unreadable, asking, lastBackup } from './devices-ui.js';
-import { h, field, input, number, area, check, section, to, adds, page, line, note, button, need, at, formPage, putAway, archived, deleteRow, plural } from './kit.js';
+import { h, field, input, number, area, check, section, to, adds, page, line, note, button, need, at, formPage, putAway, archived, deleteRow, plural, shortDay } from './kit.js';
 
 // ---------- an activity and what an hour of it costs ----------
 const RATE = (r) => h('div', { class: 'group' }, field('Activity', input('name', { value: r?.name ?? '', placeholder: 'Required' })), field('An hour costs (₱)', number('rate', r ? short(r.rate) : '')));
@@ -28,7 +28,7 @@ export const settingsPages = {
       manage ? section('Backup', [to(S, { title: 'Save a backup', sub: lastBackup(S) }, 'backup'), to(S, 'Restore a backup', 'restore')]) : null,
       fin ? section('Prices', [to(S, { title: 'What an hour costs', value: plural(D.rates().filter((r) => !r.archived).length, 'activity', 'activities') }, 'rates'), to(S, { title: 'How prices are worked out', value: `${P.materialMarkup}% markup` }, 'pricing'), to(S, { title: 'Ways people pay', value: String(D.methods().length) }, 'methods')]) : null,
       manage ? section('Orders', [to(S, { title: 'Production stages', value: String(D.stages().length) }, 'stages')]) : null,
-      fin ? section('For your accountant', [to(S, 'Export', 'export')]) : null, note('Everything here is encrypted on this device.'));
+      fin ? section('Books', [to(S, 'Chart of Accounts', 'accounts'), to(S, 'Recurring expenses', 'recurring'), to(S, 'Reconcile', 'reconcile'), to(S, { title: 'Close the books', value: D.closing() ? `up to ${shortDay(D.closing().to, D.day)}` : '' }, 'closing'), to(S, 'Audit Log', 'audit'), to(S, 'Export', 'export')]) : null, note('Everything here is encrypted on this device.'));
   },
   rates(S, D) {
     const all = D.rates().filter((r) => !r.gone), gone = all.filter((r) => r.archived);
@@ -51,7 +51,7 @@ export const settingsPages = {
       await S.store.save('setting', PRICING_ID, { kind: 'pricing', ...p });
       return 'Saved: new costings use these.';
     } }, h('div', { class: 'group' }, field('Material markup (%)', number('materialMarkup', P.materialMarkup)), field('Overhead (% of labor)', number('overhead', P.overhead)), field('Profit (% of production cost)', number('profit', P.profit)), field('Labor multipliers', input('multipliers', { value: P.multipliers.join(', ') })),
-      check('overheadOnMultiplier', 'Add overhead to the multiplier prices too', P.overheadOnMultiplier)), note(`As it began: ${DEFAULTS.materialMarkup}% markup, ${DEFAULTS.overhead}% overhead, ${DEFAULTS.profit}% profit, labor ×${DEFAULTS.multipliers.join(' and ×')}. Costings and quotations made before stay as they are.`));
+      check('overheadOnMultiplier', 'Add overhead to the multiplier prices too', P.overheadOnMultiplier)), note(`As it began: ${DEFAULTS.materialMarkup}% markup, ${DEFAULTS.overhead}% overhead, ${DEFAULTS.profit}% profit, labor ×${DEFAULTS.multipliers.join(' and ×')}. Costings and estimates made before stay as they are.`));
   },
   methods(S, D) {
     const own = D.all('setting').filter((s) => s.kind === 'method');

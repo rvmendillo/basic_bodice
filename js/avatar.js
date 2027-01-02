@@ -38,7 +38,11 @@ export function eyeTriangles({ uv, tri }) {
   return { ball: tri.filter((v, i) => !clear(v, i)), cornea: tri.filter(clear) };
 }
 
-const target = (chunks, name, scale) => ({ ids: chunks[`${name}.ids`], deltas: Float32Array.from(chunks[`${name}.d`], (d) => d * scale) });
+/** A file's whole numbers as positions: fn(number, place). A plain loop: Float32Array.from with a function is ten times slower, and a body has two million of them. */
+const floats = (from, fn) => { const out = new Float32Array(from.length); for (let i = 0; i < from.length; i++) out[i] = fn(from[i], i); return out; };
+/** A box's corners lo, hi: a whole number of -32767..32767 is a place between them. */
+const between = (lo, hi) => (q, i) => lo[i % 3] + ((q + 32767) / 65534) * (hi[i % 3] - lo[i % 3]);
+const target = (chunks, name, scale) => ({ ids: chunks[`${name}.ids`], deltas: floats(chunks[`${name}.d`], (d) => d * scale) });
 /**
  * avatar.bin -> { header, base: { female, male } (Float32Array positions), indices (triangles over positions), arm,
  * render: { map, uv, tri, skin } (one render vertex per position and texture coordinate; skin: the triangles to draw),
@@ -46,7 +50,7 @@ const target = (chunks, name, scale) => ({ ids: chunks[`${name}.ids`], deltas: F
  */
 export function parseAvatar(buf) {
   const { header, chunks } = readChunks(buf), [lo, hi] = header.box, V = header.vertices;
-  const female = Float32Array.from(chunks.female, (q, i) => lo[i % 3] + ((q + 32767) / 65534) * (hi[i % 3] - lo[i % 3]));
+  const female = floats(chunks.female, between(lo, hi));
   const male = Float32Array.from(female), md = target(chunks, 'male', header.maleScale);
   md.ids.forEach((v, i) => { for (let k = 0; k < 3; k++) male[v * 3 + k] += md.deltas[i * 3 + k]; });
   const { map, uv, tri } = chunks, indices = Uint32Array.from(tri, (r) => map[r]);
@@ -54,7 +58,7 @@ export function parseAvatar(buf) {
   for (const t of header.targets) targets[t.body].push({ name: t.name, effect: t.effect, ...target(chunks, `${t.body}.${t.name}`, t.scale) });
   return {
     header, base: { female, male }, kids: null, arm: chunks.arm, indices,
-    render: { map, uv: Float32Array.from(uv, (u) => u / 65535), tri, skin: skinTriangles(indices, tri, chunks.arm) },
+    render: { map, uv: floats(uv, (u) => u / 65535), tri, skin: skinTriangles(indices, tri, chunks.arm) },
     targets, face: header.face.map((f) => ({ name: f.name, ...target(chunks, `face.${f.name}`, f.scale) })), vertices: V,
   };
 }
@@ -123,7 +127,7 @@ export function addKids(avatar, buf) {
   const { header, chunks } = readChunks(buf), [lo, hi] = header.box, kids = {};
   for (const [sex, groups] of Object.entries(header.kids)) {
     kids[sex] = {};
-    for (const g of Object.keys(groups)) kids[sex][g] = Float32Array.from(chunks[`kid.${sex}.${g}`], (q, i) => lo[i % 3] + ((q + 32767) / 65534) * (hi[i % 3] - lo[i % 3]));
+    for (const g of Object.keys(groups)) kids[sex][g] = floats(chunks[`kid.${sex}.${g}`], between(lo, hi));
   }
   avatar.kids = kids; avatar.header = { ...avatar.header, kids: header.kids };
   return avatar;
@@ -178,13 +182,52 @@ export function renderPositions(avatar, pos) {
   return out;
 }
 
+// ---------- the base garment ----------
+// Everyone in the 3D view wears one under what is draped: no body is shown without it (story 12.2).
+const ease = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); }; // 0 to 1, smoothly
+/**
+ * How far a place on the woman's own shape is inside each one's edge (metres; negative: outside it). x: to her side, y: to her
+ * back, z: up (the bust 0.33, the waist 0.16, where the legs part -0.11); `arm`: a place on her arms or shoulders.
+ */
+const WEARS = Object.freeze({
+  child: (x, y, z, arm) => Math.min(z + 0.175, 0.485 - z, Math.max(0.425 - z, Math.hypot(x, y + 0.01) - 0.07), // a top without sleeves, closed to the neck, and shorts to the middle of the thigh
+    Math.max(0.09 - Math.abs(x), (Math.hypot((y + 0.01) / 0.06, (z - 0.395) / 0.075) - 1) * 0.06), arm ? 0.15 - Math.abs(x) : 1),
+  woman: (x, y, z, arm) => (arm ? -1 : Math.min(0.318 - z + (y < 0 ? 0.03 * ease((0.125 - Math.abs(x)) / 0.04) : 0), // in one piece without straps, cut like a leotard: it stays out of a low neckline
+    z + 0.155 - 1.15 * Math.max(0, Math.abs(x) - 0.03) + (y > 0 ? 0.025 : 0))),
+  man: (x, y, z, arm) => (arm ? -1 : Math.min(0.125 - z, z + 0.175)), // shorts
+});
+/**
+ * The plain base garment of a person at `pos` (with the body's `norms`): all bodies share one mesh, so its edge is worked out
+ * on the woman's own shape and covers the same places on each of them. `wears`: 'woman', 'man', or 'child', which covers the
+ * most and is what anyone else gets. Returns { positions, normals }: its triangles, a millimetre off the skin and cut along
+ * the edge; and { skin }: the skin's triangles that are left to draw, for under the garment there are none.
+ */
+export function dressed(avatar, pos, norms, wears = 'child') {
+  const { map, skin } = avatar.render, on = avatar.base.female, edge = WEARS[wears] ?? WEARS.child, OFF = 0.001, HEM = 0.005;
+  const inside = Float32Array.from({ length: avatar.vertices }, (_, v) => edge(on[v * 3], on[v * 3 + 1], on[v * 3 + 2], avatar.arm[v]));
+  const P = [], N = [], left = [];
+  const put = ([a, b, t]) => { for (let k = 0; k < 3; k++) { const na = norms[a * 3 + k], nb = norms[b * 3 + k]; P.push((pos[a * 3 + k] + na * OFF) * (1 - t) + (pos[b * 3 + k] + nb * OFF) * t); N.push(na * (1 - t) + nb * t); } };
+  for (let i = 0; i < skin.length; i += 3) {
+    const v = [map[skin[i]], map[skin[i + 1]], map[skin[i + 2]]], s = v.map((x) => inside[x]);
+    if (Math.min(...s) < HEM) left.push(skin[i], skin[i + 1], skin[i + 2]); // not wholly under it
+    const at = []; // the corners of what is inside: [from, to, how far between]
+    for (let k = 0; k < 3; k++) {
+      const n = (k + 1) % 3;
+      if (s[k] > 0) at.push([v[k], v[k], 0]);
+      if (s[k] > 0 !== s[n] > 0) at.push([v[k], v[n], s[k] / (s[k] - s[n])]);
+    }
+    for (let k = 2; k < at.length; k++) for (const c of [at[0], at[k - 1], at[k]]) put(c);
+  }
+  return { positions: Float32Array.from(P), normals: Float32Array.from(N), skin: Uint32Array.from(left) };
+}
+
 /** parts.bin or hair-*.bin -> { <name>: { anchor, offset (metres), uv, tri } }. */
 export function parseParts(buf) {
   const { header, chunks } = readChunks(buf), names = header.parts ?? [null];
   return Object.fromEntries(names.map((n) => {
     const p = (k) => chunks[n ? `${n}.${k}` : k];
-    return [n ?? header.hair, { anchor: p('anchor'), offset: Float32Array.from(p('offset'), (d) => d / 10000),
-      uv: Float32Array.from(p('uv'), (u) => u / 65535), tri: p('tri') }];
+    return [n ?? header.hair, { anchor: p('anchor'), offset: floats(p('offset'), (d) => d / 10000),
+      uv: floats(p('uv'), (u) => u / 65535), tri: p('tri') }];
   }));
 }
 /** A part's positions on a body: each vertex at its anchor body vertex, plus its offset. */

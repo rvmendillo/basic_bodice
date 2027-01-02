@@ -11,7 +11,7 @@ export const ready = !globalThis.document ? Promise.resolve() : new Promise((res
   document.head.append(link);
 });
 
-/** Each layout's steps: the screen (view), the control (target), what to say, and `act`: 'click' moves on once you tap the control. `tab`: only for a person who has that tab too. */
+/** Each layout's steps: the screen (view), the control (target), what to say, and `act`: 'click' moves on once you tap the control. */
 export const TOURS = Object.freeze({
   dressmaker: Object.freeze([
     { view: 'view-measure', target: '#view-measure .seg-mode', title: 'Three layouts', text: 'Dressmaker, Designer or Studio: the tabs change to fit your work. Switch any time.' },
@@ -35,19 +35,32 @@ export const TOURS = Object.freeze({
     { view: 'view-spec', target: '#spec-pdf', title: 'Share the spec', text: 'The spec sheet as a PDF, with the pattern.' },
     { view: 'view-spec', target: '.tab[data-view="view-export"]', title: 'Export', text: 'PDF to print at home or 1:1, PNG, SVG and DXF-AAMA for CAD. That is the tour: About › Take the tour shows it again.' },
   ]),
+  /** The Studio of who makes the garments. */
   studio: Object.freeze([
     { view: 'view-st-today', target: '#view-st-today .seg-mode', title: 'Three layouts', text: 'Dressmaker, Designer or Studio: the tabs change to fit your work. Switch any time.' },
-    { view: 'view-st-today', target: '#st-today .st-cards', title: 'Today', text: 'What needs you: fittings, deliveries, money owed, materials running low. Tap a figure or a line to open it.' },
-    { view: 'view-st-today', target: '#view-st-today .st-tools', title: 'Find and Add', text: 'At the top of every tab. Find knows every name, number, fabric and place, such as backup. + adds anything, first what belongs to what is open.' },
+    { view: 'view-st-today', target: '#st-today .st-cards', title: 'Today', text: 'What is next: fittings, deliveries, and the work assigned to you. Tap a line to open it.' },
+    { view: 'view-st-today', target: '#view-st-today .st-tools', title: 'Find and Add', text: 'At the top of every tab. Find knows every name, number, fabric and place. + adds a fitting or a check, first what belongs to what is open.' },
     { view: 'view-st-today', target: '.tab[data-view="view-st-clients"]', title: 'Clients', text: 'The same clients as the Dressmaker\'s, with the same measurements and next fitting. Tap Clients.', act: 'click' },
     { view: 'view-st-clients', target: '#st-clients .st-seg', title: 'Clients and designs', text: 'Tap a client for their measurements, orders and designs, and what you drafted for them. Back, at the top or with a swipe, leads to where you were.' },
-    { view: 'view-st-clients', target: '.tab[data-view="view-st-costing"]', title: 'Costing', text: 'Your stock, your rates, and what a garment costs. Tap Costing.', act: 'click' },
-    { view: 'view-st-costing', target: '#st-costing .st-seg', title: 'What a piece costs', text: 'Materials, labor and overhead, then the price. A client\'s draft says how much fabric it needs. The client never sees these figures.' },
-    { view: 'view-st-costing', target: '.tab[data-view="view-st-orders"]', title: 'Orders', text: 'From the quotation to the delivery. Tap Orders.', act: 'click' },
-    { view: 'view-st-orders', target: '#st-orders .st-seg', title: 'The quotation document', text: 'Under Quotations, open one and tap Open the PDF: the design\'s photo, the price and the terms, ready to send or print. Once approved it becomes an order.', tab: 'view-st-costing' },
-    { view: 'view-st-orders', target: '.tab[data-view="view-st-money"]', title: 'Money', text: 'What clients owe and what you owe. Tap Money.', act: 'click' },
-    { view: 'view-st-money', target: '#st-money .st-seg', title: 'The books', text: 'Payments, bills and expenses keep the books by themselves. Statements and exports are here too, and the Audit log: who did what, and how to bring back what was deleted.' },
-    { view: 'view-st-today', target: '#view-st-today .st-tool-settings', title: 'Settings', text: 'Your other devices, and for the owner prices, stages and backup, in one place. That is the tour: About › Take the tour shows it again.' },
+    { view: 'view-st-today', target: '.tab[data-view="view-st-orders"]', title: 'Orders', text: 'Every garment that is being made. Tap Orders.', act: 'click' },
+    { view: 'view-st-orders', target: '#st-orders .st-order-list', title: 'Each garment', text: 'Tap one for its stage, its measurements, the fittings and the quality check.' },
+    { view: 'view-st-today', target: '#view-st-today .st-tool-settings', title: 'Settings', text: 'Your role, and the sync with the other devices. That is the tour: About › Take the tour shows it again.' },
+  ]),
+  /** The Studio of who keeps the books: the owner and accounting. */
+  books: Object.freeze([
+    { view: 'view-st-today', target: '#view-st-today .seg-mode', title: 'Three layouts', text: 'Dressmaker, Designer or Studio: the tabs change to fit your work. Switch any time.' },
+    { view: 'view-st-today', target: '#st-today .st-tiles', title: 'Dashboard', text: 'Where the business stands: what waits for you, profit, what customers owe, the money in each place. Tap a month in a chart, a bar or a line to see what it counts.' },
+    { view: 'view-st-today', target: '#view-st-today .st-tools', title: 'Find and New', text: 'At the top of every tab. Find knows every name, number, fabric and place, such as backup. New records anything: a payment, an estimate, an expense, a bill.' },
+    { view: 'view-st-today', target: '.tab[data-view="view-st-sales"]', title: 'Sales', text: 'Invoices, estimates and customers. Tap Sales.', act: 'click' },
+    { view: 'view-st-sales', target: '#st-sales .st-seg', title: 'Invoices and payments', text: 'Every order with a price is an invoice: open one and tap Receive payment. Above each list you filter and sort it; under it is the total.' },
+    { view: 'view-st-sales', target: '#st-sales .st-seg button[data-v=estimates]', title: 'The quotation document', text: 'Under Estimates, open one and tap Open the PDF: the design\'s photo, the price and the terms, ready to send or print. Once approved it becomes an order, with its invoice.' },
+    { view: 'view-st-sales', target: '.tab[data-view="view-st-expenses"]', title: 'Expenses', text: 'What you spent, the bills, and your vendors. Tap Expenses.', act: 'click' },
+    { view: 'view-st-expenses', target: '#st-expenses .st-seg', title: 'Expenses and bills', text: 'Record what you pay, or a bill to pay later. The rent, and whatever else comes back, is proposed on its day under Recurring expenses.' },
+    { view: 'view-st-expenses', target: '.tab[data-view="view-st-reports"]', title: 'Reports', text: 'The books keep themselves. Tap Reports.', act: 'click' },
+    { view: 'view-st-reports', target: '#st-reports .st-columns', title: 'The books', text: 'Each for any period, and as a table. Here you reconcile with the bank, close a month, and read the Audit Log: who did what, and how to bring back what was deleted.' },
+    { view: 'view-st-reports', target: '.tab[data-view="view-st-atelier"]', title: 'Atelier', text: 'The work itself. Tap Atelier.', act: 'click' },
+    { view: 'view-st-atelier', target: '#st-atelier .st-seg', title: 'Costing to delivery', text: 'Orders, designs, costings, materials, posts. A costing works out the price from materials, labor and overhead. The customer never sees these figures.' },
+    { view: 'view-st-today', target: '#view-st-today .st-tool-settings', title: 'Settings', text: 'Your other devices, prices, stages and the backup, in one place. That is the tour: About › Take the tour shows it again.' },
   ]),
 });
 export const tourOf = (layout) => (Object.hasOwn(TOURS, layout) ? TOURS[layout] : TOURS.dressmaker);
@@ -60,9 +73,9 @@ const button = (cls, text, label) => { const b = make('button', cls, text); b.ty
  * between screens; `app.onEnd(finished)` is told how it ended. Returns { stop }.
  */
 export function startTour(layout, app) {
-  const has = (view) => !view || !document.querySelector(`.tab[data-view="${view}"]`)?.hidden;
+  const has = (view) => !document.querySelector(`.tab[data-view="${view}"]`)?.hidden;
   const toTab = (s) => /^\.tab\[data-view="([^"]+)"/.exec(s.target)?.[1]; // the tab a step asks for: it can be tapped from any other
-  const steps = tourOf(layout).filter((s) => has(s.tab) && has(toTab(s)) && (toTab(s) || has(s.view)));
+  const steps = tourOf(layout).filter((s) => { const tab = toTab(s); return has(tab ?? s.view); });
   const root = make('div', 'tour'), ring = make('div', 'tour-ring'), card = make('div', 'tour-card');
   card.setAttribute('role', 'dialog'); card.setAttribute('aria-labelledby', 'tour-title'); card.setAttribute('aria-describedby', 'tour-text');
   const count = make('p', 'tour-count'), title = make('h2', 'tour-title'), text = make('p', 'tour-text');
@@ -126,5 +139,5 @@ export function renderHelp(box) {
     list.append(...steps.map((s) => { const li = make('li'); li.append(make('b', '', s.title), document.createTextNode(` ${s.text}`)); return li; }));
     return [make('h3', 'help-title', name), list];
   };
-  box.replaceChildren(...part('Dressmaker', TOURS.dressmaker), ...part('Designer', TOURS.designer), ...part('Studio', TOURS.studio));
+  box.replaceChildren(...part('Dressmaker', TOURS.dressmaker), ...part('Designer', TOURS.designer), ...part('Studio, for the owner and accounting', TOURS.books), ...part('Studio, for who makes the garments', TOURS.studio));
 }

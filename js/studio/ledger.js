@@ -20,6 +20,10 @@ export const CHART = Object.freeze({
   6040: { name: 'Transportation', type: 'expense' }, 6050: { name: 'Packaging', type: 'expense' }, 6060: { name: 'Machine maintenance', type: 'expense' },
   6070: { name: 'Equipment', type: 'expense' }, 6080: { name: 'Marketing', type: 'expense' }, 6090: { name: 'Office supplies', type: 'expense' }, 6900: { name: 'Other operating expenses', type: 'expense' },
 });
+/** What kind an account is, as a chart of accounts says it. */
+const KINDS = [[1000, 'Bank'], [1100, 'Accounts receivable'], [1200, 'Current asset'], [2000, 'Accounts payable'], [2100, 'Current liability'], [3000, 'Equity'], [4000, 'Income'], [5000, 'Cost of goods sold'], [6000, 'Expense']];
+export const ACCOUNT_KINDS = Object.freeze(KINDS.map(([, name]) => name));
+export const kindOf = (code) => KINDS.findLast(([from]) => Number(code) >= from)[1];
 /** The account each payment method goes through (the owner's own methods: 1040). `owner`: paid with the owner's own money, or owned before. */
 export const METHOD_ACCOUNT = Object.freeze({ cash: 1000, bank: 1010, gcash: 1020, maya: 1030, other: 1040, owner: 3000 });
 /** The expense categories (§3D), and wages, which are part of what the garments cost. */
@@ -123,6 +127,22 @@ export function cashFlow(entries, period = {}) {
     for (const l of e.lines) if (cash.has(l.account)) { if (e.reverses) { inflow = sub(inflow, l.credit); outflow = sub(outflow, l.debit); } else { inflow = add(inflow, l.debit); outflow = add(outflow, l.credit); } }
   }
   return Object.freeze({ inflow, outflow, net: sub(inflow, outflow) });
+}
+/**
+ * Where the money of a period came from and went, by what stands on the other side of each entry: { customers, vendors, expenses,
+ * other, putIn, takenOut, begin, end }; what went out is below zero. Money that only moved from one place to another is in none.
+ */
+export function cashBySource(entries, { from = '', to = '9999' } = {}) {
+  const at = (k) => Number(k) >= 1000 && Number(k) <= 1040, out = { customers: ZERO, vendors: ZERO, expenses: ZERO, other: ZERO, putIn: ZERO, takenOut: ZERO, begin: ZERO, end: ZERO };
+  for (const e of journal(entries)) {
+    const moved = sum(e.lines.filter((l) => at(l.account)).map((l) => sub(l.debit, l.credit)));
+    if (e.date > to || cmp(moved, ZERO) === 0) continue;
+    out.end = add(out.end, moved);
+    if (e.date < from) { out.begin = add(out.begin, moved); continue; }
+    const k = Number(e.lines.find((l) => !at(l.account)).account), what = { 1100: 'customers', 2100: 'customers', 1200: 'vendors', 2000: 'vendors', 3000: 'putIn', 3100: 'takenOut' }[k] ?? (CHART[k].type === 'expense' ? 'expenses' : 'other');
+    out[what] = add(out[what], moved);
+  }
+  return Object.freeze(out);
 }
 /**
  * One account's ledger for a period: { opening, rows: [{ entry, debit, credit, balance }], closing }, the balance after each

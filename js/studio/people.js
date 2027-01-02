@@ -7,6 +7,7 @@ import { openScoped, sealJSON } from './store.js';
 import { orderIds } from './books.js';
 import { clientFitting } from './fittings.js';
 import { allOf, asSet, currentOf, isStart, near, parted } from './drafting.js';
+import { can } from './roles.js';
 import { today } from './kit.js';
 export { currentOf };
 
@@ -92,7 +93,7 @@ const profilesNow = (S) => JSON.stringify(S.ctx.profiles?.().map(({ id, name, m,
 export const linkDue = (S) => S.unlinked || S.linked !== profilesNow(S);
 /** Bring profiles and clients together for the open Studio session (one at a time: two at once could add a client twice). */
 export async function linkProfiles(S) {
-  if (!S.ctx.profiles) return;
+  if (!S.ctx.profiles || (S.role && !can(S.role, 'designs'))) return; // accounting sees customers, and has none in its Dressmaker
   S.unlinked = false; // what is changed from here on is for the next time
   const run = async () => S.box.put(linksKey(S), await sealJSON(S.all.studio, linksKey(S), await linkUp({ store: S.store, links: await linksOf(S), profiles: S.ctx.profiles(), app: { add: S.ctx.newProfile, change: S.ctx.changeProfile },
     defaults: S.ctx.defaults, sample: S.ctx.isSample })));

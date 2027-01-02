@@ -4,13 +4,14 @@ import { fromJSON, php, sum } from './money.js';
 import { mayOpen } from './find.js';
 import { photosOf } from './photos.js';
 import { neededBy } from './inventory.js';
+import { finished } from './reconcile.js';
 import { shortDay } from '../day.js';
 import { titleOf } from './words.js';
 
-/** The page on which a record of each type is changed: whoever may open it may delete such a record. */
+/** The page on which a record of each type is changed: whoever may open it may delete such a record. Measurements go with a client, so both are for those who work with them. */
 const CHANGED_ON = Object.freeze({
-  client: 'client-edit', measurement: 'measures', design: 'design-edit', fitting: 'fitting-edit', qc: 'order-qc', order: 'order-cancel', quotation: 'quote-edit', version: 'quote-edit', costing: 'sheet', rate: 'rate', setting: 'methods',
-  material: 'material-edit', supplier: 'supplier-edit', stock: 'count', payment: 'payment-edit', expense: 'expense-edit', payable: 'bill-new', journal: 'entry-new', campaign: 'campaign-edit', inquiry: 'inquiry-edit', post: 'post-edit',
+  client: 'design-edit', measurement: 'design-edit', design: 'design-edit', fitting: 'fitting-edit', qc: 'order-qc', order: 'order-cancel', quotation: 'quote-edit', version: 'quote-edit', costing: 'sheet', rate: 'rate', setting: 'methods',
+  material: 'material-edit', supplier: 'supplier-edit', stock: 'count', payment: 'payment-edit', expense: 'expense-edit', payable: 'bill-new', journal: 'entry-new', campaign: 'campaign-edit', inquiry: 'inquiry-edit', post: 'post-edit', recurring: 'recurring-edit', reconcile: 'reconcile',
 });
 export const mayDelete = (role, r) => !!CHANGED_ON[r.type] && mayOpen(role, CHANGED_ON[r.type]);
 
@@ -80,10 +81,14 @@ export function belongings(D, r) {
     },
     journal() { if (r.kept && D.get(r.kept)) out.stops = 'It belongs to a cancelled order: bring that order back, or delete it, and this entry goes too.'; },
     rate() { out.stays = 'Hours logged with it keep its name and rate.'; },
+    recurring() { out.stays = 'What was recorded from it stays. It is not proposed any more.'; },
+    reconcile() { if (finished(D.live('reconcile'), r.account).some((x) => x.to > r.to)) out.stops = 'A later one begins with its balance. Delete that one first.'; else out.stays = 'The entries on it stay as they are. They can be ticked again.'; },
     setting() { out.stays = 'What was paid that way stays.'; },
     campaign() { if (mine('inquiry').length || mine('post').length) out.stays = 'Its posts, and the people who asked, stay.'; },
   };
   say[r.type]?.();
+  const on = r.archived ? null : D.onStatement(r);
+  if (on) out.stays = [out.stays, `It is on the statement of ${shortDay(on, D.day)}, which was reconciled: the next one will say that it is gone.`].filter(Boolean).join(' ');
   out.goes = named(out.goes);
   return out;
 }

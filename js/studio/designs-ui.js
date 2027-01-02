@@ -23,7 +23,7 @@ export function designs(S, D) {
   pick.addEventListener('change', () => { shown.category = pick.value; S.redraw(); });
   return [list(S, 'designs', seen.map((d) => ({ text: [d.name, d.category, name(d.client), ...DETAILS.map(([k]) => d[k]), d.description, d.notes].join(' '),
     make: () => to(S, { title: d.name, sub: [d.category, name(d.client), d.colours].filter(Boolean).join(' · '), image: thumb(d) }, 'design', { id: d.id }, 'st-design') })),
-  { cls: 'st-design-list', what: 'designs', none: 'No designs yet: keep sketches and photos here, for a client or for later.', before: [adds(S, 'Add a design', 'design-new'), all.length ? field('Show', pick) : null] }),
+  { cls: 'st-design-list', what: 'designs', none: S.word('No designs yet: keep sketches and photos here, for a client or for later.'), before: [adds(S, 'Add a design', 'design-new'), all.length ? field('Show', pick) : null] }),
   archived(S, 'old-designs', D.all('design').filter((d) => d.archived), (d) => d.name, 'st-restore-design', 'design')];
 }
 
@@ -66,7 +66,7 @@ export const designPages = {
     return page(d.name, d.category, pics.length ? h('div', { class: 'st-pics' }, ...pics.map((p, i) => h('figure', { class: 'st-figure' }, picture(S, p, `${d.name}, picture ${i + 1}`), remove(p, i)))) : null,
       section('', [button(pics.length ? 'Add more pictures' : 'Add a photo or sketch', add, 'cell cell-button st-more-photos'), more]),
       section('', [client ? to(S, { title: 'For', value: client.name }, 'client', { id: client.id }) : null, S.store.finance ? adds(S, 'Work out its price', 'sheet', { id: 'new', design: id }, 'st-design-cost') : null]),
-      section('', [...designFacts(d), to(S, client ? 'Change the design' : 'Change the design, or choose a client', 'design-edit', { id })]),
+      section('', [...designFacts(d), to(S, client ? 'Change the design' : S.word('Change the design, or choose a client'), 'design-edit', { id })]),
       archiveButton(S, d, 'design', { cls: 'st-design-archive' }));
   },
 };

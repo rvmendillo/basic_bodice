@@ -7,8 +7,9 @@ import { UNITS, unitOf, unitsFor, amountOf, inPurchaseUnits, purchaseUnit } from
 import { saveMaterialPricing } from './settings.js';
 import { supplierComparison } from './reports.js';
 import { draftFor, needLine } from './draft-ui.js';
+import { table, byState } from './table.js';
 import { b64, unb64 } from './store.js';
-import { today, orderOptions, h, field, two, input, number, area, text, date, select, suggest, section, to, adds, page, line, facts, note, empty, button, plural, changedIn, need, at, formPage, voidAndDelete, archived, archiveButton, choose, list, few, picture, photo, pickFiles, shortDay } from './kit.js';
+import { today, orderOptions, h, field, two, input, number, area, text, date, select, suggest, section, to, adds, page, line, facts, note, empty, button, changedIn, need, at, formPage, voidAndDelete, archived, archiveButton, choose, list, few, picture, photo, pickFiles, shortDay } from './kit.js';
 
 /** The kinds of material (§1D–E). */
 export const CATEGORIES = Object.freeze(['Chiffon', 'Organza', 'Duchess satin', 'Silk charmeuse', 'Crepe', 'Tulle', 'Mesh', 'Lace', 'Lining', 'Coutil', 'Gina fabric', 'Other fabric', 'Zipper', 'Buttons', 'Eyelets', 'Hooks', 'Boning', 'Horsehair braid', 'Elastic', 'Bias tape', 'Thread', 'Beads', 'Pearls', 'Rhinestones', 'Sequins', 'Embroidery appliqués', 'Other accessory']);
@@ -22,37 +23,32 @@ const stockEvents = (D, m) => { const own = new Set(batchesOf(D.state(), m.id, {
 
 // ---------- the lists ----------
 export function materials(S, D) {
-  const all = D.live('material').sort(byName), state = D.state(), low = new Set(lowStock(state, all).map((x) => x.material));
-  const one = (m) => ({ text: [m.name, m.colour, m.category, m.description, m.supplier].join(' '), make: () => {
-    const s = stockOf(state, m.id);
-    return to(S, { title: nameOf(m), sub: [m.category, has(s.value) ? php(s.value) : ''].filter(Boolean).join(' · '), value: `${low.has(m.id) ? 'Low: ' : ''}${amountOf(m, s.usable)}`, tone: low.has(m.id) ? 'st-late' : '' }, 'material', { id: m.id }, 'st-material');
-  } });
-  return [list(S, 'materials', [...all.filter((m) => low.has(m.id)), ...all.filter((m) => !low.has(m.id))].map(one), { cls: 'st-material-list', what: 'materials', none: 'No materials yet: add what you bought, and what it cost.', before: [adds(S, 'Add a material', 'material-new')] }),
-    archived(S, 'old-materials', D.all('material').filter((m) => m.archived), nameOf, 'st-restore-material', 'material')];
+  const state = D.state(), rows = D.live('material').map((m) => ({ m, s: stockOf(state, m.id) })), few_ = new Set(lowStock(state, rows.map(({ m }) => m)).map((x) => x.material)), low = ({ m }) => few_.has(m.id), kinds = [...new Set(rows.map(({ m }) => m.category).filter(Boolean))].sort();
+  return [table(S, 'materials', { rows, what: 'materials', none: 'No materials yet: add what you bought, and what it cost.', sort: ['name', false], cls: 'st-material-list', before: [adds(S, 'Add a material', 'material-new')], open: ({ m }) => ['material', { id: m.id }],
+    row: ({ m, s }) => to(S, { title: nameOf(m), sub: [m.category, has(s.value) ? php(s.value) : ''].filter(Boolean).join(' · '), value: `${low({ m }) ? 'Low: ' : ''}${amountOf(m, s.usable)}`, tone: low({ m }) ? 'st-late' : '' }, 'material', { id: m.id }, 'st-material'),
+    acts: ({ m }) => [['Buy more', 'buy', { id: m.id }], ['Use for an order', 'use', { id: m.id }], ['Count', 'count', { id: m.id }], ['Wasted or damaged', 'waste', { id: m.id }]],
+    filters: [byState([['low', 'Running low'], ['none', 'None left']], (x, v) => (v === 'low' ? low(x) : !has(x.s.qty)), 'Stock'), byState(kinds.map((k) => [k, k]), ({ m }, v) => m.category === v, 'Category', 'All categories', 'kind')],
+    cols: [{ id: 'name', name: 'Material', text: ({ m }) => nameOf(m) }, { id: 'kind', name: 'Category', text: ({ m }) => m.category ?? '' }, { id: 'supplier', name: 'Vendor', text: ({ m }) => m.supplier ?? '' }, { id: 'left', name: 'On hand', text: (x) => `${amountOf(x.m, x.s.usable)}${low(x) ? ', low' : ''}`, by: ({ s }) => s.usable, num: true, tone: (x) => (low(x) ? 'st-late' : '') },
+      { id: 'value', name: 'At cost', text: ({ s }) => php(s.value), by: ({ s }) => s.value, money: true }] }),
+  archived(S, 'old-materials', D.all('material').filter((m) => m.archived), nameOf, 'st-restore-material', 'material')];
 }
 /** The materials that run low, for Today: one row each. */
 export const lowRows = (S, D) => lowStock(D.state(), D.live('material')).map((x) => { const m = D.get(x.material); return () => to(S, { title: nameOf(m), sub: m.supplier ?? '', value: `${amountOf(m, x.qty)} left` }, 'material', { id: m.id }, 'st-low'); });
 const comparison = (D) => new Map(supplierComparison({ purchases: bought(D), materials: D.all('material'), suppliers: D.all('supplier') }).map((s) => [s.name, s]));
-const bought = (D) => D.purchases().map((e) => ({ ...e, price: fromJSON(e.price), total: fromJSON(e.total) }));
+export const bought = (D) => D.purchases().map((e) => ({ ...e, price: fromJSON(e.price), total: fromJSON(e.total) }));
 /** The materials bought from more than one supplier: [[material, [[supplier, their last price]]]]. */
-const compared = (D) => { const by = [...comparison(D).values()]; return D.live('material').sort(byName).map((m) => [m, by.map((s) => [s.name, s.prices.find((p) => p.id === m.id)]).filter(([, p]) => p)]).filter(([, ps]) => ps.length > 1); };
-export function suppliers(S, D) {
-  const by = comparison(D), items = D.live('supplier').sort(byName).map((s) => ({ text: [s.name, s.contact, s.supplies, s.notes].join(' '), make: () => { const c = by.get(s.name); return to(S, { title: s.name, sub: [s.supplies, c?.purchases ? `${plural(c.purchases, 'purchase')}, ${php(c.spent)}` : 'nothing bought yet'].filter(Boolean).join(' · '), value: s.rating ? '★'.repeat(s.rating) : '' }, 'supplier', { id: s.id }, 'st-supplier'); } }));
-  return [list(S, 'suppliers', items, { cls: 'st-supplier-list', what: 'suppliers', none: 'No suppliers yet: add one here, or type the name when you record a purchase.', before: [adds(S, 'Add a supplier', 'supplier-new'), compared(D).length ? to(S, 'Compare their prices', 'prices') : null] }),
-    archived(S, 'old-suppliers', D.all('supplier').filter((s) => s.archived), (s) => s.name, 'st-restore-supplier', 'supplier')];
-}
-
+export const compared = (D) => { const by = [...comparison(D).values()]; return D.live('material').sort(byName).map((m) => [m, by.map((s) => [s.name, s.prices.find((p) => p.id === m.id)]).filter(([, p]) => p)]).filter(([, ps]) => ps.length > 1); };
 // ---------- buying ----------
 const paidBy = (D) => [...D.methods(), ['account', 'On account: pay later'], ['owner', 'Owned already, or your own money']];
 /** The fields of a purchase of `m`; `m` null: of a material that is being added, whose unit `priced` and `counted` follow. */
 function PURCHASE(D, m, { priced = null, counted = null } = {}) {
-  const how = select('method', paidBy(D), 'cash'), due = field('Pay the supplier by', date('due')), follow = () => { due.hidden = how.value !== 'account'; };
+  const how = select('method', paidBy(D), 'cash'), due = field('Pay the vendor by', date('due')), follow = () => { due.hidden = how.value !== 'account'; };
   how.addEventListener('change', follow); follow();
   const units = m && [...(single(m) ? [] : [['', times(m)]]), ...unitsFor({ ...m, useUnit: m.unit })];
   return [m ? field(`Price per ${per(m)} (₱)`, number('price')) : h('label', { class: 'cell' }, priced, number('price')), field('How much was bought', two(number('qty'), m ? select('qtyUnit', units, units[0][0], 'Unit bought') : counted)),
     field('Bought on', date('at', D.day)), field('Paid by', how), due, field('Batch or lot', input('lot')), field('Kept where', input('location'))];
 }
-const SUPPLIER = (D, value = '', label = 'Supplier') => field(label, suggest('supplier', D.live('supplier').map((s) => s.name), { value }));
+const SUPPLIER = (D, value = '', label = 'Vendor') => field(label, suggest('supplier', D.live('supplier').map((s) => s.name), { value }));
 /** The supplier typed: their record, made when they are new. */
 async function supplierNamed(st, D, name) {
   if (!name) return {};
@@ -63,7 +59,7 @@ async function supplierNamed(st, D, name) {
 async function buy(S, D, m, v) {
   const price = at('price', () => amount(v.price, 'The price')), typed = at('qty', () => amount(v.qty, 'The quantity')), qty = v.qtyUnit ? inPurchaseUnits(unitOf(m), typed, v.qtyUnit) : typed;
   need(has(qty), 'qty', 'Type how much was bought.'); need(v.at, 'at', 'Choose the day it was bought.'); need(v.at <= today(), 'at', 'That day is still to come.');
-  need(v.method !== 'account' || v.supplier, 'supplier', 'Type the supplier the money is owed to.');
+  need(v.method !== 'account' || v.supplier, 'supplier', 'Type the vendor the money is owed to.');
   const who = await supplierNamed(S.store, D, v.supplier), total = toJSON(round(mul(price, qty))); // what is paid or owed is whole centavos
   const e = await S.store.create('stock', { kind: 'purchase', material: m.id, batch: crypto.randomUUID(), qty: toJSON(qty), price: toJSON(price), total, at: v.at, method: v.method, lot: v.lot, location: v.location, ...who });
   if (v.method === 'account') await S.store.create('payable', { kind: 'bill', stock: e.id, ref: v.lot, owed: total, due: v.due, date: v.at, ...who });
@@ -80,7 +76,7 @@ function FIELDS(D, m = {}, { fixed = false, follows = () => {} } = {}) {
   use.dataset.own = ''; show();
   unit.addEventListener('change', () => { use.replaceChildren(...unitsFor({ unit: unit.value, size: unit.value === 'piece' }).map(([k, t]) => h('option', { value: k }, t))); show(); });
   qty.addEventListener('input', show);
-  return { about: [field('Name', input('name', { value: m.name ?? '', autocapitalize: 'sentences', placeholder: 'Required' })), field('Category', select('category', CATEGORIES.map((c) => [c, c]), m.category ?? 'Chiffon')), field('Colour', input('colour', { value: m.colour ?? '' })), SUPPLIER(D, m.supplier ?? '', 'Usual supplier')],
+  return { about: [field('Name', input('name', { value: m.name ?? '', autocapitalize: 'sentences', placeholder: 'Required' })), field('Category', select('category', CATEGORIES.map((c) => [c, c]), m.category ?? 'Chiffon')), field('Colour', input('colour', { value: m.colour ?? '' })), SUPPLIER(D, m.supplier ?? '', 'Usual vendor')],
     sold: [...(fixed ? [] : [field('Sold by', two(qty, unit)), field('Used in', use), size]), width],
     more: [field('Reorder when down to', two(number('reorder', m.reorder ?? ''), after)), field('Its own markup (%)', number('markup', m.id ? D.material(m.id).markup ?? '' : '', { placeholder: D.pricing().materialMarkup })), field('Description', text('description', m.description ?? '')), field('Notes', area('notes', m.notes ?? '', { rows: 2 }))] };
 }
@@ -109,7 +105,7 @@ const move = (title, what, fits, none, make) => (S, D, p) => {
   if (m) return make(S, D, m, p);
   return choose(S, p, title, D.live('material').filter((x) => fits(D, x, p)).sort(byName).map((x) => ({ id: x.id, title: nameOf(x), sub: x.category, value: amountOf(x, stockOf(D.state(), x.id).usable) })), { what, none });
 };
-const stockForm = (S, kind, m, title, options, ...cells) => formPage(S, `${kind}:${m.id}`, title, { sub: nameOf(m), cls: `st-stock-form st-${kind}-form`, saveCls: 'st-stock-record', ...options }, h('div', { class: 'group' }, ...cells));
+const stockForm = (S, kind, m, title, options, ...cells) => formPage(S, `${kind}:${m.id}`, title, { sub: nameOf(m), cls: `st-stock-form st-${kind}-form`, saveCls: 'st-stock-record', books: 'at', ...options }, h('div', { class: 'group' }, ...cells));
 /** What each order still has of a material (`only`: that order), by batch: [{ order, batch, qty }]: taken, less what came back. */
 function usedFor(D, material, only = null) {
   const state = D.state(), out = new Map();
@@ -148,7 +144,7 @@ function receipts(S, D, m, b) {
 const undone = (S, D, e) => voidAndDelete(S, e, { run: async (voided, now) => {
   const why = neededBy(now.moves(), e.id), bill = now.live('payable').find((p) => p.stock === e.id);
   need(!why, 'why', `It cannot be voided: something recorded later needs it. ${why}`);
-  need(!bill || !now.live('payable').some((p) => p.bill === bill.id), 'why', 'A payment for its bill is recorded: void that first, under Money.');
+  need(!bill || !now.live('payable').some((p) => p.bill === bill.id), 'why', 'A payment for its bill is recorded: void that first, under Expenses › Bills.');
   if (bill) await S.store.archive(bill.id, { voided });
 } });
 const payName = (D, id) => [...D.allMethods(), ...paidBy({ methods: () => [] })].find(([k]) => k === (id || 'cash'))?.[1] ?? 'Other';
@@ -157,11 +153,13 @@ const voided = (e, D) => ['Void', e.voided ? `${shortDay(e.voided.at, D.day)}: $
 // ---------- suppliers ----------
 const RATING = [['', '—'], ...[5, 4, 3, 2, 1].map((n) => [String(n), '★'.repeat(n)])];
 const SFIELDS = (s = {}) => h('div', { class: 'group' }, field('Name', input('name', { value: s.name ?? '', placeholder: 'Required' })), field('Contact', input('contact', { value: s.contact ?? '' })), field('Address', text('address', s.address ?? '')), field('What they supply', text('supplies', s.supplies ?? '')), field('Rating', select('rating', RATING, s.rating ? String(s.rating) : '', 'Rating')), field('Quality, reliability, availability', area('notes', s.notes ?? '', { rows: 2 })));
-const readSupplier = (v) => { need(v.name, 'name', 'Type the supplier\'s name.'); return { name: v.name, contact: v.contact, address: v.address, supplies: v.supplies, rating: v.rating ? Number(v.rating) : null, notes: v.notes }; };
+const readSupplier = (v) => { need(v.name, 'name', 'Type the vendor\'s name.'); return { name: v.name, contact: v.contact, address: v.address, supplies: v.supplies, rating: v.rating ? Number(v.rating) : null, notes: v.notes }; };
 
 export const stockPages = {
   'material-list': (S, D) => page('Materials', '', ...materials(S, D)),
-  'supplier-list': (S, D) => page('Suppliers', '', ...suppliers(S, D)),
+  /** What was recorded that the stock did not have on that day (inventory.js replay). */
+  problems: (S, D) => page('Stock moves to check', '', section('', D.state().problems.length ? D.state().problems.map(({ event: e, message }) => to(S, { title: D.get(e.material) ? nameOf(D.get(e.material)) : 'Material', sub: message, value: shortDay(e.at, D.day) }, 'move', { id: e.id }, 'st-stock-check')) : [empty('Everything fits.')]),
+    note('Something was recorded that the stock did not have on that day. Open it: void or delete it if it is wrong, or count what is left.')),
   'low-list': (S, D) => page('Materials running low', '', section('', lowRows(S, D).length ? lowRows(S, D).map((make) => make()) : [empty('Nothing runs low.')]), note('A material is here when it is down to the amount you gave it under "Reorder when down to".')),
   material(S, D, { id }) {
     const m = D.get(id);
@@ -171,15 +169,15 @@ export const stockPages = {
     return page(nameOf(m), m.category, section('', [line('On hand', amountOf(m, s.usable), 'st-on-hand'), cmp(s.qty, s.usable) > 0 ? line('Not usable', amountOf(m, sub(s.qty, s.usable))) : null, line('Worth, at cost', php(s.value))]),
       m.archived ? null : section('', [adds(S, 'Buy more', 'buy', { id }), inStock(D, m) ? adds(S, 'Use it for an order', 'use', { id }) : null, usedFor(D, id).length ? adds(S, 'Put back what was left over', 'remnant', { id }) : null, ...(all.length ? [adds(S, 'Wasted or damaged', 'waste', { id }), adds(S, 'Count what is left', 'count', { id })] : [])]),
       few(S, `batches:${id}`, `Batches (${all.length})`, all.map(left), { none: 'Nothing bought yet.', after: n ? [to(S, { title: 'Everything recorded', value: String(n) }, 'moves', { id })] : [] }),
-      section('About it', [line('Charged at', `cost + ${own.markup ?? D.pricing().materialMarkup}%`), ...facts([['Sold by', `${per(m)}${m.size ? ` of ${m.size} in` : ''}`], ['Fabric width', m.width ? `${m.width} in` : ''], ['Reorder when down to', m.reorder ? amountOf(m, m.reorder) : '']]), usual ? to(S, { title: 'Usual supplier', value: usual.name }, 'supplier', { id: usual.id }) : null,
+      section('About it', [line('Charged at', `cost + ${own.markup ?? D.pricing().materialMarkup}%`), ...facts([['Sold by', `${per(m)}${m.size ? ` of ${m.size} in` : ''}`], ['Fabric width', m.width ? `${m.width} in` : ''], ['Reorder when down to', m.reorder ? amountOf(m, m.reorder) : '']]), usual ? to(S, { title: 'Usual vendor', value: usual.name }, 'supplier', { id: usual.id }) : null,
         ...facts([['Description', m.description], ['Notes', m.notes]]), to(S, 'Change the material', 'material-edit', { id })]),
       archiveButton(S, m, 'material', { cls: 'st-material-archive', ask: has(s.qty) ? `There is still ${amountOf(m, s.qty)} of it. Archive it?` : '' }));
   },
   'material-new'(S, D) {
     const priced = h('span', { class: 'cell-label' }), counted = h('span', { class: 'st-unit' }), f = FIELDS(D, {}, { follows: (m) => { priced.textContent = `Price per ${per(m)} (₱)`; counted.textContent = times(m); } });
-    return formPage(S, 'material-new', 'New material', { id: 'st-material-form', save: 'Add material', saveCls: 'st-material-add', run: async (v, now) => {
+    return formPage(S, 'material-new', 'New material', { id: 'st-material-form', save: 'Add material', saveCls: 'st-material-add', books: 'at', run: async (v, now) => {
       const fields = readMaterial(v), first = v.price || v.qty;
-      if (first) { at('price', () => amount(v.price, 'The price')); at('qty', () => amount(v.qty, 'The quantity')); need(v.method !== 'account' || v.supplier, 'supplier', 'Type the supplier the money is owed to.'); }
+      if (first) { at('price', () => amount(v.price, 'The price')); at('qty', () => amount(v.qty, 'The quantity')); need(v.method !== 'account' || v.supplier, 'supplier', 'Type the vendor the money is owed to.'); }
       const who = await supplierNamed(S.store, now, v.supplier), m = await S.store.create('material', { ...fields, supplier: who.supplier ?? '' });
       if (v.markup) await at('markup', () => saveMaterialPricing(S.store, m, { markup: v.markup, price: null }));
       if (first) await buy(S, await S.data(), m, v);
@@ -201,7 +199,7 @@ export const stockPages = {
   buy: move('Buy a material', 'materials', () => true, 'No materials yet: add the material first.', (S, D, m) => stockForm(S, 'buy', m, 'Buy more', { save: 'Record the purchase', run: async (v, now) => buy(S, now, m, v) }, ...PURCHASE(D, m), SUPPLIER(D, m.supplier ?? ''))),
   use: move('Use a material', 'materials', inStock, 'Nothing is in stock: record a purchase first.', (S, D, m, p) => {
     const making = orderOptions(D, null);
-    if (!making.length) return page('Use it for an order', nameOf(m), section('', [empty('No orders yet: an approved quotation becomes an order.')]));
+    if (!making.length) return page('Use it for an order', nameOf(m), section('', [empty('No orders yet: an approved estimate becomes an order.')]));
     const whose = select('order', making, making.some(([k]) => k === p.order) ? p.order : making[0][0], 'Order'), how = much('How much', m), takes = needLine(how.querySelector('input'), how.querySelector('select'), 'cell cell-button'), ofOrder = async () => takes.follow(await draftFor(S, D.get(whose.value).client), m);
     whose.addEventListener('change', ofOrder); ofOrder();
     return stockForm(S, 'use', m, 'Use it for an order', { save: 'Take it from stock', run: async (v, now) => {
@@ -250,7 +248,7 @@ export const stockPages = {
   batch(S, D, { id }) {
     const b = D.state().batches.get(id), e = D.live('stock').find((x) => x.kind === 'purchase' && x.batch === id), m = e && D.get(e.material), s = e && D.supplierOf(e);
     if (!b || !m) return null;
-    return page(`Bought ${shortDay(b.at, D.day)}`, nameOf(m), section('', [line('Left', `${amountOf(m, b.left)} of ${amountOf(m, b.bought)}`), line(`Price per ${per(m)}`, php(b.price)), line('Total', php(fromJSON(e.total))), line('Paid by', payName(D, e.method)), s ? to(S, { title: 'Supplier', value: s.name }, 'supplier', { id: s.id }) : line('Supplier', e.supplier || '—'), to(S, { title: 'The material', value: m.name }, 'material', { id: m.id })]),
+    return page(`Bought ${shortDay(b.at, D.day)}`, nameOf(m), section('', [line('Left', `${amountOf(m, b.left)} of ${amountOf(m, b.bought)}`), line(`Price per ${per(m)}`, php(b.price)), line('Total', php(fromJSON(e.total))), line('Paid by', payName(D, e.method)), s ? to(S, { title: 'Vendor', value: s.name }, 'supplier', { id: s.id }) : line('Vendor', e.supplier || '—'), to(S, { title: 'The material', value: m.name }, 'material', { id: m.id })]),
       section('', [...facts([['Its use', USABILITY.find(([k]) => k === b.status)[1]], ['Batch or lot', b.lot], ['Kept', b.location], ['Note', b.note]]), to(S, 'Change its use, lot or place', 'batch-edit', { id })]),
       receipts(S, D, m, b), ...undone(S, D, e));
   },
@@ -266,9 +264,9 @@ export const stockPages = {
     const phone = /^[+\d][\d\s()-]{5,}$/.test(s.contact ?? '') ? s.contact.replace(/[^+\d]/g, '') : '', from = bought(D).filter((e) => e.supplierId === id);
     return page(s.name, [s.supplies, s.rating ? '★'.repeat(s.rating) : ''].filter(Boolean).join(' · '), phone ? h('div', { class: 'st-acts' }, h('a', { class: 'st-act st-call', href: `tel:${phone}`, text: `Call ${s.contact}` })) : null,
       few(S, `bought:${id}`, `Bought from them (${from.length})`, from.map((e) => () => { const m = D.get(e.material); return to(S, { title: m ? nameOf(m) : 'Material', sub: [shortDay(e.at, D.day), m ? amountOf(m, fromJSON(e.qty)) : '', e.lot].filter(Boolean).join(' · '), value: php(e.total) }, 'batch', { id: e.batch }); }), { none: 'Nothing yet.', after: from.length ? [line('In all', php(sum(from.map((e) => e.total))), 'st-total')] : [] }),
-      section('', [...facts([['Contact', phone ? '' : s.contact], ['Address', s.address], ['Quality, reliability', s.notes]]), to(S, 'Change the supplier', 'supplier-edit', { id })]), archiveButton(S, s, 'supplier', { cls: 'st-supplier-archive' }));
+      section('', [...facts([['Contact', phone ? '' : s.contact], ['Address', s.address], ['Quality, reliability', s.notes]]), to(S, 'Change the vendor', 'supplier-edit', { id })]), archiveButton(S, s, 'supplier', { cls: 'st-supplier-archive' }));
   },
-  'supplier-new': (S) => formPage(S, 'supplier-new', 'New supplier', { id: 'st-supplier-form', save: 'Add supplier', saveCls: 'st-supplier-add', run: async (v, now) => {
+  'supplier-new': (S) => formPage(S, 'supplier-new', 'New vendor', { id: 'st-supplier-form', save: 'Add vendor', saveCls: 'st-supplier-add', run: async (v, now) => {
     const s = readSupplier(v);
     need(!now.live('supplier').some((x) => x.name.toLowerCase() === s.name.toLowerCase()), 'name', `${s.name} is in the list already.`);
     const made = await S.store.create('supplier', s);
@@ -276,14 +274,14 @@ export const stockPages = {
   } }, SFIELDS()),
   'supplier-edit'(S, D, { id }) {
     const s = D.get(id);
-    return formPage(S, `supplier-edit:${id}`, 'Change the supplier', { sub: s.name, cls: 'st-supplier-edit', save: 'Save the supplier', run: async (v, _, el) => {
+    return formPage(S, `supplier-edit:${id}`, 'Change the vendor', { sub: s.name, cls: 'st-supplier-edit', save: 'Save the vendor', run: async (v, _, el) => {
       const fields = readSupplier(v), what = changedIn(el), patch = Object.fromEntries(Object.entries(fields).filter(([k]) => k in what));
       if (patch.name) patch.aka = [...new Set([...(s.aka ?? []), s.name])]; // what was bought under the old name stays theirs
       if (Object.keys(patch).length) await S.store.update(id, patch);
       return `${v.name}: saved.`;
     } }, SFIELDS(s));
   },
-  prices: (S, D) => page('Compare prices', 'What each supplier last asked', ...compared(D).map(([m, ps]) => section(`${nameOf(m)}, per ${per(m)}`, ps.sort(([, a], [, b]) => cmp(a.price, b.price)).map(([name, p]) => line(name, `${php(p.price)} (${shortDay(p.at, D.day)})`)))), compared(D).length ? null : section('', [empty('Nothing to compare yet: no material was bought from more than one supplier.')])),
+  prices: (S, D) => page('Compare prices', 'What each vendor last asked', ...compared(D).map(([m, ps]) => section(`${nameOf(m)}, per ${per(m)}`, ps.sort(([, a], [, b]) => cmp(a.price, b.price)).map(([name, p]) => line(name, `${php(p.price)} (${shortDay(p.at, D.day)})`)))), compared(D).length ? null : section('', [empty('Nothing to compare yet: no material was bought from more than one vendor.')])),
 };
 /** A line for one recorded move (`named`: with its material, not its order): a purchase opens its batch, anything else what was recorded. */
 export function moveRow(S, D, e, { named = false, value = '' } = {}) {

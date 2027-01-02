@@ -7,6 +7,9 @@ import { actualCost } from './reports.js';
 import { clientFitting, nextOf } from './fittings.js';
 import { R, fromJSON, toJSON, round, mul, pct, sum } from './money.js';
 import { versionsOf } from './versions.js';
+import { closingOf } from './closing.js';
+import { dueNow } from './recurring.js';
+import { reconciled } from './reconcile.js';
 import { TYPES } from './store.js';
 import { today } from '../day.js';
 
@@ -14,13 +17,18 @@ import { today } from '../day.js';
 export const DEFAULT_STAGES = Object.freeze(['Design approval', 'Pattern drafting', 'Toile/mock-up', 'Fitting', 'Pattern adjustment', 'Fabric cutting', 'Construction', 'Embellishment', 'Final fitting', 'Finishing', 'Quality inspection', 'Ready for release', 'Delivered']);
 
 const once = (make) => { let v, made = false; return () => { if (!made) { v = make(); made = true; } return v; }; };
+/** What the entry of a record is called in the journal, before its id (ledger.js). */
+const ENTRY_OF = Object.freeze({ payment: 'pay', expense: 'exp', payable: 'ap', stock: 'buy', journal: 'own' });
 const LISTED = Object.keys(TYPES).filter((t) => t !== 'file' && t !== 'document'); // photos and receipts are read one at a time
 /**
  * Everything the person may see, read once: `all(type)` (also what was put away or voided), `live(type)`, `get(id)`, and what
  * follows from it, made when asked for. Money parts are empty for a role without the finance key: those records stay sealed.
+ * `instead`: records as they would be after a change, in the place of those there are (closing.js guard).
  */
-export async function readAll(st, { day = today() } = {}) {
-  const ever = await st.lists(LISTED, { archived: true, deleted: true }), there = (r) => !(r.archived && r.deleted), by = Object.fromEntries(LISTED.map((t) => [t, ever[t].filter(there)])), index = new Map(Object.values(by).flat().map((r) => [r.id, r]));
+export async function readAll(st, { day = today(), instead = [] } = {}) {
+  const ever = await st.lists(LISTED, { archived: true, deleted: true });
+  for (const r of instead) if (ever[r.type]) { const i = ever[r.type].findIndex((x) => x.id === r.id); if (i < 0) ever[r.type].push(r); else ever[r.type][i] = r; }
+  const there = (r) => !(r.archived && r.deleted), by = Object.fromEntries(LISTED.map((t) => [t, ever[t].filter(there)])), index = new Map(Object.values(by).flat().map((r) => [r.id, r]));
   const gone = new Map(Object.values(ever).flat().filter((r) => !there(r)).map((r) => [r.id, r])), deleted = (t) => [...gone.values()].filter((r) => r.type === t);
   const all = (t) => by[t], live = (t) => by[t].filter((r) => !r.archived);
   const idOf = orderIds(all('order')), prices = new Map(all('costing').filter((c) => c.kind === 'order').map((c) => [idOf(c), c]));
@@ -58,6 +66,10 @@ export async function readAll(st, { day = today() } = {}) {
     /** Every version of quotation `rec`, oldest first (versions.js). */
     versions: (rec) => versionsOf(rec, by.version.filter((v) => v.quotation === rec.id && !v.archived)),
     owed: once(() => receivables(D.orders(), live('payment'), day)),
+    /** The closing in force, or null (closing.js); the recurring expenses that wait to be confirmed (recurring.js); which entries are on a finished statement (reconcile.js). */
+    closing: once(() => closingOf(D)), due: once(() => dueNow(live('recurring'), all('expense'), day)), reconciled: once(() => reconciled(live('reconcile'))),
+    /** The last day of the finished statement that a record's entry in the books is on, or ''. */
+    onStatement: (r) => { const id = `${ENTRY_OF[r.type]}:${r.id}`, e = ENTRY_OF[r.type] && D.journal().find((x) => x.id === id); return e?.lines.map((l) => D.reconciled().get(`${l.account}|${id}`)).find(Boolean) ?? ''; },
     journal: once(() => journalFrom({ orders: D.allOrders(), payments: all('payment'), expenses: all('expense'), payables: all('payable'), stock: all('stock'), journals: all('journal'), materials: all('material') })),
   };
   return D;

@@ -15,11 +15,14 @@ export async function reopened(pg, roles, place) {
     localStorage.setItem('bodice-studio-roles', JSON.stringify(r));
     const d = indexedDB.open('bodice-studio-sync', 1); d.onsuccess = () => { const q = d.result.transaction('kv', 'readwrite').objectStore('kv').put(p, 'place'); q.onsuccess = () => { d.result.close(); done(); }; };
   }), [roles, place]);
-  await pg.reload(); await pg.waitForSelector('.view.active .st-side');
+  await pg.reload(); await pg.waitForSelector('.view.active .st-split');
 }
-/** What `reopened` needs for a phone a seamstress uses. */
-export const SEAMSTRESS = [{ owner: 'seamstress' }, { state: 'in', role: 'seamstress', user: 'x', gen: 0 }];
+/** What `reopened` needs for a phone a seamstress uses, a designer, or who keeps the books. */
+export const SEAMSTRESS = [{ owner: 'seamstress' }, { state: 'in', role: 'seamstress', user: 'x', gen: 0 }], DESIGNER = [{ owner: 'designer' }, { state: 'in', role: 'designer', user: 'x', gen: 0 }], ACCOUNTING = [{ owner: 'accounting' }, { state: 'in', role: 'accounting', user: 'x', gen: 0 }];
 
+/** Where each list is: in the tabs of who keeps the books, and in an atelier's. */
+const BOOKS = { clients: ['sales', 'customers'], invoices: ['sales', 'invoices'], estimates: ['sales', 'estimates'], expenses: ['expenses', 'expenses'], bills: ['expenses', 'bills'], vendors: ['expenses', 'vendors'], reports: ['reports'], orders: ['atelier', 'orders'], designs: ['atelier', 'designs'], costings: ['atelier', 'costing'], materials: ['atelier', 'materials'], growth: ['atelier', 'growth'] };
+const WORK = { clients: ['clients', 'clients'], designs: ['clients', 'designs'], orders: ['orders'] };
 const V = '.view.active', HERE = '.st-split.has-page .st-main, .view.active .st-split:not(.has-page) .st-side'; // the page that is open, or the tab's list
 
 /** The hands of the person at page `pg` (its context has `listen`); `tag` names them. */
@@ -54,6 +57,10 @@ export function hands(pg, tag = 'studio') {
       if (await it.page()) { await pg.click(`.tab[data-st=${t}]`); await it.on(''); }
       if (part) { await it.press(`.st-seg button[data-v=${part}]`); await pg.waitForSelector(`${V} .st-seg button[data-v=${part}].on`); }
     },
+    /** The list of `what`, wherever this person has it. */
+    list: async (what) => it.tab(...((await pg.isVisible('.tab[data-st=sales]')) ? BOOKS : WORK)[what]),
+    /** Choose `value` in the filter `name` above a list (on a phone the others are there once asked for). */
+    filter: async (name, value) => { const f = pg.locator(`${V} [name="f-${name}"]`).first(); if (!await f.isVisible()) await it.press('.st-more-filters'); await f.selectOption(value); },
     /** Tap the row that opens page `name` (the one that says `text`), and wait for that page. */
     open: async (name, text = '', title = '') => { await it.press(`.st-to-${name}`, text); await it.on(name, title); },
     /** Go back with the app's own button, to page `name` ('' for the list): once it is drawn, also where a page of the same name was open over it. */

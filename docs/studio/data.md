@@ -6,7 +6,7 @@ Structured records, each sealed on its own. There is no server and no database s
 | Part | Meaning |
 |---|---|
 | `id` | Its own, for ever: a random one, or for some a fixed one (a setting, the price of an order), so that two devices make the same record |
-| `type` | One of the 26 below |
+| `type` | One of the 28 below |
 | `scope` | `studio`, or `finance` for records with money. Each scope has its own key; a role without money never has the second |
 | `v` | How many times it was written here |
 | `hlc` | When it was last changed, by a clock that agrees between devices |
@@ -41,17 +41,21 @@ Amounts and quantities are exact: a fraction as text (`"71/2"`), never a floatin
 | `document` | a receipt: a photo or a PDF | batch |
 | `costing` | a costing kept (`sheet`), hours worked (`labor`), the agreed price of an order (`order`) | client, order |
 | `rate` | what an hour of each activity costs | |
-| `setting` | how prices are worked out, your own payment methods, a material's own markup | |
+| `setting` | how prices are worked out, your own payment methods, a material's own markup; the closing of the books: up to which day, since when, and what each account came to | |
 | `quotation`, `version` | a quotation and each of its versions, with the calculation it came from | client |
 | `payment` | amount, day, method, reference | order |
-| `expense` | category, amount, day, method | order, if it was for one |
+| `expense` | category, amount, day, method, payee; the plan and the day it was made from | order, if it was for one; supplier; plan |
 | `payable` | a supplier's bill, or a payment of one | supplier, purchase |
 | `journal` | entries of your own | |
+| `recurring` | an expense that comes back: what for, how much, how often, from which day, the days left out | |
+| `reconcile` | an account's statement: its last day and balance, and the entries on it, each as it was then | |
 
-What is worked out is not stored: stock on hand, what is owed, the journal, the statements and the reports come from these records each time (`records.js`, `books.js`, `ledger.js`, `reports.js`).
+What is worked out is not stored: stock on hand, what is owed, the journal, the statements and the reports come from these records each time (`records.js`, `books.js`, `ledger.js`, `reports.js`, `sheets.js`).
 
 ## Corrections
 A money record is never changed in place. Changing its amount, day or order makes a new record that `replaces` it, and the old one gets `voided` with the day and the reason. The journal takes the old one back on the day of the correction. When the new one is dated in a month that is over by then, it goes in on that day too: a month that is over stays as it was. Deleting is the exception: the record leaves the journal as if it had never been there, and the log says so.
+
+**Closed books.** Before anything is written the store works out the journal up to the closed day with the change in it, and compares. When it would differ, nothing is written, unless the owner gives a reason. A correction of a record from the closed time gets `booked`, the day it goes into the books.
 
 ## The audit log
 One entry for each action, written in the same transaction as the change. Every device has its own chain: its entries are numbered without a gap, and each carries the SHA-256 fingerprint of the one before. Kept as `{ d, n, s, p, iv, ct }`: device, number, scope, fingerprint, and the sealed entry (person, role, device name, time, action, record, each field before and after, reason). A role without money keeps the entries about money, and cannot open them.
@@ -71,4 +75,4 @@ The branch `studio-data`:
 | `ops/<device>/<number>.json` | the sealed changes of one device, in order. After 60 files they are made into one |
 | `audit/<device>/<first>-<last>.json` | the sealed log entries of one device. After 40 files they are made into one |
 
-Nothing in it can be read without a key: no name, no amount, no title. What can be seen: how many devices there are, their roles, when they write and how much. A person's own copies are on branches of their own, `copy-…`: [user guide](../user-guide.md#copies-on-github). More in [security](../security.md#the-studio-on-several-devices-1540).
+Nothing in it can be read without a key: no name, no amount, no title. What can be seen: how many devices there are, their roles, when they write and how much. A person's own backups are on branches of their own, `copy-…`: [user guide](../user-guide.md#backup-on-github). More in [security](../security.md#the-studio-on-several-devices-1540).

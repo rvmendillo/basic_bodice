@@ -40,7 +40,7 @@ export async function studioDraftChecks({ b, devices, ok, axe, newPage, closeCon
   }
 
   // ---------- measurements: all from the Dressmaker, each under its own name ----------
-  await me.tab('clients', 'clients'); await me.open('client', 'Dana'); await me.open('measures'); const sets = await me.text(); ok('studio draft: every measurement from the Dressmaker stands in the client\'s set', ['in the Dressmaker', 'Waist', '29"', 'Waist to hip (waist-hip level)', '8"', 'Skirt Length', '24 4/8"', 'Godet notch below waist', '9"'].every((t) => sets.includes(t)), sets);
+  await me.list('clients'); await me.open('client', 'Dana'); await me.open('measures'); const sets = await me.text(); ok('studio draft: every measurement from the Dressmaker stands in the client\'s set', ['in the Dressmaker', 'Waist', '29"', 'Waist to hip (waist-hip level)', '8"', 'Skirt Length', '24 4/8"', 'Godet notch below waist', '9"'].every((t) => sets.includes(t)), sets);
   await me.measure({ waistHipLevel: '8 1/2', skirtLength: '25', godetStart: '9 1/2', 'Crotch depth (riser)': '10 1/2', Inseam: '29' }); await me.shows('Inseam29"'); const after = await me.text(), m = (await profile('Dana Gawa-gawa')).m;
   ok('studio draft: measured again in the Dressmaker, it is all in the Studio; what was not measured stays', ['Waist29"', 'Waist to hip (waist-hip level)8 4/8"', 'Skirt Length25"', 'Godet notch below waist9 4/8"', 'Crotch depth (riser)10 4/8"'].every((t) => after.includes(t)) && m.riser === 10.5 && !/Bust|Full hip/.test(after), after);
 
@@ -75,7 +75,7 @@ export async function studioDraftChecks({ b, devices, ok, axe, newPage, closeCon
   await me.open('fitting'); await me.open('fitting-edit'); await me.fill({ next: inDays(8), nextTime: '15:00' }); await me.save('Fitting saved'); await me.on('fitting'); ok('studio draft: moved in the order, it has moved in the Dressmaker', await day() === inDays(8), await day());
   await me.tab('today'); await dressmaker(); const mine = pg.locator('.client', { hasText: 'Dana Gawa-gawa' }); if (!await mine.locator('.client-date').isVisible()) await mine.locator('summary').click(); await mine.locator('.client-date').fill(inDays(2)); await studio(); const moved = `${await pg.evaluate(async (d) => (await import('./js/day.js')).shortDay(d), inDays(2))}, 3:00 PM`; await me.shows(`Godet skirt in sage${moved}`, '.st-side');
   ok('studio draft: moved in the Dressmaker, the order\'s appointment has moved, with its time', (await fits()).join('|') === `${inDays(2)}||${inDays(2)}`, `${await fits()} ${moved}`);
-  await me.tab('clients', 'clients'); await me.add('client-new'); await me.fill({ name: 'Lota Gawa-gawa', fitting: inDays(1) }); await me.save('Added'); await me.on('client', 'Lota'); ok('studio draft: a fitting arranged with a new client in the Studio is in the Dressmaker', (await profile('Lota Gawa-gawa')).client.fitting === inDays(1));
+  await me.list('clients'); await me.add('client-new'); await me.fill({ name: 'Lota Gawa-gawa', fitting: inDays(1) }); await me.save('Added'); await me.on('client', 'Lota'); ok('studio draft: a fitting arranged with a new client in the Studio is in the Dressmaker', (await profile('Lota Gawa-gawa')).client.fitting === inDays(1));
   ok('studio draft: a client nobody has drafted for yet has only the block to begin with', (await me.text()).includes('Basic bodice block') && !await pg.isVisible(`${V} .st-draft-cut`)); await me.open('client-edit', 'Next fitting'); await me.fill({ fitting: '' }); await me.save('saved'); ok('studio draft: taken back in the Studio, it is gone in the Dressmaker', (await profile('Lota Gawa-gawa')).client.fitting === '');
 
   // ---------- a seamstress sees the day, and no client behind it ----------
@@ -87,7 +87,7 @@ export async function studioDraftChecks({ b, devices, ok, axe, newPage, closeCon
   const off = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' }); await off.addInitScript(listen); await off.route('**/js/styles/draft.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: 'throw new TypeError("The module could not be fetched");' })); // as without a connection, without the browser's own line about it
   const p2 = await newPage(off, 'studio draft, offline'), he = hands(p2, 'studio draft, offline'); await p2.goto(URL0); await p2.waitForSelector('#mtable tr', { state: 'attached' });
   await p2.evaluate(() => { const d = window.__bodice.data(), p = d.profiles[0]; Object.assign(p, { name: 'Dana Gawa-gawa', style: 'skirt-godet', garment: 'skirt' }); localStorage.setItem('bodice.v2', JSON.stringify(d)); }); await p2.reload(); await p2.waitForSelector('#view-measure.active');
-  await p2.click('#view-measure .seg-mode button[data-v=studio]'); await p2.waitForSelector('#view-st-today.active .st-side'); await he.tab('clients', 'clients'); await he.open('client', 'Dana');
+  await p2.click('#view-measure .seg-mode button[data-v=studio]'); await p2.waitForSelector('#view-st-today.active .st-side'); await he.list('clients'); await he.open('client', 'Dana');
   ok('studio draft: a style that cannot be drafted without a connection says so, and the page opens all the same', /Godet skirt.*It cannot be drafted now.*Connect to the internet/s.test(await he.text()) && !await p2.isVisible(`${V} .st-draft-cut`), await he.text());
   await closeContext(off);
 }

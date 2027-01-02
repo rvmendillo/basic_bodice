@@ -31,7 +31,7 @@ export async function markOf(value) { return bytesToB64(new Uint8Array(await cry
 const PREFIX = 'copy-', INDEX = 'index', SKIP = '[skip ci]'; // these commits start no build
 /** The branches `copy-…` of the repository, through the app's GitHub token. */
 export function copyPlace({ token, repo, fetchFn }) {
-  const { api, okJson, send } = github({ token, repo, fetchFn, what: 'The copy on GitHub', offline: 'No connection: the copy waits.' });
+  const { api, okJson, send } = github({ token, repo, fetchFn, what: 'The backup on GitHub', offline: 'No connection: the backup waits.' });
   const ref = (branch) => `/git/refs/heads/${branch}`;
   return {
     /** The newest commit of a branch, or null when it is not there. */
@@ -135,7 +135,7 @@ export async function findCopies(place, key) {
 export async function readCopy(place, key, { files }, copy, take, step = () => {}) {
   const seen = new Set(), packs = [...copy.packs].reverse();
   for (const [i, n] of packs.entries()) {
-    const pack = await unseal(key, n, await place.get(files[n])).catch((e) => { throw e instanceof GitHubError ? e : new Error('A part of this copy cannot be read: choose one of another day.', { cause: e }); });
+    const pack = await unseal(key, n, await place.get(files[n])).catch((e) => { throw e instanceof GitHubError ? e : new Error('A part of this backup cannot be read: choose one of another day.', { cause: e }); });
     for (const [k, v] of Object.entries(pack)) if (!seen.has(k)) { seen.add(k); await take(k, v); }
     step(i + 1, packs.length);
   }

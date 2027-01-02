@@ -4,12 +4,10 @@
 // schedule, inclusions, terms, thank-you. Versions and status are kept; the text form is for email and Messenger.
 import { amount, toJSON, php, add, sum, cmp, round, ZERO } from './money.js';
 import { paymentPlan } from './ledger.js';
-import { assemble, drawText, drawRect, drawLine, drawImage, wrapLines, PAGE } from '../pdf.js';
-import { printable } from '../draw.js';
+import { drawText, drawRect, drawImage, wrapLines } from '../pdf.js';
+import { BUSINESS, TAGLINE, ROSE, BLUSH, INK, GREY, NAMES, longDate, missing, paper, sides, sideLines } from './paper.js';
+export { BUSINESS, TAGLINE, longDate };
 
-export const BUSINESS = 'TDR Atelier';
-export const TAGLINE = 'CUSTOM COUTURE • MADE WITH CARE';
-export const ROSE = '#a3746d', BLUSH = '#f6eeeb', INK = '#333333', GREY = '#777777';
 export const STATUSES = Object.freeze(['draft', 'sent', 'approved', 'declined']);
 export const STAGE_NAMES = Object.freeze(['Reservation / deposit', 'During production', 'Before release']);
 export const DEFAULT_INCLUSIONS = Object.freeze(['Two fitting sessions.', 'Standard alterations within the approved design.', 'Final garment inspection and pressing.']);
@@ -34,9 +32,6 @@ const GARMENT_FIELDS = [['silhouette', 'Silhouette'], ['neckline', 'Neckline'], 
 
 /** The quotation number: TDR-<year>-<seq, 3 digits>[-r<revision>]. */
 export const quoteNumber = (year, seq, rev = 0) => `TDR-${year}-${String(seq).padStart(3, '0')}${rev ? `-r${rev}` : ''}`;
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-/** "January 10, 2027" from "2027-01-10". */
-export const longDate = (iso) => { const [y, m, d] = String(iso).split('-').map(Number); return `${MONTHS[m - 1]} ${d}, ${y}`; };
 export const addDays = (iso, days) => new Date(new Date(`${iso}T00:00:00Z`).getTime() + days * 864e5).toISOString().slice(0, 10);
 
 /**
@@ -63,66 +58,49 @@ export function clientText(q) {
 }
 
 /** What the client would read as "?" in the PDF: letters its fonts do not have (Chinese, Arabic, emoji). '' when there are none. */
-export const notPrintable = (q) => [...new Set([...clientText(q)].filter((ch) => !/[₱\n?]/.test(ch) && printable(ch) === '?'))].join(' ');
+export const notPrintable = (q) => missing(clientText(q));
 /**
  * The quotation PDF (Appendix A layout), as bytes. `image`: { jpeg (binary string), w, h } for the design photo or
  * sketch, or null for the "Insert image" box. A4, as the sample; a long one goes on on the next page.
  */
 export function quotationPdf(q, image = null, size = 'a4') {
-  const [W, H] = PAGE[size], m = 50, f = figures(q), g = q.garment ?? {}, cx = W / 2, right = W - m;
-  let c = '', y = H - 70, images = [];
-  const pages = [];
-  const turn = () => { pages.push({ size: [W, H], content: c, images }); images = []; y = H - 60; c = drawText(m + 6, y, 7.5, `${BUSINESS.toUpperCase()} • QUOTATION NO. ${q.number} • PAGE ${pages.length + 1}`, { color: GREY }); y -= 28; };
-  /** Room for `h` more points above the margin: on the next page when this one is full. */
-  const room = (h) => { if (y - h < 40) turn(); };
-  c += drawText(cx, y, 30, BUSINESS.toUpperCase(), { bold: 'serif', color: ROSE, align: 'center' }); y -= 18;
-  c += drawText(cx, y, 8.5, TAGLINE, { color: GREY, align: 'center' }); y -= 30;
-  c += drawText(cx, y, 16, 'QUOTATION', { bold: true, color: INK, align: 'center' }); y -= 26;
-  c += drawText(m + 6, y, 7.5, `QUOTATION NO. ${q.number}`, { color: GREY }); y -= 26;
-  const col2 = cx + 4, side = (t, color = GREY) => (t ? wrapLines(t, 8.5, col2 - m - 12).map((ln) => [ln, { color }]) : []);
-  const left = [['PREPARED FOR', { bold: true, color: INK }], ...side(q.client.name, INK), ...side(q.client.contact && `Client contact: ${q.client.contact}`), ...side(q.completion && `Estimated completion: ${q.completion}`)];
-  const dates = [['QUOTATION DATE', { bold: true, color: INK }], [longDate(q.date), { color: INK }], ['VALID UNTIL', { bold: true, color: INK }], [longDate(f.validUntil), { color: INK }]];
-  left.forEach(([t, o], i) => { c += drawText(m, y - i * 12, 8.5, t, o); }); dates.forEach(([t, o], i) => { c += drawText(col2, y - i * 12, 8.5, t, o); });
-  y -= (Math.max(left.length, dates.length) - 1) * 12 + 10;
-  c += drawLine(m, y, right, y, '#e2dcda'); y -= 20;
-  const head = (t, with_ = 30) => { room(14 + with_); c += drawText(m + 6, y, 9, t, { bold: true, color: ROSE }); y -= 14; };
-  head('GARMENT DETAILS');
-  const box = { x: m, y: y - 112, w: 90, h: 112 };
+  const f = figures(q), g = q.garment ?? {}, p = paper('QUOTATION', `QUOTATION NO. ${q.number}`, size), { m, right } = p;
+  p.say(m + 6, 7.5, `QUOTATION NO. ${q.number}`, { color: GREY }); p.y -= 26;
+  sides(p, [['PREPARED FOR', NAMES], ...sideLines(p, q.client.name, INK), ...sideLines(p, q.client.contact && `Client contact: ${q.client.contact}`), ...sideLines(p, q.completion && `Estimated completion: ${q.completion}`)],
+    [['QUOTATION DATE', NAMES], [longDate(q.date), { color: INK }], ['VALID UNTIL', NAMES], [longDate(f.validUntil), { color: INK }]]);
+  p.head('GARMENT DETAILS');
+  const box = { x: m, y: p.y - 112, w: 90, h: 112 };
   if (image) {
     const k = Math.min(box.w / image.w, box.h / image.h), w = image.w * k, h = image.h * k;
-    images.push(image); c += drawImage(1, box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h);
+    p.images.push(image); p.draw(drawImage(1, box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h));
   } else {
-    c += drawRect(box.x, box.y, box.w, box.h, BLUSH, '#e9cfcb');
-    c += drawText(box.x + box.w / 2, box.y + 64, 8, 'DESIGN', { bold: true, color: INK, align: 'center' }) + drawText(box.x + box.w / 2, box.y + 53, 8, 'PHOTO', { bold: true, color: INK, align: 'center' });
-    c += drawText(box.x + box.w / 2, box.y + 42, 6.5, 'Insert image', { color: INK, align: 'center' });
+    p.draw(drawRect(box.x, box.y, box.w, box.h, BLUSH, '#e9cfcb'));
+    for (const [dy, pt, text, bold] of [[64, 8, 'DESIGN', true], [53, 8, 'PHOTO', true], [42, 6.5, 'Insert image', false]]) p.draw(drawText(box.x + box.w / 2, box.y + dy, pt, text, { bold, color: INK, align: 'center' }));
   }
-  let gy = y - 4;
-  for (const ln of wrapLines((g.name ?? 'Custom garment').toUpperCase(), 8.5, right - box.x - box.w - 24, true)) { c += drawText(box.x + box.w + 18, gy, 8.5, ln, { bold: true, color: INK }); gy -= 11.5; }
-  for (const [k, t] of GARMENT_FIELDS) if (g[k]) for (const ln of wrapLines(`${t}: ${g[k]}`, 8.5, right - box.x - box.w - 24)) { c += drawText(box.x + box.w + 18, gy, 8.5, ln, { color: INK }); gy -= 11.5; }
-  y = Math.min(box.y, gy) - 22;
-  head('PRICE SUMMARY'); y -= 4;
+  const at = box.x + box.w + 18, wide = right - box.x - box.w - 24;
+  p.y -= 4;
+  for (const ln of wrapLines((g.name ?? 'Custom garment').toUpperCase(), 8.5, wide, true)) { p.say(at, 8.5, ln, NAMES); p.y -= 11.5; }
+  for (const [k, t] of GARMENT_FIELDS) if (g[k]) for (const ln of wrapLines(`${t}: ${g[k]}`, 8.5, wide)) { p.say(at, 8.5, ln, { color: INK }); p.y -= 11.5; }
+  p.y = Math.min(box.y, p.y) - 22;
+  p.head('PRICE SUMMARY'); p.y -= 4;
   const TOTAL = 46; // the room of the last line with the total under it: they stay on one page
-  const row = (label, amount, opt = {}) => { c += drawText(m + 6, y, opt.size ?? 8.5, label, { color: opt.color ?? INK, bold: opt.bold }) + drawText(right - 6, y, opt.size ?? 8.5, php(amount), { color: opt.color ?? INK, bold: opt.bold, align: 'right' }); };
   for (const [i, s] of [{ name: 'Garment design and construction', amount: f.base }, ...(f.services.length ? f.services : [{ name: 'Additional services', amount: ZERO }])].entries()) {
     const lines = wrapLines(s.name, 8.5, right - m - 110), more = (lines.length - 1) * 11;
-    room(10 + more + (i === Math.max(f.services.length, 1) ? TOTAL : 0)); row(lines[0], s.amount);
-    lines.slice(1).forEach((ln, k) => { c += drawText(m + 6, y - (k + 1) * 11, 8.5, ln, { color: INK }); }); y -= 22 + more;
+    p.room(10 + more + (i === Math.max(f.services.length, 1) ? TOTAL : 0)); p.figure(lines[0], php(s.amount));
+    lines.slice(1).forEach((ln, k) => { p.draw(drawText(m + 6, p.y - (k + 1) * 11, 8.5, ln, { color: INK })); }); p.y -= 22 + more;
   }
-  c += drawLine(m, y + 14, right, y + 14, '#d9b7b2', 0.9);
-  c += drawRect(m, y - 9, right - m, 24, BLUSH); row('TOTAL QUOTATION', f.total, { size: 11.5, bold: true, color: ROSE }); y -= 34;
-  head('PAYMENT SCHEDULE', 72); y -= 4;
-  c += drawRect(m, y - 6, right - m, 19, BLUSH) + drawText(m + 6, y, 8, 'Payment stage', { bold: true, color: INK }) + drawText(right - 6, y, 8, 'Amount', { bold: true, color: INK, align: 'right' });
-  c += drawLine(m, y - 6, right, y - 6, '#dddddd'); y -= 22;
-  for (const s of f.schedule) { room(10); row(`${s.share}% ${s.stage}`, s.amount); y -= 20; }
-  y -= 4; head('INCLUSIONS');
-  for (const x of q.inclusions ?? DEFAULTS.inclusions) for (const ln of wrapLines(`• ${x}`, 8, right - m - 6)) { room(8); c += drawText(m, y, 8, ln, { color: INK }); y -= 11; }
-  y -= 8; head('TERMS AND CONDITIONS');
-  for (const x of q.terms ?? DEFAULTS.terms) for (const ln of wrapLines(`• ${x}`, 8, right - m - 6)) { room(8); c += drawText(m, y, 8, ln, { color: INK }); y -= 11; }
-  y -= 22; room(20);
-  c += drawText(cx, y, 12, `Thank you for choosing ${BUSINESS}.`, { bold: 'serif', color: ROSE, align: 'center' }); y -= 18;
-  c += drawText(cx, y, 8.5, 'We look forward to creating something beautiful for you.', { color: INK, align: 'center' });
-  const s = assemble([...pages, { size: [W, H], content: c, images }]);
-  return Uint8Array.from(s, (ch) => ch.charCodeAt(0) & 255);
+  p.rule(14, '#d9b7b2', 0.9);
+  p.band(24, 9); p.figure('TOTAL QUOTATION', php(f.total), { size: 11.5, bold: true, color: ROSE }); p.y -= 34;
+  p.head('PAYMENT SCHEDULE', 72); p.y -= 4;
+  p.band(19, 6); p.say(m + 6, 8, 'Payment stage', NAMES); p.say(right - 6, 8, 'Amount', { ...NAMES, align: 'right' });
+  p.rule(-6, '#dddddd'); p.y -= 22;
+  for (const s of f.schedule) { p.room(10); p.figure(`${s.share}% ${s.stage}`, php(s.amount)); p.y -= 20; }
+  p.y -= 4; p.head('INCLUSIONS');
+  for (const x of q.inclusions ?? DEFAULTS.inclusions) p.paragraph(`• ${x}`);
+  p.y -= 8; p.head('TERMS AND CONDITIONS');
+  for (const x of q.terms ?? DEFAULTS.terms) p.paragraph(`• ${x}`);
+  p.y -= 22; p.thanks('We look forward to creating something beautiful for you.');
+  return p.bytes();
 }
 
 /** A status change (draft → sent → approved or declined), refused when it goes back. */

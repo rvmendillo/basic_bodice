@@ -49,7 +49,7 @@ Never push the source itself to `gh-pages`: without the build, `sw.js` has no fi
 The app writes to branches of its own; nothing is deployed from them, and nothing there should be edited by hand. The workflows leave them out (`branches-ignore`).
 - **`studio`:** render requests and answers, all sealed. A push of a request starts that branch's own copy of `.github/workflows/studio.yml`, which takes the scripts from the default branch. To change the workflow itself, change it on the `studio` branch too.
 - **`studio-data`:** the Studio's sealed records, the sealed Audit log and its signed list of devices. Its commits say `[skip ci]`.
-- **`copy-…`:** one for each person on each approved device, with the encrypted copies of what they have there: always a single commit, replaced by the next one. Delete one only from the app (About › Copies on GitHub).
+- **`copy-…`:** one for each person on each approved device, with the encrypted copies of what they have there: always a single commit, replaced by the next one. Delete one only from the app (About › Backup on GitHub).
 
 `studio.pub` on the default branch is the public half of the studio key. The app publishes it (**Set up the studio…**) and saves the private half as the `STUDIO_KEY` Actions secret.
 
@@ -93,6 +93,7 @@ PIPER=$(which piper) PIPER_VOICE=/path/to/en_US-ryan-high.onnx npm run walkthrou
 ```
 
 It walks through every feature in 10 chapters on demo data, with Face ID simulated by a virtual authenticator.
+The videos recorded before 1.57.0 were taken out on 2 January 2027 (story 12.2). New ones follow once the layout is final.
 
 Icons, favicon, splash screens and the social image come from the logo in `js/brand.js`:
 

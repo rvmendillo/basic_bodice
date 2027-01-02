@@ -211,14 +211,10 @@ export function bodyField(pos, idx, cell = 0.012) {
     }
   }
   // chamfer distance (3-4-5) to the nearest voxel of the other kind, two passes
-  const D = new Float32Array(NX * NY * NZ);
-  for (let v = 0; v < D.length; v++) {
-    const i = v % NX, j = Math.floor(v / NX) % NY, k = Math.floor(v / (NX * NY));
-    let edge = false;
-    for (const [di, dj, dk] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
-      const a = i + di, b = j + dj, c = k + dk;
-      if (a >= 0 && b >= 0 && c >= 0 && a < NX && b < NY && c < NZ && inside[at(a, b, c)] !== inside[v]) edge = true;
-    }
+  const D = new Float32Array(NX * NY * NZ), ROW = NX, LAYER = NX * NY;
+  for (let k = 0, v = 0; k < NZ; k++) for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++, v++) {
+    const own = inside[v], edge = (i + 1 < NX && inside[v + 1] !== own) || (i > 0 && inside[v - 1] !== own) || (j + 1 < NY && inside[v + ROW] !== own) || (j > 0 && inside[v - ROW] !== own)
+      || (k + 1 < NZ && inside[v + LAYER] !== own) || (k > 0 && inside[v - LAYER] !== own);
     D[v] = edge ? 1.5 : 1e9;
   }
   const N = [];
@@ -228,26 +224,33 @@ export function bodyField(pos, idx, cell = 0.012) {
   }
   const fwd = N.filter(([di, dj, dk]) => dk < 0 || (dk === 0 && (dj < 0 || (dj === 0 && di < 0))));
   const bwd = N.filter((n) => !fwd.includes(n));
-  const pass = (list, order) => {
-    for (let s = 0; s < D.length; s++) {
-      const v = order ? s : D.length - 1 - s, i = v % NX, j = Math.floor(v / NX) % NY, k = Math.floor(v / (NX * NY));
+  /** One pass over the grid, `dir` 1 or -1: each voxel takes the shortest way through the neighbours already passed. A voxel on the grid's rim has fewer. */
+  const pass = (list, dir) => {
+    const off = Int32Array.from(list, ([di, dj, dk]) => dk * LAYER + dj * ROW + di), way = Float64Array.from(list, (x) => x[3]), L = list.length;
+    let v = dir > 0 ? 0 : D.length - 1;
+    for (let c = 0; c < NZ; c++) for (let b = 0; b < NY; b++) for (let a = 0; a < NX; a++, v += dir) {
+      const rim = a === 0 || b === 0 || c === 0 || a === NX - 1 || b === NY - 1 || c === NZ - 1; // the same rim from either end
       let d = D[v];
-      for (const [di, dj, dk, w] of list) {
-        const a = i + di, b = j + dj, c = k + dk;
-        if (a >= 0 && b >= 0 && c >= 0 && a < NX && b < NY && c < NZ) { const e = D[at(a, b, c)] + w; if (e < d) d = e; }
+      for (let s = 0; s < L; s++) {
+        if (rim) {
+          const i = (dir > 0 ? a : NX - 1 - a) + list[s][0], j = (dir > 0 ? b : NY - 1 - b) + list[s][1], k = (dir > 0 ? c : NZ - 1 - c) + list[s][2];
+          if (i < 0 || j < 0 || k < 0 || i >= NX || j >= NY || k >= NZ) continue;
+        }
+        const e = D[v + off[s]] + way[s];
+        if (e < d) d = e;
       }
       D[v] = d;
     }
   };
-  pass(fwd, true); pass(bwd, false);
+  pass(fwd, 1); pass(bwd, -1);
   for (let v = 0; v < D.length; v++) D[v] = ((inside[v] ? -1 : 1) * D[v] * cell) / 3 - (inside[v] ? 0 : cell / 2) + (inside[v] ? cell / 2 : 0);
   const sdf = (x, y, z) => { // trilinear
     const fx = (x - x0) / cell - 0.5, fy = (y - y0) / cell - 0.5, fz = (z - z0) / cell - 0.5;
     const i = Math.floor(fx), j = Math.floor(fy), k = Math.floor(fz);
     if (i < 0 || j < 0 || k < 0 || i >= NX - 1 || j >= NY - 1 || k >= NZ - 1) return 1;
-    const u = fx - i, v = fy - j, w = fz - k, g = (a, b, c) => D[at(i + a, j + b, k + c)];
-    return (((g(0, 0, 0) * (1 - u) + g(1, 0, 0) * u) * (1 - v) + (g(0, 1, 0) * (1 - u) + g(1, 1, 0) * u) * v) * (1 - w)
-      + ((g(0, 0, 1) * (1 - u) + g(1, 0, 1) * u) * (1 - v) + (g(0, 1, 1) * (1 - u) + g(1, 1, 1) * u) * v) * w);
+    const u = fx - i, v = fy - j, w = fz - k, o = at(i, j, k), p = o + ROW, q = o + LAYER, r = q + ROW;
+    return (((D[o] * (1 - u) + D[o + 1] * u) * (1 - v) + (D[p] * (1 - u) + D[p + 1] * u) * v) * (1 - w)
+      + ((D[q] * (1 - u) + D[q + 1] * u) * (1 - v) + (D[r] * (1 - u) + D[r + 1] * u) * v) * w);
   };
   const e = cell / 2;
   const grad = (x, y, z) => {
@@ -371,6 +374,12 @@ export function tethersOf(uv, s0, sy, h, tethers) {
   }
 }
 
+/** Pairs of vertices ([a, b, length, stiffness]) as flat lists, for loops that run two million times: where each one's numbers begin in the positions, the length, the stiffness. */
+function flat(pairs) {
+  const n = pairs.length;
+  return { n, a: Int32Array.from(pairs, (p) => p[0] * 3), b: Int32Array.from(pairs, (p) => p[1] * 3), len: Float64Array.from(pairs, (p) => p[2] ?? 0), k: Float64Array.from(pairs, (p) => p[3] ?? 0) };
+}
+
 /**
  * Settle the cloth `X` (previous positions `prev`) with position-based dynamics: sewing first (no gravity), then the
  * garment hangs. `held`: [vertex, lowest z] (tacked); `pins`: [vertex, x, y, z] (pinned where a seam meets the body);
@@ -379,15 +388,17 @@ export function tethersOf(uv, s0, sy, h, tethers) {
  */
 export function settle(X, prev, { cons, tethers, sewn, field, held = [], pins = [], tacks = [], anchors = [], steps, iterations, gravity }) {
   const V = X.length / 3, GAP = 0.006, dt = 1 / 60, G = -9.81 * dt * dt * gravity;
-  const tether = (a, b, L) => {
-    const ax = a * 3, bx = b * 3, dx = X[bx] - X[ax], dy = X[bx + 1] - X[ax + 1], dz = X[bx + 2] - X[ax + 2], d = Math.hypot(dx, dy, dz);
+  const { a: CA, b: CB, len: CL, k: CK, n: CN } = flat(cons), { a: TA, b: TB, len: TL, n: TN } = flat(tethers), { a: SA, b: SB, n: SN } = flat(sewn);
+  // plain square roots: Math.hypot takes ten times as long, and differs in its last digit from one browser to the next
+  const tether = (ax, bx, L) => {
+    const dx = X[bx] - X[ax], dy = X[bx + 1] - X[ax + 1], dz = X[bx + 2] - X[ax + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (d <= L * 1.02) return;
     const f = ((d - L * 1.02) / d) * 0.5;
     X[ax] += dx * f; X[ax + 1] += dy * f; X[ax + 2] += dz * f; X[bx] -= dx * f; X[bx + 1] -= dy * f; X[bx + 2] -= dz * f;
   };
-  const solve = (a, b, L, k) => {
-    const ax = a * 3, bx = b * 3, dx = X[bx] - X[ax], dy = X[bx + 1] - X[ax + 1], dz = X[bx + 2] - X[ax + 2];
-    const d = Math.hypot(dx, dy, dz) || 1e-9, f = ((d - L) / d) * 0.5 * k;
+  const solve = (ax, bx, L, k) => {
+    const dx = X[bx] - X[ax], dy = X[bx + 1] - X[ax + 1], dz = X[bx + 2] - X[ax + 2];
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-9, f = ((d - L) / d) * 0.5 * k;
     X[ax] += dx * f; X[ax + 1] += dy * f; X[ax + 2] += dz * f; X[bx] -= dx * f; X[bx + 1] -= dy * f; X[bx + 2] -= dz * f;
   };
   const collide = (friction, edges) => { // the body pushes the cloth out of itself; cloth touching it does not slide
@@ -399,9 +410,9 @@ export function settle(X, prev, { cons, tethers, sewn, field, held = [], pins = 
       if (friction) for (let k = 0; k < 3; k++) prev[v + k] += (X[v + k] - prev[v + k]) * 0.8;
     }
     if (!edges) return;
-    for (const [a, b, , k] of cons) { // an edge whose middle is inside: both ends pushed out (no edge across the neck or a shoulder)
-      if (k < 1) continue;
-      const ax = a * 3, bx = b * 3, mx = (X[ax] + X[bx]) / 2, my = (X[ax + 1] + X[bx + 1]) / 2, mz = (X[ax + 2] + X[bx + 2]) / 2;
+    for (let c = 0; c < CN; c++) { // an edge whose middle is inside: both ends pushed out (no edge across the neck or a shoulder)
+      if (CK[c] < 1) continue;
+      const ax = CA[c], bx = CB[c], mx = (X[ax] + X[bx]) / 2, my = (X[ax + 1] + X[bx + 1]) / 2, mz = (X[ax + 2] + X[bx + 2]) / 2;
       const d = field.sdf(mx, my, mz);
       if (d >= GAP) continue;
       const [nx, ny, nz] = field.grad(mx, my, mz), push = GAP - d;
@@ -423,17 +434,17 @@ export function settle(X, prev, { cons, tethers, sewn, field, held = [], pins = 
     }
     const pull = step < SEW ? Math.min(1, (step + 1) / (SEW * 0.7)) * 0.5 : 1; // seams close gradually, then hold like stitches
     for (let it = 0; it < iterations; it++) {
-      for (const [a, b] of sewn) solve(a, b, 0, pull);
-      for (const [a, b, L, k] of cons) solve(a, b, L, k);
+      for (let s = 0; s < SN; s++) solve(SA[s], SB[s], 0, pull);
+      for (let c = 0; c < CN; c++) solve(CA[c], CB[c], CL[c], CK[c]);
       collide(it === iterations - 1, it >= iterations - 2);
     }
-    for (const [a, b, L] of tethers) tether(a, b, L);
-    if (step >= SEW) for (const [a, b] of sewn) solve(a, b, 0, 1); // stitches hold: sewn points meet
+    for (let c = 0; c < TN; c++) tether(TA[c], TB[c], TL[c]);
+    if (step >= SEW) for (let s = 0; s < SN; s++) solve(SA[s], SB[s], 0, 1); // stitches hold: sewn points meet
     collide(true, true);
     for (const [v, z] of held) if (X[v * 3 + 2] < z) { X[v * 3 + 2] = z; prev[v * 3 + 2] = z; } // tacked: the band does not drop below the waist
     pin();
     for (const [v, a, L] of anchors) {
-      const dx = X[v * 3] - X[a * 3], dy = X[v * 3 + 1] - X[a * 3 + 1], dz = X[v * 3 + 2] - X[a * 3 + 2], d = Math.hypot(dx, dy, dz);
+      const dx = X[v * 3] - X[a * 3], dy = X[v * 3 + 1] - X[a * 3 + 1], dz = X[v * 3 + 2] - X[a * 3 + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (d > L) { const f = L / d; X[v * 3] = X[a * 3] + dx * f; X[v * 3 + 1] = X[a * 3 + 1] + dy * f; X[v * 3 + 2] = X[a * 3 + 2] + dz * f; }
     }
   }

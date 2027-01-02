@@ -1,6 +1,7 @@
-// When this device copies itself to GitHub, and About › Copies on GitHub (story 11.6; spec own-copies): what goes into a copy
+// When this device backs itself up to GitHub, and About › Backup on GitHub (stories 11.6, 11.8; spec own-copies): what goes into a copy
 // (js/copies.js makes it), the notice the person reads before the first one leaves the phone, the switch, the list of copies to
-// restore from, and putting one back. Loaded after an unlock with Face ID, whose secret is the copies' key.
+// restore from, and putting one back. The copies' key comes from the passkey the person opens the app with: no other is made, and who
+// came in with the passphrase is asked for it when they want one. The same face check opens the GitHub token: nothing is typed.
 import { copyPlace, makeCopy, copyState, findCopies, readCopy, deleteCopies, markOf } from './copies.js';
 import { kv } from './kv.js';
 import { readJSON, writeJSON } from './store.js';
@@ -25,8 +26,8 @@ export function sameClients(theirs, mine) {
 }
 
 /**
- * The copies of the person in the app. `ctx`: me() → { user, passkey, key } after Face ID, or null; face() asks for a passkey
- * and gives { key }; approved(); token(); repo(); data(), put(data); studio(make) → their Studio or null; where() (this
+ * The copies of the person in the app. `ctx`: me() → { user, passkey (the one that opens the app), key (null until Face ID was asked) },
+ * or null when their lock has no passkey; ask() asks for that one; face() asks for any passkey and gives { key }; shared(): a token is in the notes; approved(); token(); repo(); data(), put(data); studio(make) → their Studio or null; where() (this
  * device's name); version; quiet() (nothing is open or half typed); during(fn); toast(); sheet(id, open).
  */
 export function ownCopies(ctx) {
@@ -35,6 +36,8 @@ export function ownCopies(ctx) {
   let timer = null, running = null, made = 0, trouble = '';
   const all = () => readJSON(COPIES_KEY) ?? {}, mine = () => all()[ctx.me()?.user] ?? {}, choose = (what) => { const { user } = ctx.me(); writeJSON(COPIES_KEY, { ...all(), [user]: { ...all()[user], ...what } }); };
   const slot = () => { const { user, passkey } = ctx.me(); return `${user}:${passkey}`; }, on = () => !!ctx.me() && ctx.approved() && mine().on !== false;
+  /** The copies' key; who came in with the passphrase is asked for Face ID once, who has no passkey here for any of theirs. */
+  const mineKey = async () => { if (!ctx.me()) return (await ctx.face()).key; if (!ctx.me().key) await ctx.ask(); return ctx.me().key; };
   const place = async () => { const token = await ctx.token(); return token ? copyPlace({ token, repo: await ctx.repo() }) : null; };
 
   /** What the person has here now, for a copy: { things, head }. */
@@ -45,9 +48,10 @@ export function ownCopies(ctx) {
     for (const [k, x] of studio?.things ?? []) things.set(k, x);
     return { things, head: { version: ctx.version, prefs: data.prefs, current: data.current, ids: data.profiles.map((p) => p.id), studio: studio?.head ?? null, counts: studio?.counts ?? {} } };
   }
+  const noToken = (what) => new Error(ctx.shared() ? `${what} needs the GitHub token, which is in the class notes: open them once.` : `${what} needs a GitHub token: share one with every approved device, under Publishing.`);
   async function once() {
     const to = await place(), { key } = ctx.me(), at = slot();
-    if (!to) throw new Error('A copy needs a GitHub token: share one with every approved device, under Publishing.');
+    if (!to) throw noToken('The backup');
     const done = await makeCopy({ place: to, key, box, slot: at, ...await everything(key), where: ctx.where() });
     made = Date.now(); trouble = '';
     return done;
@@ -59,7 +63,7 @@ export function ownCopies(ctx) {
   async function tell() {
     const there = await place().then((to) => findCopies(to, ctx.me().key)).catch(() => []), sheet = $('sheet-copy'), newest = there[0];
     $('copy-found').hidden = !newest || !isFresh(ctx.data());
-    if (newest) $('copy-found-what').textContent = `A copy of yours is there, from ${newest.where || 'another device'} (${when(newest.copies[0].at)}): ${inside(newest.copies[0].head)}.`;
+    if (newest) $('copy-found-what').textContent = `A backup of yours is there, from ${newest.where || 'another device'} (${when(newest.copies[0].at)}): ${inside(newest.copies[0].head)}.`;
     return new Promise((done) => {
       const answer = (yes) => { choose({ on: yes, told: new Date().toISOString() }); ctx.sheet('sheet-copy', false); draw(); done(yes); };
       $('copy-yes').onclick = () => answer(true); $('copy-no').onclick = () => answer(false);
@@ -72,7 +76,7 @@ export function ownCopies(ctx) {
   /** A copy by itself, when everything it needs is here; otherwise it waits, and says nothing. */
   async function auto() {
     clearTimeout(timer); timer = null;
-    if (!on() || !navigator.onLine) return; // the switch, an unlock or the connection calls it again
+    if (!on() || !ctx.me().key || !navigator.onLine) return; // the switch, an unlock or the connection calls it again
     try {
       if (!await ctx.token()) return;
       if (!mine().told && !ctx.quiet()) { wait(ms(QUIET)); return; }
@@ -82,72 +86,78 @@ export function ownCopies(ctx) {
     draw();
   }
 
-  // ---------- About › Copies on GitHub ----------
-  const sayState = async () => {
+  // ---------- About › Backup on GitHub ----------
+  /** How it stands, in a few words. */
+  const state = async () => {
     const last = ctx.me() && await copyState(box, slot());
-    $('copy-state').textContent = running ? 'Copying…' : !ctx.me() || !ctx.approved() ? 'Needs Face ID on an approved device' : mine().on === false ? `Off${last ? `: the last one is from ${when(last.at)}` : ''}` : last ? when(last.at) : 'None yet';
-    $('copy-why').textContent = trouble; $('copy-why').hidden = !trouble;
+    return running ? 'Backing up…' : !ctx.me() || !ctx.approved() ? 'Needs Face ID on an approved device' : mine().on === false ? `Off${last ? `: the last one is from ${when(last.at)}` : ''}` : last ? when(last.at) : 'None yet';
+  };
+  const sayState = async () => {
+    const why = trouble || (on() && !ctx.me().key ? 'You came in with the passphrase: the next one waits for your Face ID. Back up to GitHub now asks for it.' : '');
+    $('copy-state').textContent = await state();
+    $('copy-why').textContent = why; $('copy-why').hidden = !why;
   };
   function draw() {
     const may = !!ctx.me() && ctx.approved();
-    $('copy-on').checked = on(); $('copy-on').disabled = !may; $('copy-now').disabled = !may || mine().on === false || !!running;
+    $('copy-on').checked = on(); $('copy-on').disabled = !may; $('copy-now').disabled = !may || !!running;
     return sayState();
   }
   /** Do what a button asks: what is wrong is said, and the page is right again after it. */
   const act = (fn) => async () => { try { await fn(); } catch (e) { ctx.toast(e.message); } draw(); };
   async function now() {
+    await mineKey();
     if (!mine().told) choose({ told: new Date().toISOString() }); // they read it here
     const run = copy(); draw();
     const done = await run;
-    ctx.toast(done ? `Copied to GitHub, encrypted: ${done.sent ? plural(done.sent, 'thing') : 'the settings'} had changed.` : 'The copy on GitHub is up to date.');
+    ctx.toast(done ? `Backed up to GitHub, encrypted: ${done.sent ? plural(done.sent, 'thing') : 'the settings'} had changed.` : 'The backup on GitHub is up to date.');
   }
   /** The copies that this person's Face ID opens, each with Restore. With none, another passkey can be tried. */
   async function list(other = false) {
-    const key = other || !ctx.me() ? (await ctx.face()).key : ctx.me().key, to = await place(), box_ = $('copy-list');
-    if (!to) throw new Error('Copies are read with a GitHub token: share one with every approved device, under Publishing.');
+    const key = other ? (await ctx.face()).key : await mineKey(), to = await place(), box_ = $('copy-list');
+    if (!to) throw noToken('Restoring');
     box_.replaceChildren(el('div', 'Looking…', 'cell muted'));
     const found = await findCopies(to, key).catch((e) => { box_.replaceChildren(); throw e; });
     const rows = found.flatMap((from) => from.copies.map((c) => {
       const row = el('div', '', 'cell copy-row'), text = el('span', '', 'cell-label'), b = el('button', 'Restore', 'nav-text copy-restore');
       text.append(el('span', `${from.where || 'A device'}, ${when(c.at)}`), document.createElement('br'), el('small', inside(c.head)));
-      b.type = 'button'; b.setAttribute('aria-label', `Restore the copy of ${when(c.at)}`);
+      b.type = 'button'; b.setAttribute('aria-label', `Restore the backup of ${when(c.at)}`);
       b.onclick = act(() => restore(from, c, key));
       row.append(text, b); return row;
     }));
-    if (!rows.length) { const b = el('button', 'Look with another passkey', 'cell cell-button'); b.type = 'button'; b.onclick = act(() => list(true)); rows.push(el('div', 'No copy on GitHub opens with this Face ID passkey.', 'cell muted'), b); }
+    if (!rows.length) { const b = el('button', 'Look with another passkey', 'cell cell-button'); b.type = 'button'; b.onclick = act(() => list(true)); rows.push(el('div', 'No backup on GitHub opens with this Face ID passkey.', 'cell muted'), b); }
     box_.replaceChildren(...rows);
   }
   /** Put copy `c` of device `from` back here: what is newer here stays, nothing here is deleted. */
   async function restore(from, c, key = ctx.me().key) {
-    ctx.toast(`Restoring the copy of ${when(c.at)}…`, null, null, 0);
+    ctx.toast(`Restoring the backup of ${when(c.at)}…`, null, null, 0);
     await ctx.during(async () => {
       const profiles = new Map(), { head } = c, back = head.studio && await (await import('./studio/whole.js')).studioBack(await ctx.studio(true), head.studio);
-      await readCopy(await place(), key, from, c, async (k, v) => { if (k.startsWith('p:')) profiles.set(k.slice(2), v); else await back?.take(k, v); }, (i, n) => { if (n > 3) ctx.toast(`Restoring the copy of ${when(c.at)}: ${Math.round((100 * i) / n)}%`, null, null, 0); });
+      await readCopy(await place(), key, from, c, async (k, v) => { if (k.startsWith('p:')) profiles.set(k.slice(2), v); else await back?.take(k, v); }, (i, n) => { if (n > 3) ctx.toast(`Restoring the backup of ${when(c.at)}: ${Math.round((100 * i) / n)}%`, null, null, 0); });
       const theirs = sanitize({ profiles: head.ids.map((id) => profiles.get(id)).filter(Boolean), prefs: head.prefs, current: head.current });
       const merge = (same) => { const r = mergeProfiles(ctx.data(), theirs, same); ctx.put(r.data); return r.ids; };
       const done = back ? await back.end((links, here) => { const ids = merge(sameClients(links, here)), out = { ...here }; for (const [id, l] of Object.entries(links)) if (ids[id]) out[ids[id]] ??= l; return out; }) : (merge({}), null);
-      ctx.toast(`Restored the copy of ${when(c.at)}: ${inside(head)}. What was newer here stays.${done?.unread ? ` ${plural(done.unread, 'record')} could not be opened.` : ''}`);
+      ctx.toast(`Restored the backup of ${when(c.at)}: ${inside(head)}. What was newer here stays.${done?.unread ? ` ${plural(done.unread, 'record')} could not be opened.` : ''}`);
     });
     wait(ms(QUIET));
   }
   async function remove() {
-    const key = ctx.me()?.key ?? (await ctx.face()).key, to = await place();
-    if (!to) throw new Error('Deleting them needs a GitHub token: share one with every approved device, under Publishing.');
-    if (!window.confirm('Delete every copy on GitHub that your Face ID opens, also those of your other devices? This turns the copies of this device off. What is on your devices stays.')) return;
+    const key = await mineKey(), to = await place();
+    if (!to) throw noToken('Deleting them');
+    if (!window.confirm('Delete every backup on GitHub that your Face ID opens, also those of your other devices? This turns the one of this device off. What is on your devices stays.')) return;
     if (ctx.me()) choose({ on: false });
     clearTimeout(timer); timer = null; await running?.catch(() => {}); // one on its way would put the branch there again
     const n = await deleteCopies(to, key, box, ctx.me() ? slot() : '');
     $('copy-list').replaceChildren();
-    ctx.toast(n ? `Deleted from GitHub: the copies of ${plural(n, 'device')}.` : 'There were no copies of yours on GitHub.');
+    ctx.toast(n ? `Deleted from GitHub: the backups of ${plural(n, 'device')}.` : 'There were no backups of yours on GitHub.');
   }
-  $('copy-on').onchange = (e) => { choose({ on: e.target.checked, told: new Date().toISOString() }); if (e.target.checked) wait(0); draw(); };
+  $('copy-on').onchange = act(async () => { const yes = $('copy-on').checked; choose({ on: yes, told: new Date().toISOString() }); if (yes) { await mineKey(); wait(0); } });
   $('copy-now').onclick = act(now); $('copy-find').onclick = act(() => list()); $('copy-delete').onclick = act(remove);
   addEventListener('online', () => { if (on()) wait(ms(QUIET)); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && timer && on() && mine().told && Date.now() - made > ms(SOONER)) auto(); }); // what waits goes now, if the phone lets it
   return {
     /** Something changed, or the app was unlocked: a copy follows, at most every ten minutes. */
     soon() { if (!timer && on()) wait(Math.max(ms(QUIET), made + ms(EVERY) - Date.now())); },
-    draw,
+    draw, state, now,
   };
 }
 /** The person is no longer on this device: their choice goes with them (their copies on GitHub stay, until they are deleted). */

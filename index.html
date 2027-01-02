@@ -352,7 +352,7 @@
       <div class="mode-row"><div class="segmented seg-mode" role="group" aria-label="Layout"><button data-v="dressmaker">Dressmaker</button><button data-v="designer">Designer</button><button data-v="studio">Studio</button></div></div>
       <div class="brand-card">
         <span class="brand-logo" data-size="44" data-id="lg44s"></span>
-        <div class="brand-text"><div class="brand-name">TDR Studio</div><div class="brand-tag">Clients, costing, orders and money.</div></div>
+        <div class="brand-text"><div class="brand-name">TDR Studio</div><div class="brand-tag">Orders, sales, expenses and the books.</div></div>
         <div class="brand-actions">
           <button class="info-btn notes-btn" id="btn-notes-s" aria-label="Class notes" title="Class notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.6 3.5 5v13.2c3.5-.4 6.5.1 8.5 1.6 2-1.5 5-2 8.5-1.6V5C17 4.6 14 5 12 6.5zM12 6.5v13.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button>
           <button class="info-btn" id="btn-about-s" aria-label="About this app">i</button>
@@ -367,22 +367,34 @@
       <div class="st-root" id="st-clients"><p class="footnote">Opening the Studio…</p></div>
     </div>
   </section>
-  <section class="view" role="tabpanel" id="view-st-costing" data-title="Costing">
-    <header class="nav"><div class="nav-bar"><span class="nav-small">Costing</span></div></header><h1 class="large-title">Costing</h1>
-    <div class="content">
-      <div class="st-root" id="st-costing"><p class="footnote">Opening the Studio…</p></div>
-    </div>
-  </section>
   <section class="view" role="tabpanel" id="view-st-orders" data-title="Orders">
     <header class="nav"><div class="nav-bar"><span class="nav-small">Orders</span></div></header><h1 class="large-title">Orders</h1>
     <div class="content">
       <div class="st-root" id="st-orders"><p class="footnote">Opening the Studio…</p></div>
     </div>
   </section>
-  <section class="view" role="tabpanel" id="view-st-money" data-title="Money">
-    <header class="nav"><div class="nav-bar"><span class="nav-small">Money</span></div></header><h1 class="large-title">Money</h1>
+  <section class="view" role="tabpanel" id="view-st-sales" data-title="Sales">
+    <header class="nav"><div class="nav-bar"><span class="nav-small">Sales</span></div></header><h1 class="large-title">Sales</h1>
     <div class="content">
-      <div class="st-root" id="st-money"><p class="footnote">Opening the Studio…</p></div>
+      <div class="st-root" id="st-sales"><p class="footnote">Opening the Studio…</p></div>
+    </div>
+  </section>
+  <section class="view" role="tabpanel" id="view-st-expenses" data-title="Expenses">
+    <header class="nav"><div class="nav-bar"><span class="nav-small">Expenses</span></div></header><h1 class="large-title">Expenses</h1>
+    <div class="content">
+      <div class="st-root" id="st-expenses"><p class="footnote">Opening the Studio…</p></div>
+    </div>
+  </section>
+  <section class="view" role="tabpanel" id="view-st-reports" data-title="Reports">
+    <header class="nav"><div class="nav-bar"><span class="nav-small">Reports</span></div></header><h1 class="large-title">Reports</h1>
+    <div class="content">
+      <div class="st-root" id="st-reports"><p class="footnote">Opening the Studio…</p></div>
+    </div>
+  </section>
+  <section class="view" role="tabpanel" id="view-st-atelier" data-title="Atelier">
+    <header class="nav"><div class="nav-bar"><span class="nav-small">Atelier</span></div></header><h1 class="large-title">Atelier</h1>
+    <div class="content">
+      <div class="st-root" id="st-atelier"><p class="footnote">Opening the Studio…</p></div>
     </div>
   </section>
   <!-- Cut (the dressmaker's) -->
@@ -410,7 +422,7 @@
   </section>
 </main>
 
-<nav class="tabbar" aria-label="Sections"><div class="tabs" role="tablist">
+<nav class="tabbar" aria-label="Sections"><button class="st-add-new" id="btn-st-new" type="button" hidden><span aria-hidden="true">+</span> New</button><div class="tabs" role="tablist">
   <button class="tab" role="tab" aria-selected="false" aria-controls="view-clients" data-view="view-clients" data-layout="dressmaker"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 19c.6-3.3 2.8-5 5.5-5s4.9 1.7 5.5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="17" cy="9" r="2.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.8 14.2c2.4-.2 4.2 1.2 4.7 4.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>Clients</span></button>
   <button class="tab active" role="tab" aria-selected="true" aria-controls="view-measure" data-view="view-measure" data-layout="dressmaker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v10H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 7v4M11 7v6M15 7v4M19 7v6" stroke="currentColor" stroke-width="1.6"/></svg><span>Measure</span></button>
   <button class="tab" role="tab" aria-selected="false" aria-controls="view-steps" data-view="view-steps" data-also="view-pattern" data-layout="dressmaker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V9l3-4h3l1 2 1-2h3l3 4v11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20l1-6 1 6M14 20l1-6 1 6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span>Draft</span></button>
@@ -421,9 +433,11 @@
   <button class="tab" role="tab" aria-selected="false" aria-controls="view-export" data-view="view-export" data-layout="designer" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 11H5v10h14V11h-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>Export</span></button>
   <button class="tab" role="tab" aria-selected="false" aria-controls="view-st-today" data-view="view-st-today" data-layout="studio" data-st="today" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>Today</span></button>
   <button class="tab" role="tab" aria-selected="false" aria-controls="view-st-clients" data-view="view-st-clients" data-layout="studio" data-st="clients" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 20c.8-4 3.6-6 7-6s6.2 2 7 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Clients</span></button>
-  <button class="tab" role="tab" aria-selected="false" aria-controls="view-st-costing" data-view="view-st-costing" data-layout="studio" data-st="costing" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6zM9 7h6M9 11h1M12 11h1M9 15h1M12 15h1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Costing</span></button>
   <button class="tab" role="tab" aria-selected="false" aria-controls="view-st-orders" data-view="view-st-orders" data-layout="studio" data-st="orders" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 9h8M8 13h8M8 17h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Orders</span></button>
-  <button class="tab" role="tab" aria-selected="false" aria-controls="view-st-money" data-view="view-st-money" data-layout="studio" data-st="money" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>Money</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-st-sales" data-view="view-st-sales" data-layout="studio" data-st="sales" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l3 3v15l-2.2-1.5L13.5 21 12 19.5 10.5 21l-2.3-1.5L6 21zM9 9h6M9 13h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Sales</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-st-expenses" data-view="view-st-expenses" data-layout="studio" data-st="expenses" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5h15a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2zM3.5 7.5l12-3v3M20.5 12h-4a1.5 1.5 0 0 0 0 3h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Expenses</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-st-reports" data-view="view-st-reports" data-layout="studio" data-st="reports" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16v-5M12 16V6M17 16v-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Reports</span></button>
+  <button class="tab" role="tab" aria-selected="false" aria-controls="view-st-atelier" data-view="view-st-atelier" data-layout="studio" data-st="atelier" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 4h5l-.6 3.2L16 12H8l2.1-4.8zM12 12v8M8.5 20h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Atelier</span></button>
 </div></nav>
 
 <dialog class="sheet table-mode" id="sheet-table" aria-labelledby="ttl-table">
@@ -482,7 +496,7 @@
   </div>
   <div class="group about-text">
     <p>Works through the Basic Bodice Block class notes (steps 1 to 20, removing the second front dart, darts below the waist, and a 3" gap between front and back) with your measurements, then draws the pattern to scale for printing.</p>
-    <p><b>Private:</b> there is no tracking, and nobody else reads what you type. It leaves this device only encrypted: a copy of your own, which only your Face ID opens (Copies on GitHub, below), and a Studio that you share, for your other devices.</p>
+    <p><b>Private:</b> there is no tracking, and nobody else reads what you type. It leaves this device only encrypted: a copy of your own, which only your Face ID opens (Backup on GitHub, below), and a Studio that you share, for your other devices.</p>
     <p id="about-storage" hidden><b>Note:</b> this browser does not allow saving, so changes last until the page is closed.</p>
   </div>
   <div class="group">
@@ -553,17 +567,17 @@
     <div id="auto-backup-list"></div>
     <button class="cell cell-button" id="auto-backup-save">Save the latest to Files <span class="chev">›</span></button>
   </div>
-  <div class="group-title">Copies on GitHub</div>
+  <div class="group-title" id="copies">Backup on GitHub</div>
   <div class="group">
-    <label class="cell"><span class="cell-label">Keep a copy on GitHub<br><small>Everything of yours on this device, by itself and encrypted: only your Face ID opens it</small></span><input type="checkbox" id="copy-on" class="switch"></label>
-    <div class="cell"><span class="cell-label">Last copy</span><span class="cell-value" id="copy-state" role="status"></span></div>
+    <label class="cell"><span class="cell-label">Back up to GitHub by itself<br><small>Everything of yours on this device, encrypted. It needs only the Face ID passkey you open the app with: no passphrase, no token to type</small></span><input type="checkbox" id="copy-on" class="switch"></label>
+    <div class="cell"><span class="cell-label">Last backup</span><span class="cell-value" id="copy-state" role="status"></span></div>
     <p class="cell muted" id="copy-why" role="alert" hidden></p>
-    <button class="cell cell-button" id="copy-now">Copy now</button>
+    <button class="cell cell-button" id="copy-now">Back up to GitHub now</button>
     <button class="cell cell-button" id="copy-find">Restore from GitHub <span class="chev">›</span></button>
     <div id="copy-list"></div>
-    <button class="cell cell-button destructive" id="copy-delete">Delete my copies from GitHub</button>
+    <button class="cell cell-button destructive" id="copy-delete">Delete my backups from GitHub</button>
   </div>
-  <p class="footnote">On an approved device, a copy of your profiles, your settings and your Studio goes to the GitHub repository after changes, at most every ten minutes. It is encrypted here, with a key that only your Face ID gives; the repository is public, so anyone can download the encrypted files, and nobody can read them. The newest copy is kept, and one for each of the last 7 days. On a new phone with the same passkey, Restore from GitHub brings everything back. Never in it: your 3D face and its photo, the app lock, your passkeys, this device's own keys and the GitHub token.</p>
+  <p class="footnote">On an approved device, a backup of your profiles, your settings and your Studio goes to the GitHub repository after changes, at most every ten minutes. It is encrypted here, with a key that only your Face ID gives; the repository is public, so anyone can download the encrypted files, and nobody can read them. The newest copy is kept, and one for each of the last 7 days. On a new phone with the same passkey, Restore from GitHub brings everything back. Never in it: your 3D face and its photo, the app lock, your passkeys, this device's own keys and the GitHub token.</p>
   <p class="footnote">A backup is one encrypted file with your profiles, measurements and settings on this device (never the class notes). With no passphrase it opens with your Face ID on any device that has your passkey. While the app is unlocked with Face ID, a backup is made a little after each change and the last 10 are kept on this device; save one to Files or iCloud Drive before removing the app from the Home Screen.</p>
   <div id="users-panel" hidden>
     <div class="group-title" id="users-title">Users on this device</div>
@@ -591,16 +605,16 @@
 </dialog>
 
 <dialog class="sheet" id="sheet-copy" aria-labelledby="ttl-copy">
-  <div class="sheet-head"><h2 id="ttl-copy">A copy of your own, on GitHub</h2></div>
+  <div class="sheet-head"><h2 id="ttl-copy">Your backup on GitHub</h2></div>
   <div class="group" id="copy-found" hidden><p class="cell" id="copy-found-what"></p><button class="cell cell-button" id="copy-found-go">Restore it now</button></div>
   <div class="group about-text">
-    <p>From now on, everything of yours on this device is copied to GitHub by itself: your profiles and measurements, your settings, and your Studio. If this phone is lost or cleared, a new one brings everything back.</p>
-    <p><b>Encrypted here, before it leaves.</b> Only your Face ID opens it. The repository is public: anyone can download the encrypted files, and nobody can read them.</p>
+    <p>From now on, everything of yours on this device is backed up to GitHub by itself: your profiles and measurements, your settings, and your Studio. If this phone is lost or cleared, a new one brings everything back.</p>
+    <p><b>Encrypted here, before it leaves.</b> Only your Face ID opens it, with the passkey you already open this app with: there is nothing new to set up or to remember. The repository is public: anyone can download the encrypted files, and nobody can read them.</p>
     <p><b>Never in it:</b> your 3D face and its photo, the app lock, your passkeys and this device's own keys.</p>
   </div>
-  <div class="group"><button class="cell cell-button primary" id="copy-yes">Keep a copy</button></div>
-  <div class="group"><button class="cell cell-button" id="copy-no">No copy: turn it off</button></div>
-  <p class="footnote">You can change this at any time: About › Copies on GitHub.</p>
+  <div class="group"><button class="cell cell-button primary" id="copy-yes">Keep a backup</button></div>
+  <div class="group"><button class="cell cell-button" id="copy-no">No backup: turn it off</button></div>
+  <p class="footnote">You can change this at any time: About › Backup on GitHub.</p>
 </dialog>
 
 <dialog class="sheet" id="sheet-notes" aria-labelledby="ttl-notes">

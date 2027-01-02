@@ -9,6 +9,8 @@ import { ROLES, can, withOwner } from './roles.js';
 import { LINKED, linkProfiles } from './people.js';
 import { newPair, openPair } from '../keybox.js';
 import { readAll } from './records.js';
+import { guard } from './closing.js';
+import { shortDay } from '../day.js';
 import { logRound } from './logsync.js';
 
 const req = (r) => new Promise((ok, no) => { r.onsuccess = r.onerror = () => (r.error ? no(r.error) : ok(r.result)); });
@@ -45,7 +47,7 @@ async function open(ctx, user) {
   if (!pair) { const made = await newPair(); await box.put('pair', made); pair = await openPair(made); }
   const clock = hlcClock(device), backend = idbBackend();
   const me = { device, pair, ...(await box.get('trust')), keep: () => box.put('trust', { root: me.root, turn: me.turn, good: me.good }) }; // what it knows of the Studio's owner (link.js join)
-  const S = { ctx, user, box, device, pair, appDev, me, trouble: '', running: null, all: await localKeys(), place: (await box.get('place')) ?? null, roles: savedRoles, saveRoles };
+  const S = { ctx, user, box, device, pair, appDev, me, trouble: '', why: '', running: null, all: await localKeys(), place: (await box.get('place')) ?? null, roles: savedRoles, saveRoles };
   if (!S.place && await box.get('joined')) S.place = { state: 'in', role: savedRoles()[user] ?? 'seamstress', user, gen: null }; // synced before 1.54: the keys file says its role at the next sync
   const people = () => S.ctx.people?.() ?? [], alonePerson = () => people().length <= 1;
 
@@ -69,7 +71,7 @@ async function open(ctx, user) {
     S.role = roleHere();
     S.keys = ROLES[S.role].finance ? S.all : { studio: S.all.studio, old: S.all.old.map(({ studio }) => ({ studio })) }; // a role without finance access is not given the finance key, even here
     const who = () => { const name = people().find((p) => p.id === user)?.name, where = S.ctx.deviceName?.(appDev); return { ...(name ? { name } : {}), role: S.role, ...(where ? { where } : {}) }; };
-    const of = (keys) => openStore({ backend, keys, user, device, clock, who, onWrite: (types) => { S.unlinked ||= types.some((t) => LINKED.has(t)); S.renew(); S.tell(); S.ctx.changed?.(); if (S.place?.state === 'in') S.soon(AFTER_CHANGE); } });
+    const of = (keys) => openStore({ backend, keys, user, device, clock, who, guard: (changes) => guard(changes, { read: (instead) => (instead ? readAll(S.store, { instead }) : S.data()), why: () => S.why, says: shortDay, manage: () => ROLES[S.role].manage }), onWrite: (types) => { S.unlinked ||= types.some((t) => LINKED.has(t)); S.renew(); S.tell(); S.ctx.changed?.(); if (S.place?.state === 'in') S.soon(AFTER_CHANGE); } });
     S.store = of(S.keys); S.whole = of(S.all); S.renew();
   };
   S.setKeys = async (keys) => { S.all = await localKeys(keys); S.open(); };
@@ -115,7 +117,7 @@ async function open(ctx, user) {
     await box.put('retry', false); await box.put('version', S.ctx.version ?? '');
     const log = await logRound({ rem, box, store: S.whole, keys: S.all, device });
     if (log.mended) await S.whole.note('mended', { title: `${log.mended} ${log.mended === 1 ? 'entry was' : 'entries were'} missing or changed there` });
-    if (r.received || changed) { S.renew(); S.untidy = true; S.ctx.changed?.(); if (can(S.role, 'clients')) await linkProfiles(S); } // clients from the other devices are in the Dressmaker too
+    if (r.received || changed) { S.renew(); S.untidy = true; S.ctx.changed?.(); if (can(S.role, 'designs')) await linkProfiles(S); } // clients from the other devices are in the Dressmaker too
     return { state: 'in', changed, ...r };
   }
   /** Forget the Studio this device was in (its owner started it again): it asks to join as a new one, with all it has. */

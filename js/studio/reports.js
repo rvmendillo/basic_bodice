@@ -121,6 +121,18 @@ export function payables(bills, pays, today) {
     return { id: b.id, supplier: b.supplier, ref: b.ref ?? '', due: b.due ?? '', owed, paid, balance, status };
   });
 }
+/** How long something has been owed, by the days since it was due: [[key, name]] (QuickBooks' A/R and A/P aging). */
+export const AGES = Object.freeze([['now', 'Not due yet'], ['30', '1 to 30 days'], ['60', '31 to 60 days'], ['90', '61 to 90 days'], ['more', 'More than 90 days']]);
+/** Which of these something due on `due` ('' for no day) is in on `day`. */
+export function ageOf(due, day) {
+  const n = due && due < day ? Math.round((Date.parse(day) - Date.parse(due)) / 864e5) : 0;
+  return n === 0 ? 'now' : n <= 30 ? '30' : n <= 60 ? '60' : n <= 90 ? '90' : 'more';
+}
+/** What is open, by whom and since when: `rows` [{ who (their id, or a name), name, due, balance }] → { by: [{ who, name, ages, total }] (the most first), ages, total }. */
+export function aging(rows, day) {
+  const sums = (list) => Object.fromEntries(AGES.map(([k]) => [k, sum(list.filter((r) => ageOf(r.due, day) === k).map((r) => r.balance))]));
+  return { by: [...by(rows, (r) => r.who)].map(([who, list]) => ({ who, name: list[0].name, ages: sums(list), total: sum(list.map((r) => r.balance)) })).sort((a, b) => cmp(b.total, a.total) || a.name.localeCompare(b.name)), ages: sums(rows), total: sum(rows.map((r) => r.balance)) };
+}
 /** Expenses by category (report 5), largest first. */
 export function expensesBy(expenses) {
   return [...by(expenses, (e) => e.category || 'other')].map(([category, es]) => ({ category, amount: sum(es.map((e) => R(e.amount))) })).sort((a, b) => cmp(b.amount, a.amount));

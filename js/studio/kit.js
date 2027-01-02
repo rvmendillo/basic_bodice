@@ -6,6 +6,8 @@ export { today, shortDay, clockTime, plusDays };
 import { amount, round, cmp, ZERO } from './money.js';
 import { mayDelete } from './belongs.js';
 import { thisOne } from './words.js';
+import { ROLES } from './roles.js';
+import { CLOSING, closedError, sumsOn } from './closing.js';
 export { amount };
 
 /** An element: h('div', { class, text, onclick, … }, ...children). Never HTML strings (the CSP's Trusted Types). */
@@ -53,10 +55,10 @@ export const check = (name, label, checked = false) => h('label', { class: 'cell
 /** A text field that offers what was used before, and takes anything. */
 export const suggest = (name, options, props = {}) => { const id = `st-list-${crypto.randomUUID()}`; return h('span', { class: 'st-suggest' }, input(name, { list: id, ...props }), h('datalist', { id }, ...[...new Set(options)].filter(Boolean).map((o) => h('option', { value: o })))); };
 
-let sayWhy = null;
-/** Where an action that fails says why (ui.js: the app's toast). */
-export const failsTo = (say) => { sayWhy = say; };
-const busyOnce = async (b, fn) => { if (b.hasAttribute('aria-busy')) return; b.setAttribute('aria-busy', 'true'); try { await fn(); } catch (e) { if (!sayWhy) throw e; sayWhy(e.message); } finally { b.removeAttribute('aria-busy'); } };
+let sayWhy = null, over = null;
+/** Set once, before the first screen: where an action that fails says why (ui.js: the app's toast), and what runs it (`around`: one that would change closed books is asked about first, overClosed). */
+export const failsTo = (say, around) => { sayWhy = say; over = around; };
+const busyOnce = async (b, fn) => { if (b.hasAttribute('aria-busy')) return; b.setAttribute('aria-busy', 'true'); try { await over(fn); } catch (e) { sayWhy(e.message); } finally { b.removeAttribute('aria-busy'); } };
 /** A button that does one thing at a time: a tap while it still works is ignored, so nothing is recorded twice. */
 export const button = (text, onclick, cls = 'cell cell-button') => h('button', { class: cls, type: 'button', onclick: (e) => busyOnce(e.currentTarget, () => onclick(e)) }, text);
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -109,15 +111,36 @@ export const clientOptions = (D, none = '—') => [['', none], ...D.live('client
 /** The orders to choose from: those being made first, then the delivered ones, the newest first. */
 export const orderOptions = (D, none = '—', orders = D.orders()) => [...(none == null ? [] : [['', none]]), ...[...orders].sort((a, b) => (a.stage === 'Delivered') - (b.stage === 'Delivered') || b.number.localeCompare(a.number)).map((o) => [o.id, `${o.clientName}, ${o.garment} (${o.number})`])];
 
+// ---------- closed books ----------
+/**
+ * Do `fn`, which writes. When that would change a closed month the owner is asked why (or has said `why`), and it is done with that:
+ * the log keeps the reason, and the closing what the accounts come to now. Anyone else is refused (closing.js).
+ */
+export async function overClosed(S, fn, why = '') {
+  try { return await fn(); } catch (e) {
+    if (!e.closed || !ROLES[S.role].manage) throw e;
+    S.why = why || (prompt(`The books are closed up to ${shortDay(e.closed)}. Why do you change them all the same? The Audit log keeps it.`) ?? '').trim();
+    if (!S.why) throw new Error(`Nothing was changed: the books are closed up to ${shortDay(e.closed)}.`, { cause: e });
+    try {
+      const done = await fn(), D = await S.data();
+      await S.store.update(CLOSING, { sums: sumsOn(D.journal(), D.closing().to) });
+      return done;
+    } finally { S.why = ''; }
+  }
+}
+/** Refuse a day in the closed time before anything is written, at the field that has it. */
+const dayOpen = (S, D, day, name) => { const c = D.closing(); if (c && !S.why && day && day <= c.to) throw Object.assign(closedError(c.to, shortDay(c.to, D.day)), { field: name }); };
+
 // ---------- forms ----------
 /** Shown on what was left half typed and is opened again: it can be begun again (put, below, brings it out). */
 export const earlier = (S) => h('div', { class: 'st-again', hidden: true }, h('span', { text: 'You began this earlier.' }), button('Start over', (e) => { e.currentTarget.closest('[data-k]').removeAttribute('data-k'); return S.redraw(); }, 'nav-text'));
 /**
  * A form with one button. `run(values, D, form)` checks and writes, and returns what to say (or { text, undo }: with Undo); then the form closes and the tab is
  * drawn again. What is wrong is said under the button, at its field. `key` names it: half typed, it stays through every redraw,
- * and when it is opened again later it says so and can be begun again. `whole`: it is a page of its own (formPage).
+ * and when it is opened again later it says so and can be begun again. `whole`: it is a page of its own (formPage). `books`: the name
+ * of the field with the day on which it goes into the books.
  */
-export function form(S, key, { id = null, cls = '', save, saveCls = '', whole = false, run }, ...cells) {
+export function form(S, key, { id = null, cls = '', save, saveCls = '', whole = false, books = '', run }, ...cells) {
   const wrong = h('p', { class: 'footnote st-wrong', role: 'alert', hidden: true });
   const go = h('button', { class: `cell cell-button ${saveCls}`.trim(), type: 'submit' }, save);
   const el = h('form', { class: `st-form ${cls}`.trim(), id, 'data-form': key, 'data-k': whole ? key : null, novalidate: true, onsubmit: (e) => {
@@ -126,7 +149,7 @@ export function form(S, key, { id = null, cls = '', save, saveCls = '', whole = 
       wrong.hidden = true; el.querySelectorAll('[aria-invalid]').forEach((f) => f.removeAttribute('aria-invalid'));
       const deep = S.under().length; // how many pages are under this one
       try {
-        const done = await run(valuesOf(el), await S.data(), el);
+        const done = await overClosed(S, async () => { const v = valuesOf(el), D = await S.data(); dayOpen(S, D, v[books], books); return run(v, D, el); });
         if (done == null) return; // not after all (they said no)
         const [says, ...next] = [done].flat();
         shut(S, el); await (whole && (next.length || S.under().length === deep) ? S.done(...next) : S.redraw()); // the page may have closed by itself: what it was about is gone
@@ -163,14 +186,14 @@ export function fold(S, key, says, make, cls = '') {
   return el;
 }
 /** "Void it": what happened otherwise, or not at all, no longer counts from today on. It stays in the list at ₱0.00, with why, and the books take it back. */
-export const voidForm = (S, r, run = null) => fold(S, `void:${r.id}`, `Void ${thisOne(r)}`, () => form(S, `void:${r.id}`, { cls: 'st-void-form', save: `Void ${thisOne(r)}`, saveCls: 'danger st-void', run: async (v, D) => {
+export const voidForm = (S, r, run = null) => fold(S, `void:${r.id}`, `Void ${S.word(thisOne(r))}`, () => form(S, `void:${r.id}`, { cls: 'st-void-form', save: `Void ${S.word(thisOne(r))}`, saveCls: 'danger st-void', run: async (v, D) => {
   need(v.why, 'why', 'Say why: it is kept with it.');
   const voided = { at: today(), why: v.why };
   await run?.(voided, D); await S.store.archive(r.id, { voided });
-  return `Void: ${thisOne(r)} no longer counts, and stays in the list at ₱0.00.`;
+  return `Void: ${S.word(thisOne(r))} no longer counts, and stays in the list at ₱0.00.`;
 } }, h('div', { class: 'group' }, field('Why', input('why', { placeholder: 'Required' })))), 'st-add st-undo');
 /** The row that opens a record's deleting (delete-ui.js), for whoever may change it. */
-export const deleteRow = (S, r) => (mayDelete(S.role, r) ? to(S, `Delete ${thisOne(r)}`, 'delete', { id: r.id }, 'danger') : null);
+export const deleteRow = (S, r) => (mayDelete(S.role, r) ? to(S, `Delete ${S.word(thisOne(r))}`, 'delete', { id: r.id }, 'danger') : null);
 /** At the end of a record's page: voiding it, unless it is void already or something else makes it (`may`), and deleting it. */
 export const voidAndDelete = (S, r, { may = true, run = null } = {}) => [r.archived || !may ? null : voidForm(S, r, run), section('', [deleteRow(S, r)])];
 
@@ -243,6 +266,19 @@ export function segments(S, tab, label, parts) {
   return [bar, on[2]()].flat();
 }
 
+/** Give a file of the records out of the Studio: it is not encrypted any more, and the app says so; the log says that it was made. */
+export async function keepFile(S, data, type, name) {
+  await S.ctx.deliver(new Blob([data], { type }), name); await S.store.note('export', { scope: 'finance', title: name });
+  S.ctx.toast(`${name}: saved. It is not encrypted, so keep it safe.`);
+}
+/** Send a document with the phone's share sheet; where there is none it is saved, and the person told. Gives how it went for the log ('share', 'pdf'), or '' when they changed their mind. */
+export async function handOver(S, file, says) {
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], ...says }); return 'share'; } catch (e) { if (e.name === 'AbortError') return ''; throw e; } }
+  await S.ctx.deliver(file, file.name); S.ctx.toast('Sharing is not offered here: the PDF was saved. Attach it in Messenger.');
+  return 'pdf';
+}
+/** Open a document in a tab of its own, where it can be printed; where no tab opens it is saved. */
+export async function printed(S, file) { const url = URL.createObjectURL(file), tab = window.open(url, '_blank'); if (!tab) await S.ctx.deliver(file, file.name); setTimeout(URL.revokeObjectURL, 60000, url); }
 /** Put a record away: it is only out of use. Offers to take that back at once. `leave`: its own page closes. */
 export async function putAway(S, id, name, { leave = false } = {}) {
   await S.store.archive(id); S.drop(id);
@@ -251,8 +287,8 @@ export async function putAway(S, id, name, { leave = false } = {}) {
 }
 /** At the end of a record's page: archive it (`ask`: what to confirm first), or, when it is archived, bring it back; and delete it. */
 export const archiveButton = (S, r, what, { cls = '', ask = '' } = {}) => section('', [r.archived
-  ? button(`This ${what} is archived. Bring it back`, async () => { await S.store.restore(r.id); await S.redraw(); S.ctx.toast(`${r.name ?? `The ${what}`} is back in the list.`); }, 'cell cell-button st-bring-back')
-  : button(`Archive this ${what}`, () => (!ask || confirm(ask) ? putAway(S, r.id, r.name ?? `The ${what}`, { leave: true }) : null), `cell cell-button ${cls}`.trim()), deleteRow(S, r)]);
+  ? button(`This ${S.word(what)} is archived. Bring it back`, async () => { await S.store.restore(r.id); await S.redraw(); S.ctx.toast(`${r.name ?? `The ${S.word(what)}`} is back in the list.`); }, 'cell cell-button st-bring-back')
+  : button(`Archive this ${S.word(what)}`, () => (!ask || confirm(ask) ? putAway(S, r.id, r.name ?? `The ${what}`, { leave: true }) : null), `cell cell-button ${cls}`.trim()), deleteRow(S, r)]);
 /** What was archived, under a row that opens: each can be brought back, and its name opens it (`page`), or its deleting. */
 export const archived = (S, key, items, nameOf, cls = 'st-restore', page = 'delete') => (items.length ? fold(S, key, `Archived (${items.length})`, () => items.map((r) => h('div', { class: 'cell st-archived' }, button(nameOf(r), () => S.go(page, { id: r.id }), 'cell-label nav-text st-archived-open'),
   button('Restore', async () => { await S.store.restore(r.id); await S.redraw(); S.ctx.toast(`${nameOf(r)} is back in the list.`); }, `nav-text ${cls}`))), 'st-old') : null);

@@ -6,17 +6,27 @@
 import { seal, open, url64 } from '../studio.js';
 import { ownerKeyBytes, ownerKeyOf } from './word.js';
 
-/** The roles, what each may open, and whether it holds the finance key. */
+/** The Studio's tabs: an atelier's, and for the owner and accounting those of QuickBooks Online (story 11.7). The first is the same place under two names. */
+const WORK = Object.freeze(['today', 'orders']), DESIGN = Object.freeze(['today', 'clients', 'orders']), BOOKS = Object.freeze(['today', 'sales', 'expenses', 'reports', 'atelier']);
+/**
+ * The roles: the tabs each has; what it `may` open, whichever tab that is on: clients (who they are, what they measure), designs (and
+ * measuring), orders, costing (prices, materials, suppliers, quotations), money; whether it holds the finance key; and whether it
+ * manages the Studio.
+ */
+const role = (name, tabs, may, more = {}) => Object.freeze({ name, tabs, may: Object.freeze(may), finance: may.includes('money'), manage: false, ...more });
 export const ROLES = Object.freeze({
-  owner: Object.freeze({ name: 'Owner / admin', finance: true, tabs: Object.freeze(['today', 'clients', 'costing', 'orders', 'money']), manage: true }),
-  accounting: Object.freeze({ name: 'Accounting staff', finance: true, tabs: Object.freeze(['today', 'costing', 'orders', 'money']), manage: false }),
-  designer: Object.freeze({ name: 'Designer', finance: false, tabs: Object.freeze(['today', 'clients', 'orders']), manage: false }),
-  patternmaker: Object.freeze({ name: 'Pattern maker', finance: false, tabs: Object.freeze(['today', 'clients', 'orders']), manage: false }),
-  seamstress: Object.freeze({ name: 'Seamstress', finance: false, tabs: Object.freeze(['today', 'orders']), manage: false }),
-  assistant: Object.freeze({ name: 'Production assistant', finance: false, tabs: Object.freeze(['today', 'orders']), manage: false }),
+  owner: role('Owner / admin', BOOKS, ['clients', 'designs', 'orders', 'costing', 'money'], { manage: true }),
+  accounting: role('Accounting staff', BOOKS, ['clients', 'orders', 'costing', 'money']),
+  designer: role('Designer', DESIGN, ['clients', 'designs', 'orders']),
+  patternmaker: role('Pattern maker', DESIGN, ['clients', 'designs', 'orders']),
+  seamstress: role('Seamstress', WORK, ['orders']),
+  assistant: role('Production assistant', WORK, ['orders']),
 });
 export const roleOf = (id) => { const r = ROLES[id]; if (!r) throw new RangeError(`Not a role: ${id}`); return r; };
-export const can = (role, tab) => roleOf(role).tabs.includes(tab);
+/** Whether a role may open what is under `what` ('clients', 'designs', 'orders', 'costing', 'money'). */
+export const can = (id, what) => roleOf(id).may.includes(what);
+/** Whether a role has the layout of an accountant's program, with its tabs, tables and words. */
+export const keepsBooks = (id) => roleOf(id).tabs === BOOKS;
 
 /** Users' roles: { userId: role }. The first owner stays: the last owner/admin cannot be demoted. */
 export function setRole(roles, user, role, by) {

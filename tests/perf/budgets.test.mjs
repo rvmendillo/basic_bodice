@@ -54,9 +54,9 @@ test('download sizes: the app shell, the on-demand engines, the notes file', () 
   const shell = [...new Set([...sw.match(/const ASSETS = \[([\s\S]*?)\];/)[1].matchAll(/'\.\/([^']*)'/g)].map((m) => m[1] || 'index.html'))]; // './' is index.html: kept once
   const gz = (f) => gzipSync(readFileSync(new URL(`_site/${f}`, root)), { level: 9 }).length;
   const shellKB = shell.reduce((n, f) => n + gz(f), 0) / 1024;
-  // 560 KB (1.56.0, was 520: deleting, the audit log, the Dressmaker's drafts in the Studio and the own copies are 32 KB):
+  // 600 KB (1.57.0, was 560: the layout for the owner and accounting, its reports, reconciling, closed books, statement, recurring expenses and charts are 19 modules, 43 KB):
   // every module of the app, so that a version is always whole on the device; an update downloads only the files that changed. What the first screen loads has its own budget (tests/perf/browser.mjs).
-  assert.ok(shell.length > 30 && shellKB <= 560, `app shell (precached at install): ${shellKB.toFixed(0)} KB gzipped, budget 560 KB`);
+  assert.ok(shell.length > 30 && shellKB <= 600, `app shell (precached at install): ${shellKB.toFixed(0)} KB gzipped, budget 600 KB`);
   const mb = (re) => OFFLINE_FILES.filter((f) => re.test(f)).reduce((n, f) => n + gz(f), 0) / 1048576;
   const cad = mb(/^vendor\/(opencascade|pyodide)\//), face = mb(/^vendor\/mediapipe\//), person = mb(/^(assets\/|vendor\/three\/)/);
   assert.ok(cad <= 20, `CAD engines (on demand): ${cad.toFixed(1)} MB gzipped, budget 20 MB`);

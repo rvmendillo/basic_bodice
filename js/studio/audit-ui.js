@@ -2,7 +2,7 @@
 // Studio, the newest first, by person, kind of record, action and period, and by words. An entry opens with what was there
 // before and after; what was deleted is brought back from here. Nothing on these pages changes an entry.
 import { checked, logKey } from './audit.js';
-import { GROUPS, ACTION_NAMES, actionName, fieldName, kindName, thisOne, valueText } from './words.js';
+import { GROUPS, ACTION_NAMES, actionName, fieldName, kindName, reasonOf, thisOne, valueText } from './words.js';
 import { ROLES } from './roles.js';
 import { periodOf } from './books.js';
 import { called, mayDelete } from './belongs.js';
@@ -47,8 +47,8 @@ async function readLog(S, D) {
 const personOf = (S, x) => x.name || S.ctx.people().find((p) => p.id === x.user)?.name || (x.earlier || (x.user && x.user !== 'owner' && !x.role) ? 'Someone' : ROLES[x.role]?.name ?? 'The owner');
 const deviceOf = (S, x) => (x.d === S.device ? 'this device' : x.where || `device ${x.d.slice(0, 6)}`);
 /** What was done, in a line: "Deleted payment: ₱5,000.00, order ORD-2027-001". */
-const doneIn = (x) => { const what = x.type ? kindName(x.type, x.kind).toLowerCase() : ''; return [`${actionName(x.action)}${what ? ` ${what}` : ''}`, x.title].filter(Boolean).join(what ? ': ' : ' '); };
-const lineRow = (S, D, x) => to(S, { title: doneIn(x), sub: `${personOf(S, x)} · ${when(x.at, D)}${x.why ? ` · ${x.why}` : ''}` }, 'audit-entry', { id: x.key }, `st-log${x.action === 'delete' ? ' st-log-deleted' : ''}`);
+const doneIn = (S, x) => { const what = x.type ? kindName(x.type, x.kind).toLowerCase() : ''; return [S.word(`${actionName(x.action)}${what ? ` ${what}` : ''}`), x.title].filter(Boolean).join(what ? ': ' : ' '); };
+const lineRow = (S, D, x) => to(S, { title: doneIn(S, x), sub: `${personOf(S, x)} · ${when(x.at, D)}${reasonOf(x) ? ` · ${reasonOf(x)}` : ''}` }, 'audit-entry', { id: x.key }, `st-log${x.action === 'delete' ? ' st-log-deleted' : ''}`);
 
 /** Whether the log is whole, in words; what is wrong is said in red. */
 async function wholeness(S, log) {
@@ -66,7 +66,7 @@ async function wholeness(S, log) {
 export const auditPages = {
   async audit(S, D, { show = '' }) {
     const now = ((S.shown.audit ??= {})[show] ??= { who: '', what: '', done: show, span: 'all', find: '', n: PAGE }), log = await readLog(S, D), people = [...new Set(log.lines.map((x) => personOf(S, x)))].sort((a, b) => a.localeCompare(b)), box = h('div', { class: 'group st-log-list' });
-    const text = (x) => [doneIn(x), personOf(S, x), x.why, ...(x.changes ?? []).flat()].filter((v) => v !== null && v !== undefined).map(String).join(' ').toLowerCase();
+    const text = (x) => [doneIn(S, x), personOf(S, x), reasonOf(x), ...(x.changes ?? []).flat()].filter((v) => v !== null && v !== undefined).map(String).join(' ').toLowerCase();
     const draw = () => {
       const { from, to: until } = within(now.span, D.day), types = GROUPS.find(([k]) => k === now.what)?.[2], words = now.find.toLowerCase().split(/\s+/).filter(Boolean), narrow = !!(types || words.length);
       const some = log.lines.filter((x) => (narrow || !x.with) && (!now.who || personOf(S, x) === now.who) && (!types || (types.length ? types.includes(x.type) : !x.type)) && (!now.done || x.action === now.done) && dayIn(x.at) >= from && dayIn(x.at) <= until && words.every((w) => text(x).includes(w)));
@@ -74,7 +74,7 @@ export const auditPages = {
     };
     const pick = (key, label, options) => { const s = select(key, options, now[key], label); s.addEventListener('change', () => { now[key] = s.value; now.n = PAGE; draw(); }); return field(label, s); }, state = h('div', {});
     draw(); wholeness(S, log).then((el) => state.replaceChildren(el));
-    return page(show === 'delete' ? 'Deleted records' : 'Audit log', show === 'delete' ? 'Open one to bring it back' : 'Everything done in the Studio', h('div', { class: 'group st-log-filter' }, pick('who', 'Who', [['', 'Everyone'], ...people.map((p) => [p, p])]), pick('what', 'What', [['', 'Everything'], ...GROUPS.map(([k, t]) => [k, t])]), pick('done', 'Done', [['', 'Any action'], ...ACTION_NAMES]), pick('span', 'When', SPANS)),
+    return page(show === 'delete' ? 'Deleted records' : 'Audit Log', show === 'delete' ? 'Open one to bring it back' : 'Everything done in the Studio', h('div', { class: 'group st-log-filter' }, pick('who', 'Who', [['', 'Everyone'], ...people.map((p) => [p, p])]), pick('what', 'What', [['', 'Everything'], ...GROUPS.map(([k, t]) => [k, S.word(t)])]), pick('done', 'Done', [['', 'Any action'], ...ACTION_NAMES]), pick('span', 'When', SPANS)),
       h('input', { type: 'search', class: 'st-find', 'data-search': true, 'aria-label': 'Search the log', placeholder: 'Search the log', value: now.find, oninput: (e) => { now.find = e.target.value.trim(); now.n = PAGE; draw(); } }), box, state);
   },
   async 'audit-entry'(S, D, { id }) {
@@ -82,10 +82,10 @@ export const auditPages = {
     if (!x) return null;
     const rec = x.id && D.kept(x.id), gone = rec && D.gone.has(x.id), open = rec && !gone && shownOn(rec), others = x.group ? log.lines.filter((l) => l.group === x.group && l.key !== x.key) : [], how = { nameOf: (v) => { const r = D.kept(v); return r ? called(D, r) || kindName(r.type, r.kind) : null; }, dayOf: (v) => (v.length > 10 ? when(v, D) : shortDay(v, D.day)) };
     const back = gone && mayDelete(S.role, rec) ? [rec, ...[...D.gone.values()].filter((r) => r !== rec && r.deleted.group === rec.deleted.group)] : [];
-    return page(doneIn(x), `${personOf(S, x)}, ${when(x.at, D)}`,
-      section('', [...facts([['Role', x.name && ROLES[x.role]?.name], ['On', deviceOf(S, x)], ['Why', x.why]]), open && mayOpen(S.role, open) ? to(S, `Open ${thisOne(rec)}`, open, { id: x.id }, 'st-log-open') : null,
+    return page(doneIn(S, x), `${personOf(S, x)}, ${when(x.at, D)}`,
+      section('', [...facts([['Role', x.name && ROLES[x.role]?.name], ['On', deviceOf(S, x)], ['Why', reasonOf(x)]]), open && mayOpen(S.role, open) ? to(S, S.word(`Open ${thisOne(rec)}`), open, { id: x.id }, 'st-log-open') : null,
         back.length ? button('Bring it back', () => bringBack(S, back.map((r) => r.id), called(D, rec)), 'cell cell-button st-log-back') : null]),
-      x.changes?.length ? section(x.action === 'create' ? 'What was recorded' : 'Before and after', x.changes.map(([k, was, now]) => h('div', { class: 'cell st-long st-log-change' }, h('span', { class: 'cell-label', text: fieldName(k) }), x.action === 'create' ? null : h('span', { class: 'st-was', text: `was ${valueText(x.type, k, was, how)}` }), h('span', { class: 'st-now', text: valueText(x.type, k, now, how) })))) : null,
+      x.changes?.length ? section(x.action === 'create' ? 'What was recorded' : 'Before and after', x.changes.map(([k, was, now]) => h('div', { class: 'cell st-long st-log-change' }, h('span', { class: 'cell-label', text: S.word(fieldName(k)) }), x.action === 'create' ? null : h('span', { class: 'st-was', text: `was ${valueText(x.type, k, was, how)}` }), h('span', { class: 'st-now', text: valueText(x.type, k, now, how) })))) : null,
       others.length ? section(x.with ? 'Done together with' : 'Together with it', others.map((l) => lineRow(S, D, l))) : null,
       note(x.earlier ? 'This change came from a device with an earlier version of the app, which keeps no log: only the last change of each record is known.' : x.old ? 'This was done before version 1.56.0, which was the first to keep the details.' : `Entry ${x.n} of ${deviceOf(S, x)}.`));
   },

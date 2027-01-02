@@ -63,7 +63,7 @@ export async function checked(entries) {
 }
 
 // ---------- what an entry holds of a change ----------
-const LONG = 300, PARTS = 40, OWN = new Set(['deleted', 'voided']); // characters of one value; parts of one field that are looked at one by one; fields that say what the action itself says
+const LONG = 300, PARTS = 40, OWN = new Set(['deleted', 'voided', 'ticked', 'sums']); // characters of one value; parts of one field that are looked at one by one; fields that say what the action itself says, or are worked out (the entries on a statement: how many, `on`, is said)
 const isPlain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const picture = (v) => (typeof v === 'string' && v.startsWith('data:') ? '(a picture)' : v);
 /** A value as the log keeps it: a picture only as a fact, and nothing longer than a few lines. */

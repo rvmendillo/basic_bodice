@@ -15,14 +15,14 @@ export const TYPES = Object.freeze({
   client: 'studio', measurement: 'studio', design: 'studio', supplier: 'studio', material: 'studio', order: 'studio',
   stage: 'studio', config: 'studio', fitting: 'studio', qc: 'studio', file: 'studio', campaign: 'studio', inquiry: 'studio', post: 'studio',
   batch: 'finance', stock: 'finance', rate: 'finance', costing: 'finance', quotation: 'finance', version: 'finance', payment: 'finance',
-  expense: 'finance', payable: 'finance', journal: 'finance', setting: 'finance', document: 'finance',
+  expense: 'finance', payable: 'finance', journal: 'finance', setting: 'finance', document: 'finance', recurring: 'finance', reconcile: 'finance',
 });
 /**
  * What a record of each type has from the moment it is made. One without it is a change that came here before the record itself
  * (a sync cut short, or a file this device cannot open yet): it is kept, and shown once the rest has arrived.
  */
 const MADE_WITH = Object.freeze({ client: ['name'], measurement: ['client', 'values'], design: ['name'], supplier: ['name'], material: ['name', 'unit'], order: ['number'], fitting: ['date'], qc: ['items'], inquiry: ['name'], campaign: ['name'], post: ['text'],
-  quotation: ['versions'], stock: ['kind'], costing: ['kind'], payment: ['amount'], expense: ['amount'], payable: ['kind'], journal: ['lines'] });
+  quotation: ['versions'], stock: ['kind'], costing: ['kind'], payment: ['amount'], expense: ['amount'], payable: ['kind'], journal: ['lines'], recurring: ['from', 'every'], reconcile: ['account', 'ticked'] });
 const arrived = (type, rec) => (MADE_WITH[type] ?? []).every((k) => rec[k] !== undefined);
 export const scopeOf = (type) => { const s = TYPES[type]; if (!s) throw new TypeError(`Not a Studio record type: ${type}`); return s; };
 
@@ -133,9 +133,10 @@ const DONE = { archive: (p) => (p.voided ? 'void' : 'archive'), restore: (p) => 
 /**
  * The store: `keys` { studio, finance?, old? } (a role without finance access has no finance key: those records stay
  * sealed), the user making changes, a clock (hlcClock() from sync.js, or Date.now for one device). `who()`: their name and
- * role, for the log. `onWrite(types)` hears that records of those types changed here (a sync can follow).
+ * role, for the log. `onWrite(types)` hears that records of those types changed here (a sync can follow). `guard(changes)` is asked
+ * before what a person does is written ([{ id, type, rec }], as each would be): it throws to refuse, or gives what the log keeps with it.
  */
-export function openStore({ backend = memoryBackend(), keys, user = 'owner', device = 'this', clock = () => Date.now(), who = () => ({}), onWrite = null } = {}) {
+export function openStore({ backend = memoryBackend(), keys, user = 'owner', device = 'this', clock = () => Date.now(), who = () => ({}), onWrite = null, guard = null } = {}) {
   const mine = `-${device}`;
   const sees = (scope) => !!keys?.[scope];
   const need = (type) => { if (!sees(scopeOf(type))) throw new Error(`This role cannot see ${type} records.`); return keys[scopeOf(type)]; };
@@ -149,7 +150,7 @@ export function openStore({ backend = memoryBackend(), keys, user = 'owner', dev
    */
   async function write(items) {
     for (;;) {
-      const recs = [], log = [], out = [], now = new Date().toISOString();
+      const recs = [], log = [], out = [], done = [], now = new Date().toISOString();
       for (const { id, type, action, more = {}, make } of items) {
         const base = await backend.get(id);
         if (!base && !type) throw new Error(`No record ${id}.`);
@@ -159,9 +160,12 @@ export function openStore({ backend = memoryBackend(), keys, user = 'owner', dev
           archived: next.archived ?? base?.archived ?? false, wait: base?.wait === 'all' ? 'all' : next.wait || base?.wait || false, ...(base?.sent ? { sent: base.sent } : {}) };
         rec.body = await sealJSON(key, recAad(rec), { ...next.fields, _hlc: next.clocks });
         recs.push([rec, base?.v ?? 0]); out.push({ ...shown(next.fields), id, type: t, v: rec.v, archived: rec.archived });
+        if (action) done.push({ id, type: t, rec: { id, type: t, v: rec.v, archived: rec.archived, created: rec.created, updated: rec.updated, ...shown(next.fields) } });
         if (action) log.push({ s: rec.scope, body: { at: now, hlc: rec.hlc, user, ...who(), action, type: t, kind: kindOf(t, next.fields), id, title: titleOf(t, next.fields), changes: changesOf(shown(cur), next.fields), ...more } });
       }
       if (!recs.length) return out;
+      const said = guard && done.length ? await guard(done) : {};
+      for (const l of log) Object.assign(l.body, said);
       const last = log.length ? await backend.last(device) : null;
       if (await backend.write(recs, log.length ? { last, entries: await entriesAfter(last, device, keys, log) } : null)) return out;
     }
@@ -207,6 +211,15 @@ export function openStore({ backend = memoryBackend(), keys, user = 'owner', dev
     /** Put a record away: it is only out of use. `patch`: changed in the same write (`voided`: why it no longer counts). */
     archive: (id, patch = {}) => change(id, 'archive', patch, true),
     restore: (id, patch = {}) => change(id, 'restore', patch, false),
+    /** Make record `id`, or make it again with these fields when it was put away or deleted: what has the same id on every device (an expense of a plan, a statement). */
+    async make(type, id, fields) { return (await backend.get(id)) ? store.restore(id, fields) : store.create(type, { id, ...fields }); },
+    /** Put record `id` right with a new one that has `fields`: both in one write, the old one void from `at` on. Returns the new one. */
+    async putRight(id, fields, at, why = 'Put right by a new entry') {
+      const old = await backend.get(id), next = newId(old.type), hlc = String(clock()), voided = { at, why }, made = { ...fields, replaces: id };
+      const [out] = await write([{ id: next, type: old.type, action: 'create', make: () => ({ fields: made, clocks: Object.fromEntries(Object.keys(made).map((k) => [k, hlc])), wait: true }) },
+        { id, action: 'void', more: { why }, make: changed({ voided }, true) }]).then(wrote);
+      return out;
+    },
     /**
      * Delete records, all of them or none: the one that was asked for first, then what goes with it. They are out of everything
      * at once, on every device, and stay sealed with who did it, when and `why`, to be brought back together (`group`).

@@ -1,24 +1,24 @@
 // Garment costing (story 11.0 §1I–J, 11.2; spec studio-costing): what a garment takes in materials and labor, and what to
 // charge for it, three ways side by side, worked out while typing, each with how it is made up. A costing can be kept, opened
-// again and quoted. The tab's other parts: materials and suppliers (stock-ui.js). Rates and percentages: settings-ui.js.
+// again and quoted. Rates and percentages: settings-ui.js.
 import { php, fixed, short, amount, toJSON, fromJSON, mul, cmp, ZERO } from './money.js';
 import { costSheet, breakdownOf } from './costing.js';
 import { costFrom, stockOf, batchesOf } from './inventory.js';
 import { UNITS, unitOf, unitsFor, amountOf } from './units.js';
 import { readPricing } from './settings.js';
 import { createQuote, fromDesign } from './versions.js';
-import { materials, suppliers, nameOf } from './stock-ui.js';
+import { nameOf } from './stock-ui.js';
+import { table, byPeriod, byWho } from './table.js';
 import { draftFor, offered, needLine } from './draft-ui.js';
-import { today, clientOptions, h, say, field, input, area, select, suggest, check, section, to, adds, page, note, button, valuesOf, need, here, shut, earlier, archived, archiveButton, list, lines, segments, shortDay } from './kit.js';
-
-export const costing = (S, D) => segments(S, 'costing', 'Part of costing', [['costing', 'Costing', () => costings(S, D)], ['materials', 'Materials', () => materials(S, D)], ['suppliers', 'Suppliers', () => suppliers(S, D)]]);
+import { today, clientOptions, h, say, field, input, area, select, suggest, check, section, to, adds, page, note, button, valuesOf, need, here, shut, earlier, archived, archiveButton, lines, shortDay } from './kit.js';
 
 /** Whether a new costing is half typed. */
 const begun = (S) => [...document.querySelectorAll('[data-k="sheet:new"]')].some((el) => S.ctx.typing(el));
-function costings(S, D) {
-  const kept = D.live('costing').filter((c) => c.kind === 'sheet').sort((a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created));
-  return [list(S, 'sheets', kept.map((c) => ({ text: [c.name, D.get(c.client)?.name].join(' '), make: () => to(S, { title: c.name, sub: [D.get(c.client)?.name, shortDay(c.date, D.day)].filter(Boolean).join(' · '), value: c.price ? php(fromJSON(c.price)) : '' }, 'sheet', { id: c.id }, 'st-sheet') })),
-    { cls: 'st-sheet-list', what: 'costings', none: 'No costings kept yet. A costing works out what a garment costs and what to charge.', before: [adds(S, begun(S) ? 'Go on with the costing you began' : 'New costing', 'sheet', { id: 'new' }, 'st-sheet-new')] }),
+export function costings(S, D) {
+  const rows = D.live('costing').filter((c) => c.kind === 'sheet').map((c) => ({ c, who: D.get(c.client)?.name ?? '', price: c.price ? fromJSON(c.price) : ZERO }));
+  return [table(S, 'sheets', { rows, what: 'costings', none: 'No costings kept yet. A costing works out what a garment costs and what to charge.', sort: ['date', true], cls: 'st-sheet-list', before: [adds(S, begun(S) ? 'Go on with the costing you began' : 'New costing', 'sheet', { id: 'new' }, 'st-sheet-new')], open: ({ c }) => ['sheet', { id: c.id }],
+    row: ({ c, who, price }) => to(S, { title: c.name, sub: [who, shortDay(c.date, D.day)].filter(Boolean).join(' · '), value: c.price ? php(price) : '' }, 'sheet', { id: c.id }, 'st-sheet'), filters: [byPeriod(D, ({ c }) => c.date), byWho(rows, ({ c, who }) => who && [c.client, who], 'Customer', 'All customers')],
+    cols: [{ id: 'name', name: 'Garment', text: ({ c }) => c.name }, { id: 'who', name: 'Customer', text: ({ who }) => who }, { id: 'date', name: 'Date', text: ({ c }) => shortDay(c.date, D.day), by: ({ c }) => `${c.date} ${c.created}`, day: true }, { id: 'price', name: 'Price', text: ({ c, price }) => (c.price ? php(price) : ''), by: ({ price }) => price, num: true }] }),
   archived(S, 'old-sheets', D.all('costing').filter((c) => c.kind === 'sheet' && c.archived), (c) => c.name, 'st-restore', 'sheet')];
 }
 
@@ -55,7 +55,7 @@ function calculator(S, D, p, c) {
     return [act, h('span', { class: 'st-line-q' }, input('hours', { value: l.hours ? short(fromJSON(l.hours), 4) : '', inputmode: 'decimal', placeholder: 'Hours', 'aria-label': 'Hours' }), h('span', { class: 'muted', text: 'h at ₱' }), rate), h('span', { class: 'st-line-cost muted' })];
   };
   const mats = lines({ cls: 'st-line', what: 'this material', more: 'Add a material', rows: c.lines?.length ? c.lines : [{}], make: own.length || c.lines?.length ? material : () => [] }), labor = lines({ cls: 'st-labor', what: 'this labor', more: 'Add labor', rows: c.labor?.length ? c.labor : [{}], make: activity });
-  const head = h('div', { class: 'group st-sheet-head' }, field('Garment', suggest('garment', D.live('design').map((d) => d.name), { value: c.name ?? design?.name ?? '', placeholder: 'Required' })), field('Client', select('client', clientOptions(D), p.client ?? c.client ?? design?.client ?? '')));
+  const head = h('div', { class: 'group st-sheet-head' }, field('Garment', suggest('garment', D.live('design').map((d) => d.name), { value: c.name ?? design?.name ?? '', placeholder: 'Required' })), field('Customer', select('client', clientOptions(D), p.client ?? c.client ?? design?.client ?? '')));
   const garment = head.querySelector('[name=garment]'), whose = head.querySelector('[name=client]'), from = h('div', { class: 'st-from' });
   /** The client is another one: what their draft offers. */
   const ofClient = async () => { const id_ = whose.value, d = await draftFor(S, id_); if (whose.value !== id_) return; draft = d; from.replaceChildren(...(d ? [offered(d, garment)] : [])); for (const f of drafts) f(); };
@@ -136,10 +136,10 @@ function calculator(S, D, p, c) {
   };
   const quote = async (method) => {
     const w = await read(), v = valuesOf(head), client = w.now.get(v.client), x = w.sheet.methods.find((y) => y.id === method);
-    need(client, 'client', 'Choose the client first.');
+    need(client, 'client', 'Choose the customer first.');
     const q = await createQuote(S.store, w.now.ever('quotation'), { client, garment: v.garment, price: x.price, method: x.id, inputs: snapshot(w, x), date: today(), ...await fromDesign(S.store, design) });
     if (id === 'new') { shut(S, el); await S.done('quote', { id: q.id }); } else await S.go('quote', { id: q.id });
-    S.ctx.toast(`Quotation ${q.number} made (${x.name}): check it, then send it.`);
+    S.ctx.toast(`Estimate ${q.number} made (${x.name}): check it, then send it.`);
   };
   el.addEventListener('input', work); el.addEventListener('change', work); work();
   return [el, id === 'new' ? null : archiveButton(S, c, 'costing')];

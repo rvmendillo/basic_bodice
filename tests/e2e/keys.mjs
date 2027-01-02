@@ -24,7 +24,7 @@ export async function keyChecks({ b, devices, ok, newPage, closePage, closeConte
   const opened = async (tag) => {
     const pg = await newPage(ctx, tag); await pg.goto(URL0); await pg.waitForSelector('#mtable tr', { state: 'attached' });
     if (await pg.isVisible('#view-measure .seg-mode')) await pg.click('#view-measure .seg-mode button[data-v=studio]');
-    await pg.waitForSelector('#st-today .st-cards');
+    await pg.waitForSelector('#st-today .st-tiles, #st-today .st-cards');
     await pg.evaluate(async (url) => { const u = await import(url); u.setup({ token: async () => 'made-up', repo: () => ({ owner: 'made-up', repo: 'atelier' }), user: () => 'ana', look: () => ({ hair: 'bob02' }), save() {}, confirm: () => true, during: (f) => f() }); }, at('js/studioui.js'));
     return pg;
   };

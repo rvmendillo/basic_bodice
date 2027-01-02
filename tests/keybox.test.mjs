@@ -2,7 +2,7 @@
 // loses an X25519 key kept in IndexedDB (Safari). A store that loses them stands in for it; the real one is in the browser tests.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newPair, keepPair, openPair } from '../js/keybox.js';
+import { newPair, keepPair, openPair, freshPair } from '../js/keybox.js';
 import { newKeyPair, newRender, makeStudioKey, url64, seal, open, openRender } from '../js/studio.js';
 import { backup, backupPair, readBackup } from '../js/studio/backup.js';
 import { memoryKv } from '../js/studio/link.js';
@@ -32,4 +32,12 @@ test('the one-time key of a render, and the key in a backup, are kept this way t
   const keys = { studio: await newScopeKey(), finance: await newScopeKey() }, file = { ...await backupPair(), root: { x: 'x', y: 'y' } };
   const got = await readBackup(await backup(openStore({ keys }), keys, 'correct horse battery', { back: file, argon2: { m: 64, t: 1, p: 1 } }), 'correct horse battery');
   assert.ok(!holdsX25519(got.back)); const pair = await openPair(got.back.pair); assert.ok(await works(pair)); assert.deepEqual(pair.publicRaw, file.publicRaw);
+});
+
+test('a pair that the browser fails to make is made again; one that never works says why', async () => {
+  const real = crypto.subtle.generateKey, fail = (times) => { let n = 0; crypto.subtle.generateKey = async (...a) => { if (n++ < times) throw new DOMException('made-up', 'OperationError'); return real.apply(crypto.subtle, a); }; return () => n; };
+  try {
+    const tried = fail(3), kept = await newPair(); assert.equal(tried(), 5, 'the pair at the fourth try, then the key it is kept under'); assert.ok((await openPair(kept)).privateKey);
+    fail(9); await assert.rejects(freshPair(), { name: 'OperationError' });
+  } finally { delete crypto.subtle.generateKey; if (crypto.subtle.generateKey !== real) crypto.subtle.generateKey = real; }
 });

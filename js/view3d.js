@@ -2,7 +2,7 @@
 // (vendor/three, loaded only with this view). Drag to turn, pinch or scroll to zoom; Front, Side and Back.
 // Colours are sRGB with alpha ('#rrggbbaa'): the skin, hair and fabric tint, the eyes' iris.
 import * as T from '../vendor/three/three.js';
-import { normals, renderPositions, placePart, eyeTriangles } from './avatar.js';
+import { normals, renderPositions, placePart, eyeTriangles, dressed } from './avatar.js';
 
 import { DEFAULT_LOOK } from './look.js';
 
@@ -17,7 +17,7 @@ function geometry(positions, indices, norms, uv) {
   g.setAttribute('position', new T.BufferAttribute(positions, 3));
   g.setAttribute('normal', new T.BufferAttribute(norms, 3));
   if (uv) g.setAttribute('uv', new T.BufferAttribute(uv, 2));
-  g.setIndex(new T.BufferAttribute(indices, 1));
+  if (indices) g.setIndex(new T.BufferAttribute(indices, 1));
   return g;
 }
 const loader = new T.TextureLoader(), textures = new Map(), redraws = new Set();
@@ -72,6 +72,7 @@ export function createView(host) {
     teeth: new T.MeshStandardMaterial({ roughness: 0.35, map: texture('teeth.webp') }),
     tongue: new T.MeshStandardMaterial({ roughness: 0.6, map: texture('tongue.webp') }),
     fabric: new T.MeshStandardMaterial({ roughness: 0.9, side: T.DoubleSide }),
+    base: new T.MeshStandardMaterial({ color: '#b9bcc2', roughness: 0.95 }), // the plain garment everyone wears under it
   };
   const seamMat = new T.LineBasicMaterial({ color: '#2b2b2b' });
   // the photo view's skin: unlit (black base, the texture as its own light), as the trimmed three.js has no basic material
@@ -80,7 +81,7 @@ export function createView(host) {
   const group = new T.Group(), hairGroup = new T.Group(); scene.add(group); scene.add(hairGroup);
   const centre = new T.Vector3(), head = new T.Vector3();
   const empty = (g) => { for (const m of [...g.children]) m.geometry?.dispose(); g.clear(); }; // the old buffers freed on the GPU
-  let seamLines = null, frame = 0, bodyPos = null, faced = [], current = { ...DEFAULT_LOOK };
+  let seamLines = null, frame = 0, bodyPos = null, faced = [], faceShapes = [], current = { ...DEFAULT_LOOK }; // faced: [a mesh the face's shapes move, the body vertex each of its vertices goes with]
   const draw = () => { frame = 0; renderer.render(scene, camera); };
   const request = () => { frame ||= requestAnimationFrame(draw); };
   controls.addEventListener('change', request);
@@ -119,28 +120,25 @@ export function createView(host) {
   };
   return {
     show(avatar, parts, pos, garment, l = {}, shapes = null, mouth = null) {
-      empty(group); bodyPos = pos; faced = [];
-      const rp = renderPositions(avatar, pos), rn = renderPositions(avatar, normals(pos, avatar.indices));
-      const skin = new T.Mesh(geometry(rp, avatar.render.skin, rn, avatar.render.uv), mat.skin);
+      empty(group); bodyPos = pos; faceShapes = shapes ?? [];
+      const norms = normals(pos, avatar.indices), wear = dressed(avatar, pos, norms, garment.wears);
+      const skin = new T.Mesh(geometry(renderPositions(avatar, pos), wear.skin, renderPositions(avatar, norms), avatar.render.uv), mat.skin);
       const brows = partMesh(parts.eyebrows, pos, mat.brows), lashes = partMesh(parts.eyelashes, pos, mat.lashes);
-      if (shapes?.length) { // the 52 ARKit face shapes (scripts/arkit-shapes.py, made in Blender), as GPU morph targets
-        withShapes(skin, shapes, avatar.render.map);
-        withShapes(brows, shapes, parts.eyebrows.anchor); withShapes(lashes, shapes, parts.eyelashes.anchor); // they follow their skin
-        faced = [skin, brows, lashes];
-      }
-      group.add(skin);
+      faced = [[skin, avatar.render.map], [brows, parts.eyebrows.anchor], [lashes, parts.eyelashes.anchor]]; // brows and lashes follow their skin
+      group.add(skin, new T.Mesh(geometry(wear.positions, null, wear.normals), mat.base));
       group.add(partMesh({ ...parts.eyes, tri: eyeTriangles(parts.eyes).ball }, pos, mat.eyes), brows, lashes);
       if (mouth) { // the teeth and tongue behind the lips (story 10.6): each follows its own body vertices, so the jaw moves them
         for (const [name, m] of [['teeth', mat.teeth], ['tongue', mat.tongue]]) {
           if (!mouth[name]) continue;
           const mesh = partMesh(mouth[name], pos, m);
-          if (shapes?.length) { withShapes(mesh, shapes, mouth[name].anchor); faced.push(mesh); }
+          faced.push([mesh, mouth[name].anchor]);
           group.add(mesh);
         }
       }
       group.add(new T.Mesh(geometry(garment.positions, garment.indices, garment.normals), mat.fabric));
       const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.BufferAttribute(garment.seams, 3));
       seamLines = new T.LineSegments(sg, seamMat); group.add(seamLines);
+      for (const m of group.children) m.frustumCulled = false; // the person is always in view: nothing to work out for it
       const box = new T.Box3().setFromBufferAttribute(new T.BufferAttribute(pos, 3));
       box.getCenter(centre); // the whole person in view
       head.set(centre.x, centre.y, box.max.z - 0.12);
@@ -168,13 +166,20 @@ export function createView(host) {
     /** Whether the face from a photo is on (it waits for the skin texture). */
     wearsFace: () => !!faceMap,
     setLook, look,
-    /** The face's expression: ARKit shape weights ({ jawOpen: 0.4, … }, 0..1); missing names are 0. */
+    /**
+     * The face's expression: ARKit shape weights ({ jawOpen: 0.4, … }, 0..1); missing names are 0. The 52 shapes
+     * (scripts/arkit-shapes.py, made in Blender) become GPU morph targets with the first expression: most faces have none.
+     */
     expression(weights = {}) {
-      for (const m of faced) for (const [name, i] of Object.entries(m.morphTargetDictionary ?? {})) m.morphTargetInfluences[i] = Math.max(0, Math.min(1, weights[name] ?? 0));
+      const any = Object.values(weights).some((w) => w > 0);
+      for (const [mesh, of] of faced) {
+        if (any && !mesh.morphTargetDictionary && faceShapes.length) withShapes(mesh, faceShapes, of);
+        for (const [name, i] of Object.entries(mesh.morphTargetDictionary ?? {})) mesh.morphTargetInfluences[i] = Math.max(0, Math.min(1, weights[name] ?? 0));
+      }
       request();
     },
-    /** The face shapes' weights now, by name (tests, and the native app's parity check). */
-    expressionNow: () => (faced[0] ? Object.fromEntries(Object.entries(faced[0].morphTargetDictionary).map(([n, i]) => [n, faced[0].morphTargetInfluences[i]])) : {}),
+    /** The face shapes' weights now, by name; none before the first expression (tests, and the native app's parity check). */
+    expressionNow: () => { const mesh = faced[0]?.[0]; return Object.fromEntries(Object.entries(mesh?.morphTargetDictionary ?? {}).map(([n, i]) => [n, mesh.morphTargetInfluences[i]])); },
     seams(on) { if (seamLines) seamLines.visible = on; request(); },
     /** As in the photo (story 10.9): the skin unlit (the photo's own light and colour), no tone mapping, a long lens. */
     photoView(on) {

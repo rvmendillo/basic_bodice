@@ -62,11 +62,11 @@ try {
   });
   check('a measurement changed: drafted, checked and drawn', redraw, 300);
 
-  // The 3D view: three.js, the body and the drape, on the slowed phone.
+  // The 3D view: three.js, the body and the drape, on the slowed phone, until its first picture is on the screen (story 12.1).
+  const drawn = async () => { await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 120000 }); await pg.evaluate(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); })); };
   const v0 = Date.now();
-  await pg.click('#view-3d');
-  await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 120000 });
-  check('3D view ready (body shaped, bodice sewn and draped, CPU 4x slower)', Date.now() - v0, 8000);
+  await pg.click('#view-3d'); await drawn();
+  check('3D view drawn (body shaped, bodice sewn and draped, CPU 4x slower)', Date.now() - v0, 8000);
   await pg.click('#sheet-3d [data-close]');
   // A complex style in 3D (story 8.6): the mermaid skirt sewn from its own pieces, within the bodice's budget x1.5.
   await pg.click('.tab[data-view=view-measure]'); await pg.click('#btn-style');
@@ -74,9 +74,8 @@ try {
   await pg.waitForFunction(() => window.__bodice.state.result?.style === 'skirt-mermaid');
   await toPattern();
   const s0 = Date.now();
-  await pg.click('#view-3d');
-  await pg.waitForFunction(() => document.getElementById('view3d-status').hidden, null, { timeout: 120000 });
-  check('3D view of a style ready (mermaid skirt from its own pieces, CPU 4x slower)', Date.now() - s0, 12000);
+  await pg.click('#view-3d'); await drawn();
+  check('3D view of a style drawn (mermaid skirt from its own pieces, CPU 4x slower)', Date.now() - s0, 12000);
   await pg.click('#sheet-3d [data-close]');
   await pg.click('.tab[data-view=view-measure]'); await pg.click('#btn-style');
   await pg.click('#seg-family button[data-v="bodice"]'); await pg.click('.style-card[data-id="bodice-basic"]');

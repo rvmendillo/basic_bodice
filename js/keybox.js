@@ -5,6 +5,11 @@
 // could copy the private half, where before it could only use it.
 const X = { name: 'X25519' }, AES = 'AES-GCM';
 
+/** A new X25519 pair, as the browser makes it. Made again when that fails: Safari's engine on Linux, where the tests run, fails at about one in 256. */
+export async function freshPair(extractable = false) {
+  for (let n = 1; ; n++) try { return await crypto.subtle.generateKey(X, extractable, ['deriveBits']); } catch (e) { if (n === 5) throw e; }
+}
+
 /** The private half { x, d } (base64url, as in a JWK) as it is kept: { v, publicRaw, key, iv, ct }. */
 export async function keepPair({ x, d }, publicRaw) {
   const key = await crypto.subtle.generateKey({ name: AES, length: 256 }, false, ['encrypt', 'decrypt']), iv = crypto.getRandomValues(new Uint8Array(12));
@@ -13,7 +18,7 @@ export async function keepPair({ x, d }, publicRaw) {
 }
 /** A new pair, as it is kept. */
 export async function newPair() {
-  const k = await crypto.subtle.generateKey(X, true, ['deriveBits']);
+  const k = await freshPair(true);
   return keepPair(await crypto.subtle.exportKey('jwk', k.privateKey), new Uint8Array(await crypto.subtle.exportKey('raw', k.publicKey)));
 }
 /**

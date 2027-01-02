@@ -8,13 +8,13 @@ import * as K from './link.js';
 import * as B from './backup.js';
 import { owns, putBack } from './whole.js';
 import { session } from './session.js';
-import { today, plural, h, field, fileField, input, select, group, note, empty, button, need, at, page, formPage } from './kit.js';
+import { today, plural, h, field, fileField, input, select, group, section, note, empty, button, need, at, page, formPage } from './kit.js';
 
 export const roleOptions = Object.entries(ROLES).map(([k, r]) => [k, r.name]);
 const when = (iso) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? `at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : `on ${d.toLocaleDateString()}`; };
 const codeHere = (S) => K.safetyCode(S.pair.publicRaw);
 /** What a role decides, in words. */
-const roleSays = ({ name, finance, tabs, manage }) => { const t = tabs.map((x) => x[0].toUpperCase() + x.slice(1)); return `${name}: sees ${t.slice(0, -1).join(', ')} and ${t.at(-1)}, ${finance ? 'with prices and money' : 'no prices or money'}${manage ? ', and gives the others their role' : ''}.`; };
+const roleSays = ({ name, finance, tabs, manage }) => { const t = tabs.map((x) => (finance && x === 'today' ? 'Dashboard' : x[0].toUpperCase() + x.slice(1))); return `${name}: sees ${t.slice(0, -1).join(', ')} and ${t.at(-1)}, ${finance ? 'with prices and money' : 'no prices or money'}${manage ? ', and gives the others their role' : ''}.`; };
 
 /** What the sync has to say: '' for a device on its own. */
 export async function syncText(S) {
@@ -88,6 +88,14 @@ function devicesBox(S, p) {
 /** When the last backup that can do that was saved: '' for none, or on a phone that is not the owner's. */
 export const lastBackup = (S) => { const at_ = Object.values(S.me.good?.backups ?? {}).map((b) => b.at).filter(Boolean).sort().at(-1); return owns(S) ? (at_ ? `the last one ${when(at_)}` : 'none yet') : ''; };
 
+/** The backup on GitHub (js/owncopy.js), which has the Studio in it: when the last one was made, and one now. Face ID is all it takes. */
+function onGitHub(S) {
+  const C = S.ctx.copies, last = h('span', { class: 'cell-value st-github-state', role: 'status' }), say_ = async () => { last.textContent = await C.state(); };
+  say_();
+  return [section('On GitHub', [h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: 'Last one' }), last), C.may() ? button('Back up to GitHub now', async () => { try { await C.now(); } finally { await say_(); } }, 'cell cell-button primary st-backup-github') : null, button('Turn it on or off, or restore from it', C.open, 'cell cell-button st-open-copies')]),
+    note('Everything of yours on this phone, encrypted before it leaves. It needs only the Face ID passkey you open the app with: no passphrase, no token to type. It also goes by itself after changes.')];
+}
+
 export const devicePages = {
   /** The devices in a shared Studio; on a device on its own, how to share it (Find leads here either way). */
   devices: (S, D, p) => page('Devices in the Studio', '', S.place?.state === 'in' ? devicesBox(S, p) : group('', ...syncCells(S))),
@@ -105,24 +113,29 @@ export const devicePages = {
     return h('label', { class: 'cell st-person' }, h('span', { class: 'cell-label', text: `${p.name}${p.id === S.user ? ' (you)' : ''}` }), sel);
   })), note('Each person opens the Studio with their role. A role without money sees no prices here, but the money key is on the phone itself: to keep money apart, give that person their own phone.')),
   backup(S) {
+    const mine = S.ctx.passkey.here(); // they open the app with a passkey: it opens the file too, and a passphrase is for where that passkey is not
     const save = async (v) => {
-      const back = owns(S) ? { ...(await B.backupPair()), root: S.me.root } : null, text = await at_(() => B.backup(S.whole, S.all, v.pass, { back }));
+      const face = mine ? await S.ctx.passkey.use().catch((e) => { if (v.pass) return null; throw e; }) : null, back = owns(S) ? { ...(await B.backupPair()), root: S.me.root } : null, text = await at_(() => B.backup(S.whole, S.all, v.pass, { back, face }));
       await S.ctx.deliver(new Blob([text], { type: 'application/json' }), `tdr-studio-backup-${today()}.json`); await S.whole.note('backup');
       const sorry = back && await remoteOf(S).then((rem) => K.addBackup(rem, S.me, back)).then(() => '', (e) => e.message);
-      return sorry ? `Backup saved: it opens your records, but it cannot make a new phone the Studio's owner. Save one again later for that. (${sorry})` : 'Backup saved: the records stay encrypted; the passphrase opens it.';
+      return sorry ? `Backup saved: it opens your records, but it cannot make a new phone the Studio's owner. Save one again later for that. (${sorry})` : `Backup saved: the records stay encrypted; ${[face && 'your Face ID', v.pass && 'the passphrase'].filter(Boolean).join(' or ')} opens it.`;
     };
-    return formPage(S, 'backup', 'Save a backup', { sub: lastBackup(S), cls: 'st-backup-form', save: 'Save the backup file', saveCls: 'st-backup', run: save }, h('div', { class: 'group' }, field('Passphrase', input('pass', { type: 'password', autocomplete: 'new-password', placeholder: '10 or more characters' }))),
-      note(`Everything in the Studio, encrypted: the records, the photos, the audit log and their keys. Keep the passphrase apart from the file: without it nothing in the file can be read.${owns(S) ? ' If this phone is lost, a new one with the backup is the Studio\'s owner again.' : ''}`));
+    const p = formPage(S, 'backup', 'Save a backup', { sub: lastBackup(S), cls: 'st-backup-form', save: 'Save the backup file', saveCls: 'st-backup', run: save }, h('h3', { class: 'group-title', text: 'In a file' }), h('div', { class: 'group' }, field('Passphrase', input('pass', { type: 'password', autocomplete: 'new-password', placeholder: mine ? 'Optional' : '10 or more characters' }))),
+      note(`Everything in the Studio, encrypted: the records, the photos, the audit log and their keys. ${mine ? 'It opens with the Face ID passkey you open the app with: nothing new to set up or to remember. With a passphrase of 10 or more characters it also opens where that passkey is not.' : 'Keep the passphrase apart from the file: without it nothing in the file can be read.'}${owns(S) ? ' If this phone is lost, a new one with the backup is the Studio\'s owner again.' : ''}`));
+    p.nodes.unshift(...onGitHub(S));
+    return p;
   },
   restore(S) {
     const restore = async (v, _, el) => {
       const f = el.querySelector('[name="file"]').files[0];
-      need(f, 'file', 'Choose the backup file.'); need(v.pass, 'pass', 'Type the backup\'s passphrase.');
-      const text = await f.text(), got = await at_(() => B.readBackup(text, v.pass));
+      need(f, 'file', 'Choose the backup file.');
+      const text = await f.text(), id = v.pass ? null : B.passkeyOf(text);
+      need(id || v.pass, 'pass', 'Type the backup\'s passphrase.');
+      const got = id ? await at('file', async () => B.readBackup(text, '', await S.ctx.passkey.of(id))) : await at_(() => B.readBackup(text, v.pass));
       const n = await putBack(S, got);
       return `Restored ${plural(n.restored, 'record')}: what was newer here is kept.${n.unread ? ` ${plural(n.unread, 'record')} could not be opened.` : ''}`;
     };
-    return formPage(S, 'restore', 'Restore a backup', { cls: 'st-restore-form', save: 'Restore it', saveCls: 'st-restore', run: restore }, h('div', { class: 'group' }, fileField('Backup file', 'file', { accept: 'application/json,.json' }), field('Its passphrase', input('pass', { type: 'password', autocomplete: 'off' }))),
+    return formPage(S, 'restore', 'Restore a backup', { cls: 'st-restore-form', save: 'Restore it', saveCls: 'st-restore', run: restore }, h('div', { class: 'group' }, fileField('Backup file', 'file', { accept: 'application/json,.json' }), field('Its passphrase', input('pass', { type: 'password', autocomplete: 'off', placeholder: 'If it has one' }))),
       note('What is in the file is added to what is here. Where both have a record, what was changed last stays.'));
   },
 };

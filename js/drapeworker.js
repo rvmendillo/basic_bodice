@@ -1,8 +1,9 @@
-// Draping runs here, off the page. In: { garment, style?, m, opts, sex, face, exact? } (a profile's draft, its chosen
-// style and look; exact: the 1:1 face offsets). A block drapes as js/drape.js does it; any other style from its own
-// pieces (js/drapestyle.js), checked: no NaN, sewn seams closed within 1 cm, the cloth outside the body.
-// Out: { pos (the shaped body's positions), garment, weights }, { styleError } (the style cannot be shown in 3D) or
-// { error }. The body file is read once and kept.
+// Draping runs here, off the page. In: first { body: { avatar, extra } } (the files avatar.bin and face-extra.bin, which
+// the page has already), then { garment, style?, m, opts, sex, face, exact? } (a profile's draft, its chosen style and
+// look; exact: the 1:1 face offsets). A block drapes as js/drape.js does it; any other style from its own pieces
+// (js/drapestyle.js), checked: no NaN, sewn seams closed within 1 cm, the cloth outside the body.
+// Out: { pos (the shaped body's positions), garment (with who `wears` it), weights }, { styleError } (the style cannot be shown in 3D) or
+// { error }.
 import { compute } from './calc.js';
 import { computeSkirt } from './skirt.js';
 import { parseAvatar, parseFaceExtra, solveWeights, morph, bodyInfo, addKids } from './avatar.js';
@@ -22,10 +23,10 @@ export function styleProblem(g) {
 let avatar = null;
 self.onmessage = async ({ data }) => {
   try {
-    if (!avatar) {
-      avatar = parseAvatar(await (await fetch(new URL('../assets/avatar.bin', import.meta.url))).arrayBuffer());
-      const extra = await fetch(new URL('../assets/face-extra.bin', import.meta.url)).catch(() => null);
-      if (extra?.ok) avatar.faceExtra = parseFaceExtra(await extra.arrayBuffer()); // the sliders' other face changes (story 10.6)
+    if (data.body) {
+      avatar = parseAvatar(data.body.avatar);
+      if (data.body.extra) avatar.faceExtra = parseFaceExtra(data.body.extra); // the sliders' other face changes (story 10.6)
+      return;
     }
     const sex = data.sex === 'male' ? 'male' : 'female';
     const st = styleById(data.style), styled = st && !st.block;
@@ -42,6 +43,7 @@ self.onmessage = async ({ data }) => {
       const why = styleProblem(garment);
       if (why) { self.postMessage({ styleError: why }); return; }
     } else garment = drape(c, body);
+    garment.wears = kid ? 'child' : sex === 'male' ? 'man' : 'woman'; // under it: js/avatar.js dressed
     self.postMessage({ pos, garment, weights }, [pos.buffer, garment.positions.buffer, garment.normals.buffer, garment.indices.buffer, garment.seams.buffer]);
   } catch (e) {
     self.postMessage({ error: String(e?.message ?? e) });

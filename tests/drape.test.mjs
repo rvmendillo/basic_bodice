@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DEFAULTS, compute } from '../js/calc.js';
 import { computeSkirt } from '../js/skirt.js';
-import { parseAvatar, parseParts, eyeTriangles, placePart, renderPositions, bodyInfo, solveWeights, measuresWith, morph, normals, SHAPED, SEXES } from '../js/avatar.js';
+import { parseAvatar, parseParts, readChunks, eyeTriangles, placePart, renderPositions, bodyInfo, solveWeights, measuresWith, morph, normals, addKids, dressed, SHAPED, SEXES } from '../js/avatar.js';
 import { drape, meshPiece, delaunay, resample, polyLength, inside, garmentOf, bodyField } from '../js/drape.js';
 
 const file = readFileSync(new URL('../assets/avatar.bin', import.meta.url));
@@ -132,18 +132,56 @@ for (const [name, m] of Object.entries(FIGURES)) {
   });
 }
 
-test('the worker: reads the body once, drapes, and reports an error instead of throwing', async () => {
-  const sent = [];
+test('the worker: drapes on the body it is given, and reports an error instead of throwing', async () => {
+  const sent = [], of = (f) => { const b = readFileSync(new URL(`../assets/${f}`, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
   globalThis.self = { postMessage: (m) => sent.push(m) };
   const realFetch = globalThis.fetch;
-  globalThis.fetch = async (u) => new Response(readFileSync(new URL(u)));
+  globalThis.fetch = async (u) => { throw new Error(`the worker asked for ${u}`); };
   try {
     await import('../js/drapeworker.js');
-    await globalThis.self.onmessage({ data: { garment: 'bodice', m: { ...DEFAULTS }, opts: {}, sex: 'male', face: {} } });
-    assert.ok(sent[0].pos.length > 0 && sent[0].garment.positions.length > 0 && 'bust' in sent[0].weights);
-    await globalThis.self.onmessage({ data: { garment: 'skirt', m: { ...DEFAULTS, waist: 'x' }, opts: {} } });
+    const ask = (data) => globalThis.self.onmessage({ data });
+    await ask({ body: { avatar: of('avatar.bin'), extra: null } });
+    assert.equal(sent.length, 0, 'the body alone: nothing to answer');
+    await ask({ garment: 'bodice', m: { ...DEFAULTS }, opts: {}, sex: 'male', face: {} });
+    assert.ok(sent[0].pos.length > 0 && sent[0].garment.positions.length > 0 && 'bust' in sent[0].weights); assert.equal(sent[0].garment.wears, 'man');
+    await ask({ garment: 'skirt', m: { ...DEFAULTS, waist: 'x' }, opts: {} });
     assert.ok(sent.at(-1).error);
+    await ask({ body: { avatar: of('avatar.bin'), extra: of('face-extra.bin') } }); // the face's other changes move the face, and nothing else
+    for (const face of [{}, { 'chin-cleft-incr': 1 }]) await ask({ garment: 'skirt', m: { ...DEFAULTS }, opts: {}, sex: 'female', face });
+    const [a, b] = sent.slice(-2).map((x) => x.pos), moved = a.filter((v, i) => v !== b[i]).length;
+    assert.ok(moved > 0 && moved < 3000, `${moved} numbers moved`); assert.equal(sent.at(-1).garment.wears, 'woman');
   } finally { globalThis.fetch = realFetch; delete globalThis.self; }
+});
+
+test('nobody is without the base garment: what it covers on every body, and most of all on the children\'s', () => {
+  const bin = (f) => { const b = readFileSync(new URL(`../assets/${f}`, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
+  const a = addKids(parseAvatar(bin('avatar.bin')), bin('avatar-kids.bin')), she = a.base.female, vertex = (list) => Array.from(list, (r) => a.render.map[r]), skin = [...new Set(vertex(a.render.skin))];
+  // places on the woman's own shape; every body has them at the same vertices
+  const trunk = (lo, hi) => skin.filter((v) => !a.arm[v] && she[v * 3 + 2] > lo && she[v * 3 + 2] < hi), legs = skin.filter((v) => she[v * 3 + 2] < -0.2), hands = skin.filter((v) => Math.abs(she[v * 3]) > 0.3), head = skin.filter((v) => she[v * 3 + 2] > 0.52);
+  const chest = skin.filter((v) => [[0.066], [-0.066]].some(([x]) => Math.hypot(she[v * 3] - x, she[v * 3 + 1] + 0.135, she[v * 3 + 2] - 0.287) < 0.04)), parting = skin.filter((v) => Math.hypot(she[v * 3], she[v * 3 + 2] + 0.11) < 0.025);
+  assert.ok(chest.length > 60 && parting.length > 6 && legs.length > 500 && hands.length > 500 && head.length > 500);
+  const bodies = [['woman', she], ['man', a.base.male], ...['female', 'male'].flatMap((s) => Object.values(a.kids[s]).map((pos) => ['child', pos]))], triangles = {};
+  assert.equal(bodies.length, 8);
+  for (const [wears, pos] of bodies) {
+    const d = dressed(a, pos, normals(pos, a.indices), wears), left = new Set(vertex(d.skin)), bare = (list) => list.filter((v) => left.has(v)).length, none = (list, what) => assert.equal(bare(list), 0, `${wears}: ${what}`), whole = (list, what) => assert.equal(bare(list), list.length, `${wears}: ${what}`);
+    assert.ok(d.positions.length === d.normals.length && d.positions.length % 9 === 0 && d.positions.every(Number.isFinite) && d.normals.every(Number.isFinite));
+    whole(legs, 'the legs below it'); whole(hands, 'the hands'); whole(head, 'the head'); none(parting, 'where the legs part');
+    if (wears !== 'man') none(chest, 'the chest');
+    if (wears === 'child') none(trunk(-0.125, 0.3), 'all of a child from the thighs to under the arms');
+    triangles[wears] = d.positions.length / 9;
+    const low = (k) => Math.min(...Array.from(d.positions.filter((_, i) => i % 3 === k))), high = (k) => Math.max(...Array.from(d.positions.filter((_, i) => i % 3 === k))), box = (k) => [0, 1].map((e) => [Math.min, Math.max][e](...Array.from(pos.filter((_, i) => i % 3 === k))));
+    for (const k of [0, 1, 2]) { const [lo, hi] = box(k); assert.ok(low(k) >= lo - 0.0011 && high(k) <= hi + 0.0011, 'it lies on the body'); }
+  }
+  assert.ok(triangles.child > triangles.woman && triangles.woman > triangles.man);
+  const pos = a.kids.female.children, N = normals(pos, a.indices);
+  for (const wears of [undefined, 'nobody', null]) assert.deepEqual(dressed(a, pos, N, wears), dressed(a, pos, N, 'child'), 'whoever is not known gets what covers the most');
+});
+
+test('the files of the person are read number by number as they are written', () => {
+  const buf = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), { header, chunks } = readChunks(buf), a = parseAvatar(buf), [lo, hi] = header.box;
+  assert.deepEqual(a.base.female, Float32Array.from(chunks.female, (q, i) => lo[i % 3] + ((q + 32767) / 65534) * (hi[i % 3] - lo[i % 3])));
+  assert.deepEqual(a.render.uv, Float32Array.from(chunks.uv, (u) => u / 65535));
+  for (const t of a.targets.female) assert.deepEqual(t.deltas, Float32Array.from(chunks[`female.${t.name}.d`], (d) => d * header.targets.find((x) => x.body === 'female' && x.name === t.name).scale));
 });
 
 test('the files of the person are the reviewed export (scripts/avatar.py, scripts/face-landmarks.mjs, scripts/arkit-shapes.py, scripts/avatar-extra.py), with their licence', async () => {

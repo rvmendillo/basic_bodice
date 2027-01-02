@@ -37,7 +37,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 printedBy(VERSION);
 const VIEWS = { clients: 'view-clients', measure: 'view-measure', steps: 'view-steps', pattern: 'view-pattern', export: 'view-export', cut: 'view-cut', styles: 'view-styles', '3d': 'view-design3d', spec: 'view-spec',
-  'studio-today': 'view-st-today', 'studio-clients': 'view-st-clients', 'studio-costing': 'view-st-costing', 'studio-orders': 'view-st-orders', 'studio-money': 'view-st-money' };
+  'studio-today': 'view-st-today', 'studio-clients': 'view-st-clients', 'studio-orders': 'view-st-orders', 'studio-sales': 'view-st-sales', 'studio-expenses': 'view-st-expenses', 'studio-reports': 'view-st-reports', 'studio-atelier': 'view-st-atelier' };
 /** View id named by the URL hash (#pattern), or null (the Studio's only in the Studio layout). Own keys only: "#constructor" must not match Object.prototype. */
 const viewFromHash = () => {
   const k = location.hash.slice(1);
@@ -460,20 +460,23 @@ async function getOffline() {
 
 // 3D view: three.js, the body and the drape load only when it opens (js/view3d.js, js/drapeworker.js).
 let view3d = null, drapeWorker = null, shown3d = []; // shown3d: the names of the pieces in the 3D view
-// The person's files: the body (with its shape targets) and its eyes, brows and lashes, read once; hairstyles as chosen.
-let avatarFiles = null;
+// The person's files: the body (with its shape targets) and its eyes, brows and lashes, loaded and read once; hairstyles as chosen.
 const hairFiles = new Map();
 const assetBuf = async (f) => { const r = await fetch(new URL(`../assets/${f}`, import.meta.url)); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r.arrayBuffer(); };
-async function personFiles() {
-  if (!avatarFiles) {
-    const { parseAvatar, parseParts, parseShapes, parseFaceExtra } = await import('./avatar.js');
-    const [a, p, f, x, m] = await Promise.all([assetBuf('avatar.bin'), assetBuf('parts.bin'), assetBuf('arkit.bin').catch(() => null),
-      assetBuf('face-extra.bin').catch(() => null), assetBuf('mouth.bin').catch(() => null)]);
-    avatarFiles = { avatar: parseAvatar(a), parts: parseParts(p), shapes: f ? parseShapes(f) : null, // the face shapes: made in Blender (story 10.5)
-      faceExtra: x ? parseFaceExtra(x) : null, mouth: m ? parseParts(m) : null }; // story 10.6: every face change, the teeth and tongue
-    avatarFiles.avatar.faceExtra = avatarFiles.faceExtra ?? [];
-  }
-  return avatarFiles;
+const personBytes = onDemand(() => Promise.all([assetBuf('avatar.bin'), assetBuf('parts.bin'), assetBuf('arkit.bin').catch(() => null), assetBuf('face-extra.bin').catch(() => null), assetBuf('mouth.bin').catch(() => null)]));
+const personFiles = onDemand(async () => {
+  const [[a, p, f, x, m], { parseAvatar, parseParts, parseShapes, parseFaceExtra }] = await Promise.all([personBytes(), import('./avatar.js')]);
+  const files = { avatar: parseAvatar(a), parts: parseParts(p), shapes: f ? parseShapes(f) : null, // the face shapes: made in Blender (story 10.5)
+    faceExtra: x ? parseFaceExtra(x) : null, mouth: m ? parseParts(m) : null }; // story 10.6: every face change, the teeth and tongue
+  files.avatar.faceExtra = files.faceExtra ?? [];
+  return files;
+});
+/** The worker that drapes, kept while the app is open. It starts with a copy of the body's file, which is so downloaded once. */
+function draper() {
+  if (drapeWorker) return drapeWorker;
+  const w = drapeWorker = new Worker(new URL('./drapeworker.js', import.meta.url), { type: 'module' });
+  w.ready = personBytes().then(([a, , , x]) => { const body = { avatar: a.slice(0), extra: x?.slice(0) ?? null }; w.postMessage({ body }, Object.values(body).filter(Boolean)); });
+  return w;
 }
 async function hairFor(style) {
   if (!style) return null;
@@ -663,29 +666,28 @@ function bindLook() {
 }
 async function open3D() {
   openSheet('#sheet-3d');
-  const status = $('#view3d-status');
+  const status = $('#view3d-status'), lk = currentLook();
   status.hidden = false; status.textContent = 'Sewing the pattern and draping it on the body…';
-  const fail = (e) => { drapeWorker?.terminate(); drapeWorker = null; status.textContent = `The 3D view could not be made: ${stopped(e)}`; };
-  let files, lk, exact;
-  try {
-    const { createView } = await view3dModule();
-    view3d ??= createView($('#view3d-stage'));
-    files = await personFiles(); lk = currentLook(); exact = await savedFaceShape();
-  } catch (e) { fail(e); return; }
-  drapeWorker ??= new Worker(new URL('./drapeworker.js', import.meta.url), { type: 'module' });
-  drapeWorker.onerror = (e) => { e.preventDefault?.(); fail(e); };
-  drapeWorker.onmessage = async ({ data: r }) => {
-    if (r.error) { status.textContent = `The 3D view could not be made: ${r.error}`; return; }
+  // Everything it needs, side by side: three.js and the view, the person's files, the worker (it drapes meanwhile), the hair, the saved face.
+  const worker = draper(), hair = hairFor(lk.hair).catch(() => null), face = savedFace().catch(() => null), exact = savedFaceShape();
+  const view = view3dModule().then(({ createView }) => { view3d ??= createView($('#view3d-stage')); view3d.setLook(lk); }), files = personFiles();
+  const why = (e) => `The 3D view could not be made: ${stopped(e)}`;
+  const fail = (e) => { if (drapeWorker !== worker) return; worker.terminate(); drapeWorker = null; status.textContent = why(e); }; // the first of them says why; the next time everything is tried again
+  worker.onerror = (e) => { e.preventDefault?.(); fail(e); };
+  worker.onmessage = async ({ data: r }) => {
+    if (r.error) { status.textContent = why({ message: r.error }); return; }
     if (r.styleError) { status.textContent = `This style can't be shown in 3D yet: ${r.styleError}`; return; } // the view as it was
-    view3d.show(files.avatar, files.parts, r.pos, r.garment, lk, files.shapes, files.mouth); view3d.expression(lk.shape); shown3d = r.garment.pieces.map((x) => x.name);
-    view3d.hair(await hairFor(lk.hair).catch(() => null));
-    const face = await savedFace();
-    view3d.setFace(face); $('#face-delete').hidden = !face;
+    const [f] = await Promise.all([files, view]);
+    view3d.show(f.avatar, f.parts, r.pos, r.garment, lk, f.shapes, f.mouth); view3d.expression(lk.shape); shown3d = r.garment.pieces.map((x) => x.name);
+    view3d.hair(await hair);
+    const own = await face;
+    view3d.setFace(own); $('#face-delete').hidden = !own;
     status.textContent = ''; status.hidden = true;
     view3d.seams($('#view3d-seams').checked);
     pressOnly('#seg-look', 'front');
   };
-  drapeWorker.postMessage({ garment: state.garment, style: state.style, m: { ...state.m }, opts: { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves }, sex: lk.sex, face: lk.face, exact });
+  const ask = { garment: state.garment, style: state.style, m: { ...state.m }, opts: { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves }, sex: lk.sex, face: lk.face };
+  await Promise.all([view, files, Promise.all([exact, worker.ready]).then(([e]) => worker.postMessage({ ...ask, exact: e }))]).catch(fail);
 }
 // ---------- style picker ----------
 // The drafting code of the styles (js/styles/draft.js) loads on first use; until then a style shows "Loading", and
@@ -1480,6 +1482,8 @@ const studioTab = () => ($('#app-lock').hidden && $('.view.active')?.id.match(/^
 const studioCtx = () => ({ version: VERSION, user: lockRec?.id ?? 'owner', deviceId: async () => (await deviceKey()).id, people: () => users.map((u) => ({ id: u.id, name: u.name })),
   toast, address: addressNow, deliver, during, token: githubToken, tokenShared: () => sharedIn(notesText || publishedUsers), repo: async () => (await publisher()).repoOf(), // sync through the app's GitHub token (story 11.0 G2)
   onScreen: () => !!studioTab(), typing: (root) => halfTyped(root), refresh: async () => { await studioTabs(); if (studioTab()) await renderStudio(studioTab()); },
+  passkey: { here: () => !!(backupFace || lockRec?.passkey), use: () => lockPasskey().catch(saidOf('the backup')), of: (id) => faceBackupKey(id).catch(saidOf('the backup')) }, // the one that opens the app opens the Studio's backup too (story 11.8)
+  copies: { may: () => approvedHere && !!(backupFace || lockRec?.passkey), state: async () => (await ownCopy()).state(), now: async () => (await ownCopy()).now(), open: () => { $('#btn-about').click(); $('#copies').scrollIntoView(); } },
   changed: () => copies?.soon(), deviceName: (dev) => vaultRecipients(notesText || publishedUsers).find((d) => d.dev === dev)?.name, openDevices: () => openNotesSheet('devices'),
   // one list of clients (the Dressmaker's profiles are the Studio's clients, js/studio/people.js): read them, add one, follow a change
   defaults: DEFAULTS, isSample: (p) => p.name === SAMPLE_NAME && Object.keys(DEFAULTS).every((k) => p.m[k] === DEFAULTS[k]),
@@ -1521,11 +1525,18 @@ async function renderStudio(tab) {
   const root = $(`#st-${tab}`);
   try { const ui = await studio(); if (studioTab() === tab) await ui.render(tab, root, studioCtx()); } catch (e) { root.textContent = `The Studio could not open: ${stopped(e)}`; }
 }
-/** Only the tabs the user's role opens, in the Studio layout. */
+/** Only the tabs the user's role opens, in the Studio layout; who keeps the books has them as a menu on the left where there is room (css/styles.css). */
 async function studioTabs() {
-  if (state.layout !== 'studio') return;
-  try { const allowed = await (await studio()).tabsFor(studioCtx()); $$('.tab[data-st]').forEach((t) => { t.hidden = !allowed.includes(t.dataset.st); }); } catch { /* the tab says why when opened */ }
+  if (state.layout !== 'studio') { booksLayout(false); return; }
+  try {
+    const { tabs, books } = await (await studio()).tabsFor(studioCtx());
+    if (state.layout !== 'studio') return;
+    $$('.tab[data-st]').forEach((t) => { t.hidden = !tabs.includes(t.dataset.st); });
+    $('.tab[data-st=today] span').textContent = books ? 'Dashboard' : 'Today'; booksLayout(books);
+    if (studioTab() && !tabs.includes(studioTab())) showView(FIRST.studio); // another person, or another role: their first tab
+  } catch { /* the tab says why when opened */ }
 }
+function booksLayout(on) { document.body.classList.toggle('st-books', on); $('#btn-st-new').hidden = !on; }
 function applyLayout() {
   const d = state.layout === 'designer';
   document.body.classList.toggle('designer', d);
@@ -1535,8 +1546,10 @@ function applyLayout() {
   $('#export-back').hidden = d; // the designer's Export is a tab of its own
   const back = $('#measure-back'); // the designer's measurements sit inside Spec; the Studio's clients are measured here
   back.hidden = !d && !cameFrom; back.textContent = d ? '‹ Spec' : '‹ Studio';
-  studioTabs();
+  return studioTabs();
 }
+/** The tabs on screen in words: "Clients, Measure, Draft and Cut". */
+const tabNames = () => { const l = $$('.tab').filter((t) => !t.hidden).map((t) => t.textContent.trim()); return `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`; };
 let cameFrom = ''; // the Studio's tab that a client was opened from, here or in the Designer: one goes back to it
 function setLayout(v) {
   if (v === state.layout) return;
@@ -1544,8 +1557,8 @@ function setLayout(v) {
   touring?.stop(false); // its steps are the other layout's
   const to = (state.layout === 'studio' && cameFrom) || FIRST[state.layout];
   if (state.layout === 'studio') cameFrom = '';
-  save(); applyLayout(); showView(to);
-  if (!offerTour()) toast(state.layout === 'designer' ? 'Designer: Styles, 3D, Spec and Export' : state.layout === 'studio' ? 'Studio: Today, Clients, Costing, Orders and Money' : 'Dressmaker: Clients, Measure, Draft and Cut');
+  save(); const ready = applyLayout(), now = state.layout; showView(to);
+  if (!offerTour()) ready.then(() => { if (state.layout === now) toast(`${now[0].toUpperCase()}${now.slice(1)}: ${tabNames()}`); });
 }
 let lbFamily = null;
 const compared = []; // up to three style ids, side by side
@@ -1725,8 +1738,9 @@ async function takeTour() {
   let T;
   try { T = await tourModule(); await T.ready; } catch { toast('Connect to the internet once to take the tour.'); return; }
   const layout = state.layout;
-  if (layout === 'studio') await studioUi?.lists();
-  touring = T.startTour(layout, { showView, onEnd: (finished) => {
+  if (layout === 'studio') { await studioTabs(); await studioUi?.lists(); }
+  // the Studio's goes by what the person's role opens
+  touring = T.startTour(layout === 'studio' && document.body.classList.contains('st-books') ? 'books' : layout, { showView, onEnd: (finished) => {
     touring = null;
     writeJSON(TOURED, { ...(readJSON(TOURED) ?? {}), [layout]: true });
     if (finished) toast('That is the tour. About › Take the tour shows it again.');
@@ -2328,6 +2342,8 @@ function bindBook() {
 }
 /** Face ID's errors in words: a cancelled or failed check, or the device's own reason. */
 // Never silent: a WebCrypto failure (OperationError) has no message of its own.
+/** For a failed face check: says in words why `what` did not open. */
+const saidOf = (what) => (e) => { throw new Error(faceError(e, what), { cause: e }); };
 const faceError = (e, what = 'the notes') => (e.name === 'NotAllowedError' ? `Face ID did not unlock ${what} (cancelled or not recognised).` : e.message || `That did not unlock ${what}: check and try again.`);
 /** Unlock with the passphrase (how = false), Face ID or a security key (true) or the NFC tag just read ('tag'). */
 async function unlockNotes(how = false) {
@@ -2525,9 +2541,9 @@ const sharedSlot = (user) => `${user}:shared`;
  * the one the app's own unlock can open (Face ID's notes secret, or the passphrase when it is the notes' too). Else null.
  */
 async function quietNotesKey(text) {
-  const now = notesKey ?? sessionKey()?.key;
-  if (now || !preNotes) return now ?? null;
-  const by = preNotes.prf ? await notesKeyFromPrf(text, preNotes.id, preNotes.prf) : await openVault(text, { passphrase: preNotes.phrase }).catch(() => null);
+  const now = notesKey ?? sessionKey()?.key, face = preNotes?.prf ? preNotes : facedFor(text);
+  if (now || !(face ?? preNotes)) return now ?? null;
+  const by = face ? await notesKeyFromPrf(text, face.id, face.prf) : await openVault(text, { passphrase: preNotes.phrase }).catch(() => null);
   return by?.key ?? null;
 }
 /**
@@ -3181,6 +3197,7 @@ function init() {
   $('#more-size').addEventListener('keydown', (e) => { if (e.key === 'Enter') addMeasure(); });
   buildCurves();
   $$('.tab').forEach((t) => t.addEventListener('click', () => { if (t.dataset.st && studioUi && $('.view.active').id === t.dataset.view) studioUi.home(); else showView(t.dataset.view); })); // the Studio's tab on screen, tapped again: back to its list
+  $('#btn-st-new').onclick = async () => (await studio()).addNew();
   window.addEventListener('scroll', onScroll, { passive: true });
   syncDen = segmented('#seg-den', () => state.den, (v) => { state.den = +v; });
   segmented('#seg-paper', () => state.paper, (v) => { state.paper = v; });
@@ -3678,8 +3695,9 @@ function stepHit(dir) {
 async function backupNow() {
   const pass = $('#backup-pass').value;
   try {
-    if (!pass && !backupFace) throw new Error('Type a backup passphrase, or unlock the app with Face ID for a backup with no passphrase.');
-    const text = pass ? await makeBackup(data, pass) : await makeFaceBackup(data, backupFace.key, backupFace.id);
+    const face = pass ? null : await lockPasskey();
+    if (!pass && !face) throw new Error('Type a backup passphrase, or lock the app with Face ID for a backup with no passphrase.');
+    const text = pass ? await makeBackup(data, pass) : await makeFaceBackup(data, face.key, face.id);
     $('#backup-pass').value = '';
     await deliver(new Blob([text], { type: 'application/json' }), `basic-bodice-backup-${today()}.json`);
     toast(pass ? 'Backup saved. Keep it with its passphrase: without it, the file cannot be opened.' : 'Backup saved. It opens with your Face ID on any device that has your passkey.');
@@ -3715,7 +3733,17 @@ let backupTimer = 0, lastBacked = '';
 async function useFaceBackups({ id, prf2 }) {
   backupFace = { key: await backupKeyFrom(prf2), copy: await copyKeyFrom(prf2), id };
 }
-// ---------- the person's own copies on GitHub (1.56.0; js/owncopy.js, js/copies.js) ----------
+let faced = null; // { id, prf } of a face check made after the lock screen
+/** One face check with one of the passkeys `ids` (none: any of this app's): for the backups, and it opens the shared GitHub token as well. */
+async function faceNow(ids) { const r = await faceBoth(ids); faced = { id: r.id, prf: r.prf }; return r; }
+/** That check, for the users file `text`; null where this way in needs the authenticator code, which only the lock screen and the notes ask for. */
+const facedFor = (text) => (faced && !passkeyRecipients(text).some((r) => credOf(r) === faced.id && needsCode(text, r.id)) ? faced : null);
+/** The passkey the person opens the app with, for a backup to a file or to GitHub: who came in with the passphrase is asked for it once. Null when their lock has none. */
+async function lockPasskey() {
+  if (!backupFace && lockRec?.passkey) { await useFaceBackups(await faceNow([lockRec.passkey.id])); renderAutoBackups(); }
+  return backupFace;
+}
+// ---------- the person's own backup on GitHub (1.56.0; js/owncopy.js, js/copies.js) ----------
 let copies = null, hereName = ''; // once loaded; what this device is called among the approved ones
 /** The Studio of the person in, without its screens; null where nobody has used it on this device, unless `make`. */
 async function studioHere(make = false) {
@@ -3724,8 +3752,8 @@ async function studioHere(make = false) {
 }
 async function ownCopy() {
   const { ownCopies } = await import('./owncopy.js');
-  return (copies ??= ownCopies({ me: () => (backupFace && lockRec ? { user: lockRec.id, passkey: backupFace.id, key: backupFace.copy } : null), face: async () => ({ key: await copyKeyFrom((await faceBoth([])).prf2) }),
-    approved: () => approvedHere, token: githubToken, repo: async () => (await publisher()).repoOf(), data: () => data, put: showData, studio: studioHere, where: () => [hereName, users.length > 1 ? lockRec.name : ''].filter(Boolean).join(', '), version: VERSION, during, toast,
+  return (copies ??= ownCopies({ me: () => (lockRec && (backupFace || lockRec.passkey) ? { user: lockRec.id, passkey: backupFace?.id ?? lockRec.passkey.id, key: backupFace?.copy ?? null } : null), ask: () => lockPasskey().catch(saidOf('the copies')), face: () => faceNow([]).then(async (r) => ({ key: await copyKeyFrom(r.prf2) }), saidOf('the copies')),
+    approved: () => approvedHere, token: githubToken, shared: () => sharedIn(notesText || publishedUsers), repo: async () => (await publisher()).repoOf(), data: () => data, put: showData, studio: studioHere, where: () => [hereName, users.length > 1 ? lockRec.name : ''].filter(Boolean).join(', '), version: VERSION, during, toast,
     quiet: () => !theMoment().busy && !touring, sheet: (id, open) => (open ? openSheet : closeSheet)(`#${id}`) }));
 }
 /** The backup key of passkey `id`: this session's, or one more Face ID with that passkey (a file from another device). */

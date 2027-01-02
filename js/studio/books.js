@@ -23,11 +23,14 @@ const voidedOn = (r) => r.voided?.at ?? dayOf(new Date(r.updated));
 const posted = (r, e, word) => (r.archived ? [e, L.reverse(e, { date: voidedOn(r), memo: r.voided?.why, word })] : [e]);
 /**
  * The day each of `records` goes into the books: its own. One that puts another right (`replaces`), dated in a month that was
- * over by then: the day that was done, when the other one is taken back too. So that month stays as it was.
+ * over by then: the day that was done, when the other one is taken back too. So that month stays as it was. In a month whose
+ * books were closed halfway the record says so itself (`booked`).
  */
 function bookedOn(records) {
   const by = new Map(records.map((r) => [r.id, r]));
-  return (r) => { const on = by.get(r.replaces)?.voided?.at; return on && r.date.slice(0, 7) < on.slice(0, 7) ? on : r.date; };
+  return (r) => {
+    if (r.booked) return r.booked;
+    const on = by.get(r.replaces)?.voided?.at; return on && r.date.slice(0, 7) < on.slice(0, 7) ? on : r.date; };
 }
 const method = (m) => (m === 'account' ? null : m || 'cash');
 
@@ -67,6 +70,13 @@ export function journalFrom({ orders = [], payments = [], expenses = [], payable
   return L.journal(out);
 }
 
+/** What an entry of the books is called in front of its id, and the id of the record it comes from: ["pay", id]. */
+const partsOf = (e) => e.id.replace(/^void:/, '').split(':');
+/** The order an entry is about: its sale, a new price, a payment for it, or what was kept of a cancelled one. Null for any other. `D`: records.js. */
+export function orderIn(D, e) { const [kind, id] = partsOf(e), r = D.kept(id); return { sale: id, change: id, pay: r && D.idOf(r), own: r?.kept }[kind] ?? null; }
+/** The supplier's bill an entry is about: the bill, the purchase that made it, or what was paid of it. Null for any other. */
+export function billIn(D, e) { const [kind, id] = partsOf(e); return (kind === 'bill' ? id : kind === 'ap' ? D.kept(id)?.bill : kind === 'buy' ? D.all('payable').find((b) => b.stock === id)?.id : null) ?? null; }
+
 /**
  * The stock's value in the books against its value at batch cost: { books, stock, apart } (zero, unless something was entered by
  * hand). Each entry is whole centavos and the batch cost is not, so each may be half a centavo off: that is not apart.
@@ -84,7 +94,7 @@ export function receivables(orders, payments, today) {
   const idOf = orderIds(orders);
   return new Map(orders.filter((o) => o.price).map((o) => {
     const r = L.receivable({ total: fromJSON(o.price), payments: payments.filter((p) => idOf(p) === o.id).map((p) => ({ amount: fromJSON(p.amount) })) });
-    const due = o.due || '', late = !!due && due < today && cmp(r.balance, ZERO) > 0, first = o.schedule?.[0] ? round(fromJSON(o.schedule[0].amount)) : null;
+    const due = o.due || (o.stage === 'Delivered' && o.deliveredAt) || '', late = !!due && due < today && cmp(r.balance, ZERO) > 0, first = o.schedule?.[0] ? round(fromJSON(o.schedule[0].amount)) : null;
     return [o.id, Object.freeze({ ...r, status: late ? 'late' : r.status, due, late, deposit: first && Object.freeze({ amount: first, paid: cmp(r.paid, first) >= 0 }) })];
   }));
 }

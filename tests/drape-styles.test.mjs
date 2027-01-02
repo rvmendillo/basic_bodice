@@ -64,8 +64,11 @@ test('the worker: a style drapes from its own pieces; a style that cannot is sai
   globalThis.fetch = async (u) => new Response(readFileSync(new URL(u)));
   try {
     const { styleProblem } = await import('../js/drapeworker.js');
+    const bytes = (f) => { const b = readFileSync(new URL(`../assets/${f}`, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
+    await globalThis.self.onmessage({ data: { body: { avatar: bytes('avatar.bin'), extra: bytes('face-extra.bin') } } });
     await globalThis.self.onmessage({ data: { garment: 'skirt', style: 'skirt-panel', m: { ...DEFAULTS }, opts: {}, steps: 30 } });
-    assert.ok(sent.at(-1).garment.pieces.some((p) => p.name === 'SB'), 'the panel skirt, not the block');
+    assert.ok(sent.at(-1).garment.pieces.some((p) => p.name === 'SB'), 'the panel skirt, not the block'); assert.equal(sent.at(-1).garment.wears, 'woman');
+    for (const sex of ['female', 'male']) { await globalThis.self.onmessage({ data: { garment: 'skirt', style: 'kids-skirt-children', m: { ...DEFAULTS }, opts: {}, steps: 4, sex } }); const r = sent.at(-1); assert.equal(r.garment?.wears ?? r.styleError, 'child', 'a children\'s style is on a child, who wears what covers the most'); }
     await globalThis.self.onmessage({ data: { garment: 'bodice', style: 'sleeve-basic', m: { ...DEFAULTS }, opts: {} } });
     assert.ok(sent.at(-1).garment.pieces.some((p) => p.name === 'Sleeve'), 'the sleeve on the basic bodice, at the app\'s steps');
     await globalThis.self.onmessage({ data: { garment: 'skirt', style: 'skirt-panel', m: { ...DEFAULTS, waist: 'x' }, opts: {} } });

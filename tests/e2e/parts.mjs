@@ -11,7 +11,7 @@ import { join } from 'node:path';
 export const SAFARI = process.env.E2E_ENGINE === 'webkit';
 const FACE = ['studiosync', 'copies', 'devices', 'lock', 'restore', 'register', 'studioowner', 'codeserver'];
 /** Every part of run.mjs, longest first (so the last ones to finish are short). */
-export const PARTS = Object.freeze(['iphone', 'studiosync', 'studio', 'studionav', 'studiomoney', 'studiolog', 'studiodraft', 'copies', 'devices', 'desktop', 'lock', 'restore', 'notes', 'register', 'dressmaker', 'studioowner', 'codeserver', 'update', 'designer', 'keys', 'tour', 'storage', 'artifact'].filter((p) => !SAFARI || !FACE.includes(p)));
+export const PARTS = Object.freeze(['iphone', 'studiosync', 'studio', 'studionav', 'studiomoney', 'studiolog', 'studiodraft', 'studiobooks', 'copies', 'devices', 'desktop', 'lock', 'restore', 'notes', 'register', 'dressmaker', 'studioowner', 'codeserver', 'update', 'designer', 'keys', 'tour', 'storage', 'artifact'].filter((p) => !SAFARI || !FACE.includes(p)));
 
 /** Print these lines and wait until they are written: what is still on its way to a pipe is lost when the process exits. */
 export const report = (lines) => new Promise((ok) => { process.stdout.write(`${lines.join('\n')}\n`, ok); });

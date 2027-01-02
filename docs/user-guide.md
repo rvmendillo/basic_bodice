@@ -133,6 +133,7 @@ Open from **Draft › See the pattern** or a step's **Show on pattern**; **‹ D
 - **Front**, **Side** and **Back**, or drag to turn and pinch to zoom;
 - four fabric colours, and **Seams** to show or hide the seam lines.
 It is a quick look at the shape. For fabric, ease and fit studies, export **For CLO3D / Style3D (DXF-AAMA)** and use those apps. The body file (about 0.6 MB) and the 3D library load only when the view opens, and work offline once stored (About › Offline).
+Under the garment everyone wears a plain grey base garment; a child a closed top and shorts.
 
 ### Customize the person
 **Customize** (in the 3D view):
@@ -229,20 +230,24 @@ From then on, opening the app on that device shows only the lock screen. **Unloc
 
 About, **Backup**: type a backup passphrase (8 or more characters) and tap **Back up my profiles**; keep the file (for example in Files or iCloud Drive) and its passphrase. To restore, choose the file, type its passphrase, pick **Adding its profiles** or **Replacing mine**, and tap **Restore**. Back up before removing the app from the Home Screen: removing it can delete its data.
 
-### Copies on GitHub
-On an approved device that you unlock with Face ID, the app keeps a copy of everything of yours on GitHub, by itself. The first time it says so, and asks.
+### Backup on GitHub
+On an approved device that you unlock with Face ID, the app backs up everything of yours to GitHub, by itself. The first time it says so, and asks.
+
+**Your passkey is all it takes:** the one you open the app with. There is no new passkey, no passphrase and no token to type. One Face ID check gives the key of the backup, and opens the GitHub token that is shared with every approved device.
 
 - **What is in it:** your profiles and settings, and the Studio with its photos and its log, as far as your role sees it.
 - **What never is:** your 3D face, its photo and what was fitted to it, the app lock, your passkeys, this device's own keys, and the GitHub token.
-- **Who can open it:** only your Face ID passkey, on any device that has it. The repository is public, so anyone can download the encrypted files. They can see how many files there are, how large they are and when the last copy was made; nothing else.
+- **Who can open it:** only your Face ID passkey, on any device that has it. The repository is public, so anyone can download the encrypted files. They can see how many files there are, how large they are and when the last backup was made; nothing else.
 - **When:** after changes, at most every 10 minutes, and when you leave the app. Without internet it waits.
-- **What is kept:** the newest copy, and one for each of the last 7 days that had one.
+- **What is kept:** the newest one, and one for each of the last 7 days that had one.
 
-**About › Copies on GitHub** has the switch, **Copy now**, and when the last one was made.
+**About › Backup on GitHub** has the switch, **Back up to GitHub now**, and when the last one was made. The Studio has the same button under **Settings › Save a backup**.
 
-**A new or cleared phone:** approve it, or restore it with Face ID on the lock screen, with the same passkey. The app offers the newest copy: tap **Restore it now**. For another day: **Restore from GitHub**, then choose it. What is newer on the phone stays.
+**You came in with the passphrase?** Nothing goes by itself until Face ID was asked for. **Back up to GitHub now** asks once.
 
-**Delete my copies from GitHub** takes away all that your Face ID opens, also those of your other devices, and turns copies off here.
+**A new or cleared phone:** approve it, or restore it with Face ID on the lock screen, with the same passkey. The app offers the newest backup: tap **Restore it now**. For another day: **Restore from GitHub**, then choose it. What is newer on the phone stays.
+
+**Delete my backups from GitHub** takes away all that your Face ID opens, also those of your other devices, and turns it off here.
 
 ### Search and auto-lock
 
@@ -420,7 +425,7 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 
 ### The Studio on several devices
 
-**Sharing it.** Studio › Today › **Settings**. On your own device, tap **Share the Studio, or ask to join it**: the first device to share it is its owner's. It needs the GitHub token. From then on the Studio syncs by itself while it is open, and **Sync now** does it at once. What you record without internet is kept and sent later. Everything on GitHub is encrypted.
+**Sharing it.** Studio › **Settings** (the sliders at the top left of its first tab). On your own device, tap **Share the Studio, or ask to join it**: the first device to share it is its owner's. It needs the GitHub token. From then on the Studio syncs by itself while it is open, and **Sync now** does it at once. What you record without internet is kept and sent later. Everything on GitHub is encrypted.
 
 **Who is in, and with what role** (1.54.0). Do it where you approve devices: **Class notes › Approved devices**, tap the device, **Studio role**.
 - Choose a role before that person has ever opened the Studio: they are let in by themselves the first time they ask.
@@ -431,8 +436,8 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 
 | Role | Opens |
 |---|---|
-| Owner / admin | everything: Today, Clients, Costing, Orders, Money, and who may do what |
-| Accounting staff | Today, Costing, Orders, Money |
+| Owner / admin | everything: Dashboard, Sales, Expenses, Reports, Atelier, and who may do what |
+| Accounting staff | the same places, without designs and without the devices, the stages and the Studio's backup file |
 | Designer, Pattern maker | Today, Clients, Orders; no prices, costs or profit |
 | Seamstress, Production assistant | Today, Orders; no prices, costs or profit |
 
@@ -441,9 +446,9 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 **One list of clients.** The Dressmaker's clients and the Studio's are the same people, on every device. Add or rename one, or set their next fitting, in either place. Measurements are typed in the Dressmaker only: **Measure in the Dressmaker** on a client's page opens them there, and **‹ Studio** brings you back. The Studio shows each of them, kept with its date.
 
 **Backup, and a lost phone.**
-- **Your own copy on GitHub** has the Studio in it, and makes a new phone the owner again: [Copies on GitHub](#copies-on-github). It is made by itself.
-- Studio › Settings › **Save a backup**: type a passphrase, and keep the file off the phone (Files, iCloud Drive) with the passphrase somewhere else. Settings says when the last one was made. More: [Backup and restore](studio/backup.md).
-- **If your only owner's phone is lost:** on a new, approved device open Studio › Settings › **Restore a backup**, choose the file, type its passphrase, then **Sync now**. It is the owner's device again, with everything that was synced. This needs a backup that was saved on the owner's device while it was the owner's (the page then says "Last backup"); any other file brings back its records, but cannot make a new phone the owner. **Save a new backup after updating to 1.54.1**: on an iPhone, the earlier ones may not.
+- **Your backup on GitHub** has the Studio in it, and makes a new phone the owner again: [Backup on GitHub](#backup-on-github). It is made by itself, or with one tap in Studio › Settings › **Save a backup**.
+- On the same page a **file**: it opens with your Face ID, and with a passphrase if you type one. Keep it off the phone (Files, iCloud Drive), and the passphrase somewhere else. Settings says when the last one was made. More: [Backup and restore](studio/backup.md).
+- **If your only owner's phone is lost:** on a new, approved device open Studio › Settings › **Restore a backup**, choose the file, type its passphrase if it has one, then **Sync now**. It is the owner's device again, with everything that was synced. This needs a backup that was saved on the owner's device while it was the owner's (the page then says "Last backup"); any other file brings back its records, but cannot make a new phone the owner. **Save a new backup after updating to 1.54.1**: on an iPhone, the earlier ones may not.
 - **If your iPhone had lost its place as the owner** (it asked to join its own Studio, in 1.54.0): open the Studio or Approved devices once with 1.54.1. It is the owner again, and everything on it goes to GitHub again.
 - After any lost or stolen phone: remove it from the approved devices, take it out of the Studio, and **change the GitHub token** (revoke it on GitHub, make a new one, share it in About › Publishing). The lost phone still has the old one.
 
@@ -532,7 +537,7 @@ To change the passphrase, re-seal the notes; see [deploy](deploy.md#class-notes-
 ## Privacy
 
 - No accounts and no analytics. What you type is kept in this browser on this device.
-- What leaves it: your own copy on GitHub (encrypted, for your Face ID only; the app tells you before the first one, and you can turn it off). And only when you choose to: a Studio you share (encrypted, through GitHub, to your other devices), a change to the class notes you publish (encrypted), photos for the Studio render (sealed, deleted once rendered), and **Higher quality** in Match my face.
+- What leaves it: your own backup on GitHub (encrypted, for your Face ID only; the app tells you before the first one, and you can turn it off). And only when you choose to: a Studio you share (encrypted, through GitHub, to your other devices), a change to the class notes you publish (encrypted), photos for the Studio render (sealed, deleted once rendered), and **Higher quality** in Match my face.
 - A share link carries the measurements in the link itself, so only send it to people who should see them.
 
 ## Troubleshooting

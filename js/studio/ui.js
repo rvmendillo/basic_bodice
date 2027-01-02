@@ -1,37 +1,53 @@
-// The Studio's screens (story 11.0, 11.2; spec studio-screens): Today, Clients, Costing, Orders and Money, loaded on demand
-// when the Studio layout opens. A tab is its list, and the pages opened over it (nav.js): on a phone the page takes the list's
-// place, on a wide screen they stand side by side. Everything is drawn from one reading of the records (records.js), aside, and
+// The Studio's screens (story 11.0, 11.2, 11.7; spec studio-screens), loaded on demand when the Studio layout opens: Today, Clients
+// and Orders for who makes the garments; Dashboard, Sales, Expenses, Reports and Atelier, as QuickBooks Online has them, for who
+// keeps the books. A tab is its list, and the pages opened over it (nav.js): on a phone the page takes the list's place, on a wide
+// screen they stand side by side, or, where the lists are tables, the page has all the room. Everything is drawn from one reading of the records (records.js), aside, and
 // then put in place; forms that are half typed are carried over (kit.js put). At the top of every tab: Back and where it goes,
 // Find and Add (find-ui.js). Each role sees only its tabs, and only the pages it may open (find.js).
 import { session } from './session.js';
 import { statusLine, devicePages } from './devices-ui.js';
 import { deletePages } from './delete-ui.js';
 import { auditPages } from './audit-ui.js';
-import { ROLES, can } from './roles.js';
+import { ROLES, can, keepsBooks } from './roles.js';
+import { inTerms, termsFor } from './terms.js';
 import { mayOpen } from './find.js';
 import { movePrices } from './records.js';
 import { renumber } from './versions.js';
 import { linkProfiles, linkDue } from './people.js';
 import { trail } from './nav.js';
-import { h, note, put, failsTo } from './kit.js';
-import { today } from './today-ui.js';
+import { h, note, put, failsTo, overClosed } from './kit.js';
+import { WIDE } from './table.js';
+import { today, todayPages } from './today-ui.js';
+import { dashboard } from './dashboard-ui.js';
 import { clients, clientPages } from './clients-ui.js';
 import { designPages } from './designs-ui.js';
-import { costing, costingPages } from './costing-ui.js';
+import { costingPages } from './costing-ui.js';
 import { stockPages } from './stock-ui.js';
 import { orders, orderPages } from './orders-ui.js';
+import { atelier, atelierPages } from './atelier-ui.js';
+import { sales, salesPages, customerPage } from './sales-ui.js';
 import { quotePages } from './quotes-ui.js';
-import { money, moneyPages } from './money-ui.js';
+import { statementPages } from './statement-ui.js';
+import { expenses, expensePages } from './expenses-ui.js';
+import { moneyPages } from './money-ui.js';
+import { recurringPages } from './recurring-ui.js';
+import { reports, reportPages } from './reports-ui.js';
 import { bookPages } from './books-ui.js';
+import { reconcilePages } from './reconcile-ui.js';
+import { closingPages } from './closing-ui.js';
 import { growthPages } from './growth-ui.js';
 import { settingsPages } from './settings-ui.js';
 import { findPages, opened } from './find-ui.js';
 export { rolesFor } from './session.js';
 export { studioDesk } from './devices-ui.js';
 
-const TABS = { today: ['Today', today], clients: ['Clients', clients], costing: ['Costing', costing], orders: ['Orders', orders], money: ['Money', money] };
+const TABS = { today: ['Today', today], clients: ['Clients', clients], orders: ['Orders', orders], sales: ['Sales', sales], expenses: ['Expenses', expenses], reports: ['Reports', reports], atelier: ['Atelier', atelier] }, DASHBOARD = ['Dashboard', dashboard];
+/** A tab's name and its list: the first is the Dashboard for who keeps the books. */
+const tabOf = (S, tab) => (tab === 'today' && keepsBooks(S.role) ? DASHBOARD : TABS[tab]);
 /** Every page: page(S, D, { id, … }) gives { title, sub, nodes }, or null when what it shows is not there (any more). */
-const PAGES = { ...clientPages, ...designPages, ...costingPages, ...stockPages, ...orderPages, ...quotePages, ...moneyPages, ...bookPages, ...growthPages, ...settingsPages, ...devicePages, ...findPages, ...deletePages, ...auditPages };
+const PAGES = { ...todayPages, ...clientPages, ...designPages, ...costingPages, ...stockPages, ...orderPages, ...salesPages, ...quotePages, ...statementPages, ...expensePages, ...moneyPages, ...recurringPages, ...reportPages, ...bookPages, ...reconcilePages, ...closingPages, ...growthPages, ...settingsPages, ...devicePages, ...findPages, ...deletePages, ...auditPages };
+/** The pages that are tables for who keeps the books. */
+const AS_TABLE = { ...atelierPages, 'client-list': customerPage }, pageOf = (S, name) => (keepsBooks(S.role) && AS_TABLE[name]) || PAGES[name];
 const TOOLS = ['find', 'add'];
 const nothingShown = () => ({ seg: {}, open: new Set(), lists: {} });
 const HOUR = 3600000;
@@ -45,6 +61,7 @@ let seen = null; // the Studio on screen
 let turn = 0; // counts the tabs asked for: one that is still opening when another is tapped, or when they leave, is not shown any more
 const nav = trail({ hist: history, address: () => seen.ctx.address(), moved: async (closed) => { await seen.redraw(); land(seen, closed); } });
 window.addEventListener('popstate', (e) => { if (seen) nav.turned(e.state); });
+WIDE.addEventListener('change', () => { if (seen?.on && !seen.on.left && keepsBooks(seen.role)) seen.redraw(); }); // an iPad was turned: rows are a table, or the other way round
 
 /** What was opened starts at its top, with a screen reader at its name. What one goes back to (`closed`: the page that closed) is as it was left, at the row that was tapped. */
 function land(S, closed) {
@@ -59,10 +76,12 @@ function land(S, closed) {
 function ready(S) {
   if (S.go) return;
   S.shown = nothingShown(); S.pictures = new Map(); S.untidy = true;
+  /** A text of the app in the words this role knows (terms.js). */
+  S.word = (text) => inTerms(termsFor(S.role), text);
   S.attic = h('div', { class: 'st-attic', hidden: true }); // half-typed forms whose place is not on screen wait here (kit.js put)
   document.querySelectorAll('.st-attic').forEach((a) => a.remove());
   document.body.append(S.attic);
-  failsTo((why) => S.ctx.toast(why));
+  failsTo((why) => S.ctx.toast(why), (fn) => overClosed(S, fn));
   S.redraw = () => draw(S, S.on.tab, S.on.root);
   /** Whether page `page` of record `id`, or for order `order`, is what is open from the list. */
   S.shows = (page, { id, order }) => { const p = nav.pages[0]; return p?.page === page && p.id === id && p.order === order; };
@@ -124,20 +143,21 @@ function bar(tab, root, at) {
   back.hidden = !p; back.textContent = `‹ ${p?.back ?? 'Back'}`; back.setAttribute('aria-label', p?.back ? `Back to ${p.back}` : 'Back');
   view.classList.toggle('st-paged', !!p); view.classList.toggle('st-deep', nav.pages.length > 1); // deep: Back goes to another page, not to the list that a wide screen shows anyway
   box.querySelector('.st-tools').hidden = TOOLS.includes(p?.page);
-  box.querySelector('.nav-small').textContent = at?.title ?? TABS[tab][0];
+  box.querySelector('.nav-small').textContent = at?.title ?? tabOf(seen, tab)[0]; view.querySelector('.large-title').textContent = tabOf(seen, tab)[0];
 }
 
 /** Draw `tab` in `root` with the records as they are now. */
 async function draw(S, tab, root) {
   const run = root.run = (root.run ?? 0) + 1;
   await tidy(S);
-  if (can(S.role, 'clients') && linkDue(S)) await linkProfiles(S); // a client, measurements or a fitting was recorded: in the Dressmaker too
+  if (can(S.role, 'designs') && linkDue(S)) await linkProfiles(S); // a client, measurements or a fitting was recorded: in the Dressmaker too
   const D = await S.data();
   let p, at = null;
-  while ((p = nav.page) && !(at = PAGES[p.page] && mayOpen(S.role, p.page) ? await PAGES[p.page](S, D, p) : null) && run === root.run) nav.back(); // archived meanwhile, here or on another device: what it was opened from
+  while ((p = nav.page) && !(at = PAGES[p.page] && mayOpen(S.role, p.page) ? await pageOf(S, p.page)(S, D, p) : null) && run === root.run) nav.back(); // archived meanwhile, here or on another device: what it was opened from
   if (run !== root.run) return; // drawn again meanwhile
-  S.here = TABS[tab][0];
-  const list = await TABS[tab][1](S, D);
+  const [name, make] = tabOf(S, tab);
+  S.here = name;
+  const list = await make(S, D);
   if (run !== root.run) return;
   S.name = at?.title ?? S.here;
   if (root.session !== S) { root.session = S; root.replaceChildren(statusLine(S), h('div', { class: 'st-body' })); }
@@ -164,7 +184,7 @@ export async function render(tab, root, ctx) {
     S.drawnAs = S.role;
   }
   seen = S;
-  if (!can(S.role, tab)) { root.session = null; root.replaceChildren(note(`${TABS[tab][0]} is not for your role here (${ROLES[S.role].name}).`)); return; }
+  if (!ROLES[S.role].tabs.includes(tab)) { root.session = null; root.replaceChildren(note(`${TABS[tab][0]} is not for your role here (${ROLES[S.role].name}).`)); return; }
   if (root.session === S && S.on.root === root && !S.on.left && atWork(root)) { // drawn again once they are done, and a tap that left the field has done its work
     root.later ??= setInterval(() => { if (atWork(root)) return; clearInterval(root.later); root.later = null; if (root.offsetParent) render(tab, root, ctx); }, 400);
     return;
@@ -173,7 +193,7 @@ export async function render(tab, root, ctx) {
   S.on = { tab, root };
   nav.show(tab);
   S.renew();
-  if (can(S.role, 'clients') && (tab === 'clients' || linkDue(S))) await linkProfiles(S); // the Dressmaker's clients are the same ones, in every list, whichever tab is opened first
+  if (can(S.role, 'designs') && (tab === 'clients' || linkDue(S))) await linkProfiles(S); // the Dressmaker's clients are the same ones, in every list, whichever tab is opened first
   if (mine !== turn) return;
   await draw(S, tab, root);
   S.touch();
@@ -188,5 +208,7 @@ export async function home() {
 export async function lists() { nav.forget(); if (seen?.on) await seen.redraw(); }
 /** Another part of the app is on screen. */
 export function left() { turn += 1; if (seen?.on) seen.on.left = true; nav.leave(); }
-/** The tabs the current user may open. */
-export async function tabsFor(ctx) { return ROLES[(await session(ctx)).role].tabs; }
+/** The tabs the current user may open, and whether they have the layout of who keeps the books. */
+export async function tabsFor(ctx) { const { role } = await session(ctx); return { tabs: ROLES[role].tabs, books: keepsBooks(role) }; }
+/** + New, in the menu on the left: everything that can be added, over what is on screen. */
+export async function addNew() { if (!seen?.on || seen.on.left || nav.page?.page === 'add') return; seen.tapped = null; await seen.go('add'); }

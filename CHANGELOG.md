@@ -2,6 +2,36 @@
 
 All notable changes. Dates are 2026 unless they say otherwise. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.57.0 (2 Jan 2027)
+A Studio for someone who knows QuickBooks, with charts. And one passkey for every backup (stories 11.7 and 11.8).
+
+**For the owner and accounting**
+- The places and words of QuickBooks Online: **Dashboard, Sales, Expenses, Reports, Atelier**. On an iPad on its side or a computer they are a menu on the left, with **+ New** on top. Everyone else keeps Today, Clients and Orders. Your client still gets a Quotation.
+- **Dashboard:** what waits for you, profit and loss, invoices, bank accounts, expenses by kind, garments by stage, fittings and deliveries. **Two charts:** income beside expenses by month, and the money there is. Tap a month for its exact figures, and again for its report.
+- **Lists** are filtered, sorted and added up. On a wide screen they are tables with what you can do at the end of each line.
+- **Customers:** what each owes, with their invoices, estimates, payments and measurements. Accounting sees them too, without designs.
+- **Statement of account:** every invoice and payment with the balance after it, and since when the rest is owed. As a PDF, to send or print.
+- **Recurring expenses:** plan the rent once. On its day the Dashboard proposes it, and you confirm it, change it or leave it out.
+- **Reconcile** cash, bank and e-wallets with their statements. **Close the books** up to a day: nothing in that time changes any more, unless the owner says why.
+- **Reports** for any period, each as a table too: A/R and A/P Aging, General Ledger, Trial Balance and the others. An account's register shows what was reconciled.
+- An expense has a payee. The Audit Log says categories, ways to pay and accounts in words.
+
+**One passkey for every backup**
+- **Back up to GitHub now** is in the Studio too, under Settings › Save a backup. Your Face ID passkey is all it takes: no passphrase, and no token to type.
+- You came in with the passphrase? Until now there was no backup on GitHub for you. Now Face ID is asked for once.
+- The Studio's backup file opens with Face ID. A passphrase is optional.
+- What About called Copies on GitHub is now **Backup on GitHub**.
+
+**The 3D person is always dressed** (story 12.2)
+- Until now the person wore only the garment you drafted: with a skirt the chest was bare, with a bodice everything below it, on the children's bodies too. Now everyone wears a plain grey base garment under it. A child's is a closed top and shorts.
+- The two walkthrough videos in `store/video` showed this. They are taken out, and will be recorded again.
+
+**Faster**
+- The 3D view opens in less than half the time the first time (story 12.1): its parts load side by side, and the draping takes a third of the time.
+
+**Changed**
+- The app that works offline is about 43 KB larger.
+
 ## 1.56.0 (2 Jan 2027)
 Delete anything, with a log that keeps everything. The Dressmaker's data at work in the Studio. And a copy of your own on GitHub, by itself, that only your Face ID opens (stories 11.4, 11.5 and 11.6).
 

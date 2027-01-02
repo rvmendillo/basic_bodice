@@ -33,13 +33,14 @@ Budgets with a wide margin over today's numbers, so a real slowdown fails and no
 | Bodice draft / skirt draft | 5 ms | under 0.1 ms |
 | Geometry check (bodice) | 60 ms | about 9 ms |
 | PDF fit / tiled | 80 ms | about 10 ms |
-| App shell, precached: every module of the app (gzipped) | 560 KB | about 537 KB |
+| App shell, precached: every module of the app (gzipped) | 600 KB | about 580 KB |
 | CAD engines, on demand (gzipped) | 20 MB | about 17 MB |
 | Notes file | 8 MB | 7.3 MB |
 | iPhone 13, CPU 4x slower: first contentful paint | 1.8 s | about 0.3 s |
 | Largest contentful paint | 2.5 s | about 1.1 s |
 | First load transfer (gzipped) | 300 KB | about 257 KB |
 | A measurement changed: drafted, checked, drawn | 300 ms | about 90 ms |
+| First 3D view: loaded, sewn, draped, its picture drawn | 8 s | about 5 s |
 | Full CAD check, first time (50 Mbit/s) / again | 30 s / 3 s | about 9 s / 0.1 s |
 
 The test server gzips like GitHub Pages, so transfer sizes are real.
@@ -70,12 +71,13 @@ The test server gzips like GitHub Pages, so transfer sizes are real.
 **Two browser versions.** Before a release, one of the two full runs (`check` or `e2e:pages`) is made in the version GitHub uses. In Chromium up to 153 a file that failed to load once is never asked for again until the page is opened anew; in newer ones it is. A retry that the newer version hides stopped the first push of 1.54.0 (`js/ondemand.js`).
 
 **Two engines (1.54.1).** An iPhone keeps keys, files and updates its own way, and Chrome alone did not show it: a page drawn again jumped to its top, a tap right after typing was lost, a key kept in IndexedDB was gone once the app was closed, and after an update the old program went on running. So CI runs the parts that need no Face ID in Safari's engine too, in a job of its own, and deploys only when both jobs pass.
+- On Linux that engine fails to make about one X25519 pair in 256 (31 of 8,000 measured, without the app; Chrome none). The app makes such a pair again (`js/keybox.js` `freshPair`), so a run does not fail by chance.
 - It has no stand-in for Face ID, the camera, or WebGL in workers on Linux. Those checks run in Chromium only, and on the owner's iPhone.
 - "No connection" is played there by closing the test server's port; cutting requests in the browser upsets its service worker. Pictures are not taken there, because Playwright adds a style tag for them, which the app's own policy refuses.
 - `tests/e2e/keys.mjs` closes the app and opens it again. In every browser test, a page that keeps an X25519 key in IndexedDB as it is writes an error, and the run fails.
 - Nothing may be cut off, stick out, break an amount in two or be too small to tap: `tests/e2e/inspect.mjs`, used by the audit of every screen and, for the pages that need two phones, by `tests/e2e/studio.mjs`.
 
-**The Studio's parts.** `studio` (the work of an atelier), `studionav` (finding one's way), `studiomoney` (the books), `studiolog` (deleting, voiding and the Audit log: one record of every kind), `studiodraft` (the Dressmaker's measurements and drafts in the Studio), `studiosync` and `studioowner` (several devices, with a made-up GitHub), and `copies` (a person's own copies on GitHub: told once, made, the phone cleared, everything back). One part alone: `E2E_PART=studiolog node tests/e2e/run.mjs`.
+**The Studio's parts.** `studio` (the work of an atelier), `studionav` (finding one's way), `studiomoney` (the books), `studiolog` (deleting, voiding and the Audit log: one record of every kind), `studiodraft` (the Dressmaker's measurements and drafts in the Studio), `studiobooks` (the layout of the owner and accounting on an iPhone and an iPad: Dashboard and charts, tables, statement, recurring expenses, reconciling, closed books), `studiosync` and `studioowner` (several devices, with a made-up GitHub), and `copies` (a person's own backup on GitHub: told once, made, the phone cleared, everything back; in with the passphrase, then one Face ID check). One part alone: `E2E_PART=studiolog node tests/e2e/run.mjs`.
 
 **Waiting for something asynchronous.** Playwright's `waitForFunction` takes the promise of an async condition for a yes and returns at once. ESLint refuses it; ask again with `evaluate` instead.
 

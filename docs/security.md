@@ -152,12 +152,13 @@ Files on the `studio-data` branch: `keys.json` (who is in) and `ops/<device>/<nu
 - **What it does not prove.** Someone who has the GitHub token **and** a device's keys could rewrite the end of that device's own log before another device has read it. A device that was taken out keeps what it had. Devices on versions before 1.56.0 write no entries: what they change is shown as changed, without details.
 - A deleted record is not erased: it stays sealed on every device, so that it can be brought back.
 
-## A person's own copies on GitHub (1.56.0)
+## A person's own backup on GitHub (1.56.0, 1.57.0)
 Branches `copy-<random>`, one for each device and passkey, each with one commit.
 
 **What is protected**
 - Everything is encrypted on the device (AES-256-GCM, a new nonce for each file, the file's name as additional data) under a key made by HKDF-SHA-256 from the passkey's second PRF secret, with a label of its own (A04). The browser cannot read that key out, and it is stored nowhere. Without the passkey there is nothing to guess at: the secret has 256 bits.
 - Names of files and branches are random. Nobody can see whose a copy is, or what is in it.
+- **One face check is enough (1.57.0).** It gives both secrets of the passkey: one makes the backup's key, the other opens the notes' data key, and with it the shared GitHub token. Who came in with the lock's passphrase is asked for Face ID before the first backup; what it gives stays in memory until the app is closed. Where the device's way in needs the authenticator code, that later check does not open the token: the code is asked for on the lock screen and by the notes.
 - It follows the role: no money record, no entry about one and no money key for a role that sees none (A01).
 - Nothing goes before the person has read the notice. The face, its photo, what was fitted to it, the lock, passkeys, device keys and the token are left out (constitution VI).
 - The owner's copy holds a key pair of its own that makes a new phone the owner again, inside the encryption. Taking that device out of the Studio makes it worthless.
@@ -167,6 +168,12 @@ Branches `copy-<random>`, one for each device and passkey, each with one commit.
 - Whoever has the token can delete the copies, or put an older one in their place. The device notices at its next copy and sends everything again. Someone who restores in between sees the time of the copy.
 - People who unlock the same phone with the same Face ID have the same passkey, so each can open the other's copies there. That is already so for the app lock itself.
 - Whoever loses the passkey (iCloud Keychain off, or another Apple account) cannot open the copies. Keep a backup file with a passphrase too.
+
+**The Studio's backup file** opens with the same passkey since 1.57.0 (a key of its own label, HKDF), with a passphrase through Argon2id, or with either: whichever way in is there is enough, so a weak passphrase weakens the file even when it also has the passkey. It needs 10 or more characters.
+
+## Closed books (1.57.0)
+- The app refuses a write that would change the books up to the closed day: it works them out with the change and compares. Only the owner goes on, with a reason that the Audit Log keeps; only the owner opens the books again.
+- **What it is not.** The check runs in the app on each device. A device on a version before 1.57.0, one that did not know of the closing yet, or a program of someone who has the money key can record something in the closed time. It is taken in, and the Dashboard shows the closed figures beside the ones of now.
 
 ## The authenticator code on the lock screen (1.44.0)
 - A way in with its Code switch on needs the authenticator code on the app lock too (A07, a second factor when chosen). The code is checked right after Face ID, with the authenticator key opened from that same face check (sealed under the notes' data key, in memory only). A missing or wrong code opens nothing, and nothing is made or changed before it is right.

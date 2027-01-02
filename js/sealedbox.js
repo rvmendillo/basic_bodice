@@ -3,6 +3,7 @@
 // the audited @noble libraries (vendor/). Loaded only when the studio is set up.
 import { hsalsa, xsalsa20poly1305 } from '../vendor/noble-ciphers/salsa.js';
 import { blake2b } from '../vendor/noble-hashes/blake2.js';
+import { freshPair } from './keybox.js';
 
 const X = { name: 'X25519' };
 const words = (bytes) => new Uint32Array(Uint8Array.from(bytes).buffer);
@@ -17,7 +18,7 @@ export function boxOf(shared, epk, to) {
 }
 /** `message` (bytes) sealed to the public key `to` (32 bytes): a one-time public key, then the box. `eph`: that one-time pair, given only by the tests. */
 export async function sealedBox(message, to, eph = null) {
-  const e = eph ?? await crypto.subtle.generateKey(X, false, ['deriveBits']), epk = new Uint8Array(await crypto.subtle.exportKey('raw', e.publicKey));
+  const e = eph ?? await freshPair(), epk = new Uint8Array(await crypto.subtle.exportKey('raw', e.publicKey));
   const shared = await crypto.subtle.deriveBits({ name: 'X25519', public: await crypto.subtle.importKey('raw', to, X, false, []) }, e.privateKey, 256);
   return join(epk, boxOf(new Uint8Array(shared), epk, to).encrypt(message));
 }
