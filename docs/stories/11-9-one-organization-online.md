@@ -1,6 +1,6 @@
 # Story 11.9: One organization, online on every approved device
 
-Status: in-progress (1.58.0)
+Status: done (1.58.0)
 Parent: story 11.0 (G2, G3, §4F), after stories 11.5, 11.6 and 11.8
 
 ## Story

@@ -16,4 +16,4 @@
 - [x] 6.2 A device on 1.57.0 beside it; a real update from 1.57.0
 - [x] 6.3 User guide, `docs/studio/`, security, architecture, decisions, testing, CHANGELOG, tour and Help
 - [x] 6.4 `npm run check` with 100% lines and functions, budgets, the Pages build, `npm run audit:ui`
-- [ ] 6.5 Version 1.58.0, deploy, check the live site
+- [x] 6.5 Version 1.58.0, deploy, check the live site

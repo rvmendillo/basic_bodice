@@ -3,7 +3,7 @@ title: 'One organization, online on every approved device'
 type: feature
 ticket: '11-9-one-organization-online'
 created: '2027-01-02'
-status: in-progress
+status: built
 baseline_revision: 'a0fc3a5de85d5c7b3cdc3908597510e73556710e'
 route: 'oneshot'
 route_source: 'pinned'
