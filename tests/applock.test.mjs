@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LOCK_KEY, LOCK_ERROR, lockRecord, makeLock, openLock, openLocal, sealLocal } from '../js/applock.js';
 import { readJSON, writeJSON, protect, unprotect, prime, removeKey } from '../js/store.js';
+import { readable } from './helpers/plain.mjs';
 
 const FAST = { m: 64, t: 1, p: 1 };
 
@@ -10,7 +11,7 @@ test('app lock: the saved data sealed under K; K opens with the passphrase or th
   await assert.rejects(makeLock(plain, { passphrase: 'short', argon2: FAST }), /at least 8 characters/);
   const prf2 = crypto.getRandomValues(new Uint8Array(32));
   const { record, K } = await makeLock(plain, { passphrase: 'lock-pass-1', face: { id: 'aWQx', prf2 }, argon2: FAST });
-  assert.ok(!JSON.stringify(record).includes('Ana'), 'no plain data in the record');
+  assert.deepEqual(readable(plain, 'Ana'), ['Ana']); assert.deepEqual(readable(JSON.stringify(record), 'Ana'), [], 'no plain data in the record');
   assert.equal(record.passkey.id, 'aWQx');
   assert.deepEqual(await openLock(record, { passphrase: 'lock-pass-1' }), K);
   assert.deepEqual(await openLock(record, { prf2 }), K);

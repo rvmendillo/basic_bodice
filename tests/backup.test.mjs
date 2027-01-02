@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeBackup, readBackup, restoreInto, BACKUP_ERROR } from '../js/backup.js';
 import { defaultData, makeProfile } from '../js/profiles.js';
+import { readable } from './helpers/plain.mjs';
 
 const FAST = { argon2: { m: 64, t: 1, p: 1 } };
 
@@ -11,7 +12,7 @@ test('backup: round trip; wrong passphrase, wrong kind and junk are refused; nev
   const text = await makeBackup(data, 'backup-pass-1', FAST);
   const o = JSON.parse(text);
   assert.equal(o.kind, 'bodice-backup'); assert.match(o.at, /^\d{4}-\d\d-\d\d$/); assert.equal(o.passkey, undefined);
-  assert.ok(!text.includes('Ana'), 'encrypted');
+  assert.deepEqual(readable(text, 'Ana'), [], 'encrypted');
   assert.equal((await readBackup(text, 'backup-pass-1')).profiles[0].name, 'Ana');
   for (const [t, p] of [[text, 'wrong-pass-1'], ['not json', 'x'], [JSON.stringify({ ...o, kind: 'other' }), 'backup-pass-1'], [JSON.stringify({ ...o, v: 2 }), 'backup-pass-1'], ['null', 'x']]) {
     await assert.rejects(readBackup(t, p), new RegExp(BACKUP_ERROR.replace(/[.,]/g, '.')));

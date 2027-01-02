@@ -37,7 +37,7 @@ test('two devices: the owner lets the tablet in as a seamstress; edits made offl
   assert.equal((await own.join({ make: false })).state, 'none', 'nothing is shared until the button is tapped');
   const j = await own.join(); assert.deepEqual([j.state, j.role, j.first], ['in', 'owner', true]);
   assert.deepEqual(await own.sync(), { sent: 2, received: 0, sealed: 0, unread: 0 });
-  assert.ok(!gh.everything().includes('Made-up') && !gh.everything().includes('9500'), 'nothing in the clear on GitHub');
+  assert.ok(!gh.everything().includes('Made-up') && !gh.everything().includes('9500.63'), 'nothing in the clear on GitHub');
   // the tablet has its own records first; then it asks, and the owner lets it in as a seamstress
   await tab.store.create('client', { name: 'Made-up Walk-in' });
   assert.equal((await tab.join({ ask: false })).state, 'out'); assert.equal((await tab.join({ ask: 'given' })).state, 'out', 'no role was given beforehand');

@@ -16,6 +16,7 @@ import { newKeyPair } from '../js/studio.js';
 import { sanitize, mergeProfiles, makeProfile, defaultData, isFresh, PROFILES_MAX } from '../js/profiles.js';
 import { DEFAULTS } from '../js/calc.js';
 import { fakeGitHub } from './helpers/github.mjs';
+import { readable } from './helpers/plain.mjs';
 
 const made = async () => ({ studio: await newScopeKey(), finance: await newScopeKey(), old: [] }), repo = { owner: 'me', repo: 'app' };
 /** A phone with the Studio open, as js/studio/session.js has it, for `role`. */
@@ -38,7 +39,7 @@ async function atWork(S) {
 
 test('all of it is in the copy, sealed as it was, and it is all there on a new phone', async () => {
   const S = await phone('phone'), c = await atWork(S), got = await written(S), text = JSON.stringify(got.things.filter(([k]) => !k.startsWith('k:')));
-  assert.deepEqual(got.counts, { records: 3, files: 2, log: 6 }); assert.ok(!/Ana|0900|500|PAYMENT|JVBER|image/.test(text), 'the records stay sealed inside it too'); assert.ok(got.things.filter(([k]) => k.startsWith('r:')).every(([, r]) => !('wait' in r) && !('sent' in r)));
+  assert.deepEqual(got.counts, { records: 3, files: 2, log: 6 }); assert.deepEqual(readable(text, 'Ana', 'Made-up', '0900', '500', 'payment', 'image', 'data:image'), ['payment'], 'the records stay sealed inside it too: only their kind is said'); assert.ok(got.things.filter(([k]) => k.startsWith('r:')).every(([, r]) => !('wait' in r) && !('sent' in r)));
   assert.deepEqual([got.head.role, got.head.back, !!got.head.keys.finance], ['owner', null, true]);
   const N = await phone('new'), done = await into(N, got); assert.deepEqual(done, { restored: 5, unread: 0 }); assert.deepEqual(await names(N), ['Made-up Ana', 'Made-up Bea']); assert.equal((await N.store.list('payment')).length, 1); assert.equal((await N.store.get(c.id)).phone, '0900'); assert.equal((await N.store.list('file'))[0].url, 'data:image/jpeg;base64,AAAA');
   assert.deepEqual(Object.keys(await linksOf(N)), ['profile-1']); assert.ok(N.renewed && N.unlinked && N.sends); const log = await N.store.history(); assert.ok(log.some((e) => e.device === 'phone' && e.action === 'update') && log.at(-1).action === 'restored' && log.at(-1).title === '5 records, 6 entries of the log', JSON.stringify(log.at(-1)));

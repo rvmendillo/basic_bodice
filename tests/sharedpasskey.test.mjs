@@ -6,6 +6,7 @@ import { deviceKey, useDeviceStore } from '../js/devicekey.js';
 import { approveDevice, registerDevice, openRequest, approveRequest, unlockWithFaceId, notesKeyFromPrf, credOf, placeHere, REG_KEY } from '../js/faceid.js';
 import { sealVault, changeVault, passkeyRecipients, vaultRecipients, bytesToB64 } from '../js/vault.js';
 import { removeKey } from '../js/store.js';
+import { readable } from './helpers/plain.mjs';
 
 const memory = () => { let v; return { get: async () => v, put: async (x) => { v = x; } }; };
 const safari = memory(), homeScreen = memory(), ipad = memory();
@@ -74,7 +75,7 @@ test('request v2 (1.46.0): sealed to the approvers, signed, renewed with the sam
   const code = await registerDevice('Bea phone', 'Bea', users, { existing: true });
   const body = JSON.parse(Buffer.from(code.slice(7), 'base64url').toString());
   assert.equal(body.v, 2);
-  assert.ok(!code.includes('Bea') && !JSON.stringify(body).includes('Bea'), 'no name, owner or place in plain text');
+  assert.deepEqual(readable(JSON.stringify(body), 'Bea', 'Bea phone'), [], 'no name, owner or place in plain text');
   assert.ok([body.id, body.dev, body.x, body.iv, body.box, body.sig].every((v) => /^[A-Za-z0-9_-]+$/.test(v)), 'base64url throughout');
   assert.equal(body.exp - body.ts, 7 * 24 * 3600);
   const blind = await openRequest(code);

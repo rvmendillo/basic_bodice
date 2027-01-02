@@ -12,6 +12,7 @@ import { GROUPS, ACTION_NAMES, actionName, fieldName, kindName, kindOf, titleOf,
 import { TYPES } from '../js/studio/store.js';
 import { fakeIdb } from './helpers/idb.mjs';
 import { fakeGitHub } from './helpers/github.mjs';
+import { readable } from './helpers/plain.mjs';
 
 const made = async () => ({ studio: await newScopeKey(), finance: await newScopeKey(), old: [] });
 /** What a device's own entries say, in order. */
@@ -90,7 +91,7 @@ test('every device has the whole log; a role without money keeps what is about m
   await own.store.create('client', { name: 'Made-up Mara' }); await own.store.create('payment', { amount: '5000', order: 'ORD-1' }); assert.deepEqual(await own.round(), { sent: 2, taken: 0, mended: 0 }); assert.deepEqual(logPaths(gh), ['audit/own/00000001-00000002.json']);
   assert.deepEqual(await sew.round(), { sent: 0, taken: 2, mended: 0 }); assert.deepEqual(await sew.says('own'), ['create Made-up Mara', 'sealed']); assert.equal((await sew.backend.entries('own')).length, 2);
   await sew.store.create('fitting', { date: '2027-01-03', order: 'ORD-1' }); await sew.round(); assert.deepEqual(await own.round(), { sent: 0, taken: 1, mended: 0 }); assert.deepEqual(await own.says('sew'), ['create 2027-01-03, order ORD-1']);
-  assert.ok(!/Mara|5000|person|create/.test(gh.everything())); const n = gh.log.length; await own.round(); await own.round(); assert.ok(gh.log.length - n <= 6, 'with nothing new it only asks'); const m = gh.log.length; await own.round(); assert.deepEqual(gh.log.slice(m), ['GET /git/ref/heads/studio-data']);
+  assert.deepEqual(readable(gh.everything(), 'Mara', 'Made-up', '5000', 'person', 'create'), []); const n = gh.log.length; await own.round(); await own.round(); assert.ok(gh.log.length - n <= 6, 'with nothing new it only asks'); const m = gh.log.length; await own.round(); assert.deepEqual(gh.log.slice(m), ['GET /git/ref/heads/studio-data']);
 });
 test('files deleted on GitHub are put back: its own by each device, all of them by one whose role reads the whole log', async () => {
   const { gh, k, own, acc, sew } = await studio(), more = phone('new', gh, k);

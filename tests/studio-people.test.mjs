@@ -117,7 +117,7 @@ test('a link from before 1.54 (in the shared record) is taken over; a client thi
 test('the session keeps the links sealed: no name or measurement in the clear on the device; one run at a time', async () => {
   const keys = await keysOf(), d = device('phone', keys), box = memoryKv(); d.add('Made-up Ana', { bust: 38 });
   const S = { user: 'owner', box, all: keys, store: d.store, ctx: { profiles: () => d.profiles.map((p) => ({ ...p })), newProfile: d.app.add, changeProfile: d.app.change, defaults: DEFAULTS, isSample: () => false } };
-  await linkProfiles(S); const kept = JSON.stringify(await box.get('links:owner')); assert.ok(kept && !kept.includes('Ana'));
+  await linkProfiles(S); const kept = JSON.stringify(await box.get('links:owner')); assert.ok(kept && !kept.includes('Made-up'));
   const c = (await d.store.list('client'))[0]; assert.deepEqual(await profileOf(S, c.id), d.profiles[0]); assert.equal(await profileOf(S, 'nobody'), null);
   // brought together again only when one of both sides changed (session.js says so for the Studio's)
   assert.ok(!linkDue(S)); S.unlinked = true; assert.ok(linkDue(S)); await linkProfiles(S); assert.ok(!linkDue(S)); d.profiles[0].fitting = '2027-02-01'; assert.ok(linkDue(S));
