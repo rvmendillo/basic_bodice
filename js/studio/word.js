@@ -28,8 +28,8 @@ const WORD = 'studio word', NEXT = 'studio owner';
 const sealedPart = async (file) => b64(await crypto.subtle.digest('SHA-256', enc.encode(JSON.stringify(['studio', 'finance', 'owner', 'old', 'roots'].map((n) => file[n] ?? null)))));
 /** The keys file as it is now, signed with the owner key `k`. `turn` only goes up: the time, so that a Studio started again from a backup goes on too. */
 export async function sign(file, k, now = Date.now()) {
-  const { gen = 0, devices = {}, presets = {}, backups = {} } = file;
-  const word = JSON.stringify({ turn: Math.max((file.turn ?? 0) + 1, now), root: k.pub, gen, devices, presets, backups, sealed: await sealedPart(file) });
+  const { gen = 0, devices = {}, presets = {}, backups = {}, org = null, known = {} } = file;
+  const word = JSON.stringify({ turn: Math.max((file.turn ?? 0) + 1, now), root: k.pub, gen, devices, presets, backups, org, known, sealed: await sealedPart(file) });
   return { ...file, ...JSON.parse(word), word, sig: await signText(k, WORD, word) };
 }
 /** The file with `next` as its owner key, signed with the one in use: a device that knows any earlier one finds its way. */
@@ -42,7 +42,8 @@ export const spoiled = () => not('The Studio\'s list of devices on GitHub is not
  * The file as its owner signed it, for a device that knows the owner key `root` and has seen turn `turn` (neither: the first
  * it sees). Refused: one nobody signed (`spoiled`), one signed by the owner of another Studio (`stranger`), and one older
  * than was seen (`status` 409, like one being written: GitHub can answer with it for a moment). A file from before 1.54 has
- * no word: its owner's next sync signs it.
+ * no word: its owner's next sync signs it. One signed by a version before 1.58 says nothing of the organization's ID (`org`)
+ * and of the keys that were compared (`known`): what stands beside the word is anyone's.
  */
 export async function signed(file, { root = null, turn = 0 } = {}) {
   if (!file.word && !root) return file;
@@ -53,5 +54,5 @@ export async function signed(file, { root = null, turn = 0 } = {}) {
   for (const r of file.roots ?? []) if (await verifies(known, NEXT, JSON.stringify(r.root), r.sig)) known = r.root;
   if (word.root.x !== known.x || word.root.y !== known.y) throw not('The Studio on GitHub was started again by another device, not by the owner this device knows.', { stranger: true });
   if (word.turn < turn) throw not('An older list of the Studio\'s devices.', { status: 409 });
-  return { ...file, ...word };
+  return { ...file, org: null, known: {}, ...word };
 }

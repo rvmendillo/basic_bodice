@@ -4,6 +4,8 @@
 // records merge field by field. A change not yet sent is marked on its record, in the same write: closing the app at any
 // moment loses nothing. What a person does is written down in the audit log (audit.js) in that same write too: both are
 // there, or neither. A deleted record stays, sealed, out of everything that is shown or counted, and can be brought back.
+// A client may be on this device only (`local`, story 11.9), with what belongs to them: nothing of them is sent, and the log
+// says only that something was done. Once there is work for them (an order, an estimate, a design) they are everybody's.
 // The backend is IndexedDB in the browser (idbBackend) or memory in tests (memoryBackend).
 import { SCOPES, sealJSON, openScoped } from './seal.js';
 import { entriesAfter, openEntry, logKey, changesOf } from './audit.js';
@@ -12,7 +14,7 @@ export { SCOPES, b64, unb64, newScopeKey, sealJSON, openJSON, openScoped } from 
 
 /** Record types and their scope: everything about money is finance (sealed apart, for the roles that see it). */
 export const TYPES = Object.freeze({
-  client: 'studio', measurement: 'studio', design: 'studio', supplier: 'studio', material: 'studio', order: 'studio',
+  client: 'studio', measurement: 'studio', draft: 'studio', design: 'studio', supplier: 'studio', material: 'studio', order: 'studio',
   stage: 'studio', config: 'studio', fitting: 'studio', qc: 'studio', file: 'studio', campaign: 'studio', inquiry: 'studio', post: 'studio',
   batch: 'finance', stock: 'finance', rate: 'finance', costing: 'finance', quotation: 'finance', version: 'finance', payment: 'finance',
   expense: 'finance', payable: 'finance', journal: 'finance', setting: 'finance', document: 'finance', recurring: 'finance', reconcile: 'finance',
@@ -21,7 +23,7 @@ export const TYPES = Object.freeze({
  * What a record of each type has from the moment it is made. One without it is a change that came here before the record itself
  * (a sync cut short, or a file this device cannot open yet): it is kept, and shown once the rest has arrived.
  */
-const MADE_WITH = Object.freeze({ client: ['name'], measurement: ['client', 'values'], design: ['name'], supplier: ['name'], material: ['name', 'unit'], order: ['number'], fitting: ['date'], qc: ['items'], inquiry: ['name'], campaign: ['name'], post: ['text'],
+const MADE_WITH = Object.freeze({ client: ['name'], measurement: ['client', 'values'], draft: ['client'], design: ['name'], supplier: ['name'], material: ['name', 'unit'], order: ['number'], fitting: ['date'], qc: ['items'], inquiry: ['name'], campaign: ['name'], post: ['text'],
   quotation: ['versions'], stock: ['kind'], costing: ['kind'], payment: ['amount'], expense: ['amount'], payable: ['kind'], journal: ['lines'], recurring: ['from', 'every'], reconcile: ['account', 'ticked'] });
 const arrived = (type, rec) => (MADE_WITH[type] ?? []).every((k) => rec[k] !== undefined);
 export const scopeOf = (type) => { const s = TYPES[type]; if (!s) throw new TypeError(`Not a Studio record type: ${type}`); return s; };
@@ -54,6 +56,8 @@ export function memoryBackend({ before = [] } = {}) {
       return true;
     },
     before: async () => copy(before),
+    drop: async (ids) => ids.forEach((id) => recs.delete(id)),
+    clear: async () => { recs.clear(); log.clear(); },
   };
 }
 
@@ -113,6 +117,10 @@ export function idbBackend(name = 'bodice-studio-data', idb = globalThis.indexed
     rechain: (d, end, from, entries) => run(['audit'], 'readwrite', (log) => when([stillLast(log, d, end)], () => { log.delete(chain(d, from)); for (const e of entries) put(log, e); })),
     /** What was logged before 1.56.0: [{ at, hlc, user, device, action, type, id, v }]. */
     before: () => run(['audit'], 'readonly', (log) => log.getAll(IDBKeyRange.upperBound('', true))),
+    /** Take records away for good: only ones that no other device ever had. */
+    drop: (ids) => run(['records'], 'readwrite', (s) => { for (const id of ids) s.delete(id); return {}; }),
+    /** Everything goes: records and log (session.js leave). */
+    clear: () => run(['records', 'audit'], 'readwrite', (s, log) => { s.clear(); log.clear(); return {}; }),
   };
 }
 
@@ -124,6 +132,7 @@ const later = (a, b) => b == null || String(a) > String(b); // clocks compare as
 const newest = (clocks) => Object.values(clocks).reduce((a, b) => (later(b, a) ? b : a), '');
 const shown = ({ _hlc, ...fields }) => fields; // eslint-disable-line no-unused-vars -- each field's clock stays inside the sealed body
 const PACK = 200; // actions from before 1.56.0 in one entry
+const WITH_CLIENT = new Set(['measurement', 'draft']); // what is on this device only when its client is
 const recAad = (r) => `${r.type}:${r.id}`;
 const isoOf = (hlc) => { const ms = Number(String(hlc).split('-')[0]); return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : new Date().toISOString(); };
 /** Whether a record was deleted (and not merely put away, or brought back by a device that knows no deleting). */
@@ -141,29 +150,35 @@ export function openStore({ backend = memoryBackend(), keys, user = 'owner', dev
   const sees = (scope) => !!keys?.[scope];
   const need = (type) => { if (!sees(scopeOf(type))) throw new Error(`This role cannot see ${type} records.`); return keys[scopeOf(type)]; };
   const fieldsOf = (r) => openScoped(keys, r.scope, recAad(r), r.body);
+  /** Whether a record with these fields stays on this device: false, true, or 'match' (joining.js). `given`: as it came back from a backup. */
+  const localOf = async (type, f, base, given) => given ?? (type === 'client' ? base?.local : WITH_CLIENT.has(type) && f.client && (await backend.get(f.client))?.local) ?? false;
   /** The clocks of a record's fields (a record from before clocks were kept: its own). */
   const clocksOf = (r, f) => f._hlc ?? Object.fromEntries(Object.keys(f).map((k) => [k, r.hlc]));
   /**
    * Write records, and for what a person does (`action`) the log, all of it or nothing: `items` [{ id, type, action, more (for
-   * the log), make }]. `make(base, fields)` gives { fields, clocks, archived?, created?, wait }, or null for no change. All are
+   * the log), local, make }]. `make(base, fields)` gives { fields, clocks, archived?, created?, wait }, or null for no change. All are
    * read and written again when someone else wrote one meanwhile. Returns each record as it is now, null where nothing changed.
    */
   async function write(items) {
     for (;;) {
-      const recs = [], log = [], out = [], done = [], now = new Date().toISOString();
-      for (const { id, type, action, more = {}, make } of items) {
+      const recs = [], log = [], out = [], done = [], works = new Set(), now = new Date().toISOString();
+      for (const { id, type, action, more = {}, local: given, make } of items) {
         const base = await backend.get(id);
         if (!base && !type) throw new Error(`No record ${id}.`);
         const t = base?.type ?? type, key = need(t), cur = base ? await fieldsOf(base) : {}, next = await make(base, cur);
         if (!next) { out.push(null); continue; }
+        const local = await localOf(t, next.fields, base, given), { client } = next.fields;
+        if (client && t !== 'client' && !WITH_CLIENT.has(t) && (await backend.get(client))?.local) works.add(client);
         const rec = { id, type: t, scope: scopeOf(t), v: (base?.v ?? 0) + 1, hlc: String(newest(next.clocks)), created: next.created ?? base?.created ?? now, updated: now,
-          archived: next.archived ?? base?.archived ?? false, wait: base?.wait === 'all' ? 'all' : next.wait || base?.wait || false, ...(base?.sent ? { sent: base.sent } : {}) };
+          archived: next.archived ?? base?.archived ?? false, ...(local ? { local, wait: false } : { wait: base?.wait === 'all' || base?.local ? 'all' : next.wait || base?.wait || false }), ...(base?.sent ? { sent: base.sent } : {}) };
         rec.body = await sealJSON(key, recAad(rec), { ...next.fields, _hlc: next.clocks });
-        recs.push([rec, base?.v ?? 0]); out.push({ ...shown(next.fields), id, type: t, v: rec.v, archived: rec.archived });
+        recs.push([rec, base?.v ?? 0]); out.push({ ...shown(next.fields), id, type: t, v: rec.v, archived: rec.archived, ...(local ? { local } : {}) });
         if (action) done.push({ id, type: t, rec: { id, type: t, v: rec.v, archived: rec.archived, created: rec.created, updated: rec.updated, ...shown(next.fields) } });
-        if (action) log.push({ s: rec.scope, body: { at: now, hlc: rec.hlc, user, ...who(), action, type: t, kind: kindOf(t, next.fields), id, title: titleOf(t, next.fields), changes: changesOf(shown(cur), next.fields), ...more } });
+        if (action && local) log.push({ s: rec.scope, body: { at: now, hlc: rec.hlc, user, action: 'private' } });
+        else if (action) log.push({ s: rec.scope, body: { at: now, hlc: rec.hlc, user, ...who(), action, type: t, kind: kindOf(t, next.fields), id, title: titleOf(t, next.fields), changes: changesOf(shown(cur), next.fields), ...more } });
       }
       if (!recs.length) return out;
+      if (works.size) { await store.share([...works]); continue; } // there is work for them now
       const said = guard && done.length ? await guard(done) : {};
       for (const l of log) Object.assign(l.body, said);
       const last = log.length ? await backend.last(device) : null;
@@ -172,7 +187,7 @@ export function openStore({ backend = memoryBackend(), keys, user = 'owner', dev
   }
   /** Fields changed by the person here, at this moment, and the record put away or brought back (`archived`). */
   const changed = (patch, archived) => (base, cur) => {
-    const hlc = String(clock()), old = clocksOf(base, cur), all = cur.deleted && archived !== undefined ? { deleted: null, ...patch } : patch;
+    const hlc = String(clock()), old = base ? clocksOf(base, cur) : {}, all = cur.deleted && archived !== undefined ? { deleted: null, ...patch } : patch;
     return { fields: { ...shown(cur), ...all }, clocks: { ...old, ...Object.fromEntries(Object.keys(all).map((k) => [k, hlc])), ...(archived === undefined ? {} : { [ARCHIVED]: hlc }) }, archived, wait: true };
   };
   /** The records are written: say which types changed. */
@@ -183,19 +198,19 @@ export function openStore({ backend = memoryBackend(), keys, user = 'owner', dev
   }
   const opened = new Map(); // what was opened, by record: a sealed body has its own iv, so the same iv is the same content (frozen: every reader gets this one)
   const full = async (r) => {
-    const kept = opened.get(r.id);
-    if (kept?.iv === r.body.iv) return { ...kept.rec };
+    const kept = opened.get(r.id), local = r.local ? { local: r.local } : {};
+    if (kept?.iv === r.body.iv) return { ...kept.rec, ...local };
     const rec = { id: r.id, type: r.type, v: r.v, archived: r.archived, created: r.created, updated: r.updated, ...shown(await fieldsOf(r)) };
     if (LARGE.has(r.type)) return rec;
     for (const v of Object.values(rec)) fixed(v);
     opened.set(r.id, { iv: r.body.iv, rec });
-    return { ...rec };
+    return { ...rec, ...local };
   };
   const store = {
-    /** Create a record; returns it with its id. */
-    async create(type, { id = newId(type), ...fields }) {
+    /** Create a record; returns it with its id. `local`: a client who stays on this device. */
+    async create(type, { id = newId(type), ...fields }, { local } = {}) {
       need(type);
-      const [out] = await write([{ id, type, action: 'create', make: (base) => {
+      const [out] = await write([{ id, type, action: 'create', local, make: (base) => {
         if (base) throw new Error(`There is a record ${id} already.`);
         const hlc = String(clock()); return { fields, clocks: Object.fromEntries(Object.keys(fields).map((k) => [k, hlc])), wait: true };
       } }]).then(wrote);
@@ -205,6 +220,14 @@ export function openStore({ backend = memoryBackend(), keys, user = 'owner', dev
     async update(id, patch) {
       const now = await store.get(id);
       return now && Object.entries(patch).every(([k, v]) => JSON.stringify(now[k] ?? null) === JSON.stringify(v ?? null)) ? now : change(id, 'update', patch);
+    },
+    /**
+     * Keep `fields` in record `id`, making it when there is none: what follows by itself from somewhere else in the app (a client's
+     * draft, people.js). `title`: what the log calls it; without one it is in no log. One that was put away or deleted stays as it
+     * is, unless it is meant too (`away`).
+     */
+    async keep(type, id, fields, { title = '', away = false } = {}) {
+      return wrote(await write([{ id, type, action: title ? 'update' : undefined, more: { title }, make: (base, cur) => (base?.archived && !away ? null : changed(fields)(base, cur)) }]));
     },
     /** Change record `id`, or make it when there is none yet (a setting has the same id on every device). */
     save: async (type, id, patch) => ((await backend.get(id)) ? store.update(id, patch) : store.create(type, { id, ...patch })),
@@ -222,10 +245,11 @@ export function openStore({ backend = memoryBackend(), keys, user = 'owner', dev
     },
     /**
      * Delete records, all of them or none: the one that was asked for first, then what goes with it. They are out of everything
-     * at once, on every device, and stay sealed with who did it, when and `why`, to be brought back together (`group`).
+     * at once, on every device, and stay sealed with who did it, when and `why`, to be brought back together (`group`). `back`: whose
+     * it is took it back to their own phone.
      */
-    async remove([first, ...rest], why = '') {
-      const group = crypto.randomUUID(), deleted = { at: new Date().toISOString(), by: user, ...who(), group, ...(why ? { why } : {}) };
+    async remove([first, ...rest], why = '', { back = false } = {}) {
+      const group = crypto.randomUUID(), deleted = { at: new Date().toISOString(), by: user, ...who(), group, ...(why ? { why } : {}), ...(back ? { back } : {}) };
       return wrote(await write([first, ...rest].map((id) => ({ id, action: 'delete', more: { group, ...(why ? { why } : {}), ...(id === first ? {} : { with: first }) }, make: (base, cur) => (isGone(base, cur) ? null : changed({ deleted: { ...deleted, was: base.archived } }, true)(base, cur)) }))));
     },
     /** Bring deleted records back as they were before, all of them or none. */
@@ -257,11 +281,11 @@ export function openStore({ backend = memoryBackend(), keys, user = 'owner', dev
      * Another device's change, or a backup's: { kind: 'set', id, type, fields, hlc, hlcs?, archived?, at? } or { kind:
      * 'archive' | 'restore', id, type, hlc }. Each field is taken only when its clock (`hlcs`, or the change's own) is later
      * than the one here, so the same change twice, or changes in any order, end the same. `resend`: other devices may not have
-     * it (a restored backup). Returns whether anything here changed; null when this role holds no key for it.
+     * it (a restored backup); `local` with it: they must not. Returns whether anything here changed; null when this role holds no key for it.
      */
     async applyRemote(c, { resend = false } = {}) {
       if (!sees(scopeOf(c.type))) return null;
-      const [done] = await write([{ id: c.id, type: c.type, make: (base, cur) => {
+      const [done] = await write([{ id: c.id, type: c.type, local: c.local, make: (base, cur) => {
         const clocks = base ? { ...clocksOf(base, cur) } : {}, fields = shown(cur), at = c.at ?? isoOf(c.hlc);
         let archived = base?.archived ?? false, took = !base;
         const take = (f, v) => { const h = c.hlcs?.[f] ?? c.hlc; if (!later(h, clocks[f])) return; clocks[f] = h; took = true; if (f === ARCHIVED) archived = v; else fields[f] = v; };
@@ -273,10 +297,35 @@ export function openStore({ backend = memoryBackend(), keys, user = 'owner', dev
       } }]); // no entry in the log: it is in that of the device where it was done
       return !!done;
     },
+    /** Where the records of `type` come from: Map(id → { here: made on this device, alone: no other device ever had it }). */
+    async origins(type) {
+      const out = new Map();
+      for (const r of await backend.all({ large: false })) {
+        if (r.type !== type || !sees(r.scope)) continue;
+        const clocks = await fieldsOf(r).then((f) => clocksOf(r, f), () => null), own = (c) => String(c).endsWith(mine);
+        if (clocks) out.set(r.id, { here: own(clocks.created ?? clocks.name), alone: !!r.local || (!r.sent && (r.wait === 'all' || Object.values(clocks).every(own))), local: r.local ?? false });
+      }
+      return out;
+    },
+    /**
+     * The clients `ids` are on this device only from now on, with what belongs to them (`how`: true, or 'match'), or everybody's (false):
+     * then all of them is sent. Only ones that no other device has go this way. Returns the ids of all records it concerned.
+     */
+    async setLocal(ids, how) {
+      const of = new Set(ids), out = [];
+      for (const one of await backend.all({ large: false })) {
+        if (!(one.type === 'client' ? of.has(one.id) : WITH_CLIENT.has(one.type) && of.has((await fieldsOf(one).catch(() => ({}))).client))) continue;
+        for (let done = false; !done;) { const { local: _l, ...r } = await backend.get(one.id); done = await backend.write([[how ? { ...r, local: how, wait: false } : { ...r, wait: 'all' }, r.v]]); } // eslint-disable-line no-unused-vars
+        out.push(one.id);
+      }
+      return out;
+    },
+    /** They are everybody's from now on. */
+    share: (ids) => store.setLocal(ids, false),
     /** How many records hold a change that has not been sent. */
     waiting: async () => (await backend.all()).filter((r) => r.wait && sees(r.scope)).length,
     /** Send every record again, with the clocks its fields have (a device that joins; a restored backup): nothing newer elsewhere is replaced. */
-    async resendAll() { for (const r of await backend.all()) if (r.wait !== 'all') await backend.write([[{ ...r, wait: 'all' }, r.v]]); },
+    async resendAll() { for (const r of await backend.all()) if (r.wait !== 'all' && !r.local) await backend.write([[{ ...r, wait: 'all' }, r.v]]); },
     /**
      * What waits to be sent: [{ change, scope, mark }]. A record's own new changes, or all of it (resendAll). `everything`:
      * all this device ever wrote, waiting or not (to put its many small files into one).
@@ -284,7 +333,7 @@ export function openStore({ backend = memoryBackend(), keys, user = 'owner', dev
     async pending({ everything = false } = {}) {
       const out = [];
       for (const r of await backend.all()) {
-        if (!(r.wait || everything) || !sees(r.scope)) continue;
+        if (!(r.wait || everything) || r.local || !sees(r.scope)) continue;
         let f;
         try { f = await fieldsOf(r); } catch { store.unreadable.add(r.id); continue; }
         const clocks = clocksOf(r, f), all = r.wait === 'all' && !everything;
@@ -328,13 +377,19 @@ export function openStore({ backend = memoryBackend(), keys, user = 'owner', dev
     /**
      * This device's own entries from number `from` on, sealed anew with the keys in use, after `last`. Only for those no other
      * device has seen. What was done with money before this device joined with a role that sees none is there without its figures.
+     * `as(body)`: what an entry says from now on.
      */
-    async rechain(from, last) {
+    async rechain(from, last, as = (b) => b) {
       for (let done = false; !done;) {
         const own = await backend.entries(device), bodies = [];
-        for (const e of own.filter((x) => x.n >= from)) { const body = await openEntry(keys, e).catch(() => ({ action: 'unreadable' })); bodies.push(sees(e.s) ? { s: e.s, body } : { s: 'studio', body: { ...body, title: '', changes: [] } }); }
+        for (const e of own.filter((x) => x.n >= from)) { const body = await openEntry(keys, e).catch(() => ({ action: 'unreadable' })); bodies.push(sees(e.s) ? { s: e.s, body: as(body) } : { s: 'studio', body: { ...as(body), title: '', changes: [] } }); }
         done = await backend.rechain(device, own.at(-1) ?? null, from, await entriesAfter(last, device, keys, bodies));
       }
+    },
+    /** Records `ids` were never anyone else's, and stay so: what this device's own entries from number `from` on say of them goes. Their places stay, so that nothing seems to be missing. */
+    async hide(ids, from = 1) {
+      const gone = new Set(ids), before = from > 1 ? (await backend.entries(device, from - 1, from - 1))[0] ?? null : null;
+      await store.rechain(from, before, (b) => (gone.has(b.id) || gone.has(b.with) ? { at: b.at, hlc: b.hlc, user: b.user, action: 'private' } : b));
     },
     backend,
   };

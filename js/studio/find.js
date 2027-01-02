@@ -6,7 +6,7 @@ import { inTerms, termsFor } from './terms.js';
 
 /** Who may open each page: those whose role may open that part (roles.js `may`), the owner ('manage'), or everyone (''). */
 const FOR = Object.freeze({
-  '': ['find', 'add', 'settings', 'delete'],
+  '': ['find', 'add', 'settings', 'delete', 'organization', 'org-join', 'org-start', 'org-share', 'org-clients'],
   clients: ['client-list', 'client-new', 'client-edit', 'client', 'measures'],
   designs: ['design-list', 'design-new', 'design-edit', 'design'],
   orders: ['order-list', 'plan', 'order', 'order-about', 'order-measures', 'order-edit', 'order-fittings', 'fitting', 'fitting-new', 'fitting-edit', 'order-qc', 'order-write'],
@@ -14,7 +14,7 @@ const FOR = Object.freeze({
     'quote-list', 'quote', 'quote-inside', 'quote-edit', 'order-pay', 'order-hours', 'hours-new', 'order-materials', 'order-cost', 'order-cancel', 'rates', 'rate', 'rate-new', 'pricing', 'methods', 'method-new'],
   money: ['invoices', 'payments', 'payment', 'payment-new', 'payment-edit', 'statement', 'expenses', 'expense', 'expense-new', 'expense-edit', 'bills', 'bill', 'bill-new', 'bill-pay', 'bill-paid', 'recurring', 'recurring-new', 'recurring-edit', 'recurring-due',
     'report', 'journal', 'accounts', 'account', 'entry', 'entry-new', 'own-money', 'reconcile', 'reconciled', 'closing', 'export', 'audit', 'audit-entry', 'growth', 'post', 'post-new', 'post-edit', 'inquiry', 'inquiry-new', 'inquiry-edit', 'campaign', 'campaign-new', 'campaign-edit'],
-  manage: ['devices', 'people', 'backup', 'restore', 'stages'],
+  manage: ['devices', 'people', 'backup', 'restore', 'stages', 'org-name'],
 });
 const WHO = new Map(Object.entries(FOR).flatMap(([who, pages]) => pages.map((p) => [p, who])));
 /** Every page there is. */
@@ -24,7 +24,7 @@ export const mayOpen = (role, page) => { const who = WHO.get(page); return who =
 
 const frozen = (parts, item) => Object.freeze(parts.map(([part, all]) => Object.freeze([part, Object.freeze(all.map((x) => Object.freeze(item(...x))))])));
 const SETTINGS = ['Settings', [['settings', 'Settings', 'options sync share devices role preferences'], ['rates', 'What an hour costs', 'labor rates wages activities'], ['pricing', 'How prices are worked out', 'markup overhead profit multipliers percent'], ['methods', 'Ways people pay', 'payment methods gcash bank card paypal'], ['stages', 'Production stages', 'steps orders'],
-  ['devices', 'Devices in the Studio', 'phones ipad approve join roles'], ['people', 'People on this phone', 'roles staff users'], ['backup', 'Save a backup', 'copy export file github upload face id passkey'], ['restore', 'Restore a backup', 'recover import file lost phone']]];
+  ['organization', 'Organizations', 'id join start switch company team online sync share several'], ['devices', 'Devices in the organization', 'phones ipad studio approve join roles'], ['people', 'People on this phone', 'roles staff users'], ['backup', 'Save a backup', 'copy export file github upload face id passkey'], ['restore', 'Restore a backup', 'recover import file lost phone']]];
 const placed = (page, title, words, args = {}) => ({ page, title, words, args });
 /** The places: [part, [[page, name, other words for it, { id }]]]; those of an atelier, and those of QuickBooks Online. */
 const PLACES = frozen([['Clients and designs', [['client-list', 'Clients', 'customers people contacts measurements'], ['design-list', 'Designs', 'sketches photos library drawings styles']]],

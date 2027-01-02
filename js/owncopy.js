@@ -27,7 +27,7 @@ export function sameClients(theirs, mine) {
 
 /**
  * The copies of the person in the app. `ctx`: me() → { user, passkey (the one that opens the app), key (null until Face ID was asked) },
- * or null when their lock has no passkey; ask() asks for that one; face() asks for any passkey and gives { key }; shared(): a token is in the notes; approved(); token(); repo(); data(), put(data); studio(make) → their Studio or null; where() (this
+ * or null when their lock has no passkey; ask() asks for that one; face() asks for any passkey and gives { key }; shared(): a token is in the notes; approved(); token(); repo(); data(), put(data); studio(make, room) → their Studio in a room (js/studio/rooms.js) or null; where() (this
  * device's name); version; quiet() (nothing is open or half typed); during(fn); toast(); sheet(id, open).
  */
 export function ownCopies(ctx) {
@@ -42,9 +42,9 @@ export function ownCopies(ctx) {
 
   /** What the person has here now, for a copy: { things, head }. */
   async function everything(key) {
-    const data = ctx.data(), S = await ctx.studio(), things = new Map();
+    const data = ctx.data(), things = new Map();
     for (const p of data.profiles) { const q = faceless(p), { updated: _u, ...rest } = q; things.set(`p:${p.id}`, { v: await markOf(rest), get: async () => q }); } // eslint-disable-line no-unused-vars -- saved again without a change, it is the same
-    const studio = S && await (await import('./studio/whole.js')).studioThings(S, { box, key });
+    const studio = await ctx.studio() && await (await import('./studio/whole.js')).everyStudio(ctx.studio, { box, key });
     for (const [k, x] of studio?.things ?? []) things.set(k, x);
     return { things, head: { version: ctx.version, prefs: data.prefs, current: data.current, ids: data.profiles.map((p) => p.id), studio: studio?.head ?? null, counts: studio?.counts ?? {} } };
   }
@@ -131,11 +131,12 @@ export function ownCopies(ctx) {
   async function restore(from, c, key = ctx.me().key) {
     ctx.toast(`Restoring the backup of ${when(c.at)}…`, null, null, 0);
     await ctx.during(async () => {
-      const profiles = new Map(), { head } = c, back = head.studio && await (await import('./studio/whole.js')).studioBack(await ctx.studio(true), head.studio);
+      const profiles = new Map(), { head } = c, back = head.studio && await (await import('./studio/whole.js')).everyStudioBack(ctx.studio, head.studio);
       await readCopy(await place(), key, from, c, async (k, v) => { if (k.startsWith('p:')) profiles.set(k.slice(2), v); else await back?.take(k, v); }, (i, n) => { if (n > 3) ctx.toast(`Restoring the backup of ${when(c.at)}: ${Math.round((100 * i) / n)}%`, null, null, 0); });
       const theirs = sanitize({ profiles: head.ids.map((id) => profiles.get(id)).filter(Boolean), prefs: head.prefs, current: head.current });
-      const merge = (same) => { const r = mergeProfiles(ctx.data(), theirs, same); ctx.put(r.data); return r.ids; };
-      const done = back ? await back.end((links, here) => { const ids = merge(sameClients(links, here)), out = { ...here }; for (const [id, l] of Object.entries(links)) if (ids[id]) out[ids[id]] ??= l; return out; }) : (merge({}), null);
+      const r = mergeProfiles(ctx.data(), theirs, Object.assign({}, ...((await back?.links()) ?? []).map(([links, here]) => sameClients(links, here)))), { ids } = r;
+      ctx.put(r.data);
+      const done = await back?.end((links, here) => { const out = { ...here }; for (const [id, l] of Object.entries(links)) if (ids[id]) out[ids[id]] ??= l; return out; });
       ctx.toast(`Restored the backup of ${when(c.at)}: ${inside(head)}. What was newer here stays.${done?.unread ? ` ${plural(done.unread, 'record')} could not be opened.` : ''}`);
     });
     wait(ms(QUIET));

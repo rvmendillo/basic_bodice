@@ -8,26 +8,26 @@ import { measureName } from './measures.js';
 
 /** The kinds of record, by type; where one type has several, by its `kind`. */
 const KINDS = Object.freeze({
-  client: 'Client', measurement: 'Measurements', design: 'Design', supplier: 'Supplier', material: 'Material', order: 'Order', stage: 'Production stage', config: 'Production stages', fitting: 'Fitting', qc: 'Quality check',
+  client: 'Client', measurement: 'Measurements', draft: 'Draft', design: 'Design', supplier: 'Supplier', material: 'Material', order: 'Order', stage: 'Production stage', config: { org: 'Organization' }, fitting: 'Fitting', qc: 'Quality check',
   file: 'Photo', document: 'Receipt', campaign: 'Campaign', inquiry: 'Inquiry', post: 'Post', batch: 'Batch', rate: 'Labor activity', quotation: 'Quotation', version: 'Quotation version', payment: 'Payment', expense: 'Expense', journal: 'Journal entry',
   stock: { purchase: 'Purchase', withdrawal: 'Material used', remnant: 'Material put back', wastage: 'Material wasted', adjustment: 'Stock count' }, costing: { sheet: 'Costing', labor: 'Hours', order: 'Price of an order' },
   payable: { bill: 'Bill', pay: 'Bill payment' }, setting: { pricing: 'Pricing settings', method: 'Payment method', material: 'Price of a material', closing: 'Closed books' }, recurring: 'Recurring expense', reconcile: 'Reconciliation',
 });
 /** A record's own `kind`, where its type has several. */
 export const kindOf = (type, f) => (typeof KINDS[type] === 'object' && Object.hasOwn(KINDS[type], f.kind) ? f.kind : undefined);
-export const kindName = (type, kind) => { const k = KINDS[type]; return typeof k === 'object' ? k[kind] ?? { stock: 'Stock move', costing: 'Costing', payable: 'Bill', setting: 'Setting' }[type] : k ?? 'Record'; };
+export const kindName = (type, kind) => { const k = KINDS[type]; return typeof k === 'object' ? k[kind] ?? { stock: 'Stock move', costing: 'Costing', payable: 'Bill', setting: 'Setting', config: 'Production stages' }[type] : k ?? 'Record'; };
 /** A record pointed at, in a sentence: "this payment", "these hours". */
 const POINTED = Object.freeze({ measurement: 'these measurements', rate: 'this activity', version: 'this version', journal: 'this entry', stock: { withdrawal: 'this use of material', remnant: 'this return to stock', wastage: 'this waste', adjustment: 'this count' }, costing: { labor: 'these hours' }, payable: { bill: 'this bill', pay: 'this payment' }, setting: { method: 'this way to pay' }, reconcile: 'this reconciliation' });
 export const thisOne = ({ type, kind }) => { const p = POINTED[type]; return (typeof p === 'object' ? p[kind] : p) ?? `this ${kindName(type, kind).toLowerCase()}`; };
 /** The kinds one can choose between in the log: [[id, name, the types]]. */
-export const GROUPS = Object.freeze([['clients', 'Clients and measurements', ['client', 'measurement']], ['designs', 'Designs and photos', ['design', 'file']], ['orders', 'Orders, fittings, checks', ['order', 'fitting', 'qc', 'config', 'stage']],
+export const GROUPS = Object.freeze([['clients', 'Clients and measurements', ['client', 'measurement', 'draft']], ['designs', 'Designs and photos', ['design', 'file']], ['orders', 'Orders, fittings, checks', ['order', 'fitting', 'qc', 'config', 'stage']],
   ['quotations', 'Quotations', ['quotation', 'version']], ['payments', 'Payments received', ['payment']], ['expenses', 'Expenses and bills', ['expense', 'payable', 'recurring']], ['stock', 'Materials and stock', ['material', 'stock', 'batch', 'supplier', 'document']],
   ['costings', 'Costings, prices, hours', ['costing', 'rate', 'setting']], ['journal', 'Journal entries, reconciling', ['journal', 'reconcile']], ['growth', 'Posts, inquiries, campaigns', ['post', 'inquiry', 'campaign']], ['studio', 'Documents, devices, backups', []]].map(Object.freeze));
 
 /** What was done: [in a list, in a sentence]. */
 const ACTIONS = Object.freeze({
   create: 'Added', update: 'Changed', archive: 'Put away', restore: 'Brought back', void: 'Voided', unvoid: 'No longer void', delete: 'Deleted', bringback: 'Brought back after deleting', before: 'Done before 1.56.0', unreadable: 'Cannot be read any more',
-  pdf: 'Made the PDF of', share: 'Shared', print: 'Printed', mail: 'Wrote an e-mail with', message: 'Wrote to the client of', export: 'Exported', backup: 'Saved a backup', restored: 'Restored a backup', role: 'Gave a role to', admit: 'Let in', takeout: 'Took out', open: 'Opened the Studio', mended: 'Put the log on GitHub right',
+  pdf: 'Made the PDF of', share: 'Shared', print: 'Printed', mail: 'Wrote an e-mail with', message: 'Wrote to the client of', export: 'Exported', backup: 'Saved a backup', restored: 'Restored a backup', role: 'Gave a role to', admit: 'Let in', known: 'Approved for its own backup only:', private: 'Did something that stays on their own phone', united: 'Made one with the same client here:', left: 'Left the organization', takeout: 'Took out', open: 'Opened the Studio', mended: 'Put the log on GitHub right',
 });
 export const ACTION_NAMES = Object.freeze(Object.entries(ACTIONS).filter(([k]) => !['unreadable', 'before'].includes(k)));
 export const actionName = (a) => ACTIONS[a] ?? a;
@@ -35,7 +35,7 @@ export const actionName = (a) => ACTIONS[a] ?? a;
 const peso = (v) => { try { return php(fromJSON(v)); } catch { return ''; } };
 /** What a record is called, by its type. */
 const TITLES = {
-  measurement: (f) => [f.date], order: (f) => [f.garment, f.clientName], quotation: (f) => [f.number, f.clientName], version: (f) => [f.number, f.clientName], config: () => [], file: () => [], document: () => [], batch: (f) => [f.lot, f.location],
+  measurement: (f) => [f.date], order: (f) => [f.garment, f.clientName], quotation: (f) => [f.number, f.clientName], version: (f) => [f.number, f.clientName], file: () => [], document: () => [], batch: (f) => [f.lot, f.location],
   payment: (f) => [peso(f.amount), f.order && `order ${f.order}`], expense: (f) => [peso(f.amount), categoryName(f.category), f.memo], payable: (f) => [peso(f.owed ?? f.amount), f.supplier, f.ref], journal: (f) => [f.memo], material: (f) => [f.name, f.colour],
   stock: (f) => [f.total && peso(f.total), f.supplier, f.at], costing: (f) => (f.kind === 'sheet' ? [f.name] : [f.order && `order ${f.order}`, f.date]), fitting: (f) => [f.date, f.order && `order ${f.order}`], qc: (f) => [f.date, f.order && `order ${f.order}`], post: (f) => [f.text],
   recurring: (f) => [categoryName(f.category), f.amount && peso(f.amount), f.memo], reconcile: (f) => [CHART[f.account]?.name, f.to],
@@ -47,7 +47,8 @@ const FIELDS = Object.freeze({
   clientName: 'Client', colours: 'Colours', colour: 'Colour', prefs: 'Preferences', dates: 'Important dates', created: 'Since', supplierId: 'Supplier', orderId: 'Order', quotationId: 'Quotation', ref: 'Reference', memo: 'For', method: 'Paid by', due: 'Due', completion: 'Estimated completion', deliveredAt: 'Delivered on',
   at: 'Day', qty: 'Quantity', unit: 'Unit', useUnit: 'Used in', width: 'Width (in)', length: 'Piece length (in)', reorder: 'Reorder at', lot: 'Lot', location: 'Place', laborCost: 'Labor', other: 'Other costs', owed: 'Owed', list: 'Stages', thumb: 'Small picture', next: 'Next fitting', fitting: 'Next fitting', nextTime: 'Time', assigned: 'Made by', refs: 'References',
   sentAt: 'Sent on', approvedAt: 'Approved on', declinedAt: 'Declined on', validDays: 'Valid for (days)', shares: 'Payment parts (%)', fittings: 'Fittings', price: 'Price', schedule: 'Payment schedule', inputs: 'What it was worked out from', aka: 'Also called', replaces: 'In place of',
-  every: 'How often', from: 'From', until: 'Until', plan: 'Recurring expense', planned: 'Planned for', booked: 'In the books on', account: 'Account', to: 'Up to', begin: 'Beginning balance', end: 'Ending balance', on: 'Entries on it', done: 'Finished on', why: 'Why',
+  den: 'Rounded to', oneDart: 'Second back dart left out', curves: 'Curves', saleSize: 'Size for sale', steps: 'Steps done', materials: 'Materials and notions', sex: 'Body', hairColor: 'Hair colour', skin: 'Skin colour', eyes: 'Eye colour', fabric: 'Fabric colour',
+  every: 'How often', from: 'From', until: 'Until', plan: 'Recurring expense', planned: 'Planned for', booked: 'In the books on', account: 'Account', to: 'Up to', begin: 'Beginning balance', end: 'Ending balance', on: 'Entries on it', done: 'Finished on', why: 'Why', whose: 'Whose client',
 });
 /** A field's name: "Estimated completion", "Bust" (values.bust), "Silhouette" (garment.silhouette). */
 export function fieldName(key) {

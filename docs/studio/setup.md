@@ -4,12 +4,12 @@
 1. Open <https://rvmendillo.github.io/basic_bodice/> in Safari, tap Share, then **Add to Home Screen**.
 2. Choose **Studio** in the switch. You are its owner. It works right away, without a connection and without an account.
 3. **Settings**: look at the rates, the percentages and the stages. They begin as in your specification.
-4. To use it on a second device: keep a GitHub token in About › **Publishing** (shared with every approved device), then Studio › Settings › **Share the Studio**. Each further device is approved on the Approved devices page, where it also gets its role ([user guide](../user-guide.md#the-studio-on-several-devices)).
+4. To use it on a second device: keep a GitHub token in About › **Publishing** (shared with every approved device), then Studio › Settings › first line › **Start an organization**. Each further device is approved on the Approved devices page, where it also gets its role ([user guide](../user-guide.md#the-studio-on-several-devices)).
 5. Save a [backup](backup.md).
 
 ## Hosting
 - **The app** is a folder of files on GitHub Pages, built and published by GitHub Actions after every test has passed ([deploy](../deploy.md)). Any web server with https can host the same folder (`_site`).
-- **The Studio's data** is not on a server: it is on the devices, and encrypted in the repository's branch `studio-data` when it is shared.
+- **The Studio's data** is not on a server: it is on the devices, and encrypted in the repository when it is shared: on the branch `studio-data`, and on `org-…` for each further organization.
 - **No server of its own, no database service, no login service.**
 
 ## Services and what they cost

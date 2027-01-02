@@ -23,7 +23,7 @@ export const deletePages = {
   async delete(S, D, { id }) {
     const r = D.get(id);
     if (!r || !mayDelete(S.role, r)) return null;
-    const name = called(D, r), title = `Delete ${S.word(thisOne(r))}?`, b = belongings(D, r), drafts = r.type === 'client' && S.ctx.profiles && await profileOf(S, id);
+    const name = called(D, r), title = `Delete ${S.word(thisOne(r))}?`, b = belongings(D, r), drafts = r.type === 'client' && await profileOf(S, id);
     if (b.stops) return page(title, name, section('', [h('div', { class: 'cell st-stops', text: S.word(b.stops) })]), b.way.length ? section('What needs it', b.way.map((e) => moveRow(S, D, e))) : null);
     return formPage(S, `delete:${id}`, title, { sub: name, cls: 'st-delete-form', save: 'Delete', saveCls: 'danger st-delete-go', run: async (v, now) => {
       const x = belongings(now, now.get(id) ?? r);

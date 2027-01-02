@@ -33,7 +33,7 @@ Budgets with a wide margin over today's numbers, so a real slowdown fails and no
 | Bodice draft / skirt draft | 5 ms | under 0.1 ms |
 | Geometry check (bodice) | 60 ms | about 9 ms |
 | PDF fit / tiled | 80 ms | about 10 ms |
-| App shell, precached: every module of the app (gzipped) | 600 KB | about 580 KB |
+| App shell, precached: every module of the app (gzipped) | 620 KB | about 598 KB |
 | CAD engines, on demand (gzipped) | 20 MB | about 17 MB |
 | Notes file | 8 MB | 7.3 MB |
 | iPhone 13, CPU 4x slower: first contentful paint | 1.8 s | about 0.3 s |
@@ -77,7 +77,7 @@ The test server gzips like GitHub Pages, so transfer sizes are real.
 - `tests/e2e/keys.mjs` closes the app and opens it again. In every browser test, a page that keeps an X25519 key in IndexedDB as it is writes an error, and the run fails.
 - Nothing may be cut off, stick out, break an amount in two or be too small to tap: `tests/e2e/inspect.mjs`, used by the audit of every screen and, for the pages that need two phones, by `tests/e2e/studio.mjs`.
 
-**The Studio's parts.** `studio` (the work of an atelier), `studionav` (finding one's way), `studiomoney` (the books), `studiolog` (deleting, voiding and the Audit log: one record of every kind), `studiodraft` (the Dressmaker's measurements and drafts in the Studio), `studiobooks` (the layout of the owner and accounting on an iPhone and an iPad: Dashboard and charts, tables, statement, recurring expenses, reconciling, closed books), `studiosync` and `studioowner` (several devices, with a made-up GitHub), and `copies` (a person's own backup on GitHub: told once, made, the phone cleared, everything back; in with the passphrase, then one Face ID check). One part alone: `E2E_PART=studiolog node tests/e2e/run.mjs`.
+**The Studio's parts.** `organization` (two owners with two lists of clients: what comes along, what stays, a draft from one Dressmaker to the other), `organizations` (several, two of them on one phone), `studio` (the work of an atelier), `studionav` (finding one's way), `studiomoney` (the books), `studiolog` (deleting, voiding and the Audit log: one record of every kind), `studiodraft` (the Dressmaker's measurements and drafts in the Studio), `studiobooks` (the layout of the owner and accounting on an iPhone and an iPad: Dashboard and charts, tables, statement, recurring expenses, reconciling, closed books), `studiosync` and `studioowner` (several devices, with a made-up GitHub), and `copies` (a person's own backup on GitHub: told once, made, the phone cleared, everything back; in with the passphrase, then one Face ID check). One part alone: `E2E_PART=studiolog node tests/e2e/run.mjs`.
 
 **Waiting for something asynchronous.** Playwright's `waitForFunction` takes the promise of an async condition for a yes and returns at once. ESLint refuses it; ask again with `evaluate` instead.
 

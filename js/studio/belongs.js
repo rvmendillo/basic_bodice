@@ -47,7 +47,7 @@ export function belongings(D, r) {
   const say = {
     client() {
       const sets = mine('measurement'), drawn = mine('design'), quotes = mine('quotation'), orders = mine('order'), sheets = mine('costing').filter((c) => c.kind === 'sheet');
-      out.goes = [[count(sets.length, 'measurement set'), ids(sets)]];
+      out.goes = [[count(sets.length, 'measurement set'), ids(sets)], ['', ids(mine('draft'))]];
       may('designs', drawn, count(drawn.length, 'design'), (d) => photos(D, [d])); may('sheets', sheets, count(sheets.length, 'costing')); may('quotes', quotes, count(quotes.length, 'quotation'), (q) => all(ofQuotation(D, q)));
       may('orders', orders, `${count(orders.length, 'order')}, with the payments and all that was recorded for ${orders.length === 1 ? 'it' : 'them'}`, (o) => all(ofOrder(D, o.id)));
       if (out.may.length) out.stays = 'What you keep still has the client\'s name on it.';
@@ -97,7 +97,7 @@ export function belongings(D, r) {
  * order it is about, and its days as they are read: "Duchess satin, Oct 24", "₱5,000.00, Ivory column gown, Mara Halimbawa".
  */
 export function called(D, r, title = titleOf(r.type, r)) {
-  const about = D.kept({ stock: r.material, batch: r.material, measurement: r.client }[r.type])?.name, order = D.kept(D.idOf(r));
+  const about = D.kept({ stock: r.material, batch: r.material, measurement: r.client, draft: r.client }[r.type])?.name, order = D.kept(D.idOf(r));
   const named_ = order && r.type !== 'order' ? title.replace(/(^|, )order \S+/, `$1${[order.garment, order.clientName].filter(Boolean).join(', ')}`) : title;
   return [about, named_].filter(Boolean).join(', ').replace(/\b\d{4}-\d\d-\d\d\b/g, (d) => shortDay(d, D.day));
 }

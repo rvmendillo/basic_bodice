@@ -1,5 +1,5 @@
-// The Studio's sync branch on GitHub, and the clock its changes carry (story 11.0 G2, G5; spec studio-data). Through the
-// repository's `studio-data` branch: each device writes only its own sealed change files (ops/<device>/<number>.json), so
+// An organization's sync branch on GitHub, and the clock its changes carry (story 11.0 G2, G5; spec studio-data). Through the
+// repository's `studio-data` branch, or that of another organization (org.js): each device writes only its own sealed change files (ops/<device>/<number>.json), so
 // two devices never write the same file. Which change wins is decided field by field, by a hybrid logical clock.
 
 /** A hybrid logical clock: "<ms>-<counter>-<device>", which compares as text. `see(h)`: the next one comes after `h`. */
@@ -54,6 +54,8 @@ export function remote({ token, repo, fetchFn, branch = 'studio-data' }) {
       const r = await api(`/git/ref/heads/${branch}`);
       return r.status === 404 ? null : (await okJson(r, 'reading the sync branch')).object.sha;
     },
+    /** The branches whose names begin with `prefix`. */
+    async branches(prefix) { return (await okJson(await api(`/git/matching-refs/heads/${prefix}`), 'looking for the organizations')).map((r) => r.ref.slice('refs/heads/'.length)); },
     /** Make the branch when it is missing: only the sync's files, none of the app's. */
     async ensureBranch() {
       if (await this.head()) return;
@@ -61,6 +63,8 @@ export function remote({ token, repo, fetchFn, branch = 'studio-data' }) {
       const c = await send('POST', '/git/commits', { message: `Studio: the sync branch ${SKIP}`, tree: t.sha, parents: [] }, 'making the sync branch');
       await send('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: c.sha }, 'making the sync branch').catch((e) => { if (!conflicted(e)) throw e; }); // another device made it just now
     },
+    /** Take the branch away, with all that is on it. */
+    async drop() { const r = await api(`/git/refs/heads/${branch}`, { method: 'DELETE' }); if (!r.ok && r.status !== 404 && r.status !== 422) await okJson(r, 'deleting its files'); }, // 422: there is no such branch
     /** Every change file at commit `head`: [{ device, seq, sha }], each device's oldest first. */
     async list(head) {
       const ops = await folder(head, 'ops');

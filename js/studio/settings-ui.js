@@ -7,6 +7,7 @@ import { saveRate, showRate, readPricing, PRICING_ID, METHODS, addMethod } from 
 import { DEFAULTS } from './costing.js';
 import { LAST } from './orders-ui.js';
 import { syncCells, unreadable, asking, lastBackup } from './devices-ui.js';
+import { orgRow } from './org-ui.js';
 import { h, field, input, number, area, check, section, to, adds, page, line, note, button, need, at, formPage, putAway, archived, deleteRow, plural, shortDay } from './kit.js';
 
 // ---------- an activity and what an hour of it costs ----------
@@ -21,10 +22,10 @@ const keepRate = (S, id) => async (v, now) => {
 const showAgain = (S, r) => async () => { await showRate(S.store, r, true); await S.redraw(); S.ctx.toast(`${r.name} is back in the list.`); };
 
 export const settingsPages = {
-  settings(S, D) {
+  async settings(S, D) {
     const { role } = S, { manage } = ROLES[role], fin = can(role, 'costing'), P = D.pricing(), people = S.ctx.people();
     return page('Settings', `You are here as ${ROLES[role].name}`,
-      section('This phone and the others', [...syncCells(S), manage && S.place?.state === 'in' ? to(S, { title: 'Devices in the Studio', value: asking(S), tone: 'st-late' }, 'devices') : null, manage && people.length > 1 ? to(S, { title: 'People on this phone', value: String(people.length) }, 'people') : null], unreadable(S)),
+      section('Organization', [await orgRow(S), ...syncCells(S), manage && S.place?.state === 'in' ? to(S, { title: 'Devices in the organization', value: asking(S), tone: 'st-late' }, 'devices') : null, manage && people.length > 1 ? to(S, { title: 'People on this phone', value: String(people.length) }, 'people') : null], unreadable(S)),
       manage ? section('Backup', [to(S, { title: 'Save a backup', sub: lastBackup(S) }, 'backup'), to(S, 'Restore a backup', 'restore')]) : null,
       fin ? section('Prices', [to(S, { title: 'What an hour costs', value: plural(D.rates().filter((r) => !r.archived).length, 'activity', 'activities') }, 'rates'), to(S, { title: 'How prices are worked out', value: `${P.materialMarkup}% markup` }, 'pricing'), to(S, { title: 'Ways people pay', value: String(D.methods().length) }, 'methods')]) : null,
       manage ? section('Orders', [to(S, { title: 'Production stages', value: String(D.stages().length) }, 'stages')]) : null,

@@ -2,7 +2,7 @@
 // the background, is checked file by file, and waits until the app starts it at a moment that loses nothing (js/update.js).
 // What is not the app itself (the class notes, the 3D person, the face model, the CAD engines) is kept once used or
 // downloaded (About › Downloads).
-const VERSION = '1.57.0'; // keep in step with js/version.js and package.json
+const VERSION = '1.58.0'; // keep in step with js/version.js and package.json
 // Filled in for the published site by scripts/build-pages.mjs: the start of each file's SHA-256, so a file is used only when
 // it is the one this version was published with (GitHub Pages and the browser may keep an older copy for 10 minutes).
 // Empty in the source tree: there every file comes fresh from the server.
@@ -20,7 +20,7 @@ const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/styles.css', './css/tour.css',
   './js/app.js', './js/applock.js', './js/avatar.js', './js/backup.js', './js/brand.js', './js/cad.js', './js/cadworker.js', './js/calc.js',
   './js/codeserver.js', './js/colorpicker.js', './js/comic-art.js', './js/comic.js', './js/copies.js', './js/cutting.js', './js/day.js', './js/devicekey.js', './js/drape.js',
-  './js/drapestyle.js', './js/drapeworker.js', './js/draw.js', './js/dxf.js', './js/ebook.js', './js/facecloud.js', './js/facefit.js',
+  './js/drapestyle.js', './js/drapeworker.js', './js/drafts.js', './js/draw.js', './js/dxf.js', './js/ebook.js', './js/facecloud.js', './js/facefit.js',
   './js/faceid.js', './js/facelive.js', './js/facematch.js', './js/facestore.js', './js/facetex.js', './js/faceworker.js', './js/geometry.js',
   './js/grading.js', './js/keybox.js', './js/kv.js', './js/look.js', './js/measures.js', './js/md.js', './js/offline.js', './js/ondemand.js', './js/owncopy.js', './js/pdf.js', './js/png.js', './js/profiles.js', './js/publish.js',
   './js/qrscan.js', './js/sealedbox.js', './js/skirt.js', './js/store.js', './js/studio.js', './js/studioui.js', './js/tag.js', './js/totp.js', './js/tour.js',
@@ -35,15 +35,15 @@ const ASSETS = [
   './js/studio/drafted.js', './js/studio/drafting.js', './js/studio/expenses-ui.js', './js/studio/export.js', './js/studio/find.js',
   './js/studio/find-ui.js', './js/studio/fittings.js', './js/studio/growth-ui.js', './js/studio/inventory.js', './js/studio/kit.js',
   './js/studio/ledger.js', './js/studio/link.js', './js/studio/logsync.js', './js/studio/measures.js', './js/studio/message.js',
-  './js/studio/money.js', './js/studio/money-ui.js', './js/studio/nav.js', './js/studio/orders-ui.js', './js/studio/paper.js',
-  './js/studio/people.js', './js/studio/period.js', './js/studio/photos.js', './js/studio/quote.js', './js/studio/quotes-ui.js',
-  './js/studio/reconcile.js', './js/studio/reconcile-ui.js', './js/studio/records.js', './js/studio/recurring.js',
-  './js/studio/recurring-ui.js', './js/studio/reports.js', './js/studio/reports-ui.js', './js/studio/roles.js',
-  './js/studio/sales-ui.js', './js/studio/seal.js', './js/studio/session.js', './js/studio/settings.js',
-  './js/studio/settings-ui.js', './js/studio/sheets.js', './js/studio/statement.js', './js/studio/statement-ui.js',
-  './js/studio/stock-ui.js', './js/studio/store.js', './js/studio/sync.js', './js/studio/table.js', './js/studio/terms.js',
-  './js/studio/today-ui.js', './js/studio/ui.js', './js/studio/units.js', './js/studio/versions.js', './js/studio/whole.js',
-  './js/studio/word.js', './js/studio/words.js',
+  './js/studio/money.js', './js/studio/money-ui.js', './js/studio/nav.js', './js/studio/orders-ui.js', './js/studio/org.js',
+  './js/studio/org-ui.js', './js/studio/paper.js', './js/studio/people.js', './js/studio/period.js', './js/studio/photos.js',
+  './js/studio/quote.js', './js/studio/quotes-ui.js', './js/studio/reconcile.js', './js/studio/reconcile-ui.js',
+  './js/studio/records.js', './js/studio/recurring.js', './js/studio/recurring-ui.js', './js/studio/reports.js',
+  './js/studio/reports-ui.js', './js/studio/rooms.js', './js/studio/joining.js', './js/studio/whose.js', './js/studio/roles.js', './js/studio/sales-ui.js', './js/studio/seal.js', './js/studio/self.js',
+  './js/studio/session.js', './js/studio/settings.js', './js/studio/settings-ui.js', './js/studio/sheets.js',
+  './js/studio/statement.js', './js/studio/statement-ui.js', './js/studio/stock-ui.js', './js/studio/store.js',
+  './js/studio/sync.js', './js/studio/table.js', './js/studio/terms.js', './js/studio/today-ui.js', './js/studio/ui.js',
+  './js/studio/units.js', './js/studio/versions.js', './js/studio/whole.js', './js/studio/word.js', './js/studio/words.js',
   './vendor/freesewing/core.js', './vendor/clipper2/clipper.js', './vendor/jsts/jsts.js', './vendor/qrcode/qrcode.js',
   './vendor/noble-hashes/_blake.js', './vendor/noble-hashes/_md.js', './vendor/noble-hashes/_u64.js', './vendor/noble-hashes/argon2.js',
   './vendor/noble-hashes/blake2.js', './vendor/noble-hashes/utils.js',

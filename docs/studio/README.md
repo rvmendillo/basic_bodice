@@ -21,12 +21,12 @@ Two samples of the client's document: [without](sample-quotation.pdf) and [with 
 | Designer, Pattern maker | Today, Clients, Orders | no |
 | Seamstress, Assistant | Today, Orders | no |
 
-- Give each device its role on the **Approved devices** page. It also shows each device's safety code: compare it with the one in that device's Studio › Settings before you let it in.
+- Give each device its role when you approve it, or later, on the **Approved devices** page. It also shows each device's safety code: compare it with the one in that device's Studio › Settings before you let one in that asks.
+- Your devices and your people's are one **organization**, with an ID. There can be several, each on its own: [user guide](../user-guide.md#the-studio-on-several-devices).
 - On a shared phone, **Settings › People on this phone** gives each person their own role. Someone without one sees what a seamstress sees.
 - A device without a money role never receives the key to the money records.
 
 ## Not built yet
-- An organization ID to choose which devices work together (planned: 1.58.0).
 - Replying to Messenger from the app. It needs Meta's approval and a server. Sharing works through the share sheet.
 
 ## Important notes
@@ -36,8 +36,8 @@ Two samples of the client's document: [without](sample-quotation.pdf) and [with 
 ## For a developer
 - **Code:** `js/studio/`, one module per concern.
   - Rules, without a screen: `money`, `units`, `costing`, `inventory`, `quote`, `versions`, `ledger`, `books`, `reports`, `sheets` (each report line by line), `reconcile`, `closing`, `recurring`, `statement`, `paper` (what the documents for a client have in common), `settings`, `records` (one reading of everything), `belongs` (what goes with a record), `fittings`, `drafting` and `drafted` (the Dressmaker's measurements and drafts), `words` (records in words, for the log), `export`, `message`, `measures`, `roles`, `terms` (customer or client), `find`, `nav`.
-  - Storage and sync: `store` and `seal`, `audit` and `logsync` (the log), `sync`, `link` and `word` (the signed list of devices), `session`, `backup`, `whole` (the Studio in a person's own copy), `people` (one list of clients with the Dressmaker).
-  - Screens: `ui` (tabs, pages, drawing), `kit` (forms, lists, rows), `table` (lists with filters, sorting and totals), `chart`, `period`, and one per part: `dashboard-ui`, `sales-ui`, `expenses-ui`, `reports-ui`, `atelier-ui`, `today-ui`, `clients-ui`, `designs-ui`, `costing-ui`, `stock-ui`, `orders-ui`, `quotes-ui`, `statement-ui`, `money-ui`, `books-ui`, `reconcile-ui`, `closing-ui`, `recurring-ui`, `growth-ui`, `settings-ui`, `devices-ui`, `find-ui`, `delete-ui`, `audit-ui`, `draft-ui`.
+  - Storage and sync: `store` and `seal`, `audit` and `logsync` (the log), `sync`, `link` and `word` (the signed list of devices), `org` (an organization's ID and branch), `rooms` (several on one device), `self` (this device's key pair), `session`, `joining` (what a device brings along, and the same client in both lists), `whose` (whose client it is), `backup`, `whole` (the Studio in a person's own copy), `people` (one list of clients with the Dressmaker; what of a draft is shared: `js/drafts.js`).
+  - Screens: `ui` (tabs, pages, drawing), `kit` (forms, lists, rows), `table` (lists with filters, sorting and totals), `chart`, `period`, and one per part: `dashboard-ui`, `sales-ui`, `expenses-ui`, `reports-ui`, `atelier-ui`, `today-ui`, `clients-ui`, `designs-ui`, `costing-ui`, `stock-ui`, `orders-ui`, `quotes-ui`, `statement-ui`, `money-ui`, `books-ui`, `reconcile-ui`, `closing-ui`, `recurring-ui`, `growth-ui`, `settings-ui`, `org-ui`, `devices-ui`, `find-ui`, `delete-ui`, `audit-ui`, `draft-ui`.
 - **A new page:** add it to a module's pages, to the roles in `find.js` and to `scripts/ui-audit.mjs`. The tests fail until all three know it.
 - **Money** is exact: fractions over BigInt (`money.js`). Costs keep their fractions until they are shown. What is agreed with a client, paid, billed or booked is whole centavos, so paying the amount shown settles it.
 - **Key pairs** are kept through `js/keybox.js`: Safari loses an X25519 key that is kept as it is.

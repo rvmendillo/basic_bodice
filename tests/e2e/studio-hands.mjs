@@ -85,8 +85,8 @@ export function hands(pg, tag = 'studio') {
     /** Type into the fields on the page by their names: text, a choice, or a tick (true or false). */
     fill: async (values, within = `${V} .st-main`) => {
       for (const [k, v] of Object.entries(values)) {
-        const f = pg.locator(`${within} [name="${k}"]`).first(), kind = await f.evaluate((e) => (e.tagName === 'SELECT' ? 'choice' : e.type === 'checkbox' ? 'tick' : 'text'));
-        if (kind === 'choice') await f.selectOption(v); else if (kind === 'tick') await f.setChecked(v); else await f.fill(v);
+        const f = pg.locator(`${within} [name="${k}"]`).first(), kind = await f.evaluate((e) => (e.tagName === 'SELECT' ? 'choice' : e.type === 'checkbox' ? 'tick' : e.type === 'radio' ? 'one' : 'text'));
+        if (kind === 'choice') await f.selectOption(v); else if (kind === 'one') await pg.locator(`${within} [name="${k}"][value="${v}"]`).check(); else if (kind === 'tick') await f.setChecked(v); else await f.fill(v);
       }
     },
     value: (name, within = `${V} .st-main`) => pg.locator(`${within} [name="${name}"]`).first().inputValue(),

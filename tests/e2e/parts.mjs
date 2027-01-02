@@ -9,24 +9,27 @@ import { join } from 'node:path';
 
 /** Safari's engine instead of Chromium (npm run e2e:safari). */
 export const SAFARI = process.env.E2E_ENGINE === 'webkit';
-const FACE = ['studiosync', 'copies', 'devices', 'lock', 'restore', 'register', 'studioowner', 'codeserver'];
+const FACE = ['studiosync', 'organization', 'organizations', 'copies', 'devices', 'lock', 'restore', 'register', 'studioowner', 'codeserver'];
 /** Every part of run.mjs, longest first (so the last ones to finish are short). */
-export const PARTS = Object.freeze(['iphone', 'studiosync', 'studio', 'studionav', 'studiomoney', 'studiolog', 'studiodraft', 'studiobooks', 'copies', 'devices', 'desktop', 'lock', 'restore', 'notes', 'register', 'dressmaker', 'studioowner', 'codeserver', 'update', 'designer', 'keys', 'tour', 'storage', 'artifact'].filter((p) => !SAFARI || !FACE.includes(p)));
+export const PARTS = Object.freeze(['iphone', 'organization', 'organizations', 'studiosync', 'studio', 'studionav', 'studiomoney', 'studiolog', 'studiodraft', 'studiobooks', 'copies', 'devices', 'desktop', 'lock', 'restore', 'notes', 'register', 'dressmaker', 'studioowner', 'codeserver', 'update', 'designer', 'keys', 'tour', 'storage', 'artifact'].filter((p) => !SAFARI || !FACE.includes(p)));
 
 /** Print these lines and wait until they are written: what is still on its way to a pipe is lost when the process exits. */
 export const report = (lines) => new Promise((ok) => { process.stdout.write(`${lines.join('\n')}\n`, ok); });
 
+/** ms: a part that is still running then hangs; it is stopped, and that is a failure. The longest takes about three minutes here, with coverage. */
+const LIMIT = 600000;
 /** Run a part in its own process: { part, lines (PASS and FAIL), seconds, crashed }. */
 function runPart(part, env) {
   return new Promise((ok) => {
     const t0 = Date.now(), child = spawn(process.execPath, [new URL('run.mjs', import.meta.url).pathname], { env: { ...process.env, ...env, E2E_PART: part }, stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '', err = '';
+    let out = '', err = '', hung = false; const clock = setTimeout(() => { hung = true; child.kill('SIGKILL'); }, LIMIT);
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
     child.on('close', (code) => {
+      clearTimeout(clock);
       const text = out.split('\n'), end = text.findIndex((l) => /^\d+ failed of \d+/.test(l)), done = end >= 0;
       ok({ part, lines: text.slice(0, done ? end : undefined).filter(Boolean), seconds: Math.round((Date.now() - t0) / 1000),
-        crashed: done ? '' : `exit ${code}: ${(err || out).trim().split('\n').slice(-12).join(' / ')}` });
+        crashed: done ? '' : `${hung ? `stopped after ${LIMIT / 60000} minutes` : `exit ${code}`}: ${(err || out).trim().split('\n').slice(-12).join(' / ')}` });
     });
   });
 }

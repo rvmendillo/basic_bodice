@@ -44,7 +44,7 @@ export const TOURS = Object.freeze({
     { view: 'view-st-clients', target: '#st-clients .st-seg', title: 'Clients and designs', text: 'Tap a client for their measurements, orders and designs, and what you drafted for them. Back, at the top or with a swipe, leads to where you were.' },
     { view: 'view-st-today', target: '.tab[data-view="view-st-orders"]', title: 'Orders', text: 'Every garment that is being made. Tap Orders.', act: 'click' },
     { view: 'view-st-orders', target: '#st-orders .st-order-list', title: 'Each garment', text: 'Tap one for its stage, its measurements, the fittings and the quality check.' },
-    { view: 'view-st-today', target: '#view-st-today .st-tool-settings', title: 'Settings', text: 'Your role, and the sync with the other devices. That is the tour: About › Take the tour shows it again.' },
+    { view: 'view-st-today', target: '#view-st-today .st-tool-settings', title: 'Settings', text: 'Your role, your organization, and the sync with its other devices. That is the tour: About › Take the tour shows it again.' },
   ]),
   /** The Studio of who keeps the books: the owner and accounting. */
   books: Object.freeze([

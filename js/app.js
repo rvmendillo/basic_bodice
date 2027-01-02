@@ -24,6 +24,8 @@ import { newTag, readTagHash, unlockWithTag, webNfc, writeTag, scanTag, altForTa
 import { asking, faceIdAvailable, usableHere, credOf, wrapKey, rewrapEntry, approveDevice, unlockWithFaceId, altFor, faceBoth, notesKeyFromPrf, registerDevice, approveRequest, convertRequestEntry, canBindHere, bindable, markQueued, REG_KEY, forgetRetired, canForgetPasskeys, restoreHere, restorable, NATIVE_PLACE, openRequest, requestSafetyCode, renewRequest, pendingRequests } from './faceid.js';
 import { parseMarkdown } from './md.js';
 import { deviceKey, useDeviceSlot } from './devicekey.js';
+import { putDraft } from './drafts.js';
+import { chooseRoom, isShared, openRoom, rooms } from './studio/rooms.js';
 import { cleanLook, HAIRSTYLES, PRESETS } from './look.js';
 import {
   DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
@@ -69,10 +71,27 @@ const state = {
 // ---------- persistence: profiles (schema v2) ----------
 let data = null; // { v, current, profiles, prefs }, see profiles.js
 const current = () => data.profiles.find((p) => p.id === data.current);
+/** The organization that is open (js/studio/rooms.js), and the profiles that are in it: the others are not shown. */
+const roomNow = () => openRoom(lockRec?.id ?? 'owner'), here = (room = roomNow()) => data.profiles.filter((p) => (p.org ?? '') === room);
+/** One of them to show; where there is none yet, the class sample. */
+function someone() {
+  const [p] = here().sort((a, b) => b.updated - a.updated);
+  if (p) return p;
+  const made = { ...makeProfile(SAMPLE_NAME), ...(roomNow() ? { org: roomNow() } : {}) };
+  data.profiles.push(made);
+  return made;
+}
+/** Profiles of an organization that is not on this phone (from a backup of another one) belong to none: they stay here. And one of those that are shown is the current one. */
+function settleRooms() {
+  const all = rooms();
+  for (const p of data.profiles) if (p.org && !all.includes(p.org)) { delete p.org; p.private = true; }
+  if (!here().some((p) => p.id === data.current)) data.current = someone().id;
+}
 
 function load() {
   const raw = readJSON(DATA_KEY);
   data = raw ? sanitize(raw) : (migrateV1(readJSON(LEGACY_KEY), readJSON(LEGACY_DONE_KEY)) || defaultData());
+  settleRooms();
   const pr = data.prefs;
   Object.assign(state, { paper: pr.paper, labels: pr.labels, grid: pr.grid, guides: pr.guides, seam: pr.seam, lengths: pr.lengths, forSale: pr.forSale, fabric: pr.fabric, layout: pr.layout });
   applyProfile();
@@ -96,7 +115,7 @@ function save() {
   Object.assign(p, { m: { ...state.m }, den: state.den, removeSecondDart: state.removeSecondDart, garment: state.garment, style: state.style, curves: { ...state.curves }, done: [...state.done], saleSize: state.saleSize, updated: Date.now() });
   data.prefs = { ...data.prefs, paper: state.paper, labels: state.labels, grid: state.grid, guides: state.guides, seam: state.seam, lengths: state.lengths, forSale: state.forSale, fabric: state.fabric, layout: state.layout };
   writeJSON(DATA_KEY, data);
-  scheduleBackup();
+  scheduleBackup(); orgSoon();
 }
 const saveDone = save;
 
@@ -1360,24 +1379,50 @@ function fittingText(d, now) {
 const openClients = new Set(); // the clients whose fitting and notes are open (kept open when the list is redrawn)
 function renderClients() {
   const now = today();
-  $('#client-list').replaceChildren(...clientOrder(data.profiles, now).map((p) => {
+  orgPick();
+  $('#client-list').replaceChildren(...clientOrder(here(), now).map((p) => {
     const fit = fittingText(p.client?.fitting, now), id = p.id;
     const open = elem('button', [elem('span', [txt(p.name)], 'client-name'), elem('span', [txt(fit.text)], `client-fit ${fit.kind}`), elem('span', [txt(summaryOf(p.m, p.garment))], 'client-sum')], 'client-open');
     open.dataset.id = id; // its name, fitting and measurements are its label
     const date = elem('input', [], 'client-date'); date.type = 'date'; date.value = p.client?.fitting ?? ''; date.dataset.id = id;
     const notes = elem('textarea', [], 'client-notes'); notes.maxLength = 1000; notes.value = p.client?.notes ?? ''; notes.dataset.id = id;
-    const more = elem('details', [elem('summary', [txt(p.client?.notes ? 'Fitting and notes ✎' : 'Fitting and notes')]), elem('label', [txt('Next fitting'), date]), elem('label', [txt('Notes'), notes])], 'client-more');
+    const more = elem('details', [elem('summary', [txt(p.client?.notes ? 'Fitting and notes ✎' : 'Fitting and notes')]), elem('label', [txt('Next fitting'), date]), elem('label', [txt('Notes'), notes]), ...(isShared(roomNow()) || p.private ? [onlyHere(p)] : [])], 'client-more');
     more.open = openClients.has(id); more.dataset.id = id;
     return elem('div', [open, more], `client${id === data.current ? ' current' : ''}`);
   }));
+}
+/** In an organization: whether this client stays on this phone only (story 11.9). */
+function onlyHere(p) {
+  const box = elem('input', [], 'client-alone');
+  box.type = 'checkbox'; box.checked = !!p.private; box.dataset.id = p.id;
+  return elem('label', [box, elem('span', [txt(p.private === 'match' ? 'Only on this phone, until they have this client too' : 'Only on this phone')])], 'client-only');
+}
+async function setAlone(id, on) {
+  try { const S = await studioHere(true); toast(await (await import('./studio/org-ui.js')).shareOne(S, id, !on)); } catch (e) { toast(e.message); }
+  renderClients();
+}
+/** Where this phone has several organizations: whose clients the Dressmaker shows, and the way to the others'. */
+async function orgPick() {
+  const cell = $('#client-org-cell'), sel = $('#client-org');
+  cell.hidden = rooms().length < 2;
+  if (cell.hidden) return;
+  const names = await (await import('./studio/org-ui.js')).roomNames(studioCtx());
+  sel.replaceChildren(...names.map(([room, name]) => { const o = elem('option', [txt(name)]); o.value = room; return o; })); sel.value = roomNow();
+}
+/** Another organization is open now, in the whole app. */
+async function switched() {
+  desk = null;
+  if (!here().some((p) => p.id === data.current)) switchProfile(someone().id);
+  clientsNow(); copies?.soon(); await studioTabs();
 }
 /** A client's fitting date or notes changed: kept with their profile. */
 function editClient(e) {
   const el = e.target, p = data.profiles.find((q) => q.id === el.dataset.id);
   if (!p) return;
+  if (el.classList.contains('client-alone')) { setAlone(p.id, el.checked); return; }
   p.client = cleanClient({ ...p.client, [el.classList.contains('client-date') ? 'fitting' : 'notes']: el.value });
   p.updated = Date.now();
-  if (p.id === data.current) save(); else writeJSON(DATA_KEY, data);
+  if (p.id === data.current) save(); else { writeJSON(DATA_KEY, data); orgSoon(); }
   if (e.type === 'change' && el.classList.contains('client-date')) renderClients(); // the order follows the fitting
 }
 function bindClients() {
@@ -1390,6 +1435,7 @@ function bindClients() {
   $('#client-list').addEventListener('change', editClient);
   $('#client-list').addEventListener('toggle', (e) => { const d = e.target; if (d.open) openClients.add(d.dataset.id); else openClients.delete(d.dataset.id); }, true); // toggle does not bubble
   $('#client-list').addEventListener('input', (e) => { if (e.target.classList.contains('client-notes')) editClient(e); });
+  $('#client-org').onchange = async (e) => { chooseRoom(lockRec?.id ?? 'owner', e.target.value); await switched(); renderClients(); orgSoon(300); };
   $('#client-new').onclick = () => { const p = addProfile('New client', DEFAULTS); showView('view-measure'); toast(`Added “${p.name}” with the Size 8 values`); $('#profile-name').focus(); };
 }
 /** The Cut tab: the cutting list, the pieces on the folded fabric, how much to buy. */
@@ -1481,22 +1527,25 @@ let studioUi = null; // once it is loaded
 const studioTab = () => ($('#app-lock').hidden && $('.view.active')?.id.match(/^view-st-(.+)$/)?.[1]) || '';
 const studioCtx = () => ({ version: VERSION, user: lockRec?.id ?? 'owner', deviceId: async () => (await deviceKey()).id, people: () => users.map((u) => ({ id: u.id, name: u.name })),
   toast, address: addressNow, deliver, during, token: githubToken, tokenShared: () => sharedIn(notesText || publishedUsers), repo: async () => (await publisher()).repoOf(), // sync through the app's GitHub token (story 11.0 G2)
-  onScreen: () => !!studioTab(), typing: (root) => halfTyped(root), refresh: async () => { await studioTabs(); if (studioTab()) await renderStudio(studioTab()); },
+  onScreen: () => !!studioTab(), writing, switched, owners: () => vaultRecipients(notesText || publishedUsers).map((d) => d.owner).filter(Boolean), typing: (root) => halfTyped(root), refresh: async () => { await studioTabs(); if (studioTab()) await renderStudio(studioTab()); },
   passkey: { here: () => !!(backupFace || lockRec?.passkey), use: () => lockPasskey().catch(saidOf('the backup')), of: (id) => faceBackupKey(id).catch(saidOf('the backup')) }, // the one that opens the app opens the Studio's backup too (story 11.8)
   copies: { may: () => approvedHere && !!(backupFace || lockRec?.passkey), state: async () => (await ownCopy()).state(), now: async () => (await ownCopy()).now(), open: () => { $('#btn-about').click(); $('#copies').scrollIntoView(); } },
+  confirm: (t) => window.confirm(t), openStudio: (page) => { setLayout('studio'); (async () => { const ui = await studio(); for (let n = 0; n < 50 && !(await ui.openPage(page)); n++) await new Promise((ok) => { setTimeout(ok, 100); }); })(); },
+  sendText: async (title, text) => { if (navigator.share) { try { await navigator.share({ title, text }); } catch (e) { if (e.name !== 'AbortError') throw e; } } else toast((await copyText(text)) ? 'Copied: paste it into a message.' : text); },
   changed: () => copies?.soon(), deviceName: (dev) => vaultRecipients(notesText || publishedUsers).find((d) => d.dev === dev)?.name, openDevices: () => openNotesSheet('devices'),
   // one list of clients (the Dressmaker's profiles are the Studio's clients, js/studio/people.js): read them, add one, follow a change
   defaults: DEFAULTS, isSample: (p) => p.name === SAMPLE_NAME && Object.keys(DEFAULTS).every((k) => p.m[k] === DEFAULTS[k]),
-  profiles: () => data.profiles.map((p) => ({ ...p, m: { ...p.m }, fitting: p.client?.fitting ?? '', seam: state.seam })), // what is on screen is in its profile already: every change saves it
-  newProfile: (name, { m, body }, fitting = '') => {
+  profiles: (room) => here(room).map((p) => ({ ...p, m: { ...p.m }, fitting: p.client?.fitting ?? '', seam: state.seam })), // what is on screen is in its profile already: every change saves it
+  newProfile: (name, { m, body }, fitting = '', room = '') => {
     if (data.profiles.length >= PROFILES_MAX) return null;
-    const p = makeProfile(uniqueName(name, data.profiles));
+    const p = makeProfile(uniqueName(name, here(room)));
+    if (room) p.org = room;
     give(p, m); p.body = cleanBody(body);
     if (fitting) p.client = cleanClient({ fitting });
     data.profiles.push(p); save(); renderProfileHeader(); clientsNow();
     return { id: p.id, name: p.name };
   },
-  changeProfile,
+  changeProfile, dropProfile,
   openProfile: (id, view) => { // a client's place in the Dressmaker, or in the Designer's spec sheet
     cameFrom = `view-st-${studioTab()}`; setLayout(view === 'view-spec' ? 'designer' : 'dressmaker'); switchProfile(id);
     if (view === 'view-clients') openClients.add(id);
@@ -1509,17 +1558,26 @@ const studioCtx = () => ({ version: VERSION, user: lockRec?.id ?? 'owner', devic
   } });
 /** The Dressmaker's list of clients, when it is on screen and nobody is writing in it. */
 const clientsNow = () => { if ($('#view-clients').classList.contains('active') && !$('#client-list').contains(document.activeElement)) renderClients(); };
-/** A client renamed, measured or given a fitting in the Studio, or on another device: their profile here follows. Returns { id, name } as it is now. */
-function changeProfile(id, { name, m, body, fitting }) {
+/** A client renamed, measured, drafted or given a fitting in the Studio, or on another device: their profile here follows. `private`: whether it stays on this device. Returns { id, name } as it is now. */
+function changeProfile(id, { name, m, body, fitting, draft, private: alone }) {
   save(); // what is on screen goes into its profile first
   const p = data.profiles.find((x) => x.id === id);
-  if (name) p.name = uniqueName(name, data.profiles.filter((x) => x !== p));
+  if (name) p.name = uniqueName(name, here(p.org ?? '').filter((x) => x !== p));
   if (m) { give(p, m); p.updated = Date.now(); }
   if (body) p.body = cleanBody({ ...p.body, ...body });
   if (fitting !== undefined) p.client = cleanClient({ ...p.client, fitting });
+  if (draft) { putDraft(p, draft); p.updated = Date.now(); }
+  if (alone !== undefined) { if (alone) p.private = alone; else delete p.private; }
   if (p === current()) showProfile();
   save(); renderProfileHeader(); clientsNow();
   return { id, name: p.name };
+}
+/** A profile goes from this phone: whose client it is took it back, or its organization was left. */
+function dropProfile(id) {
+  if (data.current !== id) save();
+  data.profiles = data.profiles.filter((p) => p.id !== id);
+  import('./facestore.js').then((f) => f.deleteFace(id)).catch(() => {});
+  if (data.current === id) switchProfile(someone().id); else { writeJSON(DATA_KEY, data); renderProfileHeader(); clientsNow(); }
 }
 async function renderStudio(tab) {
   const root = $(`#st-${tab}`);
@@ -1768,19 +1826,19 @@ function renderProfileHeader() {
   const p = current();
   const inp = $('#profile-name');
   if (document.activeElement !== inp) inp.value = p.name;
-  $('#profile-count').textContent = String(data.profiles.length);
+  $('#profile-count').textContent = String(here().length);
 }
 
 function renderProfileSheet() {
   const p = current();
-  $('#profile-list').innerHTML = data.profiles.map((q) => `
+  $('#profile-list').innerHTML = here().map((q) => `
     <button class="cell cell-button profile-row" data-id="${esc(q.id)}" aria-current="${q.id === p.id}">
       <span class="profile-text"><span class="profile-name">${esc(q.name)}</span><span class="profile-sum">${esc(summaryOf(q.m, q.garment))}</span></span>
       <span class="check" aria-hidden="true">${q.id === p.id ? '✓' : ''}</span>
     </button>`).join('');
   $('#btn-dup').textContent = `Duplicate “${p.name}”`;
   $('#btn-del').textContent = `Delete “${p.name}”`;
-  $('#btn-del').disabled = data.profiles.length < 2;
+  $('#btn-del').disabled = here().length < 2;
 }
 
 /** Make `id` the current profile and redraw everything from it. */
@@ -1802,7 +1860,7 @@ function showProfile() {
 }
 
 function addProfile(name, m, opts) {
-  const p = makeProfile(uniqueName(name, data.profiles), m, opts);
+  const p = { ...makeProfile(uniqueName(name, here()), m, opts), ...(roomNow() ? { org: roomNow() } : {}) };
   data.profiles.push(p);
   switchProfile(p.id);
   return p;
@@ -1810,7 +1868,7 @@ function addProfile(name, m, opts) {
 
 function bindProfiles() {
   const inp = $('#profile-name');
-  inp.addEventListener('input', () => { current().name = cleanName(inp.value, current().name); save(); $('#profile-count').textContent = String(data.profiles.length); });
+  inp.addEventListener('input', () => { current().name = cleanName(inp.value, current().name); save(); $('#profile-count').textContent = String(here().length); });
   inp.addEventListener('blur', () => { inp.value = current().name; });
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
   $('#btn-profiles').onclick = () => { renderProfileSheet(); openSheet('#sheet-profiles'); };
@@ -1831,13 +1889,13 @@ function bindProfiles() {
     closeSheet('#sheet-profiles'); toast(`Added “${p.name}”`);
   };
   $('#btn-del').onclick = () => {
-    if (data.profiles.length < 2) return;
+    if (here().length < 2) return;
     save();
-    const i = data.profiles.findIndex((q) => q.id === data.current);
+    const at = here().indexOf(current()), i = data.profiles.indexOf(current());
     const [gone] = data.profiles.splice(i, 1);
     let undone = false; // the face from a photo goes with the profile once Undo is no longer offered
     setTimeout(() => { if (!undone) import('./facestore.js').then((f) => f.deleteFace(gone.id)).catch(() => {}); }, 5500);
-    switchProfile(data.profiles[Math.min(i, data.profiles.length - 1)].id);
+    switchProfile(here()[Math.min(at, here().length - 1)].id);
     closeSheet('#sheet-profiles');
     toast(`Deleted “${gone.name}”`, 'Undo', () => {
       undone = true;
@@ -2667,14 +2725,16 @@ function openEdit(id) {
 let desk = null; // while the notes are open: what the Studio says of the devices (js/studio/devices-ui.js studioDesk)
 /** Asked once per opening of the notes. Where the Studio was never opened it is not even loaded. */
 const studioDesk = () => (desk ??= (async () => (localStorage.getItem('bodice-studio-roles') ? (await studio()).studioDesk(studioCtx())
-  : { why: 'The Studio was never opened on this device. Open it, and under Settings tap “Share the Studio, or ask to join it”.', next: true }))().catch((e) => ({ why: e.message })));
+  : { why: 'The Studio was never opened on this device. Open it, and under Settings tap “Join an organization”, or “Start an organization”.', next: true }))().catch((e) => ({ why: e.message })));
 /** Each approved device's place in the Studio, on its row. */
 async function studioBadges() {
   const run = notesRun, D = notesKey && await studioDesk();
-  if (!D?.stateOf || run !== notesRun) return;
+  if (run !== notesRun) return;
+  $('#org-here').hidden = !D?.org?.id; if (D?.org?.id) { const id = spokenId(D.org.id); $('#org-id').textContent = id; $('#org-name').textContent = D.org.name === id ? 'Organization ID' : D.org.name; }
+  if (!D?.stateOf) return;
   for (const row of $$('#faceid-list .faceid-row')) {
     const dev = vaultRecipients(notesText).find((x) => x.id === row.dataset.id)?.dev, st = await D.stateOf(dev);
-    const says = { in: D.roles[st.role], asking: 'asks to join the Studio', preset: `${D.roles[st.role]} (has not joined yet)` }[st.state];
+    const says = { in: D.roles[st.role], asking: 'asks to join the organization', preset: `${D.roles[st.role]} (has not joined yet)` }[st.state];
     row.querySelector('.studio-badge')?.remove();
     if (says) row.querySelector('.faceid-head').append(elem('span', [txt(says)], 'badge studio-badge'));
   }
@@ -2687,14 +2747,14 @@ async function editStudioRole(d) {
   const D = d.dev ? await studioDesk() : { why: 'A Studio role belongs to one device, and this way in is not tied to one: a tag, a key, or an approval from before devices had an id of their own.' };
   if (editId !== d.id) return; // another device opened meanwhile
   const own = !!d.dev && d.dev === D.here;
-  $('#edit-studio-open').hidden = !D.next; offer({ none: 'Not in the Studio', ...D.roles });
+  $('#edit-studio-open').hidden = !D.next; offer({ none: 'None: its own backup only', ...D.roles });
   let st;
   const show = (now) => {
     st = now; sel.value = st.role ?? 'none'; sel.disabled = !D.can || own; admit.hidden = !D.can || st.state !== 'asking';
     code.textContent = st.code ?? (own ? D.code : 'None until it opens the Studio'); $('#edit-role-says').textContent = D.says?.[st.role] ?? '';
-    const says = { in: `In the Studio as ${D.roles?.[st.role]}.`, none: 'Not in the Studio.', asking: `It asks to join. Let it in only if its Studio shows the same safety code: ${st.code}.`,
+    const says = { in: `In the organization as ${D.roles?.[st.role]}.`, none: 'In no organization: it has its own backup only.', known: 'In no organization: it has its own backup only. Its safety code was compared when it was approved: choose a role, and it is in.', asking: `It asks to join. Let it in only if its Studio shows the same safety code: ${st.code}.`,
       preset: `It gets this role when it opens the Studio${D.money?.includes(st.role) ? ': a role that sees money waits for your tap here, with its safety code' : ''}.` }[st.state];
-    note.textContent = D.can && own ? 'This device is yours, the Studio\'s owner. To change that, make another device owner first.' : [says, !D.can && D.why].filter(Boolean).join(' ');
+    note.textContent = D.can && own ? 'This device is yours, the organization\'s owner. To change that, make another device owner first.' : [says, !D.can && D.why].filter(Boolean).join(' ');
   };
   const act = async (fn, done) => {
     note.textContent = 'Saving…'; sel.disabled = admit.disabled = true;
@@ -2703,11 +2763,11 @@ async function editStudioRole(d) {
   sel.onchange = () => {
     const role = sel.value;
     if (role === 'none') {
-      if (st.state === 'in' && !confirm(`Take ${d.name} out of the Studio? It keeps what it has, but gets nothing new.`)) { show(st); return; }
-      act(() => D.takeOut(d.dev), () => (st.state === 'none' ? 'not in the Studio' : D.roles[st.role]));
+      if (st.state === 'in' && !confirm(`Take ${d.name} out of the organization? It keeps what it has, but gets nothing new.`)) { show(st); return; }
+      act(() => D.takeOut(d.dev), () => (['none', 'known'].includes(st.state) ? 'in no organization' : D.roles[st.role]));
     } else if (st.state !== 'asking') act(() => D.give(d.dev, role), () => D.roles[role]);
   };
-  admit.onclick = () => { const role = sel.value === 'none' ? 'seamstress' : sel.value; act(() => D.admit(d.dev, role), () => `in the Studio as ${D.roles[role]}`); };
+  admit.onclick = () => { const role = sel.value === 'none' ? 'seamstress' : sel.value; act(() => D.admit(d.dev, role), () => `in the organization as ${D.roles[role]}`); };
   show(d.dev && D.stateOf ? await D.stateOf(d.dev) : {});
 }
 /** A device removed from the notes (a lost phone) also leaves the Studio, which gets new keys. Returns what to add to the message. */
@@ -2715,10 +2775,10 @@ async function leaveStudio(d) {
   const D = d?.dev ? await studioDesk() : null;
   if (!D?.stateOf || d.dev === D.here || vaultRecipients(notesText).some((x) => x.dev === d.dev && x.id !== d.id)) return ''; // nothing to leave; or it still has another way in
   try {
-    if ((await D.stateOf(d.dev)).state === 'none') return '';
+    if (['none', 'known'].includes((await D.stateOf(d.dev)).state)) return '';
     if (!D.can) throw new Error(D.why);
-    await D.takeOut(d.dev); return ' It is out of the Studio too.';
-  } catch (e) { return ` Check that it is out of the Studio too (Studio › Settings › Devices in the Studio): ${e.message}`; }
+    await D.takeOut(d.dev); return ' It is out of the organization too.';
+  } catch (e) { return ` Check that it is out of the organization too (Studio › Settings › Devices in the organization): ${e.message}`; }
 }
 /** Back to the list, at the row one came from. */
 function closeEdit() {
@@ -2821,12 +2881,38 @@ async function showRequest(code, r) {
   $('#reg-found').hidden = $('#reg-approve').hidden = false;
   $('#notes-msg').textContent = `A registration request from ${r.sealed ? 'a new device (unlock the notes to see whose: its name is sealed for approved devices)' : name}, made ${r.at ? shortDay(r.at) : 'today'}, safety code ${sas}. Approve it only if the new device shows the same safety code${notesKey ? '' : ': unlock the notes, then tap Approve the device'}.`;
   if (notesKey) showNotesPart('devices');
+  offered = offerPlace(r);
   $('#reg-found').scrollIntoView?.({ block: 'center' });
 }
+/** This device's key among an organization's, for its registration request; null where the browser cannot keep one. */
+const studioKey = async () => {
+  try {
+    const [{ selfOf }, { kv }, { url64 }] = await Promise.all([import('./studio/self.js'), import('./kv.js'), import('./studio.js')]), { device, pair } = await selfOf(kv('bodice-studio-sync'), (await deviceKey()).id);
+    return { pub: url64(pair.publicRaw), device };
+  } catch { return null; }
+};
+let offered = Promise.resolve(null); // what the device whose request was read can get here: the desk (studioDesk), or null
+/**
+ * What a device gets with its approval (story 11.9): the organization's owner chooses, here and now, because the safety code of the
+ * request covers the device's Studio key too. Nobody else is asked; they are told who gives roles.
+ */
+async function offerPlace(r) {
+  const cell = $('#reg-role-cell'), note = $('#reg-role-note'), sel = $('#reg-role');
+  cell.hidden = note.hidden = true;
+  const D = notesKey && r.studio ? await studioDesk() : null;
+  if (!D?.org) return null;
+  note.hidden = false;
+  note.textContent = D.can ? `With a role it is in ${D.org.name} as soon as it is approved, also with one that sees prices and money. You compare this one safety code only. Without one it has the app, and its own backup.` : `The owner of ${D.org.name} gives roles there. Approved here, it has the app and its own backup, and can ask to join.`;
+  if (!D.can) return null;
+  sel.replaceChildren(...[['', 'Choose'], ['own', 'Only its own backup'], ...Object.entries(D.roles)].map(([v, n]) => { const o = elem('option', [txt(n)]); o.value = v; return o; })); cell.hidden = false;
+  return D;
+}
+/** An organization's ID as it is read out. */
+const spokenId = (id) => `${id.slice(0, 4)}-${id.slice(4)}`;
 /** What was pasted (a request or its approve link): whose it is and its safety code are shown before it is approved, as when scanned. */
 async function readPasted() {
   const box = $('#reg-paste'), pasted = box.value;
-  $('#reg-found').hidden = true; $('#reg-approve').hidden = !pasted.trim();
+  $('#reg-found').hidden = $('#reg-role-cell').hidden = $('#reg-role-note').hidden = true; offered = Promise.resolve(null); $('#reg-approve').hidden = !pasted.trim();
   const code = (await import('./qrscan.js')).requestFrom(pasted);
   const r = await openRequest(code, { approvers: notesKey ? await openApprovers(notesText, notesKey) : null }).catch(() => null); // half of one, or none: Approve says why
   if (r && box.value === pasted) await showRequest(code, r);
@@ -2961,7 +3047,7 @@ function bindNotes() {
   $('#reg-go').onclick = async () => {
     const name = $('#reg-name').value.trim().slice(0, 40) || 'Device', owner = $('#reg-owner').value.trim().slice(0, 40);
     try {
-      const opts = { pin: $('#reg-pin').value, pinOptional: $('#reg-pinopt').checked, scope: 'app', existing: $('#reg-existing').checked, group: $('#reg-group').value };
+      const opts = { pin: $('#reg-pin').value, pinOptional: $('#reg-pinopt').checked, scope: 'app', existing: $('#reg-existing').checked, group: $('#reg-group').value, studio: await studioKey() };
       $('#reg-code').value = await registerDevice(name, owner, notesText, opts).catch((e) => { throw noExisting(e, opts.existing, '#reg-existing', 'Create a request'); });
       $('#reg-pin').value = '';
       $('#reg-out').hidden = false; $('#reg-form').hidden = true;
@@ -2975,13 +3061,17 @@ function bindNotes() {
   $('#reg-share').onclick = () => navigator.share({ title: 'Basic Bodice Block: device registration', text: $('#reg-code').value }).catch(() => {});
   bindScan();
   $('#reg-approve').onclick = async () => {
-    let r;
-    try { r = await approveRequest($('#reg-paste').value, notesKey, notesText); } catch (e) { $('#notes-msg').textContent = e.message; return; }
+    const D = await offered, place = D && !$('#reg-role-cell').hidden ? $('#reg-role').value : null;
+    if (place === '') { $('#notes-msg').textContent = 'Choose first what it gets: only its own backup, or a role in the organization.'; $('#reg-role').focus(); return; }
+    let r, studioOf;
+    try { r = await approveRequest($('#reg-paste').value, notesKey, notesText); ({ studio: studioOf } = await openRequest($('#reg-paste').value, { approvers: await openApprovers(notesText, notesKey) })); } catch (e) { $('#notes-msg').textContent = e.message; return; }
     const sas = await requestSafetyCode($('#reg-paste').value), was = notesText;
     await changeNotes(() => asChange(withCode(r)), `${r.replaces ? 'Updated' : 'Approved'}: ${r.name}${r.owner ? ` (${r.owner})` : ''}. Safety code ${sas}: check it matches the new device's. ${pendingNote}`);
     if (notesText === was) return; // it did not work: the message says why
-    $('#reg-paste').value = ''; $('#reg-paste-box').open = false; $('#reg-found').hidden = $('#reg-approve').hidden = true;
-    if ((await studioDesk())?.stateOf) toast(`${r.name} is approved.`, 'Give it a Studio role', () => openEdit(r.id));
+    $('#reg-paste').value = ''; $('#reg-paste-box').open = false; $('#reg-found').hidden = $('#reg-approve').hidden = $('#reg-role-cell').hidden = $('#reg-role-note').hidden = true;
+    if (place) {
+      try { await D.vouch(studioOf, place === 'own' ? null : place); toast(place === 'own' ? `${r.name} is approved, with its own backup only.` : `${r.name} is approved, and in the organization as ${D.roles[place]}.`); studioBadges(); } catch (e) { toast(`${r.name} is approved. Its role could not be saved: ${e.message}`, 'Open its page', () => openEdit(r.id)); }
+    } else if ((await studioDesk())?.stateOf) toast(`${r.name} is approved.`, 'Give it a Studio role', () => openEdit(r.id));
   };
   $('#tag-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret($('#tag-url').value)) ? 'Tag link copied. Paste it into the NFC writer app (it is wiped from the clipboard in a minute).' : 'Could not copy: select the link and copy it.'; };
   $('#tag-write').onclick = async () => {
@@ -3509,7 +3599,7 @@ function appLock(approvals = { text: '', mine: [] }, { register = false } = {}) 
       const existing = $('#lock-reg-existing').checked;
       try {
         $('#lock-reg-code').value = await registerDevice($('#lock-reg-name').value.trim().slice(0, 40) || 'Device', $('#lock-reg-owner').value.trim().slice(0, 40), approvals.text,
-          { scope: 'app', existing, group: $('#lock-reg-group').value }).catch((e) => { throw noExisting(e, existing, '#lock-reg-existing', 'Create a request'); });
+          { scope: 'app', existing, group: $('#lock-reg-group').value, studio: await studioKey() }).catch((e) => { throw noExisting(e, existing, '#lock-reg-existing', 'Create a request'); });
         $('#lock-reg-out').hidden = false; $('#lock-reg-form').hidden = true;
         showRequestLink('lock-reg', $('#lock-reg-code').value);
         msg('Send this request to someone with an approved device. Once they approve it and the notes are published, this app opens with Face ID.');
@@ -3714,7 +3804,7 @@ async function restoreNow() {
 }
 /** Other saved data take the place of these, on the device and on screen. */
 function showData(next) {
-  data = next;
+  data = next; settleRooms();
   writeJSON(DATA_KEY, data);
   applyProfile(); renderProfileHeader(); buildFields(); buildMore(); buildCurves(); update(); clientsNow();
 }
@@ -3746,9 +3836,9 @@ async function lockPasskey() {
 // ---------- the person's own backup on GitHub (1.56.0; js/owncopy.js, js/copies.js) ----------
 let copies = null, hereName = ''; // once loaded; what this device is called among the approved ones
 /** The Studio of the person in, without its screens; null where nobody has used it on this device, unless `make`. */
-async function studioHere(make = false) {
+async function studioHere(make = false, room = null) {
   if (!make && !(await indexedDB.databases()).some((d) => d.name === 'bodice-studio-data')) return null;
-  return (await import('./studio/session.js')).session(studioCtx());
+  return (await import('./studio/session.js')).session(studioCtx(), room);
 }
 async function ownCopy() {
   const { ownCopies } = await import('./owncopy.js');
@@ -3760,6 +3850,27 @@ async function ownCopy() {
 async function faceBackupKey(id) {
   if (backupFace?.id === id) return backupFace.key;
   return backupKeyFrom((await faceBoth([id])).prf2);
+}
+/**
+ * The organizations, without the Studio open (story 11.9): the Dressmaker's clients and the other devices brought together, soon after
+ * the app is opened or unlocked, and after a change here. Once then, and each hour, the other organizations on this phone sync too, and
+ * it looks whether somebody let it into one. Nothing is loaded for that before the first screen, and nobody is disturbed who types.
+ */
+let orgTimer = null, orgRun = null, typedAt = 0, lookedAt = 0;
+const HOUR_MS = 3600000;
+document.addEventListener('input', () => { typedAt = Date.now(); }, true);
+/** Somebody types in the Dressmaker or the Designer; the Studio's forms keep what is half typed by themselves. */
+const writing = () => !studioTab() && Date.now() - typedAt < 15000 && !!document.activeElement?.matches('input:not([type=checkbox]):not([type=radio]), select, textarea');
+function orgSoon(ms = 20000) { clearTimeout(orgTimer); orgTimer = setTimeout(() => { orgRun ??= orgNow().finally(() => { orgRun = null; }); }, window.__orgMs ?? ms); } // one at a time: the next one comes with the next change
+async function orgNow() {
+  if (document.visibilityState !== 'visible' || !navigator.onLine || !$('#app-lock').hidden) return; // back on screen, online or unlocked it starts again
+  if (writing()) { orgSoon(); return; }
+  try {
+    const due = approvedHere && Date.now() - lookedAt > HOUR_MS, S = await studioHere(due);
+    if (!S) return;
+    if (due) { await (await import('./studio/org-ui.js')).around(studioCtx()); lookedAt = Date.now(); } // without a connection: the next time
+    if (S.place) await S.quiet();
+  } catch { /* the Studio says so when it is opened */ }
 }
 function scheduleBackup() {
   if (!backupFace || !lockRec) return;
@@ -4014,5 +4125,8 @@ async function boot() {
   bindBook();
   bind3D();
   setTimeout(() => ownCopy().then((c) => c.soon()).catch(Boolean), 2000); // after the first screen; what it is for waits longer still
+  orgSoon(4000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') orgSoon(1500); });
+  window.addEventListener('online', () => orgSoon(1500));
 }
 boot();

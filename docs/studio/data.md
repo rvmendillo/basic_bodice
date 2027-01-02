@@ -13,6 +13,7 @@ Structured records, each sealed on its own. There is no server and no database s
 | `created`, `updated` | Times |
 | `archived` | Put away. With a field `voided` in the body it no longer counts; with `deleted` it is in no list, total or export. Nothing is erased: it can be brought back |
 | `wait` | Not sent yet: which changes, or all of it |
+| `local` | On this device only: a client whose person keeps them to themselves, with their measurements. Never sent. `match`: until the organization has the same client |
 | `body` | The fields, sealed with AES-256-GCM under the scope's key and tied to this record. Inside, each field has its own clock: when two people change one record, each field keeps the later change |
 
 Amounts and quantities are exact: a fraction as text (`"71/2"`), never a floating-point number. What is agreed, paid, billed or booked is whole centavos. Dates are `YYYY-MM-DD`.
@@ -21,7 +22,7 @@ Amounts and quantities are exact: a fraction as text (`"71/2"`), never a floatin
 **Scope `studio`** (every role gets these):
 | Type | Holds | Belongs to |
 |---|---|---|
-| `client` | name, phone, email, address, preferences, colours, important dates, notes, the next fitting that no order arranges | |
+| `client` | name, phone, email, address, preferences, colours, important dates, notes, the next fitting that no order arranges; `whose`: the names of the people it belongs to | |
 | `measurement` | date, unit, the values by name: the Studio's, the drafting's (`neckline`), those a style adds (`draft:cuff`), your own (`custom:…`); `null` for one that was taken out that day | client, order |
 | `design` | name, category, the words of §1D, a small picture | client (or no one) |
 | `supplier` | name, contact, address, what they supply, rating, notes | |
@@ -31,7 +32,8 @@ Amounts and quantities are exact: a fraction as text (`"71/2"`), never a floatin
 | `qc` | the nine checks, notes, passed or not | order |
 | `file` | one photo or sketch, redrawn without its metadata | the record that names it |
 | `campaign`, `post`, `inquiry` | the marketing plan, each post, who asked | campaign, client |
-| `config`, `stage` | the production stages | |
+| `draft` | the client's draft in the Dressmaker and the Designer: garment, style, darts, curves, size for sale, `steps` done, notes, materials, the 3D person's body and fabric. Nothing of a face (`js/drafts.js`). One for each client, `draft-<client>` | client |
+| `config`, `stage` | the production stages; the organization's name (`config-org`) | |
 
 **Scope `finance`** (roles that see money):
 | Type | Holds | Belongs to |
@@ -61,18 +63,20 @@ A money record is never changed in place. Changing its amount, day or order make
 One entry for each action, written in the same transaction as the change. Every device has its own chain: its entries are numbered without a gap, and each carries the SHA-256 fingerprint of the one before. Kept as `{ d, n, s, p, iv, ct }`: device, number, scope, fingerprint, and the sealed entry (person, role, device name, time, action, record, each field before and after, reason). A role without money keeps the entries about money, and cannot open them.
 
 ## On the device
+Each organization has a room of its own on a device (`rooms.js`): these three databases and the roles of the people there. The first one's have these names; those of a further one end with its ID. `localStorage` `bodice-studio-rooms` says which there are, and which is open for whom.
+
 | IndexedDB | Holds |
 |---|---|
 | `bodice-studio-data` | the sealed records, and the sealed audit log |
 | `bodice-studio-keys` | the keys of the two scopes, in use and earlier |
-| `bodice-studio-sync` | this device's own key pair, its place in the Studio, what it has sent and read |
+| `bodice-studio-sync` | this device's own key pair (the same in every organization), its organization and its place there, what it has sent and read, which client is which profile |
 
-## On GitHub (only when the Studio is shared)
-The branch `studio-data`:
+## On GitHub (only in an organization)
+The first organization's branch is `studio-data`, a further one's `org-<its ID>`:
 | File | Holds |
 |---|---|
-| `keys.json` | the devices and their roles, signed by the owner, and the keys sealed for each device |
+| `keys.json` | the organization's ID, the devices and their roles, and the devices whose key was compared when they were approved (`known`), signed by the owner; and the keys sealed for each device |
 | `ops/<device>/<number>.json` | the sealed changes of one device, in order. After 60 files they are made into one |
 | `audit/<device>/<first>-<last>.json` | the sealed log entries of one device. After 40 files they are made into one |
 
-Nothing in it can be read without a key: no name, no amount, no title. What can be seen: how many devices there are, their roles, when they write and how much. A person's own backups are on branches of their own, `copy-…`: [user guide](../user-guide.md#backup-on-github). More in [security](../security.md#the-studio-on-several-devices-1540).
+Nothing in it can be read without a key: no name, no amount, no title. What can be seen: the organization's ID, how many devices there are, their roles, when they write and how much. A person's own backups are on branches of their own, `copy-…`: [user guide](../user-guide.md#backup-on-github). More in [security](../security.md#the-studio-on-several-devices-1540).

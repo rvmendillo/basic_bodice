@@ -709,14 +709,14 @@ button.st-card:active, button.st-row:active, .st-fold > summary:active { backgro
 .st-root label.cell > input, .st-suggest, .st-two { flex: 1 1 0; min-width: 88px; }
 .st-two { min-width: 168px; }
 .st-suggest, .st-two { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.st-root input:not([type=checkbox], [type=file], [type=hidden], [type=search], .st-hold) { width: 100%; min-height: 44px; margin: -4px 0; padding: 6px 0; border: 0; background: transparent; color: var(--label); font: inherit; text-align: right; text-overflow: ellipsis; outline: none; }
+.st-root input:not([type=checkbox], [type=radio], [type=file], [type=hidden], [type=search], .st-hold) { width: 100%; min-height: 44px; margin: -4px 0; padding: 6px 0; border: 0; background: transparent; color: var(--label); font: inherit; text-align: right; text-overflow: ellipsis; outline: none; }
 .st-root input::placeholder, .st-root textarea::placeholder { color: var(--label2); opacity: 1; }
 .st-root .cell input:focus { color: var(--blue); }
 .st-root .cell > input:is([type=date], [type=time]) { flex: 0 0 auto; width: auto; margin-left: auto; -webkit-appearance: none; appearance: none; }
 .st-root input::-webkit-date-and-time-value { text-align: right; }
 .st-root input::-webkit-calendar-picker-indicator { opacity: .5; }
 .st-root input[list]::-webkit-calendar-picker-indicator { display: none !important; }
-.st-root .cell input[type=checkbox] { flex: none; min-width: 0; width: 24px; height: 24px; margin: 10px 0; accent-color: var(--blue); }
+.st-root .cell :is(input[type=checkbox], input[type=radio]) { flex: none; min-width: 0; width: 24px; height: 24px; margin: 10px 0; accent-color: var(--blue); }
 .st-file { min-width: 0; margin-left: auto; color: var(--blue); text-align: right; overflow-wrap: anywhere; }
 label.cell > input.st-hidden { position: absolute; inset: 0; min-width: 0; opacity: 0; cursor: pointer; } /* the whole line chooses the file */
 .st-two > input { flex: 1 1 60px; min-width: 0; }
@@ -896,3 +896,7 @@ a.cell-button { text-decoration: none; display: flex; align-items: center; }
 .st-tally .group { margin: 0; box-shadow: 0 2px 10px rgba(0, 0, 0, .18); }
 .st-tally .nav-text { min-height: 44px; padding: 0 0 0 14px; font-weight: 600; }
 .st-tick .st-row-v { max-width: none; white-space: nowrap; }
+/* several organizations on one phone (story 11.9): the name of the open one, over every tab */
+.st-org-now { display: block; margin: 0 var(--in) 4px; padding: 0; min-height: 44px; font-size: 15px; font-weight: 600; text-align: left; color: var(--blue); }
+.client-more .client-only { display: flex; align-items: center; gap: 10px; }
+.client-more .client-only input { width: 22px; height: 22px; min-height: 0; flex: none; padding: 0; accent-color: var(--blue); }

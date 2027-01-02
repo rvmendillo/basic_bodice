@@ -11,6 +11,7 @@
 import { conflicted } from './sync.js';
 import { wrapFor, lockFor, removeKeys, unwrapMine, removeDevice, ROLES, rawKey, importKey } from './roles.js';
 import { signed, sign, follow, ownerKey } from './word.js';
+import { newId } from './org.js';
 import { url64, from64, safetyCode } from '../studio.js';
 import { openPair } from '../keybox.js';
 import { SCOPES, TYPES, newScopeKey, sealJSON, openJSON, openScoped, b64, unb64 } from './store.js';
@@ -80,7 +81,7 @@ async function again(once) {
   }
 }
 /** What this device remembers of the file: the owner key and the last word it saw, and on the owner's device the file itself. */
-const learn = (me, file) => { me.root = file.root ?? null; me.turn = file.turn ?? 0; me.good = file.devices?.[me.device]?.role === 'owner' && file.word ? file : null; return me.keep?.(); };
+const learn = (me, file) => { me.root = file.root ?? null; me.turn = file.turn ?? 0; me.org = file.org?.id ?? me.org ?? null; me.good = file.devices?.[me.device]?.role === 'owner' && file.word ? file : null; return me.keep?.(); };
 const without = (list, id) => { const out = { ...list }; delete out[id]; return out; };
 /** Whether this device wrote one of its first change files on GitHub: it opens with the keys the device has. */
 async function wroteThere(rem, me, keys) {
@@ -93,19 +94,20 @@ async function wroteThere(rem, me, keys) {
  * lets it in); 'none' (no Studio on GitHub, and `make` is off); 'out' (not in it, and not asking).
  * `me`: { device, pair, root, turn, good (see learn), keep() to save those }. `ask`: true, false, or 'given' (only when the
  * owner gave this device a role beforehand). With `make` the first device starts the Studio, as its owner, with its own
- * keys. A new phone with the owner's backup (`back`: { id, pair, root }) is its owner again. An owner's device puts its own
+ * keys; `org`: the ID it gets (org.js), else one is made. A Studio without one yet gets it at its owner's sync. A new phone with the owner's backup (`back`: { id, pair, root }) is its owner again. An owner's device puts its own
  * file back when it is gone (`make`) or was changed by anyone else; when another owner signed it, only with `force`.
  * `owner`: it was the owner's. When it lost its key pair before the list was ever signed (Safari, before 1.54.1), it starts
  * the list again, signed, with what it has: if the list names it as the owner, and it wrote there. Nobody else is taken over
  * from a list nobody signed: they ask again.
  * `first`: it started the Studio, or came back to it, just now. `file`: as its owner signed it.
  */
-export function join({ rem, me, user, keys, appDev = null, ask = true, make = true, back = null, force = false, owner = false }) {
+export function join({ rem, me, user, keys, appDev = null, ask = true, make = true, back = null, force = false, owner = false, org = null }) {
   return again(async () => {
     const got = await rem.getJSON(KEYS_PATH), raw = got?.json ?? null;
     const save = async (file, message) => { await rem.putJSON(KEYS_PATH, file, got?.sha ?? null, message); return file; };
     const inside = async (file, k, first) => { await learn(me, file); return { state: 'in', keys: k, role: file.devices[me.device].role, user: file.devices[me.device].user, gen: file.gen ?? 0, file, first }; };
-    const asOwner = (file, k) => wrapFor({ ...file, requests: without(file.requests, me.device) }, k, { device: me.device, publicRaw: me.pair.publicRaw, user, role: 'owner', appDev });
+    const asOwner = (file, k) => wrapFor({ ...file, org: named(file), requests: without(file.requests, me.device) }, k, { device: me.device, publicRaw: me.pair.publicRaw, user, role: 'owner', appDev });
+    const named = (file) => file.org ?? { id: org ?? me.org ?? raw?.org?.id ?? newId() }; // its ID stays: as signed, as this device knows it, or as an earlier version left it beside the word
     if (!raw && !make) return { state: 'none' };
     if (!raw) await rem.ensureBranch();
     if (!raw && !me.good) {
@@ -119,9 +121,9 @@ export function join({ rem, me, user, keys, appDev = null, ask = true, make = tr
     const mine = f.devices?.[me.device] ? await ringOf(f, me) : null;
     if (mine) {
       const x = f.devices[me.device];
-      if (x.role === 'owner' && (!f.word || (appDev && x.appDev !== appDev))) { // in from before 1.54: the owner key for every owner's device, the word on the file, and the approved device this is
+      if (x.role === 'owner' && (!f.word || !f.org || (appDev && x.appDev !== appDev))) { // in from before 1.54: the owner key for every owner's device, the word on the file, and the approved device this is; from before 1.58: the organization's ID
         const k = { ...mine, owner: mine.owner ?? await ownerKey() };
-        let out = { ...f, devices: { ...f.devices, [me.device]: { ...x, appDev: appDev ?? x.appDev } } };
+        let out = { ...f, org: named(f), devices: { ...f.devices, [me.device]: { ...x, appDev: appDev ?? x.appDev } } };
         for (const [d, y] of Object.entries(out.devices)) if (y.role === 'owner') out = await wrap(out, k, d, 'owner');
         return inside(await save(await sign(out, k.owner), 'Studio: its owner\'s word'), k, false);
       }
@@ -131,7 +133,7 @@ export function join({ rem, me, user, keys, appDev = null, ask = true, make = tr
     if (held?.owner) return inside(await save(await sign(await asOwner(f, held), held.owner), 'Studio: its owner is back'), held, true);
     if (owner && !f.word && f.devices?.[me.device]?.role === 'owner' && await wroteThere(rem, me, keys)) {
       const own = { studio: keys.studio, finance: keys.finance, owner: await ownerKey() };
-      return inside(await save(await sign(await asOwner({ requests: f.requests }, own), own.owner), 'Studio: its owner is back'), { ...own, old: [] }, true);
+      return inside(await save(await sign(await asOwner({ requests: f.requests, org: f.org }, own), own.owner), 'Studio: its owner is back'), { ...own, old: [] }, true);
     }
     const pub = b64(me.pair.publicRaw), asked = f.requests?.[me.device]?.pub === pub;
     if (!asked && (!ask || (ask === 'given' && !f.presets?.[appDev]))) { if (me.root) await learn(me, f); return { state: 'out' }; } // taken out: its own copy of the file is not to be put back
@@ -162,6 +164,11 @@ export function ownerEdit(rem, me, message, edit) {
 }
 /** The keys file as its owner signed it, to show who is in: refused to anyone else. */
 export const ownerFile = async (rem, me) => (await ownerEdit(rem, me, '', () => null)).file;
+/** A device that asked takes its request back. */
+export const unask = (rem, me) => again(async () => {
+  const got = await rem.getJSON(KEYS_PATH);
+  if (got?.json.requests?.[me.device]) await rem.putJSON(KEYS_PATH, { ...got.json, requests: without(got.json.requests, me.device) }, got.sha, 'Studio: a request taken back');
+});
 /** The same for any device in the Studio, only to read. */
 export const signedFile = async (rem, me) => signed((await rem.getJSON(KEYS_PATH))?.json ?? {}, me);
 const keepAnOwner = (f, device) => { if (f.devices[device]?.role === 'owner' && Object.values(f.devices).filter((x) => x.role === 'owner').length === 1) throw new Error('This is the Studio\'s only owner: make another device owner first.'); };
@@ -199,8 +206,24 @@ export const addBackup = (rem, me, { id, publicRaw }) => ownerEdit(rem, me, 'Stu
 const find = (list, appDev) => Object.entries(list ?? {}).find(([, x]) => appDev && x.appDev === appDev)?.[0] ?? null;
 const placeOf = (f, who) => ({ inside: who.device ? (f.devices[who.device] ? who.device : null) : find(f.devices, who.appDev), asks: who.device ? (f.requests?.[who.device] ? who.device : null) : find(f.requests, who.appDev) });
 /**
+ * A device whose registration request was approved after its safety code was compared (js/faceid.js): the Studio key that the
+ * request carries, { appDev, device, pub }, is known from now on under the owner's word, and with a `role` the device is in.
+ */
+export function vouch(rem, me, { appDev, device, pub }, role = null) {
+  if (role && !ROLES[role]) throw new RangeError(`Not a role: ${role}`);
+  return ownerEdit(rem, me, role ? 'Studio: a device let in' : 'Studio: a device known', async (f, keys) => {
+    const file = { ...f, known: { ...f.known, [appDev]: { device, pub } } };
+    return { file: role ? await enter(file, keys, appDev, role, me) : file, owner: keys.owner };
+  });
+}
+/** Let the approved device `appDev` in with the key that was compared; an entry it had before, under another id, goes. */
+async function enter(f, keys, appDev, role, me) {
+  const { device, pub } = f.known[appDev], before = find(f.devices, appDev), out = await wrap({ ...f, presets: { ...f.presets, [appDev]: role } }, keys, device, role, { pub, user: null, appDev });
+  return before && before !== device && before !== me.device ? removeDevice(out, before) : out;
+}
+/**
  * Give a device its role: `who` { device } or { appDev } (the approved device, on the notes' devices page). One in the Studio
- * gets it now; one that has not joined gets it when it does. `admit`: let the one that asks in, once its safety code was
+ * gets it now, and so does one whose key was compared when it was approved; any other gets it when it joins. `admit`: let the one that asks in, once its safety code was
  * compared: a request can be written by anyone with the token, in any device's name. Losing a money role renews the keys.
  */
 export function giveRole(rem, me, who, role, { admit = false } = {}) {
@@ -211,7 +234,7 @@ export function giveRole(rem, me, who, role, { admit = false } = {}) {
     if (inside && role !== 'owner') keepAnOwner(f, inside);
     const appDev = who.appDev ?? (admit ? f.requests[asks] : f.devices[inside]).appDev;
     if (appDev) f.presets = { ...f.presets, [appDev]: role };
-    if (!admit && !inside) return { file: f, owner: keys.owner };
+    if (!admit && !inside) return { file: f.known?.[appDev] && !asks ? await enter(f, keys, appDev, role, me) : f, owner: keys.owner };
     let out = await wrap(f, keys, admit ? asks : inside, role, admit ? f.requests[asks] : null);
     if (admit && inside && inside !== asks) out = removeDevice(out, inside); // the same approved device, set up again
     if (was === 'owner' && role !== 'owner') return renew(out, keys, inside);
@@ -224,7 +247,7 @@ export const takeOut = (rem, me, who, { refuse = false } = {}) => ownerEdit(rem,
   if (!out && !asks && !given) return null;
   if (out) keepAnOwner(f, out);
   f.requests = without(f.requests, asks);
-  if (!(refuse && inside)) f.presets = without(f.presets, appDev);
+  if (!(refuse && inside)) { f.presets = without(f.presets, appDev); f.known = without(f.known, appDev); } // one that was taken out asks again
   return out ? renew(removeDevice(f, out), keys, f.devices[out].role === 'owner' ? out : null) : { file: f, owner: keys.owner };
 });
 /**
@@ -242,12 +265,13 @@ export async function welcome(rem, me, file) {
   });
   return n;
 }
-/** What the Studio knows of an approved device: { state: 'in' | 'asking' | 'preset' | 'none', role, device?, code? (its safety code) }. */
+/** What the Studio knows of an approved device: { state: 'in' | 'asking' | 'known' (its key was compared when it was approved) | 'preset' | 'none', role, device?, code? (its safety code) }. */
 export async function deviceState(file, appDev) {
   const inside = find(file?.devices, appDev), asks = find(file?.requests, appDev), preset = file?.presets?.[appDev] ?? null;
   if (asks) return { state: 'asking', role: file.devices?.[inside]?.role ?? preset, device: asks, code: await requestCode(file.requests[asks]) }; // one that is in asks again when its keys were lost
   if (inside) return { state: 'in', role: file.devices[inside].role, device: inside, code: await memberCode(file.devices[inside]) };
-  return preset ? { state: 'preset', role: preset } : { state: 'none', role: null };
+  const known = file?.known?.[appDev];
+  return known ? { state: 'known', role: null, code: await memberCode(known) } : preset ? { state: 'preset', role: preset } : { state: 'none', role: null };
 }
 
 // ---------- one sync round ----------
@@ -272,11 +296,12 @@ function batches(waiting) {
  * One sync round: `rem` remote() from sync.js; `store` opened with all of this device's `keys` (not a person's: on a shared
  * phone the sync is the phone's). Sends what waits, takes what the other devices wrote. A file this device cannot open is
  * noted and does not hold up the rest; it is tried again when the keys changed (`retry`) or the owner asks (`manual`). When
- * a file this device wrote is gone from GitHub (the branch was deleted), it sends everything it has again.
+ * a file this device wrote is gone from GitHub (the branch was deleted), it sends everything it has again. With `send` off it
+ * only takes: the person has not said yet what goes to this organization.
  * Returns { sent, received, sealed (files kept from this role), unread }.
  */
-export async function syncRound({ rem, box, store, keys, device, clock = null, retry = false, manual = false, tidyAt = TIDY }) {
-  let waiting = await store.pending();
+export async function syncRound({ rem, box, store, keys, device, clock = null, retry = false, manual = false, send = true, tidyAt = TIDY }) {
+  let waiting = send ? await store.pending() : [];
   const head = await rem.head(), unread = (await box.get('unread')) ?? {}, result = { sent: 0, received: 0, sealed: 0, unread: 0 };
   const count = () => { for (const w of Object.values(unread)) result[w === 'scope' ? 'sealed' : 'unread']++; return result; };
   const wanted = (why) => why && (retry || (manual && why !== 'scope'));
@@ -286,7 +311,7 @@ export async function syncRound({ rem, box, store, keys, device, clock = null, r
   // send: a number already used (a reply lost on the way, another tab) only means the next one
   const own = files.filter((f) => f.device === device).map((f) => f.seq), last = (await box.get('seq')) ?? 0, mine = `-${device}`;
   let seq = Math.max(0, last, ...own), written = (await box.get('mine')) ?? [];
-  if (written.some((w) => !own.includes(w.seq)) || (last && !own.length)) {
+  if (send && (written.some((w) => !own.includes(w.seq)) || (last && !own.length))) {
     await store.resendAll(); waiting = await store.pending();
     written = written.filter((w) => own.includes(w.seq)); await box.put('mine', written);
   }
@@ -322,7 +347,7 @@ export async function syncRound({ rem, box, store, keys, device, clock = null, r
 
   // many small files of this device's become one per scope: a new device reads a few files, not years of them
   const small = written.filter((w) => !w.whole && own.includes(w.seq) && keys[w.scope]);
-  if (small.length >= tidyAt) {
+  if (send && small.length >= tidyAt) {
     const all = (await store.pending({ everything: true })).filter((w) => w.change).map((w) => ({ ...w, change: { ...w.change, fields: Object.fromEntries(Object.entries(w.change.fields).filter(([, v]) => JSON.stringify(v ?? null).length <= BIG)) } }));
     const parts = [];
     for (const b of batches(all)) parts.push({ seq: ++seq, scope: b.scope, text: await sealChanges(keys[b.scope], b.scope, b.changes) });

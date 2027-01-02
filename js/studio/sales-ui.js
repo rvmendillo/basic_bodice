@@ -8,6 +8,8 @@ import { methodName } from './settings.js';
 import { quotesOf, garmentOf, totalOfQuote } from './quotes-ui.js';
 import { paymentRow } from './money-ui.js';
 import { table, byPeriod, byWho, byState, filtered } from './table.js';
+import { LOCAL } from './org-ui.js';
+import { myName, several, shownAs, SHOW } from './whose.js';
 import { h, card, to, adds, page, section, segments, archived, plural, plusDays, shortDay } from './kit.js';
 
 const open = (x) => cmp(x.balance, ZERO) > 0, days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5), worth = (xs, k = 'balance') => php(sum(xs.map((x) => x[k])));
@@ -70,10 +72,10 @@ export const nextToPay = (D, orders) => orders.filter((o) => owes(D, o)).sort((a
 function customers(S, D, id = 'customers') {
   const rows = D.live('client').map((c) => { const own = D.orders().filter((o) => o.client === c.id); return { c, own, owes: owedBy(D, c.id), last: own.reduce((d, o) => (o.date > d ? o.date : d), '') }; }), due = (x) => cmp(x.owes, ZERO) > 0, quote = (x) => ['Estimate', 'sheet', { id: 'new', client: x.c.id }];
   return [table(S, id, { rows, what: 'customers', none: 'No customers yet: add the first one, here or in the Dressmaker.', sort: ['name', false], cls: 'st-client-list', open: (x) => ['client', { id: x.c.id }],
-    before: [adds(S, 'Add a customer', 'client-new')], row: (x) => to(S, { title: x.c.name, sub: [x.c.phone || x.c.email, x.own.length ? plural(x.own.length, 'order') : ''].filter(Boolean).join(' · '), value: due(x) ? php(x.owes) : '' }, 'client', { id: x.c.id }, 'st-client'),
+    before: [adds(S, 'Add a customer', 'client-new')], row: (x) => to(S, { title: x.c.name, sub: [x.c.local ? LOCAL : '', x.c.phone || x.c.email, x.own.length ? plural(x.own.length, 'order') : ''].filter(Boolean).join(' · '), value: due(x) ? php(x.owes) : '' }, 'client', { id: x.c.id }, 'st-client'),
     acts: (x) => [due(x) ? ['Receive payment', 'payment-new', { order: nextToPay(D, x.own) }] : quote(x), ...(x.own.length ? [['Statement', 'statement', { id: x.c.id }]] : []), ...(due(x) ? [quote(x)] : []), ['Change the details', 'client-edit', { id: x.c.id }]],
-    filters: [byState([['owes', 'With a balance'], ['none', 'Nothing owed']], (x, v) => due(x) === (v === 'owes'), 'Balance')],
-    cols: [{ id: 'name', name: 'Customer', text: (x) => x.c.name }, { id: 'phone', name: 'Phone', text: (x) => x.c.phone ?? '', short: true }, { id: 'email', name: 'Email', text: (x) => x.c.email ?? '' }, { id: 'orders', name: 'Orders', text: (x) => String(x.own.length), by: (x) => x.own.length, num: true }, { id: 'last', name: 'Last order', text: (x) => shortDay(x.last, D.day), by: (x) => x.last, day: true },
+    filters: [...(several(D.live('client'), myName(S)) ? [byState(SHOW, (x, v) => shownAs(x.c, v, myName(S)), 'Whose', 'All', 'whose')] : []), byState([['owes', 'With a balance'], ['none', 'Nothing owed']], (x, v) => due(x) === (v === 'owes'), 'Balance')],
+    cols: [{ id: 'name', name: 'Customer', text: (x) => (x.c.local ? `${x.c.name} (${LOCAL.toLowerCase()})` : x.c.name), by: (x) => x.c.name }, { id: 'phone', name: 'Phone', text: (x) => x.c.phone ?? '', short: true }, { id: 'email', name: 'Email', text: (x) => x.c.email ?? '' }, { id: 'orders', name: 'Orders', text: (x) => String(x.own.length), by: (x) => x.own.length, num: true }, { id: 'last', name: 'Last order', text: (x) => shortDay(x.last, D.day), by: (x) => x.last, day: true },
       { id: 'owes', name: 'Open balance', text: (x) => php(x.owes), by: (x) => x.owes, money: true }] }), archived(S, 'old-clients', D.all('client').filter((c) => c.archived).sort((a, b) => a.name.localeCompare(b.name)), (c) => c.name, 'st-restore-client', 'client')];
 }
 

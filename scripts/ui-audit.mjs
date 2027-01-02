@@ -27,7 +27,7 @@ const AXE = new Set(['phone light', 'phone dark', 'ipad-side light']), axeCode =
 // ---------- the screens ----------
 /** The Studio's pages by the tab they are opened on: page, or page:record (a name of the made-up atelier, or an id as it is). */
 const PAGES = {
-  today: 'find add settings rates rate:rate rate-new pricing methods method-new stages backup restore plan recurring recurring-new recurring-edit:plan recurring-due:due',
+  today: 'find add settings rates rate:rate rate-new pricing methods method-new stages backup restore organization org-join org-start plan recurring recurring-new recurring-edit:plan recurring-due:due',
   sales: 'invoices invoices:late payments payment:payment payment-new payment-edit:payment statement:mara statement quote-list quote-list:sent quote:q9 quote:q6 quote:q8 quote:q1 quote-inside:q1 quote-edit:q9 client-list client-new client:mara client:tala client:bea client-edit:mara client-edit:bea measures:mara measures order-pay:o1 order-pay:o2 delete:mara delete:q1 delete:payment',
   expenses: 'expenses expense:expense expense:wrong expense-new expense-edit:expense bills bills:unpaid bill:dye bill-new bill-pay:dye bill-pay bill-paid:paid supplier-list supplier:tela supplier-new supplier-edit:tela prices delete:dye delete:wrong',
   reports: 'report:income report:balance report:cash report:ar report:ap report:trial report:ledger report:months report:profit report:best report:spent report:used report:stock report:made journal entry:entry entry-new own-money accounts account:1000 account:1100 reconcile reconcile:1000 reconcile:1010 reconcile:1020 reconciled:counted closing export audit audit:deleted audit-entry:changed audit-entry:gone',
@@ -37,8 +37,8 @@ const PAGES = {
 const TABS = { today: [''], sales: ['invoices', 'estimates', 'customers'], expenses: ['expenses', 'bills', 'vendors'], reports: [''], atelier: ['orders', 'designs', 'costing', 'materials', 'growth'] };
 /** What a designer has instead: the lists, and the pages beside them on a wide screen. */
 const DESIGNER = [['today'], ['clients', 'clients'], ['clients', 'clients', 'client:mara'], ['clients', 'designs'], ['clients', 'designs', 'design:column'], ['clients', 'clients', 'measures:mara'], ['orders'], ['orders', '', 'order:o1'], ['orders', '', 'order-fittings:o1'], ['today', '', 'add'], ['today', '', 'settings']];
-/** What needs a camera, a photo, the encrypted notes of a person or a second device: the browser tests look at it (tests/e2e/run.mjs, studio.mjs). */
-const ELSEWHERE = ['sheet-3d', 'sheet-face', 'sheet-studio', 'sheet-book', 'devices', 'people'];
+/** What needs a camera, a photo, the encrypted notes of a person or a second device: the browser tests look at it (tests/e2e/run.mjs, studio.mjs, studio-org.mjs). */
+const ELSEWHERE = ['sheet-3d', 'sheet-face', 'sheet-studio', 'sheet-book', 'devices', 'people', 'org-name', 'org-share', 'org-clients'];
 
 const click = (sel) => (pg) => pg.click(sel), sheet = (open, id) => async (pg) => { await open(pg); await pg.waitForSelector(`#${id}[open]`); };
 const view = (v) => async (pg) => { await pg.click(`.tab[data-view="${v}"]`); await pg.waitForSelector(`#${v}.active`); };

@@ -73,6 +73,11 @@ export const cleanClient = (c) => ({
   fitting: typeof c?.fitting === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.fitting) && !Number.isNaN(Date.parse(c.fitting)) ? c.fitting : '',
   notes: typeof c?.notes === 'string' ? c.notes.slice(0, 1000) : '',
 });
+/** The steps that are done: a block's ("7"), a skirt's ("skirt:3") or a style's ("a-line:4"). */
+export const cleanDone = (d) => (Array.isArray(d) ? [...new Set(d.filter((x) => typeof x === 'string' && /^[a-z0-9:-]{1,48}$/i.test(x)))] : []);
+export const cleanSaleSize = (s) => (typeof s === 'string' ? s.slice(0, 40) : '');
+/** The designer's materials and notions. */
+export const cleanMaterials = (s) => (typeof s === 'string' ? s.slice(0, 2000) : '');
 const BODY_MAX = 60;
 /** A client's other measurements (measures.js), in inches: { neck: 14, 'custom:Nape to waist': 15.5 }. null: it was taken out, and is none of theirs any more. */
 export function cleanBody(b) {
@@ -108,14 +113,16 @@ function cleanProfile(p, used) {
   const ts = (t) => (Number.isFinite(t) ? t : Date.now());
   return {
     id, name: cleanName(p.name), m, den: p.den === 16 ? 16 : 8, removeSecondDart: typeof p.removeSecondDart === 'boolean' ? p.removeSecondDart : true,
-    curves: cleanCurves(p.curves), garment: cleanGarment(p.garment), style: cleanStyle(p.style), saleSize: typeof p.saleSize === 'string' ? p.saleSize.slice(0, 40) : '',
-    done: Array.isArray(p.done) ? [...new Set(p.done.filter((d) => typeof d === 'string' && /^[a-z0-9:-]{1,48}$/i.test(d)))] : [], // a block's step ("7"), a skirt's ("skirt:3") or a style's ("a-line:4")
+    curves: cleanCurves(p.curves), garment: cleanGarment(p.garment), style: cleanStyle(p.style), saleSize: cleanSaleSize(p.saleSize),
+    done: cleanDone(p.done),
     ...(p.body ? { body: cleanBody(p.body) } : {}), // what the drafting does not ask for (1.56.0)
     ...(Array.isArray(p.taken) ? { taken: [...new Set(p.taken.filter((k) => Object.hasOwn(m, k)))] } : {}), // the measurements that somebody typed: the others may be only what every draft begins with (1.56.0)
     ...(p.cleared === true ? { cleared: true } : {}), // reset to the class's Size 8: what is not typed since is none of theirs any more
     ...(p.look ? { look: cleanLook(p.look) } : {}), // the 3D person (js/look.js), once customized
     ...(p.client ? { client: cleanClient(p.client) } : {}), // the dressmaker's: the next fitting and notes (1.39.0)
-    ...(typeof p.spec?.materials === 'string' ? { spec: { materials: p.spec.materials.slice(0, 2000) } } : {}), // the designer's materials and notions (1.40.0)
+    ...(typeof p.spec?.materials === 'string' ? { spec: { materials: cleanMaterials(p.spec.materials) } } : {}), // the designer's materials and notions (1.40.0)
+    ...(p.private === true || p.private === 'match' ? { private: p.private } : {}), // it stays on this device ('match': until the organization has the same client; 1.58.0)
+    ...(typeof p.org === 'string' && /^[a-z0-9]{8}$/.test(p.org) ? { org: p.org } : {}), // the organization it belongs to, on a device that is in several (js/studio/rooms.js); none: the first one's
     created: ts(p.created), updated: ts(p.updated),
   };
 }
@@ -171,7 +178,7 @@ export function mergeProfiles(data, copy, same = {}) {
       const body = { ...p.body, ...Object.fromEntries(twin.body.filter((k) => k in (q.body ?? {})).map((k) => [k, q.body[k]])) };
       profiles[t] = { ...p, id: q.id, name: q.name, m: { ...p.m, ...Object.fromEntries(twin.keys.filter((k) => k in q.m).map((k) => [k, q.m[k]])) }, ...(Object.keys(body).length ? { body } : {}), ...(q.client || p.client ? { client: { ...p.client, ...cleanClient(q.client), notes: p.client?.notes ?? '' } } : {}) };
       ids[p.id] = q.id;
-    } else if (profiles.length < PROFILES_MAX) profiles.push({ ...p, name: uniqueName(p.name, profiles) });
+    } else if (profiles.length < PROFILES_MAX) profiles.push({ ...p, name: uniqueName(p.name, profiles.filter((q) => q.org === p.org)) });
     else delete ids[p.id]; // no room
   }
   if (!profiles.length) return { data, ids };

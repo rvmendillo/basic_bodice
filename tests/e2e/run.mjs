@@ -16,6 +16,7 @@ import { addresses, serve } from './server.mjs';
 import { PARTS, report, runAll, SAFARI } from './parts.mjs';
 import { updateChecks } from './update.mjs';
 import { studioChecks, studioMoneyChecks, studioNavChecks, studioSyncChecks, studioOwnerChecks } from './studio.mjs';
+import { organizationChecks, organizationsChecks } from './studio-org.mjs';
 import { studioLogChecks } from './studio-log.mjs';
 import { studioDraftChecks } from './studio-draft.mjs';
 import { studioBooksChecks } from './studio-books.mjs';
@@ -719,7 +720,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.57.0') && (await pg.textContent('#sheet-about')).includes('It leaves this device only encrypted'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.58.0') && (await pg.textContent('#sheet-about')).includes('It leaves this device only encrypted'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -764,17 +765,17 @@ try {
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForSelector('#sheet-about[open]');
   ok('updates: automatic by default, with nothing to restart into', await pg.isChecked('#update-auto') && await pg.isHidden('#update-now') && (await pg.textContent('#update-status')) === '');
   let upd = await checkUpd();
-  ok('Check for updates: the latest version', upd === 'You have the latest version (1.57.0).', upd);
+  ok('Check for updates: the latest version', upd === 'You have the latest version (1.58.0).', upd);
   await pg.evaluate(() => { window.__fetch = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : window.__fetch(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version downloads', upd === 'Downloading version 9.9.9…', upd);
   await pg.evaluate(() => { window.fetch = () => Promise.resolve(new Response('nothing here')); });
   upd = await checkUpd();
-  ok('Check for updates: an answer that is not a version counts as offline', upd === 'Offline: version 1.57.0 is on this device.', upd);
+  ok('Check for updates: an answer that is not a version counts as offline', upd === 'Offline: version 1.58.0 is on this device.', upd);
   await pg.evaluate(() => { window.fetch = window.__fetch; });
   await offline(ctx, true);
   upd = await checkUpd();
-  ok('Check for updates offline: says the version on this device', upd === 'Offline: version 1.57.0 is on this device.', upd);
+  ok('Check for updates offline: says the version on this device', upd === 'Offline: version 1.58.0 is on this device.', upd);
   await axe(pg, 'about, check for updates');
   await offline(ctx, false);
   // turned off: a new version is offered with its number, in About and with a button that stays; tapping it restarts
@@ -942,6 +943,7 @@ try {
     // An approval with a PIN survives clearing the website data (a new device key): Face ID + its PIN restore it there.
     const rsctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block', acceptDownloads: true });
     await rsctx.addInitScript(newPasskeys);
+    await rsctx.addInitScript(() => { window.__orgMs = 1e9; }); // it does not look for an organization by itself: the GitHub here has none to look through (studio-org.mjs has)
     await rsctx.addInitScript(() => { window.__forgot = []; PublicKeyCredential.signalUnknownCredential = async (o) => { window.__forgot.push(o.credentialId); }; });
     const rs = await newPage(rsctx, 'restore');
     const rcdp = await rsctx.newCDPSession(rs);
@@ -3221,6 +3223,8 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   if (want('copies')) await copiesChecks(kit);
   if (want('studiosync')) await studioSyncChecks(kit);
   if (want('studioowner')) await studioOwnerChecks(kit);
+  if (want('organization')) await organizationChecks(kit);
+  if (want('organizations')) await organizationsChecks(kit);
   if (want('keys')) await keyChecks(kit);
 
   if (want('update')) await updateChecks({ browser: b, device: devices['iPhone 13'], ok, watch, out: OUT, users: V4.users });

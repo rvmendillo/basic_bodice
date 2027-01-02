@@ -21,6 +21,7 @@ function device(name, keys, { room = 99 } = {}) {
   d.add = (n, m = {}) => { const p = { id: `${name}-${++d.n}`, name: n, m: { ...DEFAULTS, ...m } }; d.profiles.push(p); return p; };
   d.app = {
     add: (n, { m, body }, fitting = '') => { if (d.profiles.length >= room) return null; const p = d.add(unique(n)); give(p, m, DEFAULTS); p.body = cleanBody(body); p.fitting = fitting; return { id: p.id, name: p.name }; },
+    drop: (id) => { d.profiles = d.profiles.filter((x) => x.id !== id); },
     change: (id, { name: to, m, body, fitting }) => { const p = d.profiles.find((x) => x.id === id); d.changes = (d.changes ?? 0) + 1; if (to) p.name = unique(to, p); if (m) give(p, m, DEFAULTS); if (body) p.body = cleanBody({ ...p.body, ...body }); if (fitting !== undefined) p.fitting = fitting; return { id, name: p.name }; },
   };
   d.link = async () => { d.links = await linkUp({ store: d.store, links: d.links, profiles: d.profiles.map((p) => ({ ...p, m: { ...p.m } })), app: d.app, defaults: DEFAULTS, sample: (p) => p.name === 'Class sample' && ['bust', 'waist', 'hip'].every((k) => p.m[k] === DEFAULTS[k]) }); return d.links; };
@@ -116,7 +117,7 @@ test('a link from before 1.54 (in the shared record) is taken over; a client thi
 });
 test('the session keeps the links sealed: no name or measurement in the clear on the device; one run at a time', async () => {
   const keys = await keysOf(), d = device('phone', keys), box = memoryKv(); d.add('Made-up Ana', { bust: 38 });
-  const S = { user: 'owner', box, all: keys, store: d.store, ctx: { profiles: () => d.profiles.map((p) => ({ ...p })), newProfile: d.app.add, changeProfile: d.app.change, defaults: DEFAULTS, isSample: () => false } };
+  const S = { user: 'owner', box, all: keys, store: d.store, ctx: { profiles: () => d.profiles.map((p) => ({ ...p })), newProfile: d.app.add, changeProfile: d.app.change, defaults: DEFAULTS, isSample: () => false }, room: '', profiles: () => S.ctx.profiles?.() ?? null };
   await linkProfiles(S); const kept = JSON.stringify(await box.get('links:owner')); assert.ok(kept && !kept.includes('Made-up'));
   const c = (await d.store.list('client'))[0]; assert.deepEqual(await profileOf(S, c.id), d.profiles[0]); assert.equal(await profileOf(S, 'nobody'), null);
   // brought together again only when one of both sides changed (session.js says so for the Studio's)

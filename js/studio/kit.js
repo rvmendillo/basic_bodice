@@ -51,6 +51,8 @@ export const fileField = (label, name, props = {}) => {
   const what = h('span', { class: 'st-file', text: 'Choose' });
   return h('label', { class: 'cell' }, h('span', { class: 'cell-label', text: label }), what, h('input', { type: 'file', name, class: 'st-hidden', onchange: (e) => { what.textContent = e.target.files[0]?.name ?? 'Choose'; }, ...props }));
 };
+/** One of several, all of them on screen: `options` [[value, text]]. */
+export const choice = (name, label, options, value) => h('div', { class: 'group st-choice', role: 'radiogroup', 'aria-label': label }, ...options.map(([v, text]) => h('label', { class: 'cell st-check' }, h('input', { type: 'radio', name, value: v, checked: v === value }), h('span', { class: 'cell-label', text }))));
 export const check = (name, label, checked = false) => h('label', { class: 'cell st-check' }, h('input', { type: 'checkbox', name, checked }), h('span', { class: 'cell-label', text: label }));
 /** A text field that offers what was used before, and takes anything. */
 export const suggest = (name, options, props = {}) => { const id = `st-list-${crypto.randomUUID()}`; return h('span', { class: 'st-suggest' }, input(name, { list: id, ...props }), h('datalist', { id }, ...[...new Set(options)].filter(Boolean).map((o) => h('option', { value: o })))); };
@@ -87,9 +89,9 @@ export const line = (name, value, cls = '') => h('div', { class: `cell ${cls}`.t
 /** What is known, as lines; what was never filled in is left out. A longer text stands under its name. */
 export const facts = (pairs) => pairs.filter(([, v]) => v).map(([name, v]) => (String(v).length + name.length > 34 || String(v).includes('\n') ? h('div', { class: 'cell st-long' }, h('span', { class: 'cell-label', text: name }), h('span', { class: 'st-text', text: v })) : line(name, v)));
 
-export const valuesOf = (root) => Object.fromEntries([...root.querySelectorAll('[name]')].map((x) => [x.name, x.type === 'checkbox' ? x.checked : x.value.trim()]));
+export const valuesOf = (root) => Object.fromEntries([...root.querySelectorAll('[name]')].filter((x) => x.type !== 'radio' || x.checked).map((x) => [x.name, x.type === 'checkbox' ? x.checked : x.value.trim()]));
 /** Whether a field was changed since it was drawn. */
-const touched = (x) => (x.type === 'checkbox' ? x.checked !== x.defaultChecked : x.tagName === 'SELECT' ? [...x.options].some((o) => o.selected !== o.defaultSelected) : x.value !== x.defaultValue);
+const touched = (x) => (['checkbox', 'radio'].includes(x.type) ? x.checked !== x.defaultChecked : x.tagName === 'SELECT' ? [...x.options].some((o) => o.selected !== o.defaultSelected) : x.value !== x.defaultValue);
 /** Only the fields changed in a form drawn with a record's values: the others may be newer on another device by now. */
 export const changedIn = (root) => { const v = valuesOf(root); return Object.fromEntries([...root.querySelectorAll('[name]')].filter(touched).map((x) => [x.name, v[x.name]])); };
 const mark = (e, name) => { e.field ??= name; throw e; };

@@ -1,5 +1,7 @@
 // Keys that stay (story 11.3; spec studio-data): the app closed and opened again, this device's Studio key and a render on its
-// way are still there, in Safari's engine too, which reads an X25519 key kept in IndexedDB back as nothing. Made-up photos.
+// way are still there, in Safari's engine too, which reads an X25519 key kept in IndexedDB back as nothing. And two
+// organizations on one phone (story 11.9), each with its own databases, there and able to sync after the app was closed.
+// Made-up photos and clients.
 import { makeStudioKey, seal, open, unpackRequest, url64 } from '../../js/studio.js';
 import { fakeGitHub } from '../helpers/github.mjs';
 
@@ -57,5 +59,25 @@ export async function keyChecks({ b, devices, ok, newPage, closePage, closeConte
   await closePage(pg); pg = await opened('keys-third');
   await pg.evaluate(async (url) => { await (await import(url)).check('tap'); }, at('js/studioui.js'));
   ok('keys: and a render that came stays on this phone, sealed, until it is deleted', await pg.$$eval('#studio-result img', (l) => l.length) === 1, await pg.textContent('#studio-status'));
+
+  // ---------- two organizations on this phone ----------
+  for (const r of ['studio-data', 'org-bbbb3333']) provoked.add(`keys-third: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/${REPO}/git/ref/heads/${r}`); // not there before the first sync
+  provoked.add(`keys-third: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/${REPO}/contents/keys.json`);
+  const mods = [at('js/studio/session.js'), at('js/studio/rooms.js')];
+  /** In the page: the session of `room`, with the made-up token. */
+  const both = (page, what) => page.evaluate(async ([[s, r], act]) => {
+    const { session } = await import(s), R = await import(r), base = document.querySelector('.view.active .st-root').session.ctx, c = { ...base, token: async () => 'made-up', repo: async () => ({ owner: 'made-up', repo: 'atelier' }) }, one = await session(c, ''), two = await session(c, 'bbbb3333'), out = [];
+    for (const S of [one, two]) Object.defineProperty(S, 'ctx', { configurable: true, get: () => c, set() {} }); // the app, which has no token, may ask for the same session meanwhile
+    if (act === 'start') {
+      for (const [S, id, name] of [[one, 'AAAA2222', 'Made-up Rosa'], [two, 'BBBB3333', 'Made-up Vera']]) { await S.sync({ manual: true, start: id }); await S.store.create('client', { name, created: '2027-01-02' }); }
+      R.addRoom('bbbb3333');
+    }
+    for (const S of [one, two]) { const q = await S.sync({ manual: true }); out.push([q.state, S.org.id, S.place.role, (await S.store.list('client')).map((x) => x.name).filter((n) => n.startsWith('Made-up')).join()].join(' ')); }
+    return [...out, R.rooms().length].join(' | ');
+  }, [mods, what]);
+  const begun = await both(pg, 'start'); await closePage(pg); pg = await opened('keys-fourth'); const again = await both(pg, 'again');
+  ok('keys: two organizations on one phone, each with its own clients; the app closed and opened again, both are there and sync', begun === 'in AAAA2222 owner Made-up Rosa | in BBBB3333 owner Made-up Vera | 2' && again === begun, `${begun} || ${again}`);
+  const gone = await pg.evaluate(async ([[s, r]]) => { const { session } = await import(s), base = document.querySelector('.view.active .st-root').session.ctx; await (await session(base, 'bbbb3333')).end(); return [(await indexedDB.databases()).filter((d) => d.name.endsWith('-bbbb3333')).length, (await import(r)).rooms().length].join(); }, [mods]);
+  ok('keys: one that is ended leaves nothing on the phone or on GitHub, and the other stays', gone === '0,1' && !site.refs.has('org-bbbb3333') && site.refs.has('studio-data'), gone);
   await closeContext(ctx);
 }

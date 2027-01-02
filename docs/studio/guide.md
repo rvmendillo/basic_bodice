@@ -139,7 +139,7 @@ Reports › **Audit Log**, or type "log" in Find (owner and accounting). It says
 ## Settings
 | Part | What is there |
 |---|---|
-| This phone and the others | The sync, this phone's safety code, the devices in the Studio, the people on this phone |
+| Organization | The organization that is open, with its name and ID. Tap it to start or join one, to open another one, and to choose which of your clients are shared. Then the sync, this phone's safety code, the devices in the organization, the people on this phone |
 | Backup | Save one to GitHub or in a file, restore one ([how](backup.md)) |
 | Prices | What an hour costs, how prices are worked out, ways people pay |
 | Orders | The production stages |

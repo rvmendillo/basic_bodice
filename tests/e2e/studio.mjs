@@ -265,8 +265,8 @@ export async function studioMoneyChecks({ b, devices, ok, axe, newPage, closeCon
 
   // ---------- one device: what the sync needs, and the backup ----------
   await me.tab('today'); await pg.click(`${V} .st-tool-settings`); await me.on('settings');
-  ok('studio sync: on one device it says so', (await me.text('.st-sync-state')).startsWith('The Studio is on this device only.') && !(await pg.isVisible('#st-today .st-status')) && !(await pg.$(`${V} .st-to-devices`)) && !(await pg.$(`${V} .st-to-people`)));
-  await me.tap(`${V} .st-sync`, 'Sync needs a GitHub token: share one with every approved device in About › Publishing.');
+  ok('studio sync: on one device it says so', (await me.text('.st-sync-state')).startsWith('What is recorded here stays on this phone') && !(await pg.isVisible('#st-today .st-status')) && !(await pg.$(`${V} .st-to-devices`)) && !(await pg.$(`${V} .st-to-people`)));
+  await me.open('organization'); await me.open('org-start'); ok('organization: starting one needs a name', await me.refused('Give it a name.', 'name')); await me.fill({ name: 'Made-up Atelier' }); await me.refused('Sync needs a GitHub token: share one with every approved device in About › Publishing.'); ok('organization: and the GitHub token', (await me.page()) === 'org-start'); await me.fill({ name: '' }); await me.back('organization'); await me.back('settings');
   await me.open('backup'); await me.fill({ pass: 'short' }); ok('studio backup: a passphrase that is too short is refused', await me.refused('at least 10', 'pass')); await me.fill({ pass: 'made-up passphrase 1' }); const bk = await me.file('.st-backup'), sealedText = readFileSync(bk.path, 'utf8'); await me.says('Backup saved: the records stay encrypted; the passphrase opens it.'); await me.on('settings');
   ok('studio backup: a file whose records stay encrypted and whose keys open only with the passphrase', /^tdr-studio-backup-\d{4}-\d\d-\d\d\.json$/.test(bk.name) && !sealedText.includes('Made-up') && JSON.parse(sealedText).records.length > 5);
   await me.open('restore'); ok('studio backup: restoring needs the file', await me.refused('Choose the backup file.', 'file')); await pg.setInputFiles(`${V} .st-main [name=file]`, bk.path); ok('studio backup: and its passphrase', await me.refused('Type the backup\'s passphrase.', 'pass')); await me.fill({ pass: 'the wrong passphrase' }); ok('studio backup: a wrong passphrase is refused', await me.refused('Wrong passphrase', 'pass'));
@@ -328,7 +328,7 @@ export async function studioNavChecks({ b, devices, ok, axe, newPage, closeConte
     await me.back('find'); await me.back('');
   }
   ok('studio find: every place it lists opens, says its name and has something to say', shown.length === 0, shown.join(' | '));
-  await me.find('devices in'); await me.press('.st-place', 'Devices in the Studio'); await me.on('devices'); ok('studio find: on a phone whose Studio is its own, the devices page offers to share it', (await me.text()).includes('The Studio is on this device only.') && await pg.isVisible(`${V} .st-main .st-sync`)); await me.back('find'); await me.back('');
+  await me.find('devices in'); await me.press('.st-place', 'Devices in the organization'); await me.on('devices'); ok('studio find: on a phone whose Studio is its own, the devices page offers to share it', (await me.text()).includes('What is recorded here stays on this phone') && await pg.isVisible(`${V} .st-main .st-to-organization`)); await me.back('find'); await me.back('');
 
   // ---------- Add ----------
   await me.open('order', 'Ivory column gown'); await pg.click(`${V} .st-tool-add`); await me.on('add'); const offers = await titles('.st-add-here'), tools = await pg.isVisible(`${V} .st-tool-find`); await axe(pg, 'studio, Add');
@@ -426,9 +426,12 @@ export async function sharedStudio({ b, devices, newPage, provoked, newPasskeys,
       const a = site.handle(r.method(), u.pathname.slice(`/repos/${REPO}`.length) + u.search, r.postData() ? JSON.parse(r.postData()) : null);
       await route.fulfill({ status: a.status, headers: CORS, contentType: 'application/json', body: JSON.stringify(a.body) });
     });
-    for (const p of ['git/ref/heads/studio-data', 'contents/keys.json']) provoked.add(`${tag}: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/${REPO}/${p}`); // before the Studio is shared
-    it.offline = async (off) => { it.down = off; await ctx.setOffline(off); };
-    await ctx.addInitScript(listen); Object.assign(it, hands(pg, tag));
+    for (const p of ['git/ref/heads/studio-data', 'contents/keys.json', 'contents/keys.json?ref=studio-data']) provoked.add(`${tag}: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/${REPO}/${p}`); // before the Studio is shared
+    it.offline = async (off) => {
+      for (const p of ['contents/keys.json', 'git/ref/heads/studio-data', 'git/matching-refs/heads/org-']) if (off) provoked.add(`${tag}: Failed to load resource: net::ERR_INTERNET_DISCONNECTED @ /repos/${REPO}/${p}`); // a sync may be on its way
+      it.down = off; await ctx.setOffline(off);
+    };
+    await ctx.addInitScript(listen); await ctx.addInitScript(() => { window.__orgMs = 700; }); Object.assign(it, hands(pg, tag));
     /** Wait for a text in `sel`; a miss says what is there instead. */
     const says = async (sel, t) => { try { await pg.waitForFunction(([s, x]) => document.querySelector(s)?.textContent.includes(x), [sel, t], { timeout: 20000 }); } catch { throw new Error(`${tag}: waited for "${t}" in ${sel}, which says "${await pg.evaluate((s) => document.querySelector(s)?.textContent, sel)}"`); } };
     it.notes = (t) => says('#notes-msg', t);
@@ -441,6 +444,11 @@ export async function sharedStudio({ b, devices, newPage, provoked, newPasskeys,
     /** Settings, and its sync button; it says `t`. */
     it.sync = async (t = 'Synced: ') => { await it.settings(); await it.tap('.view.active .st-sync', t); };
     it.role = async () => { await it.settings(); return it.text('.st-h-sub'); };
+    /** Start an organization called `name`, and give its ID: its page is open then. That its branch is not there yet is no fault. */
+    it.start = async (name = 'Made-up Atelier', rest = {}) => {
+      await it.settings(); await it.open('organization'); await it.open('org-start'); await it.fill({ name, ...rest }); await it.save(`${name} is started. Its ID is `); await it.on('organization', name);
+      const id = (await it.text('.st-org-id')).trim(); provoked.add(`${tag}: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/${REPO}/git/ref/heads/org-${id.replace('-', '').toLowerCase()}`); return id;
+    };
     /** Back in the app after a while: it syncs by itself. */
     it.again = () => pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     it.unlock = async () => { await pg.waitForSelector('#app-lock:not([inert])', { state: 'visible' }); await pg.click('#lock-faceid'); await pg.waitForSelector('#app-lock', { state: 'hidden' }); };
@@ -485,9 +493,17 @@ export async function studioSyncChecks({ ok, axe, closeContext, provoked, smallT
   await own.list('costings'); await own.open('sheet'); await own.fill({ garment: 'Barong gown', client: { label: 'Made-up Rosa' }, qty: '72', hours: '10' }); await own.shows('Quote at', '.st-result'); await own.tap('.view.active .st-quote', 'made'); await own.on('quote');
   await own.tap('.view.active .st-quote-sent', 'sent'); await own.tap('.view.active .st-quote-approve', 'approved'); await own.tap('.view.active .st-quote-order', 'made from'); await own.on('order', 'Barong gown');
   await own.settings();
-  ok('studio sync: nothing is sent before the owner shares it', !site.refs.has('studio-data') && (await own.text('.st-sync-state')).startsWith('The Studio is on this device only.'));
+  ok('studio sync: in no organization nothing is sent, and Settings says so', !site.refs.has('studio-data') && (await own.text('.st-sync-state')).startsWith('What is recorded here stays on this phone') && (await own.text('.st-to-organization')).includes('In no organization'));
+  await own.open('organization', '', 'This phone only'); await axe(own.pg, 'organization, none yet'); await own.open('org-start'); await looks(own, 'start an organization');
+  const along = await own.text('.st-along-studio'); ok('organization: before it starts it says what comes along', (await own.pg.$$eval('.view.active .st-choice label', (l) => l.map((x) => x.textContent).join())) === 'Everything,I choose one by one,Nothing: it stays apart' && along.includes('1 order, 1 estimate'), along);
+  await own.fill({ name: 'Made-up Atelier' }); await own.offline(true); await own.press('.st-org-go'); await own.shows('Sync needs the internet', '.st-wrong'); await own.offline(false);
+  provoked.add(`studio-owner: Failed to load resource: net::ERR_INTERNET_DISCONNECTED @ /repos/${REPO}/git/matching-refs/heads/org-`);
+  await own.save('Made-up Atelier is started. Its ID is '); await own.on('organization', 'Made-up Atelier'); const orgId = await own.text('.st-org-id');
+  ok('organization: started, it has an ID that is easy to read out, under its owner\'s signature', /^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/.test(orgId) && JSON.parse(studio().word).org.id === orgId.replace('-', ''), orgId);
+  await axe(own.pg, 'organization, its page'); await looks(own, 'organization, its page'); await own.back('settings'); ok('organization: Settings shows its name and its ID', (await own.text('.st-to-organization')).includes('Made-up Atelier') && (await own.text('.st-to-organization')).includes(orgId));
+  await own.sync(); await own.sync(); // nothing is on its way when the connection goes
   await own.offline(true); await own.sync('Sync needs the internet: your changes stay saved here.'); await own.offline(false);
-  provoked.add(`studio-owner: Failed to load resource: net::ERR_INTERNET_DISCONNECTED @ /repos/${REPO}/contents/keys.json`);
+  provoked.add(`studio-owner: Failed to load resource: net::ERR_INTERNET_DISCONNECTED @ /repos/${REPO}/contents/keys.json?ref=studio-data`); provoked.add(`studio-owner: Failed to load resource: net::ERR_INTERNET_DISCONNECTED @ /repos/${REPO}/git/ref/heads/studio-data`); provoked.add(`studio-owner: Failed to load resource: net::ERR_INTERNET_DISCONNECTED @ /repos/${REPO}/contents/keys.json`);
   await own.sync();
   ok('studio sync: the first device shares the Studio with the app\'s shared token, on a branch of its own that holds only the sync\'s files', site.paths().every((p) => p === 'README.md' || p === 'keys.json' || /^ops\/[\w-]+\/\d{8}\.json$/.test(p) || /^audit\/[\w-]+\/\d{8}-\d{8}\.json$/.test(p)) && site.paths().length >= 5
     && [...auths].join() === `Bearer ${TOKEN}`, site.paths().join());
@@ -507,7 +523,13 @@ export async function studioSyncChecks({ ok, axe, closeContext, provoked, smallT
   const [fc] = await Promise.all([own.pg.waitForEvent('filechooser'), own.pg.click('#reg-photo')]); await fc.setFiles({ name: 'qr.png', mimeType: 'image/png', buffer: qr });
   await own.notes('A registration request from Mia tablet (Mia)');
   ok('approve by QR: the code shown on the new phone\'s lock screen, photographed, gives its request here, with the same safety code', !!sas && (await own.pg.textContent('#notes-msg')).includes(sas), `${sas} | ${await own.pg.textContent('#notes-msg')}`);
-  await own.pg.click('#reg-approve'); await own.notes('Approved: Mia tablet (Mia).'); await own.notes('Published: live in about a minute');
+  // one approval: the owner chooses there what the device gets; here only its own backup, and a role a moment later
+  await own.pg.waitForSelector('#reg-role-cell', { state: 'visible' }); const gives = await own.pg.textContent('#reg-role-note');
+  ok('approve: the owner chooses what the device gets, and nothing is chosen for them', (await own.pg.inputValue('#reg-role')) === '' && (await own.pg.$$('#reg-role option')).length === 8 && gives.includes('Made-up Atelier') && gives.includes('You compare this one safety code only'), gives);
+  await axe(own.pg, 'approved devices, a request with its choice'); await looks(own, 'approved devices, a request with its choice');
+  await own.pg.click('#reg-approve'); await own.notes('Choose first what it gets'); ok('approve: without a choice nothing is approved', !live().includes('Mia tablet'));
+  await own.pg.selectOption('#reg-role', 'own'); await own.pg.click('#reg-approve'); await own.notes('Approved: Mia tablet (Mia).'); await own.notes('Published: live in about a minute');
+  await own.says('Mia tablet is approved, with its own backup only.'); ok('approve: its key is known from then on, and it is in no organization', Object.keys(studio().devices).length === 1 && Object.keys(studio().known).length === 1 && !Object.keys(studio().requests ?? {}).length);
 
   // ---------- its Studio role, on the Approved devices page ----------
   const row = deviceRow, badge = (n) => own.pg.waitForFunction(([s, t]) => [...document.querySelectorAll('#faceid-list .faceid-row')].find((r) => r.textContent.includes(s))?.querySelector('.studio-badge')?.textContent === t, n, { timeout: 20000 });
@@ -517,31 +539,29 @@ export async function studioSyncChecks({ ok, axe, closeContext, provoked, smallT
   await edit('Ana phone'); await note('This device is yours');
   ok('approved devices: the owner\'s own phone keeps its role (another owner first), and shows what the role decides and its safety code', await own.pg.isDisabled('#edit-role') && (await own.pg.inputValue('#edit-role')) === 'owner'
     && (await own.pg.textContent('#edit-role-says')) === 'Owner / admin: sees Dashboard, Sales, Expenses, Reports and Atelier, with prices and money, and gives the others their role.' && /^\d{3} \d{3}$/.test(await own.pg.textContent('#edit-code')), await own.pg.textContent('#edit-studio'));
-  await edit('Mia tablet'); await note('Not in the Studio.');
-  ok('approved devices: a device\'s page is grouped: way in, Studio role and safety code, remove; the role lists all six and "Not in the Studio"', (await own.pg.$$eval('#edit-panel .group-title', (l) => l.filter((x) => x.offsetParent).map((x) => x.textContent).join())) === 'Way in,Studio role and safety code,Remove'
-    && (await own.pg.$$('#edit-role option')).length === 7 && (await own.pg.textContent('#edit-code')) === 'None until it opens the Studio' && await own.pg.isHidden('#edit-studio-open'), await own.pg.textContent('#edit-studio'));
+  ok('approved devices: the organization\'s name and ID stand over the list', (await own.pg.textContent('#org-here')).includes('Made-up Atelier') && (await own.pg.textContent('#org-id')) === orgId);
+  await edit('Mia tablet'); await note('In no organization: it has its own backup only. Its safety code was compared');
+  ok('approved devices: a device\'s page is grouped: way in, Studio role and safety code, remove; the role lists all six and none', (await own.pg.$$eval('#edit-panel .group-title', (l) => l.filter((x) => x.offsetParent).map((x) => x.textContent).join())) === 'Way in,Studio role and safety code,Remove'
+    && (await own.pg.$$('#edit-role option')).length === 7 && /^\d{3} \d{3}$/.test(await own.pg.textContent('#edit-code')) && await own.pg.isHidden('#edit-studio-open'), await own.pg.textContent('#edit-studio'));
   await axe(own.pg, 'approved devices, edit with a Studio role'); await looks(own, 'approved devices, a device in the Studio');
   ok('approved devices: tap targets >= 44px', (await own.pg.evaluate(smallTargets)).length === 0, (await own.pg.evaluate(smallTargets)).join(' '));
   await own.pg.screenshot({ path: `${OUT}/m-device-role.png` });
-  await own.pg.selectOption('#edit-role', 'seamstress'); await note('It gets this role when it opens the Studio.'); await badge(['Mia tablet', 'Seamstress (has not joined yet)']);
-  ok('approved devices: a role given before the device has opened the Studio waits for it', Object.values(studio().presets).join() === 'seamstress' && Object.keys(studio().devices).length === 1);
+  await own.pg.selectOption('#edit-role', 'seamstress'); await note('In the organization as Seamstress.'); await badge(['Mia tablet', 'Seamstress']);
+  ok('approved devices: a role given later needs no second code: it is in at once', Object.values(studio().devices).map((d) => d.role).sort().join() === 'owner,seamstress' && !Object.keys(studio().requests ?? {}).length);
   await own.pg.click('#edit-cancel'); await own.close();
 
   // ---------- the second phone: in by itself with its role ----------
-  await mia.pg.reload(); await mia.unlock();
-  await mia.studio(); await mia.line('This device asked to join the Studio');
-  ok('studio devices: a device with a role waiting asks by itself, with no token to type and no notes to open', Object.keys(studio().requests).length === 1);
-  await own.sync();
-  ok('studio devices: the owner\'s sync lets it in with the role it was given', Object.values(studio().devices).map((d) => d.role).sort().join() === 'owner,seamstress' && !Object.keys(studio().requests).length && Object.keys(studio().finance).length === 1);
-  await mia.sync(); const got = await mia.last();
+  await mia.pg.reload(); await mia.unlock(); await mia.says('This phone is in the organization Made-up Atelier now, as Seamstress.');
+  ok('organization: a new phone is in by itself once its app is opened, without the Studio, a token or a second code', Object.keys(studio().finance).length === 1 && !(await mia.pg.isVisible('#view-st-today')));
+  await mia.studio(); await mia.sync(); const got = await mia.last();
   ok('studio sync: the seamstress gets the Studio\'s records; the money files stay sealed from her role', got.includes('kept sealed from this role'), got);
   const here = await mia.role(); await mia.tab('today'); ok('studio roles: her role decides the tabs, and nothing shows money', (await mia.tabs()) === 'today,orders' && here === 'You are here as Seamstress' && !(await mia.pg.textContent('#st-today')).includes('₱'), `${await mia.tabs()} | ${here}`);
   // her own Approved devices page: roles and safety codes are there to read, and who changes them
   const hers = await mia.code(), owns = await own.code();
-  await mia.devices(); await editDevice(mia, 'Mia tablet'); await roleNote(mia, 'In the Studio as Seamstress. Only the Studio\'s owner gives roles');
+  await mia.devices(); await editDevice(mia, 'Mia tablet'); await roleNote(mia, 'In the organization as Seamstress. Only the organization\'s owner gives roles');
   ok('approved devices: whoever is in the Studio sees each device\'s role, what it decides and its safety code; only the owner can change it', await mia.pg.isDisabled('#edit-role') && (await mia.pg.inputValue('#edit-role')) === 'seamstress' && /^\d{3} \d{3}$/.test(hers)
     && (await mia.pg.textContent('#edit-code')) === hers && (await mia.pg.textContent('#edit-role-says')) === 'Seamstress: sees Today and Orders, no prices or money.' && (await mia.pg.$$('#faceid-list .studio-badge')).length === 2, await mia.pg.textContent('#edit-studio'));
-  await editDevice(mia, 'Ana phone'); await roleNote(mia, 'In the Studio as Owner / admin. Only the Studio\'s owner gives roles');
+  await editDevice(mia, 'Ana phone'); await roleNote(mia, 'In the organization as Owner / admin. Only the organization\'s owner gives roles');
   ok('approved devices: the owner\'s device shows its own code there', (await mia.pg.textContent('#edit-code')) === owns);
   await mia.pg.click('#edit-cancel'); await mia.close();
   await mia.list('orders'); ok('studio sync: the order is there, without the quotation or a price', (await mia.text('.st-order')).includes('Barong gown') && (await mia.text('.st-order')).includes('Made-up Rosa') && !(await mia.pg.$('.view.active .st-seg')) && !(await mia.pg.textContent('#st-orders')).includes('₱'));
@@ -552,9 +572,9 @@ export async function studioSyncChecks({ ok, axe, closeContext, provoked, smallT
   ok('studio sync: a change is sent a few seconds after, and shows on the other phone without a tap', true);
 
   // ---------- another role: clients, on both phones ----------
-  await own.devices(); await badge(['Mia tablet', 'Seamstress']); await edit('Mia tablet'); await note('In the Studio as Seamstress.');
+  await own.devices(); await badge(['Mia tablet', 'Seamstress']); await edit('Mia tablet'); await note('In the organization as Seamstress.');
   ok('approved devices: the owner sees the same safety code for it as it shows itself', (await own.pg.textContent('#edit-code')) === hers, `${hers} | ${await own.pg.textContent('#edit-code')}`);
-  await own.pg.selectOption('#edit-role', 'designer'); await note('In the Studio as Designer.'); await badge(['Mia tablet', 'Designer']); await own.pg.click('#edit-cancel'); await own.close();
+  await own.pg.selectOption('#edit-role', 'designer'); await note('In the organization as Designer.'); await badge(['Mia tablet', 'Designer']); await own.pg.click('#edit-cancel'); await own.close();
   await mia.sync(); await mia.pg.waitForFunction(() => document.querySelectorAll('.tab[data-st]:not([hidden])').length === 3);
   ok('studio roles: a new role reaches the device at its next sync', (await mia.tabs()) === 'today,clients,orders' && (await mia.role()) === 'You are here as Designer');
   const profile = (it, n) => it.pg.evaluate((x) => window.__bodice.data().profiles.find((p) => p.name === x)?.m ?? null, n);
@@ -585,12 +605,12 @@ export async function studioSyncChecks({ ok, axe, closeContext, provoked, smallT
   ok('one list of clients: a client added in the Dressmaker on one phone is a client and a Dressmaker profile on the other', (await profile(own, 'Made-up Lia'))?.bust === 33, JSON.stringify(await profile(own, 'Made-up Lia')));
 
   // ---------- money: given, and taken back ----------
-  await own.devices(); await edit('Mia tablet'); await own.pg.selectOption('#edit-role', 'accounting'); await note('In the Studio as Accounting staff.'); await own.pg.click('#edit-cancel'); await own.close();
+  await own.devices(); await edit('Mia tablet'); await own.pg.selectOption('#edit-role', 'accounting'); await note('In the organization as Accounting staff.'); await own.pg.click('#edit-cancel'); await own.close();
   await mia.sync(); await mia.pg.waitForSelector('.tab[data-st=sales]:not([hidden])'); await mia.list('invoices');
   const owes = await mia.text('.st-invoice'); ok('studio roles: with a money role, the prices written before reach the device', owes.includes('Made-up Rosa') && owes.includes('₱'), owes.slice(0, 200));
   await mia.offline(true); await mia.add('payment-new'); await mia.fill({ amount: '500' }); await mia.save('₱500.00 from Made-up Rosa: recorded.'); await mia.on(''); // recorded while away: not sent yet
   const gen = studio().gen ?? 0;
-  await own.devices(); await edit('Mia tablet'); await own.pg.selectOption('#edit-role', 'patternmaker'); await note('In the Studio as Pattern maker.'); await own.pg.click('#edit-cancel'); await own.close();
+  await own.devices(); await edit('Mia tablet'); await own.pg.selectOption('#edit-role', 'patternmaker'); await note('In the organization as Pattern maker.'); await own.pg.click('#edit-cancel'); await own.close();
   ok('studio roles: a money role taken back gives the Studio new keys', studio().gen === gen + 1 && Object.keys(studio().finance).length === 1);
   await mia.offline(false); await mia.sync(); await mia.pg.waitForFunction(() => document.querySelector('.tab[data-st=sales]').hidden);
   await own.sync(); await own.list('invoices'); await own.open('payments'); ok('studio sync: a payment she recorded before that, not sent yet, still reaches the owner', (await own.text()).includes('₱500.00'), await own.text());
@@ -661,43 +681,46 @@ export async function studioSyncChecks({ ok, axe, closeContext, provoked, smallT
 
   // ---------- a lost phone ----------
   await own.devices(); await edit('Mia tablet'); await own.pg.evaluate(() => { document.querySelector('#notes-msg').textContent = ''; });
-  own.pg.once('dialog', (d) => d.accept()); await own.pg.click('#edit-remove .faceid-remove'); await own.notes('It is out of the Studio too.');
+  own.pg.once('dialog', (d) => d.accept()); await own.pg.click('#edit-remove .faceid-remove'); await own.notes('It is out of the organization too.');
   ok('approved devices: removing a device takes it out of the Studio too, with new keys', Object.keys(studio().devices).length === 1 && studio().gen === gen + 2 && !JSON.stringify(studio().presets ?? {}).includes('patternmaker') && !live().includes('Mia tablet'));
   await own.close(); await own.sync();
-  await mia.again(); await mia.line('This device was taken out of the Studio');
+  await mia.again(); await mia.line('This device was taken out of the organization');
   await mia.settings(); ok('studio devices: a device taken out says so, and gets nothing new', (await mia.text('.st-sync')) === 'Ask to join again');
 
   // ---------- the owner's phone lost: a new one, from the backup ----------
   const fresh = await phone('studio-new');
   await fresh.pg.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
+  await fresh.pg.route('**/js/studio/self.js*', (r) => r.abort(), { times: 1 }); provoked.add('studio-new: Failed to load resource: net::ERR_FAILED @ /js/studio/self.js'); // its request is as an earlier version makes it: without the key for the organization
   await fresh.pg.evaluate(() => { document.getElementById('lock-reg').open = true; });
   await fresh.pg.fill('#lock-reg-name', 'Ana new phone'); await fresh.pg.fill('#lock-reg-owner', 'Ana'); await fresh.pg.uncheck('#lock-reg-existing'); await fresh.pg.click('#lock-reg-go'); await fresh.pg.waitForSelector('#lock-reg-out', { state: 'visible' });
   const request = await fresh.pg.inputValue('#lock-reg-code');
-  await own.devices(); await own.pg.click('#reg-paste-box > summary'); await own.pg.fill('#reg-paste', request); await own.pg.click('#reg-approve'); await own.notes('Approved: Ana new phone (Ana).'); await own.notes('Published: live in about a minute'); await own.close();
+  await own.devices(); await own.pg.click('#reg-paste-box > summary'); await own.pg.fill('#reg-paste', request); await own.pg.waitForSelector('#reg-found', { state: 'visible' }); ok('approve: a request from an earlier version is approved for the app, as before', await own.pg.isHidden('#reg-role-cell')); await own.pg.click('#reg-approve'); await own.notes('Approved: Ana new phone (Ana).'); await own.notes('Published: live in about a minute'); await own.close();
   await fresh.pg.reload(); await fresh.unlock(); await fresh.studio();
-  await fresh.sync('Asked to join: the Studio\'s owner lets this device in.');
-  ok('studio devices: a device with no role waiting asks when told to, and shows its safety code', /Its safety code is \d{3} \d{3}\./.test(await fresh.last()));
+  await fresh.settings(); await fresh.open('organization'); await fresh.open('org-join'); await fresh.fill({ id: 'K7QX-3MPA' }); await fresh.press('.st-org-ask'); await fresh.shows('No organization has the ID K7QX-3MPA.', '.st-wrong'); await fresh.fill({ id: 'K7QX' }); await fresh.press('.st-org-ask'); await fresh.shows('eight letters and figures', '.st-wrong');
+  ok('organization: an ID that nobody has, or that is none, sends nothing', !Object.keys(studio().requests ?? {}).length);
+  await fresh.fill({ id: orgId.toLowerCase().replace('-', ' ') }); await fresh.save('Asked. Its owner compares'); await fresh.on('organization'); await fresh.back('settings'); await fresh.sync('Asked to join: ');
+  ok('studio devices: a device that knows the ID asks, and shows its safety code', Object.keys(studio().requests).length === 1 && /Its safety code is \d{3} \d{3}\./.test(await fresh.last()));
   await fresh.open('restore'); await fresh.pg.setInputFiles('.view.active .st-main [name=file]', backup); await fresh.fill({ pass: 'made-up passphrase 1' }); await fresh.save('Restored '); await fresh.on('settings'); await fresh.sync();
   ok('studio backup: on a new phone the backup makes its owner the Studio\'s owner again', (await fresh.role()) === 'You are here as Owner / admin' && Object.values(studio().devices).filter((d) => d.role === 'owner').length === 2, JSON.stringify(Object.values(studio().devices).map((d) => d.role)));
   await fresh.list('clients'); ok('studio backup: with every client', (await fresh.text('.st-client-list')).includes('Made-up Rosa') && (await fresh.text('.st-client-list')).includes('Made-up Lia'));
   await fresh.list('invoices'); await fresh.open('payments'); ok('studio backup: and the money', (await fresh.text()).includes('₱500.00'));
 
   // ---------- out of the Studio, still approved; and a device that is not on the approved list ----------
-  await own.sync(); await own.devices(); await badge(['Ana new phone', 'Owner / admin']); await edit('Ana new phone'); await note('In the Studio as Owner / admin.');
+  await own.sync(); await own.devices(); await badge(['Ana new phone', 'Owner / admin']); await edit('Ana new phone'); await note('In the organization as Owner / admin.');
   own.pg.once('dialog', (d) => d.dismiss()); await own.pg.selectOption('#edit-role', 'none');
-  ok('approved devices: Not in the Studio asks first, and Cancel changes nothing', (await own.pg.inputValue('#edit-role')) === 'owner' && Object.keys(studio().devices).length === 2);
-  own.pg.once('dialog', (d) => d.accept()); await own.pg.selectOption('#edit-role', 'none'); await note('Not in the Studio.');
+  ok('approved devices: taking it out asks first, and Cancel changes nothing', (await own.pg.inputValue('#edit-role')) === 'owner' && Object.keys(studio().devices).length === 2);
+  own.pg.once('dialog', (d) => d.accept()); await own.pg.selectOption('#edit-role', 'none'); await note('In no organization: it has its own backup only.');
   await own.pg.waitForFunction((n) => { const r = [...document.querySelectorAll('#faceid-list .faceid-row')].find((x) => x.textContent.includes(n)); return r && !r.querySelector('.studio-badge'); }, 'Ana new phone');
   ok('approved devices: taken out of the Studio, it is still an approved device', Object.keys(studio().devices).length === 1 && live().length > 0 && !!(await own.pg.$(row('Ana new phone'))));
-  await own.pg.selectOption('#edit-role', 'assistant'); await note('It gets this role when it opens the Studio.'); await own.pg.selectOption('#edit-role', 'none'); await note('Not in the Studio.');
+  await own.pg.selectOption('#edit-role', 'assistant'); await note('It gets this role when it opens the Studio.'); await own.pg.selectOption('#edit-role', 'none'); await note('In no organization: it has its own backup only.');
   ok('approved devices: a role that still waits is taken back without a question', !Object.keys(studio().presets ?? {}).length);
   await own.pg.click('#edit-cancel'); await own.close();
   await fresh.settings(); await fresh.again(); await fresh.shows('Ask to join again', '.st-sync');
   await fresh.sync('Asked to join: '); const shows = (await fresh.last()).match(/\d{3} \d{3}/)?.[0];
-  await own.devices(); await badge(['Ana new phone', 'asks to join the Studio']); await edit('Ana new phone'); await note('It asks to join.');
+  await own.devices(); await badge(['Ana new phone', 'asks to join the organization']); await edit('Ana new phone'); await note('It asks to join.');
   ok('approved devices: a device that asks shows the safety code it shows itself', !!shows && (await own.pg.textContent('#edit-role-note')).includes(shows), shows);
   await own.pg.selectOption('#edit-role', 'accounting'); ok('approved devices: choosing its role lets nothing in yet', Object.keys(studio().devices).length === 1);
-  await own.pg.click('#edit-admit'); await note('In the Studio as Accounting staff.'); await badge(['Ana new phone', 'Accounting staff']); await own.pg.click('#edit-cancel'); await own.close();
+  await own.pg.click('#edit-admit'); await note('In the organization as Accounting staff.'); await badge(['Ana new phone', 'Accounting staff']); await own.pg.click('#edit-cancel'); await own.close();
   await fresh.again(); await fresh.pg.waitForFunction(() => [...document.querySelectorAll('.tab[data-st]:not([hidden])')].map((x) => x.dataset.st).join() === 'today,sales,expenses,reports,atelier', null, { timeout: 20000 }).catch(() => {}); ok('approved devices: let in with a tap, it is in with that role, by itself', (await fresh.tabs()) === 'today,sales,expenses,reports,atelier', await fresh.tabs());
   const rem = remote({ token: 't', repo: { owner: REPO.split('/')[0], repo: REPO.split('/')[1] }, fetchFn: site.fetch }), asks = async (device) => join({ rem, me: { device, pair: await newKeyPair() }, user: 'x', keys: { studio: await newScopeKey(), finance: await newScopeKey() } });
   const list = async () => { await own.settings(); await own.open('devices'); await own.pg.waitForSelector('.view.active .st-request'); };
@@ -708,7 +731,7 @@ export async function studioSyncChecks({ ok, axe, closeContext, provoked, smallT
   await own.pg.selectOption('.st-member select', 'patternmaker'); await own.says('Device second is now Pattern maker.');
   ok('studio devices: let in with a role, and the role changed there', studio().devices['second-desk'].role === 'patternmaker');
   await own.pg.waitForFunction(() => document.querySelector('.st-member select')?.value === 'patternmaker'); own.pg.once('dialog', (d) => d.dismiss()); await own.pg.click('.st-dismiss');
-  own.pg.once('dialog', (d) => d.accept()); await own.tap('.st-dismiss', 'Device second is out; the Studio has new keys.');
+  own.pg.once('dialog', (d) => d.accept()); await own.tap('.st-dismiss', 'Device second is out; the organization has new keys.');
   ok('studio devices: taken out there too, after a question', Object.keys(studio().devices).length === 2);
   for (const it of phones) await closeContext(it.ctx);
 }
@@ -736,17 +759,17 @@ export async function studioOwnerChecks({ ok, axe, closeContext, provoked, ...ki
   await axe(own.pg, 'approved devices, the Studio not used yet');
   await own.pg.click('#edit-studio-open'); await own.pg.waitForSelector('#view-st-today.active .st-tiles');
   ok('approved devices: Open the Studio closes the notes and opens it', await own.pg.isHidden('#sheet-notes'));
-  await own.devices(); await editDevice(own, 'Ana phone'); await roleNote(own, 'The Studio is on this device only');
-  ok('approved devices: not shared yet: this device has its safety code, and the way to share it is named', /^\d{3} \d{3}$/.test(await own.pg.textContent('#edit-code')) && await own.pg.isVisible('#edit-studio-open'), await own.pg.textContent('#edit-studio'));
+  await own.devices(); await editDevice(own, 'Ana phone'); await roleNote(own, 'This device is in no organization, so it gives no roles.');
+  ok('approved devices: in no organization yet: this device has its safety code, and the way to start one is named', /^\d{3} \d{3}$/.test(await own.pg.textContent('#edit-code')) && await own.pg.isVisible('#edit-studio-open'), await own.pg.textContent('#edit-studio'));
   await own.close();
   // a client, and an expense for the money side; shared; then what Safari made of it
   await own.list('clients'); await own.add('client-new'); await own.fill({ name: 'Made-up Rosa' }); await own.save('Made-up Rosa');
   await own.list('expenses'); await own.add('expense-new'); await own.fill({ amount: '750' }); await own.save('₱750.00: recorded.');
-  await own.sync();
+  await own.start();
   const id = await asSafariLeftIt(own, site), files = site.paths().filter((p) => p.startsWith('ops/')).length;
   await own.pg.reload(); await own.unlock(); await own.devices();
   await own.pg.waitForFunction(() => document.querySelector('#faceid-list .studio-badge')?.textContent === 'Owner / admin', null, { timeout: 20000 }).catch(async () => { throw new Error(`no badge; ${await own.pg.textContent('#faceid-list')}; ${site.text('keys.json').slice(0, 300)}`); });
-  await editDevice(own, 'Ana phone'); await roleNote(own, 'This device is yours, the Studio\'s owner.');
+  await editDevice(own, 'Ana phone'); await roleNote(own, 'This device is yours, the organization\'s owner.');
   ok('the owner\'s iPhone that lost its key: opening Approved devices is enough, it is the owner again, and the list is signed now', !!studio().word && studio().devices[id].role === 'owner' && !Object.keys(studio().requests).length && studio().devices[id].user !== 'their-first-id'
     && (await own.pg.evaluate(() => window.said.join())).includes('This device is the Studio\'s owner again.'), `${JSON.stringify(studio()).slice(0, 300)} | ${await own.pg.evaluate(() => window.said.join())}`);
   await own.close(); await own.tab('today'); await own.synced();

@@ -6,6 +6,7 @@
 // Find and Add (find-ui.js). Each role sees only its tabs, and only the pages it may open (find.js).
 import { session } from './session.js';
 import { statusLine, devicePages } from './devices-ui.js';
+import { orgPages, orgLine } from './org-ui.js';
 import { deletePages } from './delete-ui.js';
 import { auditPages } from './audit-ui.js';
 import { ROLES, can, keepsBooks } from './roles.js';
@@ -38,14 +39,13 @@ import { closingPages } from './closing-ui.js';
 import { growthPages } from './growth-ui.js';
 import { settingsPages } from './settings-ui.js';
 import { findPages, opened } from './find-ui.js';
-export { rolesFor } from './session.js';
 export { studioDesk } from './devices-ui.js';
 
 const TABS = { today: ['Today', today], clients: ['Clients', clients], orders: ['Orders', orders], sales: ['Sales', sales], expenses: ['Expenses', expenses], reports: ['Reports', reports], atelier: ['Atelier', atelier] }, DASHBOARD = ['Dashboard', dashboard];
 /** A tab's name and its list: the first is the Dashboard for who keeps the books. */
 const tabOf = (S, tab) => (tab === 'today' && keepsBooks(S.role) ? DASHBOARD : TABS[tab]);
 /** Every page: page(S, D, { id, … }) gives { title, sub, nodes }, or null when what it shows is not there (any more). */
-const PAGES = { ...todayPages, ...clientPages, ...designPages, ...costingPages, ...stockPages, ...orderPages, ...salesPages, ...quotePages, ...statementPages, ...expensePages, ...moneyPages, ...recurringPages, ...reportPages, ...bookPages, ...reconcilePages, ...closingPages, ...growthPages, ...settingsPages, ...devicePages, ...findPages, ...deletePages, ...auditPages };
+const PAGES = { ...todayPages, ...clientPages, ...designPages, ...costingPages, ...stockPages, ...orderPages, ...salesPages, ...quotePages, ...statementPages, ...expensePages, ...moneyPages, ...recurringPages, ...reportPages, ...bookPages, ...reconcilePages, ...closingPages, ...growthPages, ...settingsPages, ...devicePages, ...orgPages, ...findPages, ...deletePages, ...auditPages };
 /** The pages that are tables for who keeps the books. */
 const AS_TABLE = { ...atelierPages, 'client-list': customerPage }, pageOf = (S, name) => (keepsBooks(S.role) && AS_TABLE[name]) || PAGES[name];
 const TOOLS = ['find', 'add'];
@@ -55,7 +55,7 @@ const TAP = 300; // ms after a finger is lifted in which an iPhone may still sen
 let pressed = 0; // until when what is on screen may be tapped: for ever while a finger or the mouse button is down
 for (const [type, more] of [['pointerdown', Infinity], ['pointerup', TAP], ['pointercancel', 0]]) window.addEventListener(type, () => { pressed = Date.now() + more; }, { capture: true, passive: true });
 /** Someone types in `root`, or is about to tap: what is there stays where it is until they are done. */
-const atWork = (root) => Date.now() < pressed || (root.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]), select, textarea'));
+const atWork = (root) => Date.now() < pressed || (root.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox], [type=radio]), select, textarea'));
 
 let seen = null; // the Studio on screen
 let turn = 0; // counts the tabs asked for: one that is still opening when another is tapped, or when they leave, is not shown any more
@@ -168,6 +168,7 @@ async function draw(S, tab, root) {
       : h('div', { class: 'st-main st-none', text: 'Open something from the list, or use Find and Add above.' }))]);
   body.querySelector('.st-side').scrollTo(0, top);
   bar(tab, root, at);
+  await orgLine(S, root);
 }
 
 /**
@@ -210,5 +211,7 @@ export async function lists() { nav.forget(); if (seen?.on) await seen.redraw();
 export function left() { turn += 1; if (seen?.on) seen.on.left = true; nav.leave(); }
 /** The tabs the current user may open, and whether they have the layout of who keeps the books. */
 export async function tabsFor(ctx) { const { role } = await session(ctx); return { tabs: ROLES[role].tabs, books: keepsBooks(role) }; }
+/** Open a page of the Studio from elsewhere in the app, once a tab of it is on screen. Returns whether it did. */
+export async function openPage(name) { if (!seen?.on || seen.on.left) return false; seen.tapped = null; await seen.go(name); return true; }
 /** + New, in the menu on the left: everything that can be added, over what is on screen. */
 export async function addNew() { if (!seen?.on || seen.on.left || nav.page?.page === 'add') return; seen.tapped = null; await seen.go('add'); }

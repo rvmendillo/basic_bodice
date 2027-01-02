@@ -167,8 +167,11 @@ async function regKey(prf) {
 const ecdhBits = async (priv, x, y) => new Uint8Array(await crypto.subtle.deriveBits(
   { name: 'ECDH', public: await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x, y, ext: true }, ECDH, true, []) }, priv, 256));
 
-/** New device: a passkey (Face ID) plus a sealed key pair; the request code to send to someone with an approved device. */
-export async function registerDevice(name, owner = '', text = '', { pin = '', pinOptional = false, scope = 'notes', existing = false, group = '' } = {}) {
+/**
+ * New device: a passkey (Face ID) plus a sealed key pair; the request code to send to someone with an approved device. `studio`: { pub,
+ * device }, its key among an organization's devices (js/studio/self.js): whoever approves it can give it its place there at once (1.58.0).
+ */
+export async function registerDevice(name, owner = '', text = '', { pin = '', pinOptional = false, scope = 'notes', existing = false, group = '', studio = null } = {}) {
   checkPin(pin);
   const here = await deviceKey(); // approved before: once approved, the request updates its entry (a new passkey, 1.39.1)
   const got0 = existing ? await signIn([]) : null; // a passkey this site already has: no new one
@@ -192,7 +195,7 @@ export async function registerDevice(name, owner = '', text = '', { pin = '', pi
   // v2 (1.46.0): a signing key for the request, and what it says (name, owner, place, group), sealed here too, so the
   // same device can renew its request (new dates, new signature) with one face check and no new passkey.
   const signer = await crypto.subtle.generateKey(ECDSA, true, ['sign', 'verify']);
-  const meta = { name, owner, place: placeHere(), ...(group ? { group } : {}) };
+  const meta = { name, owner, place: placeHere(), ...(group ? { group } : {}), ...(studio ? { studio: { k: studio.pub, ...(studio.device === toUrl(here.id) ? {} : { d: studio.device }) } } : {}) };
   const sign = await sealReg(prf, { jwk: await crypto.subtle.exportKey('jwk', signer.privateKey), meta, dev: here.id });
   writeJSON(REG_KEY, { ...(readJSON(REG_KEY) ?? {}), [id]: { iv: bytesToB64(iv), sealed: bytesToB64(sealed), sign, ...(want ? { pend: want } : {}) } });
   const { x, y } = await crypto.subtle.exportKey('jwk', pair.publicKey);
@@ -319,7 +322,8 @@ export async function openRequest(code, { approvers } = {}) {
   const clean = (t) => String(t ?? '').trim().slice(0, 40);
   const place = ['Home Screen app', 'Browser', NATIVE_PLACE].includes(meta.place) ? { place: meta.place } : {};
   const group = typeof meta.group === 'string' && /^[A-Za-z0-9+/=_~-]{1,100}$/.test(meta.group) ? { group: meta.group } : {};
-  return { ...base, name: clean(meta.name) || 'Device', owner: clean(meta.owner), ...place, ...group };
+  const key = meta.studio?.k, as = meta.studio?.d ?? o.dev, studio = typeof key === 'string' && /^[A-Za-z0-9_-]{43}$/.test(key) && typeof as === 'string' && /^[A-Za-z0-9_-]{6,40}$/.test(as) ? { studio: { appDev: base.dev, pub: key, device: as } } : {};
+  return { ...base, name: clean(meta.name) || 'Device', owner: clean(meta.owner), ...place, ...group, ...studio };
 }
 
 /** Approver (notes unlocked with `key`): the passkey entry for a request, the data key wrapped for that device only. */

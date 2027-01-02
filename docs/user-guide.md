@@ -235,7 +235,7 @@ On an approved device that you unlock with Face ID, the app backs up everything 
 
 **Your passkey is all it takes:** the one you open the app with. There is no new passkey, no passphrase and no token to type. One Face ID check gives the key of the backup, and opens the GitHub token that is shared with every approved device.
 
-- **What is in it:** your profiles and settings, and the Studio with its photos and its log, as far as your role sees it.
+- **What is in it:** your profiles and settings, and the Studio of every organization on this phone with its photos and its log, as far as your role sees it. Clients who are on this phone only are in it too.
 - **What never is:** your 3D face, its photo and what was fitted to it, the app lock, your passkeys, this device's own keys, and the GitHub token.
 - **Who can open it:** only your Face ID passkey, on any device that has it. The repository is public, so anyone can download the encrypted files. They can see how many files there are, how large they are and when the last backup was made; nothing else.
 - **When:** after changes, at most every 10 minutes, and when you leave the app. Without internet it waits.
@@ -280,8 +280,8 @@ If someone published first, close the notes, open them again, and make the chang
 Unlock the notes, choose **Approved devices**, and tap the device, key or tag. Its own page opens. Change the **Name** or **Owner**, or the **PIN** under **Way in** (keep, set a new one, or remove it), and tap **Save**. **Remove** is at the end. **‹ Approved devices** goes back to the list. A PIN change asks for that device's Face ID, so do it on that device (or another one that shares its passkey through iCloud Keychain); for an NFC tag, open the notes with that tag first. Then download the updated vault and send it to Claude, or let the token publish it.
 
 **Studio role and safety code (1.54.1).** Every device's page shows both, on any device.
-- The **Studio role** decides which tabs of the TDR Studio that device's person sees, and whether they see prices and money. The Studio's owner changes it here. Anyone else sees the role, and why they cannot change it.
-- The **safety code** is six digits made from that device's own key. The device itself shows the same ones in Studio › Settings. Compare the two before you let it into the Studio: if they differ, someone else is asking in its name. A device that has not opened the Studio yet has none.
+- The **Studio role** decides which tabs of the TDR Studio that device's person sees, and whether they see prices and money. The organization's owner changes it here. Anyone else sees the role, and why they cannot change it.
+- The **safety code** is six digits made from that device's own key. The device itself shows the same ones in Studio › Settings. Compare the two before you let it into the organization: if they differ, someone else is asking in its name. A device that has not opened the Studio yet has none.
 - Each device in the list shows its role. See [the Studio on several devices](#the-studio-on-several-devices).
 
 ### The whole app is locked
@@ -425,13 +425,53 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 
 ### The Studio on several devices
 
-**Sharing it.** Studio › **Settings** (the sliders at the top left of its first tab). On your own device, tap **Share the Studio, or ask to join it**: the first device to share it is its owner's. It needs the GitHub token. From then on the Studio syncs by itself while it is open, and **Sync now** does it at once. What you record without internet is kept and sent later. Everything on GitHub is encrypted.
+An **organization** is a group of devices that share everything by themselves: the clients with their drafts, designs, orders, stock, money and the Audit Log. Each device gets as much of it as its role allows. On GitHub everything is encrypted. It needs the GitHub token, shared with every approved device.
 
-**Who is in, and with what role** (1.54.0). Do it where you approve devices: **Class notes › Approved devices**, tap the device, **Studio role**.
-- Choose a role before that person has ever opened the Studio: they are let in by themselves the first time they ask.
-- A role that sees money (**Owner / admin**, **Accounting staff**) waits for your tap. Compare the 6-digit safety code with the one that device shows in Studio › Settings, then tap **Let it into the Studio**.
+**Your Studio is the first organization.** If you shared it before 1.58.0, it gets its **ID** by itself, for example K7QX-3MPA. Nobody registers again. You see the ID in Studio › **Settings** and above the list on **Approved devices**. You can send it to someone. Knowing it gives no access.
+
+**Start one.** Studio › Settings › first line (**In no organization**) › **Start an organization**. Give it a name. This device is its owner's.
+
+**Let a new device in, with one approval.** On the owner's device open **Class notes › Approved devices** and scan or paste the new device's request. Compare its safety code. Under **It gets**, choose:
+- **Only its own backup:** it has the app, and is in no organization.
+- **A role:** it is in the organization as soon as it is approved, also with a role that sees money. There is no second code.
+
+You can give a role later: tap the device, then **Studio role**. A device that was approved with 1.58.0 is in at once, without comparing again. An older one asks with the organization's ID, and you tap **Let it into the organization** after comparing the safety code.
+
+**Join one by its ID.** Studio › Settings › first line › **Join an organization**. Type the ID. The owner then lets you in.
+
+**What comes along.** Before anything leaves your device, you choose what of it is shared:
+
+| Choice | What happens |
+|---|---|
+| **Everything** (chosen at first) | All your clients are shared. One they have too becomes one client |
+| **Only clients they have too** | The same client in both lists becomes one. All your others stay on your device only |
+| **I choose one by one** | Who is ticked is shared. The others stay on your device only |
+| **Nothing: it stays apart** | What is on your device stays as it is. The organization gets a place of its own beside it |
+
+- It is the **same client** when the name is the same, and the measurements that both of you took. Without measurements the phone number or the e-mail decides. The same name alone is not enough: then both stay.
+- A client with an order, an estimate or a design always comes along with them.
+- One who is **on this phone only** stays in your Studio and your Dressmaker with everything about them, and is marked there. Nothing of them is sent, and the Audit Log says only that you did something private. Once you make an order, an estimate or a design for them, they are shared.
+- Your orders and money go into the same books. The app says before how many there are. Two orders with the same number stay two orders.
+- Prices, labor rates, stages and closed books stay as the organization has them.
+- If someone lets your device in while the app is closed, the app asks you this when you open it. Before you answer, nothing goes there and nothing comes. A device without clients of its own is in at once.
+
+**Two owners, two lists of clients.** One business: one organization, and give both of you the role **Owner / admin**. Two businesses: two organizations.
+- Each client says **whose** it is: of the person who added it, or of both. Change it with **Change the details**.
+- Where clients belong to several people, the list shows **All**, **Mine** or **In common**.
+- Studio › Settings › first line › **Which of my clients are shared** changes your choice at any time. For one client: **Keep on this phone only** on their page in the Studio, or **Only on this phone** under **Fitting and notes** in the Dressmaker.
+- A client you take back goes from the other devices, your own too, and stays on this one. It was shared already: an owner can bring it back from the Audit Log.
+
+**Several organizations on one device.** Start or join another one in the same place. Each has its own clients, orders, money and your role there. Nothing of one gets into the other. One is open at a time: its name is above every Studio tab, and above the clients in the Dressmaker. Tap it to open another one.
+
+**Leave, or end one.** In the same place. **Leave it** takes everything of it off your device. When your device is the only one in it: **Stop sharing it** deletes its files on GitHub and keeps everything on the device; **Delete this organization** (for a further one) deletes both.
+
+**It syncs by itself** after you open the app, after a change, and while the app is open, also in the Dressmaker and the Designer. What you do without internet waits. An iPhone does not let a web app sync while it is closed. **Sync now** does it at once.
+
+**What is shared of a draft:** the garment, the style, darts and curves, the size for sale, the steps that are done, your notes, the spec sheet's materials, and the 3D person's body and fabric. Owner, designer and pattern maker get it. **Never shared:** the 3D face, the photo, and the hair and colours of someone whose face was matched.
+
+**Who is in, and with what role.** **Class notes › Approved devices**, tap the device.
 - On the other devices the same page shows each role and safety code, to read only.
-- **Not in the Studio** takes a device out: it keeps what it has and gets nothing new. Removing a device from the approved devices takes it out of the Studio too.
+- **None: its own backup only** takes a device out: it keeps what it has and gets nothing new. Removing a device from the approved devices takes it out of the organization too.
 - Only you, as the owner, can change this. If someone else changes the list on GitHub, no device follows it, and your next sync puts yours back.
 
 | Role | Opens |
@@ -450,7 +490,7 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 - On the same page a **file**: it opens with your Face ID, and with a passphrase if you type one. Keep it off the phone (Files, iCloud Drive), and the passphrase somewhere else. Settings says when the last one was made. More: [Backup and restore](studio/backup.md).
 - **If your only owner's phone is lost:** on a new, approved device open Studio › Settings › **Restore a backup**, choose the file, type its passphrase if it has one, then **Sync now**. It is the owner's device again, with everything that was synced. This needs a backup that was saved on the owner's device while it was the owner's (the page then says "Last backup"); any other file brings back its records, but cannot make a new phone the owner. **Save a new backup after updating to 1.54.1**: on an iPhone, the earlier ones may not.
 - **If your iPhone had lost its place as the owner** (it asked to join its own Studio, in 1.54.0): open the Studio or Approved devices once with 1.54.1. It is the owner again, and everything on it goes to GitHub again.
-- After any lost or stolen phone: remove it from the approved devices, take it out of the Studio, and **change the GitHub token** (revoke it on GitHub, make a new one, share it in About › Publishing). The lost phone still has the old one.
+- After any lost or stolen phone: remove it from the approved devices (that takes it out of the organization that is open too; do the same in your others), and **change the GitHub token** (revoke it on GitHub, make a new one, share it in About › Publishing). The lost phone still has the old one.
 
 ## Privacy while the notes are open
 

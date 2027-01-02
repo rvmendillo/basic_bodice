@@ -2,6 +2,24 @@
 
 All notable changes. Dates are 2026 unless they say otherwise. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.58.0 (2 Jan 2027)
+Your devices and your people's devices share everything by themselves, under one organization ID (story 11.9).
+
+**An organization**
+- Your Studio becomes the first one by itself and gets an ID such as K7QX-3MPA. It can have a name. Nobody registers again.
+- **One approval:** compare one safety code, and choose what the new device gets: only its own backup, or a role. With a role it is in at once. A role later needs no second code.
+- **The Dressmaker syncs too:** garment, style, curves, notes, finished steps and materials are the same on the devices of owner, designer and pattern maker. Never a face.
+- It syncs after you open the app and after a change, without opening the Studio.
+
+**Two owners, two lists of clients**
+- Whoever joins chooses what comes along: everything, only the clients both have, one by one, or nothing. It can be changed later, for all or for one client.
+- The same client in both lists becomes one and belongs to both. The list shows all clients, your own, or those in common.
+- Orders and money go into the same books, and the app says so before. Two orders with the same number stay two. Prices, stages and closed books stay as the organization has them.
+
+**Several organizations**
+- Start as many as you want. One phone can be in several, and opens one at a time, in the Studio and in the Dressmaker. Nothing of one gets into another.
+- Your own backup on GitHub has all of them.
+
 ## 1.57.0 (2 Jan 2027)
 A Studio for someone who knows QuickBooks, with charts. And one passkey for every backup (stories 11.7 and 11.8).
 

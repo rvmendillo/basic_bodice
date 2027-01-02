@@ -135,7 +135,15 @@ Files on the `studio-data` branch: `keys.json` (who is in) and `ops/<device>/<nu
 - A role given beforehand lets a device in by itself only the first time it asks, and never with a role that sees money: that takes the owner's tap.
 - Backups: the keys under Argon2id (64 MiB, 3 passes) of a passphrase of at least 10 characters; the records stay sealed. Files saved before 1.54.0 used PBKDF2-SHA-256 (600,000 rounds); they still open, and no new file uses it.
 
+- **Organizations (1.58.0).** Each has its own branch, keys and owner, and on a device its own databases. The ID is part of what the owner signs; it is public, and gives nothing: who may read is decided by the keys.
+- **One approval.** A registration request carries the device's Studio key inside what its safety code covers. The owner compares that one code, and the key goes into the signed list. Another key in the request gives another code. A role given later uses the key that was compared.
+- **Nothing is taken over by itself.** A device that finds itself let in, and has clients or a business on it, does nothing before its person has answered: it sends nothing, reads nothing, and its person keeps their role. Only a device with nothing of its own goes in at once, and only when a single organization let it in.
+- **What stays on one phone** is in no file of the organization and not in its log: the record is marked `local`, the sync leaves it out, and every entry of the log about it says only that something private was done. It is in its person's own backup, with the mark.
+
 **What is not, and what to do** (accepted risks)
+- Anyone with the token can start an organization and list another approved device in it. An empty phone would then go into that one, and say its name. Look at the name when the app says that a phone is in an organization.
+- Drafts are sealed with the key that every role has. Only the app hides them from a seamstress, an assistant and accounting. Money has a key of its own, as before.
+- A client taken back was shared already: the devices that had it keep it sealed, and an owner can bring it back.
 - Whoever has the token can delete or spoil the files. Nothing is lost that a device still has: the owner's **Sync now** puts the list back, and each device sends its records again. A list spoiled on purpose stops the sync until then.
 - A request to join is not signed by anything the owner already trusts. Someone with the token could write one in the name of an approved device that has a role without money and has not joined yet, and would get that role. For a money role the owner compares the 6-digit safety code: that guards against mistakes and a casual swap, not against someone who has the token and the time to make keys until the code fits. Give a role beforehand only shortly before it is used, and keep the token safe.
 - **After a phone is lost:** taking it out renews the keys, but the phone still has the token, and an owner's phone also the old owner key. With both it could mislead a device that has not synced since. So change the GitHub token as well (user guide, "Backup, and a lost phone").

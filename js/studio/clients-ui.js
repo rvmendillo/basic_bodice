@@ -7,12 +7,14 @@ import { inOrder, measureName } from './measures.js';
 import { parted } from './drafting.js';
 import { draftBox } from './draft-ui.js';
 import { currentOf, linkProfiles, profileOf } from './people.js';
+import { everyone, myName, several, shownAs, SHOW } from './whose.js';
+import { LOCAL, localPart } from './org-ui.js';
 import { invoicesOf, invoiceRow, nextToPay, owedBy, estimateRow } from './sales-ui.js';
 import { quotesOf } from './quotes-ui.js';
 import { paymentRow } from './money-ui.js';
 import { fmt } from '../calc.js';
 import { designs, thumb } from './designs-ui.js';
-import { today, h, field, input, area, text, date, section, to, adds, page, line, facts, note, empty, button, clockTime, changedIn, need, formPage, choose, fold, few, archived, archiveButton, deleteRow, list, segments, plural, shortDay } from './kit.js';
+import { today, h, field, input, area, text, date, check, section, to, adds, page, line, facts, note, empty, button, clockTime, changedIn, need, formPage, choose, fold, few, archived, archiveButton, deleteRow, list, segments, plural, shortDay } from './kit.js';
 
 const byName = (a, b) => a.name.localeCompare(b.name), newest = (a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created);
 /** The fields about a client; `meet`: the day of their next fitting is theirs to change here, not an order's. */
@@ -20,15 +22,27 @@ const FIELDS = (c = {}, meet = true) => [h('div', { class: 'group' }, field('Nam
   h('div', { class: 'group' }, field('Address', text('address', c.address ?? '')), field('Important dates', text('dates', c.dates ?? '', { placeholder: 'Birthday, wedding…' })),
     field('Preferred colours', text('colours', c.colours ?? '')), field('Design preferences', text('prefs', c.prefs ?? '')), field('Notes', area('notes', c.notes ?? '', { rows: 2 })))];
 const named = (v) => need(v.name, 'name', 'Type the name.');
+/** Whose client it is: a tick for each person there is to choose from, where there are several. */
+const OF = 'whose:';
+const whoseFields = (S, D, c) => { const all = everyone([c, ...D.live('client')], [myName(S), ...(S.ctx.owners?.() ?? [])]); return all.length > 1 ? [h('h3', { class: 'group-title', text: S.word('Whose client') }), h('div', { class: 'group' }, ...all.map((n) => check(`${OF}${n}`, n, (c.whose ?? []).includes(n))))] : []; };
+/** What was typed, without the ticks: they are one field, when one of them was changed. */
+const withWhose = (v, all) => { const ticks = Object.keys(all).filter((k) => k.startsWith(OF)), rest = Object.fromEntries(Object.entries(v).filter(([k]) => !k.startsWith(OF))); return ticks.some((k) => k in v) ? { ...rest, whose: ticks.filter((k) => all[k]).map((k) => k.slice(OF.length)) } : rest; };
+/** The people on screen: all clients, one's own, or those in common, where that is a difference. Chosen once, it stays. */
+function whoseBar(S, clients) {
+  if (!several(clients, myName(S))) return null;
+  const now = S.shown.whose ?? '';
+  return h('div', { class: 'segmented segmented-full st-seg st-whose', role: 'group', 'aria-label': 'Whose clients' }, ...[['', 'All'], ...SHOW].map(([k, name]) => h('button', { type: 'button', 'data-v': k, class: k === now ? 'on' : null, 'aria-pressed': String(k === now), onclick: () => { S.shown.whose = k; return S.redraw(); } }, name)));
+}
 
 export const clients = (S, D) => segments(S, 'clients', 'Clients or designs', [['clients', 'Clients', () => clientList(S, D)], ['designs', 'Designs', () => designs(S, D)]]);
 
 function clientList(S, D) {
   const orders = new Map();
   for (const o of D.orders()) orders.set(o.client, [...(orders.get(o.client) ?? []), o]);
-  const says = (c) => { const os = orders.get(c.id) ?? [], now = os.filter((o) => o.stage !== 'Delivered').length; return [c.phone || c.email, now ? `${plural(now, 'garment')} being made` : os.length ? plural(os.length, 'order') : ''].filter(Boolean).join(' · '); };
-  return [list(S, 'clients', D.live('client').sort(byName).map((c) => ({ text: [c.name, c.phone, c.email, c.address].join(' '), make: () => to(S, { title: c.name, sub: says(c) }, 'client', { id: c.id }, 'st-client') })),
-    { cls: 'st-client-list', what: 'clients', none: 'No clients yet: add the first one, here or in the Dressmaker.', before: [adds(S, 'Add a client', 'client-new')] }),
+  const says = (c) => { const os = orders.get(c.id) ?? [], now = os.filter((o) => o.stage !== 'Delivered').length; return [c.local ? LOCAL : '', c.phone || c.email, now ? `${plural(now, 'garment')} being made` : os.length ? plural(os.length, 'order') : ''].filter(Boolean).join(' · '); };
+  const all = D.live('client'), me = myName(S), bar = whoseBar(S, all), v = bar ? S.shown.whose : '';
+  return [bar, list(S, 'clients', all.filter((c) => shownAs(c, v, me)).sort(byName).map((c) => ({ text: [c.name, c.phone, c.email, c.address].join(' '), make: () => to(S, { title: c.name, sub: says(c) }, 'client', { id: c.id }, 'st-client') })),
+    { cls: 'st-client-list', what: 'clients', none: v ? 'None.' : 'No clients yet: add the first one, here or in the Dressmaker.', before: [adds(S, 'Add a client', 'client-new')] }),
   archived(S, 'old-clients', D.all('client').filter((c) => c.archived).sort(byName), (c) => c.name, 'st-restore-client', 'client')];
 }
 
@@ -43,23 +57,23 @@ export const clientPages = {
   'client-list': (S, D) => page('Clients', '', ...clientList(S, D)),
   'client-new': (S) => formPage(S, 'client-new', S.word('New client'), { id: 'st-client-form', save: S.word('Add client'), run: async (v) => {
     named(v);
-    const c = await S.store.create('client', { ...v, created: today() }); await linkProfiles(S);
+    const me = myName(S), c = await S.store.create('client', { ...v, created: today(), ...(me ? { whose: [me] } : {}) }); await linkProfiles(S);
     return [`Added ${v.name}${can(S.role, 'designs') ? ': also in the Dressmaker\'s clients' : ''}.`, 'client', { id: c.id }];
   } }, ...FIELDS()),
   'client-edit': (S, D, { id }) => D.get(id) && formPage(S, `client-edit:${id}`, 'Change the details', { sub: D.get(id).name, cls: 'st-client-edit', save: 'Save the details', saveCls: 'st-client-save', run: async (v, _, el) => {
     named(v);
-    const what = changedIn(el);
+    const what = withWhose(changedIn(el), v);
     if (Object.keys(what).length) { await S.store.update(id, what); await linkProfiles(S); }
     return `${v.name}: saved.`;
-  } }, ...FIELDS(D.get(id), !D.fittingOf(D.get(id))?.order)), // one that an order arranges is changed there
+  } }, ...FIELDS(D.get(id), !D.fittingOf(D.get(id))?.order), ...whoseFields(S, D, D.get(id))), // one that an order arranges is changed there
   async client(S, D, { id }) {
     const c = D.get(id);
     if (!c) return null;
     const may = can(S.role, 'designs'), draft = may ? await draftBox(S, id) : null, meets = D.fittingOf(c);
     const fin = S.store.finance, now = setsOf(D, id).filter((m) => !m.archived).sort(newest)[0], mine = D.live('design').filter((d) => d.client === id), orders = D.orders().filter((o) => o.client === id);
     const quotes = fin ? quotesOf(D).filter((x) => x.q.client === id && !x.order) : [], invoices = fin ? invoicesOf(D).filter((x) => x.o.client === id).sort((a, b) => b.o.number.localeCompare(a.o.number)) : [], pays = fin ? D.live('payment').filter((p) => orders.some((o) => o.id === D.idOf(p))).sort((a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created)) : [], owes = fin ? owedBy(D, id) : ZERO;
-    const known = facts([['Phone', c.phone], ['Email', c.email], ['Address', c.address], ['Important dates', c.dates], ['Preferred colours', c.colours], ['Design preferences', c.prefs], ['Notes', c.notes], [S.word('Client since'), shortDay(String(c.created).slice(0, 10), D.day)]]);
-    return page(c.name, [orders.length > 1 ? S.word('Repeat client') : '', orders.length ? plural(orders.length, 'order') : ''].filter(Boolean).join(' · '), reach(c),
+    const known = facts([['Phone', c.phone], ['Email', c.email], ['Address', c.address], ['Important dates', c.dates], ['Preferred colours', c.colours], ['Design preferences', c.prefs], ['Notes', c.notes], [S.word('Whose client'), S.org || several(D.live('client'), myName(S)) ? (c.whose ?? []).join(', ') : ''], [S.word('Client since'), shortDay(String(c.created).slice(0, 10), D.day)]]);
+    return page(c.name, [c.local ? LOCAL : '', orders.length > 1 ? S.word('Repeat client') : '', orders.length ? plural(orders.length, 'order') : ''].filter(Boolean).join(' · '), reach(c),
       fin ? section('', [line('Open balance', php(owes), cmp(owes, ZERO) > 0 ? 'st-total' : ''), cmp(owes, ZERO) > 0 ? adds(S, 'Receive payment', 'payment-new', { order: nextToPay(D, orders) }, 'st-receive') : null, adds(S, 'Estimate', 'sheet', { id: 'new', client: id }), invoices.length ? to(S, { title: 'Statement of account', sub: 'To send or print' }, 'statement', { id }) : null]) : null,
       section('', [meets ? to(S, { title: 'Next fitting', sub: meets.order?.garment ?? '', value: [shortDay(meets.on, D.day), clockTime(meets.time)].filter(Boolean).join(', ') }, ...(meets.order ? ['order-fittings', { id: meets.order.id }] : ['client-edit', { id }]), 'st-client-meets') : null,
         to(S, { title: 'Measurements', value: now ? shortDay(now.date, D.day) : 'none yet' }, 'measures', { id })]), draft,
@@ -67,7 +81,7 @@ export const clientPages = {
       ...(fin ? [few(S, `invoices:${id}`, `Invoices (${invoices.length})`, invoices.map((x) => () => invoiceRow(S, D, x, { alone: true })), { none: 'None yet.' }), quotes.length ? few(S, `estimates:${id}`, `Estimates (${quotes.length})`, quotes.map((x) => () => estimateRow(S, x))) : null, pays.length ? few(S, `payments:${id}`, `Payments (${pays.length})`, pays.map((p) => () => paymentRow(S, D, p, { on: 'customer' }))) : null]
         : [section(`Orders (${orders.length})`, [...orders.map((o) => to(S, { title: o.garment, sub: `${o.number} · ${o.stage}`, value: shortDay(o.date, D.day) }, 'order', { id: o.id }, 'st-client-order')), orders.length ? null : empty('None yet.')])]),
       may ? section(`Designs (${mine.length})`, [...mine.map((d) => to(S, { title: d.name, sub: [d.category, d.colours].filter(Boolean).join(' · '), image: thumb(d) }, 'design', { id: d.id }, 'st-design')), adds(S, 'Add a design', 'design-new', { id: '', client: id })]) : null,
-      archiveButton(S, c, 'client', { cls: 'st-client-archive' }));
+      await localPart(S, D, c), archiveButton(S, c, 'client', { cls: 'st-client-archive' }));
   },
   /** A client's measurements as the Dressmaker has them, here or on another device, and what they were before. They are taken there and nowhere else. */
   measures(S, D, p) {

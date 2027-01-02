@@ -29,11 +29,11 @@ export const backupPair = async () => ({ id: `backup-${crypto.randomUUID().slice
  * The backup file's text: { v, kind, made, lock (the keys, under what opens them: applock.js makeLock), records and log (each
  * record and entry still sealed) }. What opens it: a passphrase of 10+ characters, and `face` ({ id, key }: the person's
  * passkey and the key it gives for backups, js/backup.js backupKeyFrom), at least one of them. `back`: the owner's, backupPair()
- * with `root`, the owner key the Studio has.
+ * with `root`, the owner key the Studio has. `org`: the organization it is of ({ id, branch }), if any.
  */
-export async function backup(store, keys, pass, { now = new Date().toISOString(), back = null, face = null, argon2 } = {}) {
+export async function backup(store, keys, pass, { now = new Date().toISOString(), back = null, face = null, org = null, argon2 } = {}) {
   if (pass ? pass.length < 10 : !face) throw new Error('Use a passphrase of at least 10 characters, and keep it apart from the file.');
-  const raw = { ...(await rawKeys(keys)), ...(back ? { back: { id: back.id, pub: url64(back.publicRaw), secret: back.secret, root: back.root } } : {}) };
+  const raw = { ...(await rawKeys(keys)), ...(org ? { org } : {}), ...(back ? { back: { id: back.id, pub: url64(back.publicRaw), secret: back.secret, root: back.root } } : {}) };
   const { record: lock } = await makeLock(JSON.stringify(raw), { passphrase: pass, face: face && { id: face.id, prf2: face.key }, argon2 });
   return JSON.stringify({ v: pass ? 2 : 3, kind: KIND, made: now, lock, records: await store.sealed(), log: await store.backend.entries() });
 }
@@ -41,7 +41,7 @@ export async function backup(store, keys, pass, { now = new Date().toISOString()
 export const passkeyOf = (text) => { try { return JSON.parse(text).lock.passkey.id; } catch { return null; } };
 /**
  * Read a backup with its passphrase, or with the `key` its passkey gives: { keys, records, log (none before 1.56.0), back: { id, pair
- * (as keybox.js keeps it), root } or null }. Refused plainly on a wrong passphrase, another passkey or another file.
+ * (as keybox.js keeps it), root } or null, org (none before 1.58.0) }. Refused plainly on a wrong passphrase, another passkey or another file.
  */
 export async function readBackup(text, pass, key = null) {
   let f;
@@ -51,7 +51,7 @@ export async function readBackup(text, pass, key = null) {
   let raw;
   try { raw = JSON.parse(f.v === 1 ? await openV1(f, pass) : await openLocal(await openLock(f.lock, key ? { prf2: key } : { passphrase: pass }), f.lock)); } catch { throw new Error(key ? 'That passkey does not open this backup.' : f.v === 3 ? 'This backup has no passphrase: it opens with the Face ID passkey it was saved with.' : 'Wrong passphrase.'); }
   const b = raw.back, back = b ? { id: b.id, root: b.root, pair: await keepPair({ x: b.pub, d: b.secret }, from64(b.pub)) } : null;
-  return { keys: await keysFrom(raw), records: f.records, log: f.log ?? [], back };
+  return { keys: await keysFrom(raw), records: f.records, log: f.log ?? [], back, org: raw.org ?? null };
 }
 /** Merge a backup's records into the open store: { restored, unread }. */
 export async function restoreInto(store, { keys, records }) {
@@ -60,7 +60,7 @@ export async function restoreInto(store, { keys, records }) {
     let f;
     try { f = await openScoped(keys, r.scope, `${r.type}:${r.id}`, r.body); } catch { unread++; continue; }
     const { _hlc, ...fields } = f;
-    if (await store.applyRemote({ kind: 'set', id: r.id, type: r.type, fields, hlc: r.hlc, hlcs: _hlc ?? {}, at: r.created, ...(r.archived || _hlc?.$archived ? { archived: r.archived } : {}) }, { resend: true })) restored++;
+    if (await store.applyRemote({ kind: 'set', id: r.id, type: r.type, fields, hlc: r.hlc, hlcs: _hlc ?? {}, at: r.created, ...(r.local ? { local: r.local } : {}), ...(r.archived || _hlc?.$archived ? { archived: r.archived } : {}) }, { resend: true })) restored++;
   }
   return { restored, unread };
 }

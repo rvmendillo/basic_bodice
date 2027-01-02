@@ -22,6 +22,7 @@ const made = async () => ({ studio: await newScopeKey(), finance: await newScope
 /** A phone with the Studio open, as js/studio/session.js has it, for `role`. */
 async function phone(name, { role = 'owner', token = 't', keys = null } = {}) {
   const backend = memoryBackend(), clock = hlcClock(name), S = { user: 'u1', device: name, role, box: memoryKv(), place: null, me: { device: name, pair: await newKeyPair() }, ctx: { token: async () => token, repo: async () => repo }, soon: (ms) => { S.sends = ms; }, renew: () => { S.renewed = true; } };
+  S.room = ''; S.org = null; S.setOrg = async (o) => { S.org = o; }; S.remote = async () => remote({ token: 't', repo }); S.profiles = () => null;
   const sees = role === 'owner' || role === 'accounting', open = (k) => openStore({ backend, keys: k, user: 'u1', device: name, clock, who: () => ({ role }) });
   S.setKeys = async (k) => { S.all = k; S.keys = sees ? k : { studio: k.studio, old: k.old.map((o) => ({ studio: o.studio })) }; S.store = open(S.keys); S.whole = open(S.all); };
   await S.setKeys(keys ?? await made());

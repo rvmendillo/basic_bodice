@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches-ignore: [gh-pages, studio, studio-data, 'copy-*']
+    branches-ignore: [gh-pages, studio, studio-data, 'org-*', 'copy-*']
   pull_request:
 
 permissions:

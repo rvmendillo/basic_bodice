@@ -34,7 +34,7 @@ const got = (role, text) => { const { places, kinds } = F.find(D, role, text); r
 test('every page has a screen, every screen a rule for who may open it, and every place, form and record found leads to one', async () => {
   globalThis.document = { addEventListener() {} }; globalThis.window = { addEventListener() {} }; globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
   try {
-    const names = ['today', 'clients', 'designs', 'costing', 'stock', 'orders', 'sales', 'quotes', 'statement', 'expenses', 'money', 'recurring', 'reports', 'books', 'reconcile', 'closing', 'growth', 'settings', 'devices', 'find', 'delete', 'audit'], pages = [];
+    const names = ['today', 'clients', 'designs', 'costing', 'stock', 'orders', 'sales', 'quotes', 'statement', 'expenses', 'money', 'recurring', 'reports', 'books', 'reconcile', 'closing', 'growth', 'settings', 'devices', 'org', 'find', 'delete', 'audit'], pages = [];
     for (const n of names) { const m = await import(`../js/studio/${n}-ui.js`); pages.push(...Object.keys(m[Object.keys(m).find((k) => k.endsWith('Pages'))])); }
     assert.equal(new Set(pages).size, pages.length, 'no two screens under one name');
     assert.deepEqual([...F.PAGE_NAMES].sort(), pages.sort());
@@ -49,7 +49,7 @@ test('each role opens its own pages only: no money, prices or settings of the ow
     for (const [, all] of [...F.placesFor(role), ...F.addsFor(role)]) assert.ok(all.length && all.every((p) => has(p.page)), role);
   }
   assert.equal(F.mayOpen('owner', 'no-such-page'), false);
-  assert.deepEqual(F.placesFor('seamstress').map(([part, all]) => [part, all.map((p) => p.title)]), [['Orders', ['Orders', 'Fittings and deliveries']], ['Settings', ['Settings']]]);
+  assert.deepEqual(F.placesFor('seamstress').map(([part, all]) => [part, all.map((p) => p.title)]), [['Orders', ['Orders', 'Fittings and deliveries']], ['Settings', ['Settings', 'Organizations']]]);
   assert.deepEqual(F.addsFor('seamstress').map(([part, all]) => [part, all.map((a) => a.page)]), [['Orders', ['fitting-new', 'order-qc']]]);
 });
 test('a record is found by any word known of it: part of a name, a number, a phone as digits, a fabric, a note', () => {
