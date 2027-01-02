@@ -1,6 +1,6 @@
 // Studio reports and growth (story 11.0 §1J actual costing, §2 reports, Phase 4 4A–4D): figures derived from the
 // records, never stored, so they cannot drift. Money stays exact (money.js). Pure functions: tested without a page.
-import { R, add, sub, mul, sum, cmp, round, ZERO } from './money.js';
+import { R, sub, mul, sum, cmp, pct, round, ZERO } from './money.js';
 import { orderCost } from './inventory.js';
 import { laborTotal } from './costing.js';
 
@@ -8,13 +8,14 @@ const month = (iso) => String(iso ?? '').slice(0, 7);
 const by = (list, key) => { const m = new Map(); for (const x of list) { const k = key(x); m.set(k, [...(m.get(k) ?? []), x]); } return m; };
 
 /**
- * The actual cost of an order: materials withdrawn for it (moves with its id, net of remnants, at each batch's cost) and
- * the labor logged, against the price agreed. { material, labor, hours, total, price, profit, margin (or null), estimate?, diff? }.
+ * The actual cost of an order: materials withdrawn for it (moves with its id, net of remnants, at each batch's cost), the
+ * labor logged, overhead (a percentage of that labor) and its own expenses (`extras`: amounts), against the price agreed.
+ * { material, labor, hours, overhead, extra, total, price, profit, margin (or null), estimate?, diff? }.
  */
-export function actualCost({ order, state, labor = [], estimate = null }) {
+export function actualCost({ order, state, labor = [], overhead = '0', extras = [], estimate = null }) {
   const material = orderCost(state, order.id), lab = laborTotal(labor.map((l) => ({ hours: R(l.hours), rate: R(l.rate) })));
-  const total = add(material, lab.cost), price = R(order.price), profit = sub(price, total);
-  const out = { material, labor: lab.cost, hours: lab.hours, total, price, profit, margin: cmp(price, ZERO) > 0 ? mul(profit, { n: price.d, d: price.n }) : null };
+  const over = mul(lab.cost, pct(overhead)), extra = sum(extras.map(R)), total = sum([material, lab.cost, over, extra]), price = R(order.price), profit = sub(price, total);
+  const out = { material, labor: lab.cost, hours: lab.hours, overhead: over, extra, total, price, profit, margin: cmp(price, ZERO) > 0 ? mul(profit, { n: price.d, d: price.n }) : null };
   if (estimate != null) { out.estimate = R(estimate); out.diff = sub(total, out.estimate); }
   return Object.freeze(out);
 }
@@ -70,7 +71,7 @@ export function supplierComparison({ purchases, materials, suppliers = [] }) {
   const names = new Set([...suppliers.map((s) => s.name), ...purchases.map((p) => p.supplier).filter(Boolean)]);
   return [...names].map((name) => {
     const s = suppliers.find((x) => x.name === name) ?? {}, ps = purchases.filter((p) => p.supplier === name).sort((a, b) => String(a.at).localeCompare(String(b.at)));
-    const prices = materials.map((m) => { const last = ps.filter((p) => p.material === m.id).at(-1); return last ? { material: m.name, price: R(last.price), unit: m.unit } : null; }).filter(Boolean);
+    const prices = materials.map((m) => { const last = ps.filter((p) => p.material === m.id).at(-1); return last ? { id: m.id, material: m.name, price: R(last.price), unit: m.unit, at: last.at } : null; }).filter(Boolean);
     return { id: s.id ?? null, name, purchases: ps.length, spent: sum(ps.map((p) => R(p.total))), last: ps.at(-1)?.at ?? null, prices, rating: s.rating ?? null, notes: s.notes ?? '', contact: s.contact ?? '' };
   }).sort((a, b) => cmp(b.spent, a.spent) || a.name.localeCompare(b.name));
 }
@@ -104,10 +105,10 @@ export function journalCsv(entries, chart) {
     ...entries.flatMap((e) => e.lines.map((l) => [e.date, e.id, l.account, chart[l.account]?.name ?? '', nonzero(l.debit) ? two(l.debit) : '', nonzero(l.credit) ? two(l.credit) : '', e.memo]))]);
 }
 
-/** Profitability by garment type (§2F, report 9): each type's orders, sales, actual cost and profit. `labor`: [{ order (its id), hours, rate }]. */
-export function profitability(orders, state, labor = []) {
+/** Profitability by garment type (§2F, report 9): each type's orders, sales, actual cost and profit. `costOf(order)`: its actualCost(). */
+export function profitability(orders, costOf) {
   return [...by(orders, (o) => String(o.garment || 'Custom garment').trim().toLowerCase())].map(([, os]) => {
-    const costs = os.map((o) => actualCost({ order: o, state, labor: labor.filter((l) => l.order === o.id) }));
+    const costs = os.map(costOf);
     const sales = sum(costs.map((c) => c.price)), cost = sum(costs.map((c) => c.total));
     return { name: os[0].garment || 'Custom garment', orders: os.length, sales, cost, profit: sub(sales, cost) };
   }).sort((a, b) => cmp(b.profit, a.profit));

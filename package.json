@@ -1,6 +1,6 @@
 {
   "name": "basic-bodice",
-  "version": "1.54.1",
+  "version": "1.55.0",
   "private": true,
   "description": "Basic Bodice Block: pattern-drafting PWA",
   "type": "module",
@@ -16,6 +16,7 @@
     "store": "node scripts/store-assets.mjs",
     "brand": "node scripts/brand-assets.mjs",
     "walkthrough": "node scripts/walkthrough.mjs",
+    "audit:ui": "node scripts/ui-audit.mjs",
     "test:integration": "node --test tests/integration/*.test.mjs",
     "perf": "node --test tests/perf/*.test.mjs && node scripts/build-pages.mjs && node tests/perf/browser.mjs"
   },

@@ -31,9 +31,16 @@ test('updates make new versions; a sealed body cannot be moved to another record
   await be.put(rb); assert.equal((await st.list('client')).length, 2); assert.equal(st.unreadable.size, 0);
   await assert.rejects(st.update('nope', {}), /No record nope/);
 });
+test('a change that comes before the record itself waits: nothing half there is listed, and nothing is lost', async () => {
+  const st = openStore({ keys: await keys() }), set = (id, type, fields, hlc, more = {}) => ({ kind: 'set', id, type, fields, hlc, hlcs: Object.fromEntries(Object.keys(fields).map((k) => [k, hlc])), at: '2027-01-01T00:00:00.000Z', ...more });
+  await st.applyRemote(set('o1', 'order', { stage: 'Fitting' }, '2027-01-02T00:00:00.000Z-0-tablet')); await st.applyRemote(set('q1', 'quotation', { status: 'sent' }, '2027-01-02T00:00:00.000Z-0-tablet')); await st.applyRemote({ kind: 'archive', id: 'p1', type: 'payment', hlc: '2027-01-02T00:00:00.000Z-0-tablet' });
+  assert.deepEqual(Object.values(await st.lists(['order', 'quotation', 'payment'], { archived: true })).map((l) => l.length), [0, 0, 0]); assert.equal(st.unreadable.size, 0); assert.equal((await st.get('o1')).stage, 'Fitting', 'kept');
+  await st.applyRemote(set('o1', 'order', { number: 'ORD-1', stage: 'Design approval', garment: 'Gown' }, '2027-01-01T00:00:00.000Z-0-phone'));
+  assert.deepEqual((await st.list('order')).map((o) => [o.number, o.stage, o.garment]), [['ORD-1', 'Fitting', 'Gown']], 'the later change is still the one that counts');
+});
 test('delete archives: kept with its history, hidden from the list, Undo restores it', async () => {
   const st = openStore({ keys: await keys() });
-  const m = await st.create('material', { name: 'Chiffon, made-up' });
+  const m = await st.create('material', { name: 'Chiffon, made-up', unit: 'yd' });
   await st.archive(m.id);
   assert.deepEqual((await st.list('material')).length, 0); assert.equal((await st.list('material', { archived: true })).length, 1);
   await st.restore(m.id);
@@ -126,7 +133,8 @@ test('a record that cannot be opened is left where it is when the others are sen
 });
 
 // A small stand-in for IndexedDB (the parts idbBackend uses), so its path runs here too; the browser runs the real one.
-function fakeIdb() {
+globalThis.IDBKeyRange ??= { upperBound: (b, open) => (k) => (open ? k < b : k <= b), lowerBound: (b) => (k) => k >= b };
+function fakeIdb({ fails = null } = {}) { // `fails`: what every writing ends with
   const dbs = new Map();
   const req = (fn) => { const r = { result: undefined, error: null }; queueMicrotask(() => { try { r.result = fn(); } catch (e) { r.error = e; } r.onsuccess?.(); }); return r; };
   return {
@@ -137,15 +145,15 @@ function fakeIdb() {
         const fresh = !db;
         if (fresh) { db = { stores: new Map(), createObjectStore(n, o) { db.stores.set(n, { o, rows: new Map(), seq: 0 }); } }; dbs.set(name, db); }
         db.close = () => {};
-        db.transaction = (n) => {
+        db.transaction = (n, mode) => {
           const st = db.stores.get(n), t = {};
           t.objectStore = () => ({
             get: (k) => req(() => structuredClone(st.rows.get(k))),
             put: (v) => req(() => { st.rows.set(v[st.o.keyPath], structuredClone(v)); }),
             add: (v) => req(() => { st.rows.set(++st.seq, structuredClone(v)); }),
-            getAll: () => req(() => [...st.rows.values()].map((x) => structuredClone(x))),
+            getAll: (range) => req(() => [...st.rows].filter(([k]) => !range || range(k)).map(([, x]) => structuredClone(x))),
           });
-          setTimeout(() => t.oncomplete?.(), 0);
+          setTimeout(() => { if (fails && mode === 'readwrite') { t.error = fails; t.onabort?.(); } else t.oncomplete?.(); }, 0);
           return t;
         };
         r.result = db;
@@ -164,4 +172,39 @@ test('the IndexedDB backend keeps records and the audit, and writes only over th
   const r = await be.get(c.id);
   assert.equal(await be.put({ ...r, v: 9 }, 1), false); assert.equal((await be.get(c.id)).v, 2);
   assert.equal(await be.put({ ...r, v: 9 }, 2), true); assert.equal((await be.get(c.id)).v, 9); assert.equal(await be.put({ ...r, v: 1 }), true);
+});
+test('a full device, or another fault, is said, and nothing counts as saved', async () => {
+  for (const [name, says] of [['QuotaExceededError', /^Error: This device is full, so this was not saved/], ['UnknownError', /made-up fault/]]) {
+    const st = openStore({ backend: idbBackend('full', fakeIdb({ fails: Object.assign(new Error('made-up fault'), { name }) })), keys: await keys() });
+    await assert.rejects(st.create('client', { name: 'A' }), says);
+  }
+});
+
+test('several types in one reading; photos and receipts are never read with a list (story 11.2)', async () => {
+  for (const backend of [memoryBackend(), idbBackend('large', fakeIdb())]) {
+    const st = openStore({ backend, keys: await keys() }), reads = [], all = backend.all;
+    backend.all = async (o) => { const out = await all(o); reads.push(out.map((r) => r.type).sort().join(' ')); return out; };
+    const a = await st.create('client', { name: 'A', tags: ['x'] }), f = await st.create('file', { url: 'data:image/jpeg;base64,photo' }), d = await st.create('document', { name: 'receipt', url: 'data:application/pdf;base64,x' });
+    await st.create('order', { id: 'order-1', number: 'ORD-1' }); await st.create('payment', { amount: '5' }); const gone = await st.create('client', { name: 'B' }); await st.archive(gone.id, { why: 'twice' });
+    assert.match(f.id, /^file-/); assert.match(d.id, /^file-/);
+    const l = await st.lists(['client', 'order', 'payment']);
+    assert.deepEqual(Object.entries(l).map(([t, rs]) => [t, rs.length]), [['client', 1], ['order', 1], ['payment', 1]]); assert.equal(reads.at(-1), 'client client order payment', 'the photo and the receipt stayed where they are');
+    assert.equal((await st.lists(['client'], { archived: true })).client[1].why, 'twice', 'why, written together with putting it away');
+    assert.equal((await st.list('file')).length, 1); assert.equal(reads.at(-1), 'client client document file order payment'); assert.equal((await st.get(f.id)).url, 'data:image/jpeg;base64,photo'); assert.equal((await st.lists(['document'])).document[0].name, 'receipt');
+    assert.equal((await st.restore(gone.id, { why: null })).archived, false); assert.ok(a);
+  }
+});
+test('a record that did not change is opened once; what a screen gets can not be changed for the others', async () => {
+  const st = openStore({ backend: memoryBackend(), keys: await keys() }), c = await st.create('client', { name: 'A', list: [{ a: 1 }] }), real = crypto.subtle.decrypt;
+  let opened = 0; crypto.subtle.decrypt = function decrypt(...x) { opened++; return real.apply(crypto.subtle, x); };
+  try {
+    const one = (await st.list('client'))[0]; await st.list('client'); const two = await st.get(c.id); assert.equal(opened, 1);
+    one.name = 'mine only'; assert.equal(two.name, 'A'); assert.throws(() => { two.list[0].a = 2; }, TypeError);
+    await st.update(c.id, { name: 'B' }); opened = 0; assert.equal((await st.get(c.id)).name, 'B'); assert.equal(opened, 1); await st.archive(c.id); assert.equal((await st.get(c.id)).archived, true);
+  } finally { crypto.subtle.decrypt = real; }
+});
+test('save: made the first time, changed after that; nothing is lost when another device made it too', async () => {
+  const st = openStore({ backend: memoryBackend(), keys: await keys() });
+  assert.equal((await st.save('setting', 'setting-costing', { profit: '30' })).v, 1); assert.equal((await st.save('setting', 'setting-costing', { overhead: '12' })).v, 2);
+  const s = await st.get('setting-costing'); assert.deepEqual([s.profit, s.overhead], ['30', '12']);
 });

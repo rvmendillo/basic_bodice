@@ -1,6 +1,6 @@
 # Story 11.0: TDR Studio — atelier management and accounting
 
-Status: ready-for-dev
+Status: built (1.55.0), except the three lines at the end of `_bmad-output/story-11-0-check-1-55.md`
 Source: "TDR Studio — Complete Software Development & Programmer Handover Specification", version 1.1 (Revised Development Roadmap), sent by the owner on 27 Dec 2026. The source document is not kept in the repository; its requirements are transcribed below.
 
 ## Story

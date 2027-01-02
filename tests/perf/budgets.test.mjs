@@ -51,7 +51,7 @@ test('the notes book (pages and spoken text of a long made-up notes file)', () =
 test('download sizes: the app shell, the on-demand engines, the notes file', () => {
   execFileSync(process.execPath, [new URL('scripts/build-pages.mjs', root).pathname], { stdio: 'ignore' });
   const sw = readFileSync(new URL('sw.js', root), 'utf8'); // the list; the sizes are the published (minified) files
-  const shell = [...sw.match(/const ASSETS = \[([\s\S]*?)\];/)[1].matchAll(/'\.\/([^']*)'/g)].map((m) => m[1] || 'index.html');
+  const shell = [...new Set([...sw.match(/const ASSETS = \[([\s\S]*?)\];/)[1].matchAll(/'\.\/([^']*)'/g)].map((m) => m[1] || 'index.html'))]; // './' is index.html: kept once
   const gz = (f) => gzipSync(readFileSync(new URL(`_site/${f}`, root)), { level: 9 }).length;
   const shellKB = shell.reduce((n, f) => n + gz(f), 0) / 1024;
   // 520 KB (1.54.0, was 340): every module of the app, so that a version is always whole on the device; an update downloads

@@ -94,7 +94,7 @@ test('a link from before 1.54 (in the shared record) is taken over; a client thi
   const keys = await keysOf(), d = device('phone', keys), p = d.add('Ana', { bust: 38 });
   const c = await d.store.create('client', { name: 'Ana', profile: p.id }); await d.store.create('measurement', { client: c.id, date: '2026-12-20', unit: 'in', from: 'dressmaker', values: { bust: toJSON(R('38')), waist: toJSON(R('26')), hip: toJSON(R('36')) } });
   await d.link(); assert.deepEqual([(await d.clients()).length, (await d.sets(c.id)).length, d.links[p.id].client], [1, 1, c.id]);
-  const rec = await d.store.backend.get(c.id); await d.store.backend.put({ ...rec, body: { iv: rec.body.iv, ct: rec.body.iv } }); p.m.bust = 40; await d.link();
+  const rec = await d.store.backend.get(c.id); await d.store.backend.put({ ...rec, body: { iv: 'AAAAAAAAAAAAAAAA', ct: rec.body.iv } }); p.m.bust = 40; await d.link();
   assert.deepEqual([(await d.clients()).length, d.profiles.length, (await d.sets(c.id)).length], [0, 1, 1]);
 });
 test('the session keeps the links sealed: no name or measurement in the clear on the device; one run at a time', async () => {

@@ -15,7 +15,8 @@ import { pathToFileURL } from 'node:url';
 import { addresses, serve } from './server.mjs';
 import { PARTS, report, runAll, SAFARI } from './parts.mjs';
 import { updateChecks } from './update.mjs';
-import { studioChecks, studioSyncChecks, studioOwnerChecks } from './studio.mjs';
+import { studioChecks, studioMoneyChecks, studioNavChecks, studioSyncChecks, studioOwnerChecks } from './studio.mjs';
+import { reopened, SEAMSTRESS } from './studio-hands.mjs';
 import { keyChecks, guardKeys } from './keys.mjs';
 import { sealNotes, sealFiles, openVault } from '../../js/vault.js';
 import { totpCode, STEP } from '../../js/totp.js';
@@ -129,6 +130,11 @@ async function newPage(context, tag) {
   }
   if (COV_DIR) { await pg.coverage.startJSCoverage({ resetOnNavigation: false }); covPages.add(pg); }
   return pg;
+}
+/** The open notes at their other part, Approved devices, with every fold there open (a person opens the one they need). */
+async function atDevices(pg) {
+  await pg.click('#seg-notes button[data-v=devices]');
+  await pg.$$eval('#faceid-manage details', (l) => { for (const d of l) d.open = true; });
 }
 /** Write the page's coverage of /js/*.js as a V8 process file, with the scripts' paths on disk (the server sends those bytes). */
 async function saveCoverage(pg) {
@@ -489,14 +495,18 @@ try {
   }
   await pg.click('#sheet-3d [data-close]');
   { // failures say so and leave the buttons usable: a module that does not load, a worker that does not start
-    const fp3 = await newPage(ctx, 'fail3d');
+    const fctx = await b.newContext({ ...devices['iPhone 13'], serviceWorkers: 'block' }), fp3 = await newPage(fctx, 'fail3d'); // without the offline copies, which would answer for the files that fail here
     await fp3.addInitScript(() => { window.Worker = class { constructor() { setTimeout(() => this.onerror?.(new ErrorEvent('error', { message: 'no worker here' })), 20); } postMessage() {} terminate() {} }; });
-    await fp3.route('**/js/view3d.js*', (r) => r.abort());
+    await fp3.route('**/js/view3d.js*', (r) => r.abort()); await fp3.route('**/vendor/three/three.js*', (r) => r.abort());
     await fp3.goto(URL0); await fp3.waitForSelector('#mtable tr', { state: 'attached' });
     await toPattern(fp3); await fp3.waitForSelector('#pattern-canvas svg');
     await fp3.click('#view-3d');
     await fp3.waitForFunction(() => /could not be made/.test(document.getElementById('view3d-status').textContent));
-    ok('3D: a view module that does not load says so', (await fp3.textContent('#view3d-status')).startsWith('The 3D view could not be made: '));
+    const no3d = 'The 3D view could not be made: a part of the app could not be loaded. Connect to the internet, then try again.';
+    ok('3D: without three.js (never used here, no connection) it says so', (await fp3.textContent('#view3d-status')) === no3d, await fp3.textContent('#view3d-status'));
+    await fp3.click('#sheet-3d [data-close]'); await fp3.unroute('**/vendor/three/three.js*');
+    await fp3.click('#view-3d'); await fp3.waitForFunction(() => /could not be made/.test(document.getElementById('view3d-status').textContent));
+    ok('3D: a view module that does not load says so', (await fp3.textContent('#view3d-status')) === no3d, await fp3.textContent('#view3d-status'));
     await fp3.click('#sheet-3d [data-close]');
     await fp3.unroute('**/js/view3d.js*');
     await fp3.click('#view-3d');
@@ -510,7 +520,8 @@ try {
     await fp3.click('#cad-run');
     await fp3.waitForFunction(() => /no worker here/.test(document.getElementById('cad-out').textContent));
     ok('CAD check: a worker that does not start says so; the button works again', !(await fp3.isDisabled('#cad-run')) && (await fp3.textContent('#cad-out')).includes('could not run: no worker here'));
-    provoked.add('fail3d: Failed to load resource: net::ERR_FAILED @ /js/view3d.js');
+    for (const f of ['js/view3d.js', 'vendor/three/three.js']) provoked.add(`fail3d: Failed to load resource: net::ERR_FAILED @ /${f}`);
+    await closeContext(fctx);
   }
   await pg.click('#zoom-fit');
   const fz = await pg.evaluate(() => window.__bodice.state.zoom);
@@ -690,7 +701,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.54.1') && (await pg.textContent('#sheet-about')).includes('stay on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.55.0') && (await pg.textContent('#sheet-about')).includes('what you type stays on this device'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -735,17 +746,17 @@ try {
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForSelector('#sheet-about[open]');
   ok('updates: automatic by default, with nothing to restart into', await pg.isChecked('#update-auto') && await pg.isHidden('#update-now') && (await pg.textContent('#update-status')) === '');
   let upd = await checkUpd();
-  ok('Check for updates: the latest version', upd === 'You have the latest version (1.54.1).', upd);
+  ok('Check for updates: the latest version', upd === 'You have the latest version (1.55.0).', upd);
   await pg.evaluate(() => { window.__fetch = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : window.__fetch(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version downloads', upd === 'Downloading version 9.9.9…', upd);
   await pg.evaluate(() => { window.fetch = () => Promise.resolve(new Response('nothing here')); });
   upd = await checkUpd();
-  ok('Check for updates: an answer that is not a version counts as offline', upd === 'Offline: version 1.54.1 is on this device.', upd);
+  ok('Check for updates: an answer that is not a version counts as offline', upd === 'Offline: version 1.55.0 is on this device.', upd);
   await pg.evaluate(() => { window.fetch = window.__fetch; });
   await offline(ctx, true);
   upd = await checkUpd();
-  ok('Check for updates offline: says the version on this device', upd === 'Offline: version 1.54.1 is on this device.', upd);
+  ok('Check for updates offline: says the version on this device', upd === 'Offline: version 1.55.0 is on this device.', upd);
   await axe(pg, 'about, check for updates');
   await offline(ctx, false);
   // turned off: a new version is offered with its number, in About and with a button that stays; tapping it restarts
@@ -923,8 +934,7 @@ try {
     await rs.route('**/notes/notes.enc.json*', (r) => r.fulfill({ contentType: 'application/json', body: V4.files['notes.enc.json'] }));
     await rs.goto(URL0); await rs.waitForSelector('#mtable tr', { state: 'attached' });
     const rmsg = (t) => rs.waitForFunction((x) => document.getElementById('notes-msg').textContent.includes(x), t, { timeout: 30000 });
-    await rs.click('#btn-notes'); await rs.fill('#notes-pass', 'e2e-pass'); await rs.click('#notes-unlock'); await rmsg('Unlocked');
-    await rs.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
+    await rs.click('#btn-notes'); await rs.fill('#notes-pass', 'e2e-pass'); await rs.click('#notes-unlock'); await rmsg('Unlocked'); await atDevices(rs);
     await rs.fill('#faceid-name', 'Ana phone'); await rs.fill('#faceid-pin', '246810'); await rs.check('#faceid-pinopt');
     await rs.click('#faceid-add'); await rmsg('Approved: Ana phone');
     { const [dl] = await Promise.all([rs.waitForEvent('download'), rs.click('#vault-download')]); pub = readFileSync(await dl.path(), 'utf8'); }
@@ -990,7 +1000,7 @@ try {
       && await rs.evaluate((t) => !Object.values({ ...localStorage }).join().includes(t.slice(11)), madeUp) && !(await rs.isHidden('#gh-token-forget')));
     await axe(rs, 'about, publishing');
     await rs.click('#sheet-about [data-close]');
-    await rs.click('#btn-notes'); await rmsg('Unlocked'); // the same Face ID opened the notes
+    await rs.click('#btn-notes'); await rmsg('Unlocked'); await atDevices(rs); // the same Face ID opened the notes
     const restored = await (async () => { const [dl] = await Promise.all([rs.waitForEvent('download'), rs.click('#vault-download')]); return readFileSync(await dl.path(), 'utf8'); })();
     const ana = JSON.parse(restored).recipients.filter((r) => r.name === 'Ana phone');
     ok('restore: the notes open with Face ID; the users file to publish has the device bound again, once', ana.length === 1 && ana[0].dev !== JSON.parse(pub).recipients.find((r) => r.name === 'Ana phone').dev && !!ana[0].rescue);
@@ -1215,7 +1225,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
       && (await rs.inputValue('#gh-token')) === '');
     await axe(rs, 'about, shared token');
     pub = shared; await rs.click('#sheet-about [data-close]');
-    await rs.click('#btn-notes'); await rmsg('Unlocked');
+    await rs.click('#btn-notes'); await rmsg('Unlocked'); await atDevices(rs);
     await rs.click('#faceid-list .faceid-edit'); await rs.selectOption('#edit-pin-action', 'remove'); await rs.click('#edit-save'); await rmsg('Published: live in about a minute');
     const noPin = JSON.parse(gh.remote['gh-pages']).recipients.find((r) => r.name === 'Ana phone');
     ok('shared token: a change publishes itself with the shared token (no token of this person\'s own)', !noPin.pin && !noPin.rescue && lastPuts().every((c) => c.auth === `Bearer ${classic}`));
@@ -1241,7 +1251,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
       && gh.remote['claude/main'] === gh.remote['gh-pages'] && lastPuts().every((c) => c.auth === `Bearer ${classic}`));
     pub = gh.remote['gh-pages'];
     // 1.44.0 (story 10.13): with the authenticator code switched on for this device, the lock screen asks for it.
-    await rs.click('#btn-notes'); await rmsg('Unlocked');
+    await rs.click('#btn-notes'); await rmsg('Unlocked'); await atDevices(rs);
     await rs.click('#totp-start'); await rs.waitForFunction(() => !document.getElementById('totp-setup').hidden);
     const lockSecret = (await rs.textContent('#totp-key')).replace(/\s/g, ''), nowStep = () => Math.floor(Date.now() / 1000 / STEP);
     await rs.fill('#totp-first', await totpCode(lockSecret, nowStep())); await rs.click('#totp-apply'); await rmsg('Published: live in about a minute');
@@ -1259,7 +1269,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     ok('lock code: a wrong code keeps the app locked', await rs.isVisible('#app-lock'));
     await rs.fill('#lock-code', await totpCode(lockSecret, nowStep())); await rs.press('#lock-code', 'Enter'); await rs.waitForSelector('#app-lock', { state: 'hidden' });
     ok('lock code: the right code (Enter) opens the app, and the field is emptied', await rs.isVisible('#view-measure') && (await rs.inputValue('#lock-code')) === '');
-    await rs.click('#btn-notes'); await rmsg('Unlocked');
+    await rs.click('#btn-notes'); await rmsg('Unlocked'); await atDevices(rs);
     ok('lock code: the notes then open without asking for the code again', (await rs.inputValue('#notes-code')) === '');
     // after a data clear, Restore with Face ID asks for the code too: nothing is restored without it
     await rs.click('#sheet-notes [data-close]');
@@ -1274,7 +1284,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     await toastIs('This device\'s approval moved to its new device ID and was published.');
     ok('lock code: the right code restores it, and the move is published', (await rs.inputValue('#lock-restore-code')) === '');
     pub = gh.remote['gh-pages'];
-    await rs.click('#btn-notes'); await rmsg('Unlocked');
+    await rs.click('#btn-notes'); await rmsg('Unlocked'); await atDevices(rs);
     await rs.click('#totp-remove'); await rmsg('The app no longer asks for a code.');
     pub = gh.remote['gh-pages']; await rs.click('#sheet-notes [data-close]');
     await rs.click('#btn-about'); await rs.click('#gh-token-unshare'); await toastIs('The token is no longer shared.');
@@ -1285,7 +1295,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     const putsBefore = gh.calls.filter((c) => c.m === 'PUT').length;
     await rs.click('#sheet-about [data-close]'); await rs.reload(); await rs.waitForSelector('#app-lock:not([inert])', { state: 'visible' });
     await rs.click('#lock-faceid'); await rs.waitForSelector('#app-lock', { state: 'hidden' });
-    await rs.click('#btn-notes'); await rmsg('Unlocked');
+    await rs.click('#btn-notes'); await rmsg('Unlocked'); await atDevices(rs);
     await rs.click('#faceid-list .faceid-edit'); await rs.fill('#edit-owner', 'Ana R'); await rs.click('#edit-save'); await rmsg('Saved Ana phone.');
     ok('shared token: one that does not open here publishes nothing and says so', (await rs.textContent('#notes-msg')).includes('Not published: the token kept here does not open')
       && await rs.isVisible('#vault-publish') && gh.calls.filter((c) => c.m === 'PUT').length === putsBefore, await rs.textContent('#notes-msg'));
@@ -1411,9 +1421,10 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   await ds.click('#view-measure .seg-mode button[data-v="designer"]');
   ok('designer: the switch shows Styles, 3D, Spec, Export and opens Styles; kept', (await shownTabs()) === 'Styles,3D,Spec,Export' && await ds.isVisible('#lookbook')
     && await ds.evaluate(() => window.__bodice.data().prefs.layout === 'designer') && (await ds.textContent('#toast')).includes('Designer'));
+  const drawn = (n) => ds.waitForFunction((k) => { const c = document.querySelectorAll('#lookbook .look-card'); return c.length > k && [...c].every((x) => x.querySelector('.style-thumb svg path')); }, n, { timeout: 30000 }).then(() => true, () => false);
+  ok('styles: the drawings are there by themselves the first time, once the styles\' code has loaded', await drawn(3));
   await ds.click('#lb-family button[data-v="skirt"]');
-  const drawn = await ds.waitForFunction(() => { const c = document.querySelectorAll('#lookbook .look-card'); return c.length > 20 && [...c].every((x) => x.querySelector('.style-thumb svg path')); }, null, { timeout: 30000 }).then(() => true, () => false);
-  ok('styles: the lookbook draws every skirt style from the measurements', drawn);
+  ok('styles: the lookbook draws every skirt style from the measurements', await drawn(20));
   for (const id of ['skirt-basic', 'skirt-panel', 'skirt-mermaid']) await ds.check(`#lookbook input[data-id="${id}"]`);
   await ds.waitForFunction(() => document.querySelectorAll('#compare .cmp-col').length === 3 && ![...document.querySelectorAll('#compare .cmp-col span')].some((s) => /Loading/.test(s.textContent)), null, { timeout: 30000 });
   const cmp = await ds.$$eval('#compare .cmp-col', (cs) => cs.map((c) => c.textContent));
@@ -1465,8 +1476,8 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   const bustAt = (i) => ds.$eval('#spec-grade tbody tr:first-child', (r, k) => r.cells[k].textContent, i);
   ok('spec: one size up adds the bust rule (2")', (await bustAt(5)) === '37 4/8' && (await bustAt(4)) === '35 4/8');
   await ds.click('#spec-rules-box > summary');
-  await ds.fill('#spec-rules input[data-k="bust"]', '1 4/8'); await ds.press('#spec-rules input[data-k="bust"]', 'Tab');
-  ok('spec: a grade rule changed grades every size again, and is kept', (await bustAt(5)) === '37' && await ds.evaluate(() => window.__bodice.data().prefs.gradeRules.bust === 1.5));
+  await ds.fill('#spec-rules input[data-k="bust"]', '1 4/8'); await ds.click('#spec-rules input[data-k="waist"]');
+  ok('spec: a grade rule changed grades every size again, and is kept; the field tapped next has the focus', (await bustAt(5)) === '37' && await ds.evaluate(() => window.__bodice.data().prefs.gradeRules.bust === 1.5 && document.activeElement.dataset.k === 'waist'));
   await ds.fill('#spec-rules input[data-k="bust"]', 'lots'); await ds.press('#spec-rules input[data-k="bust"]', 'Tab');
   ok('spec: a rule it cannot read goes back to the default', (await bustAt(5)) === '37 4/8');
   await ds.click('#spec-rules-reset');
@@ -1510,7 +1521,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   if (want('tour')) {
   // The walkthrough (1.41.0, story 10.11): offered once at the first start; a tour of each layout that waits for your taps
   // ("Show me" does them), Back, Escape; the same steps as instructions in About › How to use.
-  const tcctx = await b.newContext({ ...devices['iPhone 13'] });
+  const tcctx = await b.newContext({ ...devices['iPhone 13'] }); tcctx.setDefaultTimeout(12000);
   const tp = await newPage(tcctx, 'tour');
   await tp.goto(URL0); await tp.waitForSelector('#mtable tr', { state: 'attached' });
   await tp.evaluate(() => localStorage.removeItem('bodice.toured.v1')); // a first start (the other tests skip the offer)
@@ -1526,7 +1537,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
       cardIn: card.top >= 0 && card.bottom <= innerHeight, view: document.querySelector('.view.active')?.id, focus: document.activeElement?.className };
   });
   let ts = await tourState();
-  ok('tour: step 1 of 10 rings the layout switch; Back is off; Next has the focus', ts.count === '1 of 10' && ts.title === 'Two layouts' && ts.back && ts.ringOn && ts.cardIn && ts.focus === 'tour-next', JSON.stringify(ts));
+  ok('tour: step 1 of 10 rings the layout switch; Back is off; Next has the focus', ts.count === '1 of 10' && ts.title === 'Three layouts' && ts.back && ts.ringOn && ts.cardIn && ts.focus === 'tour-next', JSON.stringify(ts));
   await axe(tp, 'tour card');
   ok('tour: tap targets >= 44px', (await tp.evaluate(smallTargets)).length === 0, (await tp.evaluate(smallTargets)).join(' '));
   await tp.click('.tour-next');
@@ -1579,12 +1590,34 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   // How to use: the same steps, as instructions
   await tp.click('.tab[data-view="view-styles"]'); await tp.click('#btn-about-d'); await tp.click('#help-open');
   await tp.waitForSelector('#sheet-help[open]');
-  ok('help: How to use lists both layouts\' steps', (await tp.$$eval('#help-body .help-steps', (l) => l.map((x) => x.children.length).join())) === '10,8'
-    && (await tp.$$eval('#help-body .help-title', (h) => h.map((x) => x.textContent).join())) === 'Dressmaker,Designer');
+  ok('help: How to use lists every layout\'s steps', (await tp.$$eval('#help-body .help-steps', (l) => l.map((x) => x.children.length).join())) === '10,8,12'
+    && (await tp.$$eval('#help-body .help-title', (h) => h.map((x) => x.textContent).join())) === 'Dressmaker,Designer,Studio');
   await axe(tp, 'how to use');
   await tp.click('#help-tour');
   await tp.waitForSelector('.tour-card');
   ok('help: Take the tour from How to use', await tp.isHidden('#sheet-help') && (await tourState()).count === '1 of 8');
+  await tp.keyboard.press('Escape');
+  // the Studio (1.55.0, story 11.2): its own tour, through every tab the person has
+  const walk = async (n) => { // from the first step to the last: where each one is, and that its control is ringed
+    const seen = [];
+    for (let k = 1; k <= n; k += 1) {
+      await tp.waitForFunction((t) => document.querySelector('.tour-count')?.textContent === t && !document.querySelector('.tour-ring').hidden, `${k} of ${n}`);
+      const st = await tourState(); seen.push(st.title);
+      if (!st.cardIn) seen.push('(card off screen)');
+      if (k < n) await tp.click(st.show ? '.tour-show' : '.tour-next');
+    }
+    return seen.join();
+  };
+  await tp.click('#view-styles .seg-mode button[data-v="studio"]'); await tp.waitForSelector('#st-today .st-cards');
+  await tp.waitForFunction(() => (document.querySelector('.toast-msg')?.textContent ?? '').startsWith('New here? A short tour')); await tp.click('.toast-action');
+  const whole = await walk(12);
+  ok('tour: the Studio\'s goes through every tab, and says how to make the quotation document', whole === 'Three layouts,Today,Find and Add,Clients,Clients and designs,Costing,What a piece costs,Orders,The quotation document,Money,The books,Settings' && (await tourState()).view === 'view-st-today', whole);
+  await axe(tp, 'tour card, Studio'); await tp.click('.tour-next');
+  await tp.click('.tab[data-st=clients]'); await tp.click('.view.active .st-to-client-new'); await tp.waitForSelector('.view.active .st-main[data-page="client-new"]');
+  await tp.click('.tab[data-st=today]'); await tp.click('#btn-about-s'); await tp.click('#tour-start');
+  ok('tour: with a page open on a tab, the Studio\'s tour shows the lists first', (await walk(12)) === whole); await tp.keyboard.press('Escape');
+  await reopened(tp, ...SEAMSTRESS); await tp.click('#btn-about-s'); await tp.click('#tour-start');
+  const hers = await walk(5); ok('tour: a seamstress is shown only what is there for her', hers === 'Three layouts,Today,Find and Add,Orders,Settings', hers);
   await tp.keyboard.press('Escape');
   await closeContext(tcctx);
   }
@@ -2117,6 +2150,8 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   notesReply = notesJSON(NOTES_ONE);
   st = await unlock('e2e-pass', 'Enter');
   ok('Enter in the passphrase field unlocks', st.imgs === 1 && st.msg === 'Unlocked: 1 photo.', JSON.stringify(st));
+  await vp.click('#sheet-notes [data-close]'); await vp.click('#btn-about'); await vp.click('#btn-devices-about'); await unlock('e2e-pass', 'Enter');
+  ok('About has an Approved devices row: once unlocked, the devices are what one sees first', await vp.isVisible('#devices-main') && !(await vp.isVisible('#notes-list')));
   await vp.click('#sheet-notes [data-close]'); await vp.click('#btn-notes');
   notesReply = notesJSON(NOTES_TEXT);
   st = await unlock('e2e-pass');
@@ -2160,12 +2195,14 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   const fState = () => fp.evaluate(() => ({ msg: document.getElementById('notes-msg').textContent, imgs: document.querySelectorAll('#notes-list img').length,
     faceBtn: !document.getElementById('notes-faceid-group').hidden, manage: !document.getElementById('faceid-manage').hidden,
     rows: [...document.querySelectorAll('#faceid-list > .cell')].map((e) => (e.querySelector('.cell-label') ?? e.firstChild).textContent), pending: !document.getElementById('vault-pending').hidden,
-    strictOff: !document.getElementById('strict-off').hidden, strictOn: !document.getElementById('strict-on').hidden }));
+    strictOff: !document.getElementById('strict-start').hidden, strictOn: !document.getElementById('strict-on').hidden }));
   const fIdle = () => fp.waitForFunction(() => !document.querySelector('#notes-unlock.busy') && document.getElementById('notes-msg').textContent !== 'Unlocking…');
   const msgStarts = (t) => fp.waitForFunction((x) => document.getElementById('notes-msg').textContent.startsWith(x), t);
   const reopen = async () => { await fp.click('#sheet-notes [data-close]'); await fp.click('#btn-notes'); await fp.waitForFunction(() => !document.getElementById('notes-faceid-group').hidden); };
-  const byPass = async (p) => { await fp.fill('#notes-pass', p); await fp.click('#notes-unlock'); await fIdle(); return fState(); };
-  const byFace = async () => { await fp.click('#notes-faceid'); await fIdle(); return fState(); };
+  /** Done unlocking: what the notes show; opened, at their Approved devices. */
+  const settled = async () => { await fIdle(); if (await fp.isVisible('#seg-notes')) await atDevices(fp); return fState(); };
+  const byPass = async (p) => { await fp.fill('#notes-pass', p); await fp.click('#notes-unlock'); return settled(); };
+  const byFace = async () => { await fp.click('#notes-faceid'); return settled(); };
   /** Download the updated vault and publish it (serve it as the live file). */
   const publish = async () => { const [dl] = await Promise.all([fp.waitForEvent('download'), fp.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); return dl.suggestedFilename(); };
   await fp.click('#btn-notes'); await fp.waitForFunction(() => !document.getElementById('notes-faceid-group').hidden);
@@ -2201,15 +2238,12 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   await fp.click('#sheet-notes [data-close]');
   await fp.click('#btn-notes'); fs = await byPass('e2e-pass');
   await fp.evaluate(() => window.__bodice.asDevice('ana')); await fp.fill('#faceid-name', 'Ana'); await fp.click('#faceid-add'); await msgStarts('Approved: Ana.');
-  await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
-  await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
   await fp.check('#faceid-existing'); await fp.click('#faceid-add'); await msgStarts('Updated: Ana.'); // its existing passkey: nothing new made
   await fp.uncheck('#faceid-existing');
   ok('devices (1.39.1): the same device approved again updates its entry (its own name kept), never a second one', (await fp.$$eval('#faceid-list .cell-label', (l) => l.map((x) => x.textContent))).filter((t) => t.startsWith('Ana')).length === 1);
   await fp.evaluate(() => window.__bodice.asDevice('d2')); await fp.click('#faceid-add'); await msgStarts('Approved: Device 2.');
-  ok('devices: each approval is marked: this device, or one other device', (await fp.$$eval('#faceid-list .cell-value', (l) => l.map((x) => x.textContent).join('|'))) === 'Face ID (one device)|Face ID (this device)');
+  ok('devices: each approval is marked: this device, or one other device', (await fp.$$eval('#faceid-list .faceid-row', (l) => l.map((x) => `${x.querySelector('.way-in').textContent}${x.querySelector('.this-dev') ? ', here' : ''}`).join('|'))) === 'Face ID|Face ID, here');
   fs = await fState();
-  await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
   ok('code server: hidden until one is deployed', await fp.isHidden('#code-server-cell') && await fp.isHidden('#code-server-note'));
   ok('devices: two approved (a default name when empty); the change waits as a download', fs.rows.join() === 'Ana,Device 2' && fs.pending, JSON.stringify(fs));
   ok('devices: tap targets >= 44px', (await fp.evaluate(smallTargets)).length === 0, (await fp.evaluate(smallTargets)).join(' '));
@@ -2222,13 +2256,11 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   await fp.click('#faceid-list .faceid-row'); fp.once('dialog', (d) => d.accept()); await fp.click('#edit-remove .faceid-remove'); await msgStarts('Removed.');
   ok('devices: one can be removed (pending until published)', (await fState()).rows.join() === 'Device 2' && (await fState()).pending);
   await publish();
-  await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
   // Two factors: a device approved with a PIN needs Face ID and the PIN.
   await fp.evaluate(() => window.__bodice.asDevice('pinned')); await fp.fill('#faceid-name', 'Pinned'); await fp.fill('#faceid-pin', '432198'); await fp.click('#faceid-add'); await msgStarts('Approved: Pinned (with PIN).');
   fs = await fState();
-  await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
   ok('pin: the list marks the PIN; the PIN field is cleared', fs.rows.join() === 'Device 2,Pinned' && (await fp.inputValue('#faceid-pin')) === ''
-    && bare(await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Face ID + PIN', JSON.stringify(fs));
+    && bare(await fp.textContent('#faceid-list .cell:last-child .way-in')) === 'Face ID + PIN', JSON.stringify(fs));
   await publish();
   ok('pin: the file stores Argon2id settings for the PIN, never the PIN', JSON.parse(live).recipients.find((r) => r.name === 'Pinned')?.pin?.name === 'Argon2id' && !live.includes('432198'));
   // The virtual authenticator holds both passkeys; keep only the pinned one so the face check picks it.
@@ -2238,12 +2270,12 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   ok('pin: Face ID alone is not enough', fs.msg === 'Pinned also needs its PIN: enter it, then try again.' && fs.imgs === 0, JSON.stringify(fs));
   await fp.fill('#notes-pin', '000000'); fs = await byFace();
   ok('pin: a wrong PIN is refused', fs.msg === 'Wrong PIN for this device.' && fs.imgs === 0, JSON.stringify(fs));
-  await fp.fill('#notes-pin', '432198'); await fp.press('#notes-pin', 'Enter'); await fIdle(); fs = await fState();
+  await fp.fill('#notes-pin', '432198'); await fp.press('#notes-pin', 'Enter'); fs = await settled();
   ok('pin: Face ID plus the right PIN opens the notes; the PIN field is cleared', fs.imgs === 2 && (await fp.inputValue('#notes-pin')) === '', JSON.stringify(fs));
   await axe(fp, 'class notes, PIN');
   await fp.click('#faceid-list .faceid-row'); await fp.click('#edit-extra .pin-toggle'); await msgStarts('Pinned opens with or without its PIN.');
   await fp.click('#faceid-list .faceid-row'); const pinOffer = await fp.textContent('#edit-extra .pin-toggle'); await fp.click('#edit-cancel');
-  ok('pin optional: the row says PIN (optional); its Edit panel offers PIN required', bare(await fp.textContent('#faceid-list .cell-value')) === 'Face ID + PIN (optional)' && pinOffer === 'PIN required');
+  ok('pin optional: the row says PIN (optional); its page offers to ask for the PIN every time', bare(await fp.textContent('#faceid-list .way-in')) === 'Face ID + PIN (optional)' && pinOffer === 'Ask for its PIN every time', pinOffer);
   { const [dl] = await Promise.all([fp.waitForEvent('download'), fp.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); }
   await reopen(); fs = await byFace();
   ok('pin optional: Face ID alone opens a PIN-optional device', fs.imgs === 2, JSON.stringify(fs));
@@ -2252,13 +2284,19 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   await fp.fill('#notes-pin', '432198'); fs = await byFace();
   ok('pin optional: the right PIN opens it too', fs.imgs === 2, JSON.stringify(fs));
   await fp.click('#faceid-list .faceid-row'); await fp.click('#edit-extra .pin-toggle'); await msgStarts('Pinned needs its PIN again.');
-  ok('pin optional: PIN required again drops the optional wrap', bare(await fp.textContent('#faceid-list .cell-value')) === 'Face ID + PIN');
+  ok('pin optional: PIN required again drops the optional wrap', bare(await fp.textContent('#faceid-list .way-in')) === 'Face ID + PIN');
   { // An older entry with no device ID: PIN optional never adds an unbound wrap; it asks for the update first.
     const v = JSON.parse(live), p = v.recipients.find((r) => r.name === 'Pinned'), keep = live;
     const { dev, alt, ...old } = p; v.recipients.push({ ...old, id: btoa('o'.repeat(16)), name: 'Old' }); live = JSON.stringify(v);
     await reopen(); await fp.fill('#notes-pin', '432198'); fs = await byFace();
     await fp.click('#faceid-list .cell:last-child'); await fp.click('#edit-extra .pin-toggle'); await msgStarts('Update Old to this device\'s ID first');
     ok('pin optional: an entry with no device ID is not re-wrapped unbound', JSON.stringify(v) === live && dev !== undefined && alt !== undefined);
+    // This device's own entry as one from before device IDs: the update asks for its PIN again, and the entry then opens with it.
+    const w = JSON.parse(keep), mine = w.recipients.find((r) => r.name === 'Pinned'); delete mine.dev; delete mine.alt; live = JSON.stringify(w);
+    await reopen(); await byPass('e2e-pass'); await fp.click('#faceid-list .faceid-row'); await fp.click('#edit-bind'); await msgStarts('Type Pinned\'s PIN again to keep it (or remove it), then Save.');
+    const asks = await fp.isVisible('#edit-pin') && await fp.evaluate(() => document.activeElement.id === 'edit-pin') && (await fp.inputValue('#edit-pin-action')) === 'set';
+    await fp.fill('#edit-pin', '432198'); await fp.click('#edit-save'); await msgStarts('Saved Pinned (new PIN), bound to this device\'s ID.'); await publish(); await reopen(); await fp.fill('#notes-pin', '432198'); fs = await byFace();
+    ok('bind: an older entry with a PIN asks for it again before the update, so it is never lost, and then opens with it', asks && fs.imgs === 2 && !!JSON.parse(live).recipients.find((r) => r.name === 'Pinned').dev, JSON.stringify(fs));
     live = keep; await reopen(); await fp.fill('#notes-pin', '432198'); fs = await byFace();
   }
   // Edit an approved device: rename and owner (no Face ID); then the PIN: change, then remove (Face ID each time).
@@ -2267,7 +2305,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   await axe(fp, 'class notes, edit a device');
   await fp.click('#edit-cancel'); ok('edit: Cancel closes it', await fp.isHidden('#edit-panel'));
   await fp.click('#faceid-list .faceid-edit'); await fp.fill('#edit-name', 'Ana phone'); await fp.fill('#edit-owner', 'Ana'); await fp.click('#edit-save'); await msgStarts('Saved Ana phone.');
-  ok('edit: renamed with an owner; the panel closes', (await fState()).rows.join() === 'Ana phone' && (await fp.textContent('#faceid-list .reg-who')).startsWith('Ana, ') && await fp.isHidden('#edit-panel'), JSON.stringify(await fState()));
+  ok('edit: renamed with an owner; the panel closes', (await fState()).rows.join() === 'Ana phone' && (await fp.textContent('#faceid-list .reg-who')).startsWith('Ana, since ') && await fp.isHidden('#edit-panel'), JSON.stringify(await fState()));
   await fp.click('#faceid-list .faceid-edit'); await fp.selectOption('#edit-pin-action', 'set');
   await fp.fill('#edit-pin', '12'); await fp.click('#edit-save'); await msgStarts('Use a PIN of at least 6 characters');
   await fp.fill('#edit-pin', '135799'); await fp.click('#edit-save'); await msgStarts('Saved Ana phone (new PIN).');
@@ -2277,7 +2315,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   await fp.fill('#notes-pin', '135799'); fs = await byFace();
   ok('edit: the new PIN opens it', fs.imgs === 2, JSON.stringify(fs));
   await fp.click('#faceid-list .faceid-edit'); await fp.selectOption('#edit-pin-action', 'remove'); await fp.click('#edit-save'); await msgStarts('Saved Ana phone (PIN removed).');
-  ok('edit: the row no longer shows a PIN', bare(await fp.textContent('#faceid-list .cell-value')) === 'Face ID');
+  ok('edit: the row no longer shows a PIN', bare(await fp.textContent('#faceid-list .way-in')) === 'Face ID');
   await publish();
   await reopen(); fs = await byFace();
   ok('edit: with the PIN removed, Face ID alone opens it', fs.imgs === 2, JSON.stringify(fs));
@@ -2289,7 +2327,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   // A security key (cross-platform authenticator) as another approved device.
   const { authenticatorId: keyId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { ...authOpts, transport: 'usb', hasPrf: true } });
   await fp.click('#faceid-key'); await msgStarts('Approved: Security key 2.');
-  ok('key: a security key is approved and marked as one', (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Security key', await fp.innerHTML('#faceid-list'));
+  ok('key: a security key is approved and marked as one', (await fp.textContent('#faceid-list .cell:last-child .way-in')) === 'Security key', await fp.innerHTML('#faceid-list'));
   await publish();
   ok('key: the file marks it kind "key"', JSON.parse(live).recipients.at(-1).kind === 'key');
   await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: keyId });
@@ -2317,13 +2355,13 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   await axe(fp, 'class notes, authenticator code setup');
   await fp.fill('#totp-first', '000000'); await fp.click('#totp-apply'); await msgStarts('Wrong authenticator code: type');
   await fp.fill('#totp-first', await totpCode(appSecret, stepNow())); await fp.click('#totp-apply'); await msgStarts('The app now asks for an authenticator code');
-  ok('code: turned on (pending); the switch offers to stop', !(await fp.isHidden('#totp-on')) && await fp.isHidden('#totp-off') && (await fState()).pending);
+  ok('code: turned on (pending); the switch offers to stop', !(await fp.isHidden('#totp-on')) && await fp.isHidden('#totp-start') && (await fState()).pending);
   await publish(); await reopen();
   fs = await byPass('e2e-pass');
   ok('code: the passphrase alone no longer shows the notes', fs.msg === 'Type the current code from Microsoft Authenticator, then tap Unlock again.' && fs.imgs === 0 && (await fp.evaluate(() => document.activeElement.id)) === 'notes-code', JSON.stringify(fs));
   await fp.fill('#notes-code', '000000'); fs = await byPass('e2e-pass');
   ok('code: a wrong code is refused', fs.msg === 'Wrong authenticator code.' && fs.imgs === 0, JSON.stringify(fs));
-  await fp.fill('#notes-code', await totpCode(appSecret, stepNow())); await fp.fill('#notes-pass', 'e2e-pass'); await fp.press('#notes-code', 'Enter'); await fIdle(); fs = await fState();
+  await fp.fill('#notes-code', await totpCode(appSecret, stepNow())); await fp.fill('#notes-pass', 'e2e-pass'); await fp.press('#notes-code', 'Enter'); fs = await settled();
   ok('code: the passphrase plus the right code opens the notes', fs.imgs === 2 && (await fp.inputValue('#notes-code')) === '', JSON.stringify(fs));
   await fp.click('#totp-show'); await msgStarts('This is the key the notes use.');
   ok('code: Show the key shows the key the file uses (the one from setup), without the setup fields', (await keyOf('#totp-key')) === appSecret
@@ -2334,21 +2372,18 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   // Combinations: each way in alone or with the code.
   await fp.evaluate(() => window.__bodice.asDevice('d2')); // the file here has Device 2 only: act as that device
   fs = await fState();
-  await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
   await fp.click('#faceid-list .faceid-row'); const devCode = await fp.isChecked('#edit-extra .code-toggle'); await fp.click('#edit-cancel');
-  ok('combos: with the code on, every way in needs the code (the device in its Edit panel, the passphrase on its row)', fs.rows.join() === 'Device 2,Passphrase'
-    && devCode && (await fp.$$eval('#faceid-list .code-toggle', (l) => l.map((x) => x.checked).join())) === 'true' && !(await fp.isHidden('#faceid-code-cell')), JSON.stringify(fs));
+  ok('combos: with the code on, every way in needs the code (the device on its own page, the passphrase under Authenticator code)', fs.rows.join() === 'Device 2'
+    && devCode && await fp.isChecked('#totp-typed .code-toggle') && (await fp.textContent('#totp-typed')) === 'The passphrase needs it too' && !(await fp.isHidden('#faceid-code-cell')), JSON.stringify(fs));
   await axe(fp, 'class notes, code per way in');
-  ok('approved devices: a row wider than the phone scrolls sideways, nothing wraps or is cut', await fp.evaluate(() => {
-    const l = document.getElementById('faceid-list');
-    l.querySelector('.cell-label').textContent = 'A very long device name for a phone screen';
-    const style = getComputedStyle(l), row = l.querySelector('.cell');
-    return style.overflowX === 'auto' && l.scrollWidth > l.clientWidth && row.scrollWidth <= row.clientWidth + 1
-      && [...row.children].every((c) => c.getBoundingClientRect().height <= 44);
+  ok('approved devices: a long name wraps, and nothing is cut off at the side', await fp.evaluate(() => {
+    const l = document.getElementById('faceid-list'), edge = l.getBoundingClientRect().right + 1;
+    l.querySelector('.cell-label').textContent = 'A very long device name for a phone screen, of someone with two phones';
+    return l.scrollWidth <= l.clientWidth && [...l.querySelectorAll('.cell *')].every((x) => x.getBoundingClientRect().right <= edge);
   }));
   await fp.click('#faceid-list .cell:first-child'); await fp.click('#edit-extra .code-toggle'); await msgStarts('No longer needs the authenticator code.');
-  ok('combos: switching one off marks only that way in', bare(await fp.textContent('#faceid-list .cell:first-child .cell-value')) === 'Face ID + code (optional)'
-    && (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'code');
+  ok('combos: switching one off marks only that way in', bare(await fp.textContent('#faceid-list .cell:first-child .way-in')) === 'Face ID + code (optional)'
+    && await fp.isChecked('#totp-typed .code-toggle'));
   await publish(); await reopen();
   fs = await byFace();
   ok('combos: Face ID alone (its code switched off) opens the notes, no passphrase, no code', fs.imgs === 2 && (await fp.inputValue('#notes-pass')) === '', JSON.stringify(fs));
@@ -2358,14 +2393,14 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   ok('combos: an optional code typed right opens the notes', fs.imgs === 2, JSON.stringify(fs));
   await reopen(); fs = await byPass('e2e-pass');
   ok('combos: the passphrase still needs the code', fs.imgs === 0 && fs.msg.startsWith('Type the current code'), JSON.stringify(fs));
-  await fp.fill('#notes-pass', 'e2e-pass'); await fp.fill('#notes-code', await totpCode(appSecret, stepNow())); await fp.click('#notes-unlock'); await fIdle();
+  await fp.fill('#notes-pass', 'e2e-pass'); await fp.fill('#notes-code', await totpCode(appSecret, stepNow())); await fp.click('#notes-unlock'); await settled();
   await fp.click('#faceid-list .cell:first-child'); await fp.click('#edit-extra .code-toggle'); await msgStarts('Needs the authenticator code.');
-  await fp.click('#faceid-list .cell:last-child .code-toggle'); await msgStarts('No longer needs the authenticator code.');
+  await fp.click('#totp-typed .code-toggle'); await msgStarts('No longer needs the authenticator code.');
   await publish(); await reopen();
   fs = await byFace();
   ok('combos: Face ID with its code switched on asks for the code, and focuses the field', fs.imgs === 0 && fs.msg === 'Type the current code from Microsoft Authenticator, then tap Unlock with Face ID or key again.'
     && (await fp.evaluate(() => document.activeElement.id)) === 'notes-code', JSON.stringify(fs));
-  await fp.fill('#notes-code', await totpCode(appSecret, stepNow())); await fp.press('#notes-code', 'Enter'); await fIdle(); fs = await fState();
+  await fp.fill('#notes-code', await totpCode(appSecret, stepNow())); await fp.press('#notes-code', 'Enter'); fs = await settled();
   ok('combos: Face ID + code (Enter in the code field uses Face ID when no passphrase is typed)', fs.imgs === 2 && (await fp.inputValue('#notes-pass')) === '', JSON.stringify(fs));
   await reopen(); fs = await byPass('e2e-pass');
   ok('combos: the passphrase alone (its code switched off) opens the notes', fs.imgs === 2, JSON.stringify(fs));
@@ -2377,7 +2412,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   await publish();
   ok('code: turned off again in the published file', !JSON.parse(live).totp);
   await publish();
-  await fp.click('#strict-start'); await fp.waitForFunction(() => document.getElementById('strict-off').hidden);
+  await fp.click('#strict-start'); await fp.waitForFunction(() => document.getElementById('strict-start').hidden);
   const code = await fp.textContent('#recovery-code');
   fs = await fState();
   ok('strict: a recovery code of 6 groups of 5 letters; Turn off waits for "I saved it"', /^([a-z]{5} ){5}[a-z]{5}$/.test(code) && await fp.isDisabled('#strict-apply') && !fs.strictOff, code);
@@ -2397,7 +2432,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   ok('strict: the old passphrase no longer opens the notes', fs.msg === 'Wrong passphrase or damaged file' && fs.imgs === 0, JSON.stringify(fs));
   fs = await byPass(code);
   ok('strict: the recovery code opens them', fs.imgs === 2, JSON.stringify(fs));
-  ok('renew: in strict mode, Make a new recovery code is offered', !(await fp.isHidden('#recovery-renew')) && await fp.isHidden('#pass-change'));
+  ok('renew: in strict mode, Make a new recovery code is offered', !(await fp.isHidden('#recovery-new')) && await fp.isHidden('#pass-change'));
   await fp.click('#recovery-new'); await fp.waitForSelector('#strict-confirm', { state: 'visible' });
   const code2 = await fp.textContent('#recovery-code');
   await fp.click('label:has(#recovery-saved)'); await fp.click('#strict-apply'); await msgStarts('The passphrase is off');
@@ -2414,7 +2449,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   await publish(); await reopen();
   fs = await byPass('second-pass');
   ok('strict: the new passphrase opens the published vault', fs.imgs === 2, JSON.stringify(fs));
-  ok('change: with a passphrase, Change the passphrase is offered', !(await fp.isHidden('#pass-change')) && await fp.isHidden('#recovery-renew'));
+  ok('change: with a passphrase, Change the passphrase is offered', !(await fp.isHidden('#pass-change')) && await fp.isHidden('#recovery-new'));
   await fp.fill('#change-pass', 'short'); await fp.click('#pass-change-apply'); await msgStarts('Use a passphrase of at least 8 characters.');
   await fp.fill('#change-pass', 'third-pass-1'); await fp.click('#pass-change-apply'); await msgStarts('The passphrase is changed');
   await publish(); await reopen();
@@ -2458,35 +2493,30 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     const fIdle = () => fp.waitForFunction(() => !document.querySelector('#notes-unlock.busy') && document.getElementById('notes-msg').textContent !== 'Unlocking…');
     const msgStarts = (t) => fp.waitForFunction((x) => document.getElementById('notes-msg').textContent.startsWith(x), t);
     const reopen = async () => { await fp.click('#sheet-notes [data-close]'); await fp.click('#btn-notes'); await fp.waitForFunction(() => !document.getElementById('notes-faceid-group').hidden); };
-    const byFace = async () => { await fp.click('#notes-faceid'); await fIdle(); return fState(); };
+    const byFace = async () => { await fp.click('#notes-faceid'); await fIdle(); if (await fp.isVisible('#seg-notes')) await atDevices(fp); return fState(); };
     const publish = async () => { const [dl] = await Promise.all([fp.waitForEvent('download'), fp.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); };
     const stepNow = () => Math.floor(Date.now() / 1000 / STEP);
     const keyOf = async (id) => (await fp.textContent(id)).replace(/\s/g, '');
     let fs;
     await fp.click('#btn-notes'); await fp.waitForFunction(() => !document.getElementById('notes-faceid-group').hidden);
-    await fp.fill('#notes-pass', 'e2e-pass'); await fp.click('#notes-unlock'); await fIdle();
+    await fp.fill('#notes-pass', 'e2e-pass'); await fp.click('#notes-unlock'); await fIdle(); await atDevices(fp);
     const kv = new Map(), wenv = { ENROLL_TOKEN: 'e2e-token', NOTES2FA: { get: async (k) => kv.get(k) ?? null, put: async (k, v) => { kv.set(k, v); } } };
     await fp.route('https://notes-2fa.test.workers.dev/**', async (r) => {
       const q = r.request();
       const res = await codeWorker.fetch(new Request(q.url(), { method: q.method(), headers: q.headers(), body: q.method() === 'POST' ? q.postData() : undefined }), wenv, {});
       await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
     });
-    await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
     await fp.click('label:has(#code-server-on)');
-    await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
     ok('server: the switch shows the address and setup token fields', !(await fp.isHidden('#code-url')) && !(await fp.isHidden('#code-token')));
     await fp.evaluate(() => window.__bodice.asDevice('coded')); await fp.click('#faceid-add'); await msgStarts('Enter the code server address');
-    await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
     await fp.fill('#code-url', 'https://notes-2fa.test.workers.dev'); await fp.fill('#code-token', 'wrong'); await fp.click('#faceid-add'); await msgStarts('Wrong setup token');
-    await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
     await fp.fill('#code-token', 'e2e-token'); await fp.fill('#faceid-name', 'Coded'); await fp.fill('#faceid-pin', ''); await fp.click('#faceid-add'); await msgStarts('Add the entry to Microsoft or Google Authenticator');
     const srvSecret = await keyOf('#code-key');
     ok('server: enrolling shows the QR code and key for the authenticator app', /^[A-Z2-7]{32}$/.test(srvSecret) && !(await fp.isHidden('#code-qr')));
     await fp.fill('#code-first', '000000'); await fp.click('#faceid-add'); await msgStarts('Wrong authenticator code.');
     const s0 = stepNow();
     await fp.fill('#code-first', await totpCode(srvSecret, s0)); await fp.click('#faceid-add'); await msgStarts('Approved: Coded (with authenticator code).');
-    await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
-    ok('server: approved; the list says Face ID + code; the setup closes', bare(await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Face ID + code server'
+    ok('server: approved; the list says Face ID + code; the setup closes', bare(await fp.textContent('#faceid-list .cell:last-child .way-in')) === 'Face ID + code server'
       && await fp.isHidden('#code-enroll') && await fp.isHidden('#code-server') && (await fp.inputValue('#code-token')) === '');
     await publish();
     const withSrv = JSON.parse(live);
@@ -2498,21 +2528,15 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     ok('server: a wrong code is refused by the server', fs.msg === 'Wrong authenticator code.' && fs.imgs === 0, JSON.stringify(fs));
     await fp.fill('#notes-code', await totpCode(srvSecret, s0 + 1)); fs = await byFace();
     ok('server: Face ID plus a live code opens the notes', fs.imgs === 2, JSON.stringify(fs));
-    await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
     await fp.click('label:has(#code-server-on)'); await fp.click('label:has(#code-server-on)');
-    await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
     ok('server: turning the switch off hides the fields', await fp.isHidden('#code-url'));
-    await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
     await fp.evaluate(() => window.__bodice.asDevice('both')); await fp.fill('#faceid-name', 'Both'); await fp.fill('#faceid-pin', '246810'); await fp.click('label:has(#faceid-pinopt)'); await fp.click('#faceid-add'); await msgStarts('Approved: Both (with PIN).');
-    await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
-    ok('pin optional: approving with PIN optional stores both ways; the switch resets', bare(await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'Face ID + PIN (optional)' && !(await fp.isChecked('#faceid-pinopt')));
-    await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
+    ok('pin optional: approving with PIN optional stores both ways; the switch resets', bare(await fp.textContent('#faceid-list .cell:last-child .way-in')) === 'Face ID + PIN (optional)' && !(await fp.isChecked('#faceid-pinopt')));
     // ---- NFC tags: a link with the secret in the #fragment ----
     await fp.fill('#faceid-name', 'Desk'); await fp.fill('#faceid-pin', '123'); await fp.click('#tag-add'); await msgStarts('Use a PIN of at least 6 characters');
-    await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
     await fp.fill('#faceid-pin', ''); await fp.click('#tag-add'); await msgStarts('Added: Desk.');
     const tagUrl = await fp.inputValue('#tag-url');
-    ok('tag: adding shows the tag link; the list says NFC tag', /#tag=[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{43}$/.test(tagUrl) && (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'NFC tag'
+    ok('tag: adding shows the tag link; the list says NFC tag', /#tag=[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{43}$/.test(tagUrl) && (await fp.textContent('#faceid-list .cell:last-child .way-in')) === 'NFC tag'
       && await fp.isHidden('#tag-write'), tagUrl);
     await fp.click('#tag-copy'); await msgStarts('Tag link copied.');
     ok('tag: Copy puts the link on the clipboard', (await fp.evaluate(() => navigator.clipboard.readText())) === tagUrl);
@@ -2524,8 +2548,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     await fp.goto(tagUrl); await fp.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('Unlocked'));
     fs = await fState();
     ok('tag: opening the tag link unlocks the notes, and the secret leaves the address bar', fs.imgs === 2 && !(await fp.evaluate(() => location.href)).includes('#tag='), JSON.stringify(fs));
-    await fp.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
-    await fp.fill('#faceid-name', 'Safe'); await fp.fill('#faceid-pin', '135790'); await fp.click('#tag-add'); await msgStarts('Added: Safe (with PIN).');
+    await atDevices(fp); await fp.fill('#faceid-name', 'Safe'); await fp.fill('#faceid-pin', '135790'); await fp.click('#tag-add'); await msgStarts('Added: Safe (with PIN).');
     const pinUrl = await fp.inputValue('#tag-url');
     await publish();
     await fp.evaluate((h) => { location.hash = h; }, new URL(pinUrl).hash); // a tag read while the app is open
@@ -2534,13 +2557,13 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     await fp.fill('#notes-pin', '000000'); await fp.click('#notes-tag'); await msgStarts('Wrong PIN');
     await fp.fill('#notes-pin', '135790'); await fp.click('#notes-tag'); await msgStarts('Unlocked');
     ok('tag: the tag plus its PIN opens the notes', (await fState()).imgs === 2);
-    await fp.click('#faceid-list .cell:last-child'); await fp.click('#edit-extra .pin-toggle'); await msgStarts('Safe opens with or without its PIN.');
+    await atDevices(fp); await fp.click('#faceid-list .cell:last-child'); await fp.click('#edit-extra .pin-toggle'); await msgStarts('Safe opens with or without its PIN.');
     await publish();
     await fp.click('#sheet-notes [data-close]');
     await fp.evaluate((h) => { location.hash = h; }, new URL(pinUrl).hash);
     await fp.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('Unlocked'));
     ok('tag: with its PIN made optional (from the tag just read), the tag alone opens the notes', (await fState()).imgs === 2);
-    await fp.click('#faceid-list > .cell:nth-last-child(2).faceid-edit');
+    await atDevices(fp); await fp.click('#faceid-list > .cell:nth-last-child(2).faceid-edit');
     ok('edit: a tag not just read cannot have its PIN changed, and says so', await fp.isHidden('#edit-pin-group') && (await fp.textContent('#edit-note')).includes('open the notes with the tag first'));
     await fp.click('#edit-cancel');
     await fp.click('#faceid-list > .cell:last-child.faceid-edit'); await fp.fill('#edit-name', 'Safe tag'); await fp.selectOption('#edit-pin-action', 'set'); await fp.fill('#edit-pin', '975310');
@@ -2549,7 +2572,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     await fp.click('#tag-done');
     await fp.click('#edit-save'); await msgStarts('Saved Safe tag (new PIN).');
     ok('edit: the tag just read gets a new PIN (still optional) and a new name', (await fp.textContent('#faceid-list .cell:last-child .cell-label')) === 'Safe tag'
-      && (await fp.textContent('#faceid-list .cell:last-child .cell-value')) === 'NFC tag + PIN (optional)');
+      && (await fp.textContent('#faceid-list .cell:last-child .way-in')) === 'NFC tag + PIN (optional)');
     live = JSON.stringify({ ...JSON.parse(live), recipients: JSON.parse(live).recipients.filter((r) => r.name !== 'Desk') });
     await fp.click('#sheet-notes [data-close]');
     await fp.goto(tagUrl); await fp.waitForFunction(() => document.getElementById('notes-msg').textContent.startsWith('This NFC tag is not'));
@@ -2564,7 +2587,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     await fp.goto(URL0); await fp.waitForSelector('#mtable tr', { state: 'attached' });
     await fp.click('#btn-notes'); await fp.waitForFunction(() => !document.getElementById('notes-scan').hidden);
     ok('nfc: with Web NFC, the lock screen offers Scan an NFC tag', !(await fp.isHidden('#notes-tag-group')));
-    await fp.fill('#notes-pass', 'e2e-pass'); await fp.click('#notes-unlock'); await fIdle();
+    await fp.fill('#notes-pass', 'e2e-pass'); await fp.click('#notes-unlock'); await fIdle(); await atDevices(fp);
     await fp.fill('#faceid-name', 'Phone tag'); await fp.click('#tag-add'); await msgStarts('Added: Phone tag.');
     const phoneUrl = await fp.inputValue('#tag-url');
     await fp.click('#tag-write'); await msgStarts('Written to the tag.');
@@ -2605,7 +2628,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     const toastHas = (t) => lp.waitForFunction((x) => (document.querySelector('.toast-msg')?.textContent ?? '').startsWith(x), t)
       .catch(async (e) => { throw new Error(`expected a toast "${t}", shown "${await lp.textContent('.toast-msg').catch(() => '')}" (${e.message.split('\n')[0]})`); });
     // Approve this device for the notes, and publish it.
-    await lp.click('#btn-notes'); await lp.fill('#notes-pass', 'e2e-pass'); await lp.click('#notes-unlock'); await lmsg('Unlocked');
+    await lp.click('#btn-notes'); await lp.fill('#notes-pass', 'e2e-pass'); await lp.click('#notes-unlock'); await lmsg('Unlocked'); await atDevices(lp);
     await lp.fill('#faceid-name', 'Phone'); await lp.click('#faceid-add'); await lmsg('Approved: Phone.');
     { const [dl] = await Promise.all([lp.waitForEvent('download'), lp.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); }
     await lp.click('#sheet-notes [data-close]');
@@ -2767,7 +2790,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     ok('lock: Face ID without a passkey in the record says so and stays locked (was a script error)', await lp.isVisible('#app-lock') && (await lp.textContent('#lock-msg')) === 'Face ID is not set up for this user: use the passphrase.');
     await lp.fill('#lock-pass', 'e2e-pass'); await lp.click('#lock-unlock'); await lp.waitForSelector('#app-lock', { state: 'hidden' });
     await lp.waitForSelector('#mtable tr', { state: 'attached' });
-    await lp.click('#btn-notes'); await lp.click('#notes-unlock').catch(() => {}); await lmsg('Unlocked');
+    await lp.click('#btn-notes'); await lp.click('#notes-unlock').catch(() => {}); await lmsg('Unlocked'); await atDevices(lp);
     await lp.fill('#faceid-name', 'Lock phone'); await lp.click('#faceid-add'); await lmsg('Approved: Lock phone.');
     ok('scope: a whole-app user with only a passphrase gains Face ID for the app lock in the same approval', (await lp.textContent('#notes-msg')).includes('Face ID now also opens the app for you.')
       && await lp.evaluate(() => !!JSON.parse(localStorage.getItem('bodice.users.v1')).users[0].passkey));
@@ -2802,7 +2825,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     // As Cy: approve this device. Once the approval is published the whole app locks: at the next start Who's sewing shows
     // every approved device, and this device's Face ID alone (no passphrase) locks the app for Cy.
     await lp.click('#btn-notes'); await lp.fill('#notes-pass', 'e2e-pass'); await lp.click('#notes-unlock'); await lmsg('Unlocked');
-    await lp.fill('#faceid-name', 'Cy phone'); await lp.click('#faceid-add'); await lmsg('Approved: Cy phone.');
+    await atDevices(lp); await lp.fill('#faceid-name', 'Cy phone'); await lp.click('#faceid-add'); await lmsg('Approved: Cy phone.');
     ok('lock 1.35: approving does not lock the app yet; it says the app locks once the approval is published', (await lp.textContent('#notes-msg')).includes('Once it is published, the app opens with this device\'s Face ID')
       && await lp.evaluate(() => JSON.parse(localStorage.getItem('bodice.users.v1')).users.find((u) => u.name === 'Cy').scope === 'notes'));
     { const [dl] = await Promise.all([lp.waitForEvent('download'), lp.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); }
@@ -2969,7 +2992,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     ok('register: Share sends the request code (the renewed one)', (await newDev.pg.evaluate(() => window.__shared?.text)) === renewed);
     await axe(newDev.pg, 'class notes, register this device');
     // Approver: unlock, paste, approve, publish.
-    await approver.pg.click('#btn-notes'); await approver.pg.fill('#notes-pass', 'e2e-pass'); await approver.pg.click('#notes-unlock'); await msgOf(approver.pg, 'Unlocked');
+    await approver.pg.click('#btn-notes'); await approver.pg.fill('#notes-pass', 'e2e-pass'); await approver.pg.click('#notes-unlock'); await msgOf(approver.pg, 'Unlocked'); await atDevices(approver.pg);
     await approver.pg.fill('#reg-paste', 'not a request'); await approver.pg.click('#reg-approve'); await msgOf(approver.pg, 'That is not a registration request from this app.');
     await approver.pg.fill('#reg-paste', '');
     await approver.pg.evaluate((h) => { location.hash = h; }, link.slice(link.indexOf('#')));
@@ -3005,15 +3028,14 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     await approver.pg.fill('#reg-paste', request);
     await approver.pg.click('#reg-approve'); await msgOf(approver.pg, 'Approved: Bea iPhone (Bea).');
     ok('register: the list shows the device with its owner and date', (await approver.pg.textContent('#faceid-list .cell-label')) === 'Bea iPhone'
-      && /^Bea, \d{4}-\d\d-\d\d$/.test(await approver.pg.textContent('#faceid-list .reg-who')));
+      && /^Bea, since [A-Z]\w\w \d{1,2}$/.test(await approver.pg.textContent('#faceid-list .reg-who')));
     // On another device the update is shown and enabled, but only refuses with a reason: nothing changes.
-    await approver.pg.click('#faceid-list .faceid-row'); await approver.pg.click('#edit-extra .faceid-bind'); await msgOf(approver.pg, 'This can only be done on Bea iPhone\'s device.');
     await approver.pg.click('#faceid-list .faceid-edit');
     ok('bind: on another device Update is visible and enabled', await approver.pg.isVisible('#edit-bind') && await approver.pg.isEnabled('#edit-bind'));
     await approver.pg.click('#edit-bind'); await msgOf(approver.pg, 'This can only be done on Bea iPhone\'s device.');
     await approver.pg.selectOption('#edit-pin-action', 'set'); await approver.pg.fill('#edit-pin', '111222'); await approver.pg.click('#edit-save'); await msgOf(approver.pg, 'This can only be done on Bea iPhone\'s device.');
     await approver.pg.click('#edit-cancel');
-    ok('bind: on another device the entry is unchanged (still by request)', (await approver.pg.textContent('#faceid-list .cell-value')).startsWith('Face ID (registered by request)'));
+    ok('bind: on another device the entry is unchanged (still by request)', (await approver.pg.textContent('#faceid-list .way-in')).startsWith('Face ID (registered by request)'));
     await axe(approver.pg, 'class notes, approve a registration');
     { const [dl] = await Promise.all([approver.pg.waitForEvent('download'), approver.pg.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); }
     const entry = JSON.parse(live).recipients.find((r) => r.name === 'Bea iPhone');
@@ -3021,7 +3043,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     // The native iOS app (1.42.0, story 9.2) asks the same way with its own Face ID key (a made-up software key here).
     const P256 = { name: 'ECDH', namedCurve: 'P-256' }, appKey = await crypto.subtle.generateKey(P256, true, ['deriveBits']), apk = await crypto.subtle.exportKey('jwk', appKey.publicKey);
     const appReq = `BBREQ1.${Buffer.from(JSON.stringify({ v: 1, id: Buffer.from('made-up-app-id-2').toString('base64'), name: 'Bea iPhone app', owner: 'Bea', x: apk.x, y: apk.y, at: new Date().toISOString().slice(0, 10), dev: Buffer.from('made-up-device-2').toString('base64'), place: 'iOS app' })).toString('base64url')}`;
-    await approver.pg.fill('#reg-paste', appReq); await approver.pg.click('#reg-approve'); await msgOf(approver.pg, 'Approved: Bea iPhone app (Bea).');
+    await atDevices(approver.pg); /* the last approval closed its fold */ await approver.pg.fill('#reg-paste', appReq); await approver.pg.click('#reg-approve'); await msgOf(approver.pg, 'Approved: Bea iPhone app (Bea).');
     ok('native: the iOS app is listed as such', (await approver.pg.$$eval('#faceid-list .cell', (cs) => cs.map((c) => c.textContent))).some((t) => t.includes('Bea iPhone app') && t.includes('Face ID (the iOS app, on its iPhone)')));
     { const [dl] = await Promise.all([approver.pg.waitForEvent('download'), approver.pg.click('#vault-download')]); live = readFileSync(await dl.path(), 'utf8'); }
     const appEntry = JSON.parse(live).recipients.find((r) => r.name === 'Bea iPhone app');
@@ -3040,13 +3062,10 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     // An older approval with no options (like Tintin's): Update to this device's ID, on its own device.
     await newDev.pg.click('#sheet-notes [data-close]');
     await newDev.pg.evaluate(() => { const k = 'bodice.reg.v1', r = JSON.parse(localStorage.getItem(k)); for (const v of Object.values(r)) delete v.pend; localStorage.setItem(k, JSON.stringify(r)); });
-    await newDev.pg.click('#btn-notes'); await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Unlocked');
-    ok('bind: on its own device the entry is marked (this device), Update enabled', (await newDev.pg.textContent('#faceid-list .this-dev')) === '(this device)' && await (async () => { await newDev.pg.click('#faceid-list .faceid-row'); const on = await newDev.pg.isEnabled('#edit-extra .faceid-bind'); await newDev.pg.click('#edit-cancel'); return on; })());
-    await newDev.pg.click('#faceid-list .faceid-row'); await newDev.pg.click('#edit-extra .faceid-bind'); await msgOf(newDev.pg, 'Updated Bea iPhone to this device\'s ID.');
-    ok('bind: after the update the entry is bound to this device', (await newDev.pg.textContent('#faceid-list .cell-value')).startsWith('Face ID (this device)'));
-    await newDev.pg.click('#sheet-notes [data-close]'); await newDev.pg.click('#btn-notes'); await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Unlocked');
+    await newDev.pg.click('#btn-notes'); await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Unlocked'); await atDevices(newDev.pg);
+    ok('bind: on its own device the entry is marked This device, and its page offers the update', (await newDev.pg.textContent('#faceid-list .this-dev')) === 'This device' && await (async () => { await newDev.pg.click('#faceid-list .faceid-row'); const on = await newDev.pg.isVisible('#edit-bind'); await newDev.pg.click('#edit-cancel'); return on; })());
     await newDev.pg.click('#faceid-list .faceid-edit'); await newDev.pg.click('#edit-bind'); await msgOf(newDev.pg, 'Saved Bea iPhone, bound to this device\'s ID.');
-    ok('bind: Edit › Update to this device\'s ID works on its own device', (await newDev.pg.textContent('#faceid-list .cell-value')).startsWith('Face ID (this device)'));
+    ok('bind: Edit › Update to this device\'s ID works on its own device', (await newDev.pg.textContent('#faceid-list .way-in')) === 'Face ID' && await newDev.pg.isVisible('#faceid-list .this-dev'));
     // Its sealed key is needed: without it, Face ID says the device was registered elsewhere.
     await newDev.pg.click('#sheet-notes [data-close]');
     const regSaved = await newDev.pg.evaluate(() => localStorage.getItem('bodice.reg.v1'));
@@ -3064,7 +3083,7 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Bea iPhone also needs its PIN');
     ok('errors: a PIN error puts the focus on the PIN field', await newDev.pg.evaluate(() => document.activeElement.id) === 'notes-pin');
     await newDev.pg.fill('#notes-pin', '000000'); await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Wrong PIN for this device.');
-    await newDev.pg.fill('#notes-pin', '246813'); await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Unlocked');
+    await newDev.pg.fill('#notes-pin', '246813'); await newDev.pg.click('#notes-faceid'); await msgOf(newDev.pg, 'Unlocked'); await atDevices(newDev.pg);
     await newDev.pg.click('#faceid-list .faceid-edit'); await newDev.pg.selectOption('#edit-pin-action', 'set'); await newDev.pg.fill('#edit-pin', '975310');
     await newDev.pg.click('#edit-save'); await msgOf(newDev.pg, 'Saved Bea iPhone (new PIN).');
     ok('bind: the PIN is edited on the registered device', true);
@@ -3082,10 +3101,9 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
     // 1.39.1, first start on an approved device: no passkey to reuse yet (the switch goes off, one more tap makes one), then
     // once published the app opens on "Who's sewing?" with this device's tile, and its Face ID alone locks the app.
     const fresh = await phone('first-start');
-    await fresh.pg.click('#btn-notes'); await fresh.pg.fill('#notes-pass', 'e2e-pass'); await fresh.pg.click('#notes-unlock'); await msgOf(fresh.pg, 'Unlocked');
+    await fresh.pg.click('#btn-notes'); await fresh.pg.fill('#notes-pass', 'e2e-pass'); await fresh.pg.click('#notes-unlock'); await msgOf(fresh.pg, 'Unlocked'); await atDevices(fresh.pg);
     await fresh.pg.evaluate(() => { const c = document.getElementById('faceid-existing'); c.checked = true; c.dispatchEvent(new Event('change')); });
     await fresh.pg.fill('#faceid-name', 'Fresh phone'); await fresh.pg.click('#faceid-add'); await msgOf(fresh.pg, 'No existing passkey was chosen');
-    await fresh.pg.$eval('#faceid-more', (d) => { d.open = true; }).catch(() => {});
     ok('existing passkey: none found says so and turns the switch off for one more tap', !(await fresh.pg.isChecked('#faceid-existing'))
       && (await fresh.pg.textContent('#notes-msg')).endsWith('Tap Approve this device again to make a new one.')
       && await fresh.pg.evaluate(() => localStorage.getItem('bodice.passkeyChoice') === '"existing"'));
@@ -3153,8 +3171,10 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   await p3.click('#sheet-notes [data-close]');
   }
 
-  const kit = { b, devices, ok, axe, newPage, closePage, closeContext, provoked, smallTargets, URL0, OUT, newPasskeys, authOpts, at };
+  const kit = { b, devices, ok, axe, newPage, closePage, closeContext, provoked, smallTargets, URL0, OUT, newPasskeys, authOpts, at, clipboard };
   if (want('studio')) await studioChecks(kit);
+  if (want('studiomoney')) await studioMoneyChecks(kit);
+  if (want('studionav')) await studioNavChecks(kit);
   if (want('studiosync')) await studioSyncChecks(kit);
   if (want('studioowner')) await studioOwnerChecks(kit);
   if (want('keys')) await keyChecks(kit);

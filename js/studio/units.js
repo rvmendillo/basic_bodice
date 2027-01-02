@@ -1,6 +1,6 @@
 // Units for materials (story 11.0 §1E–F): what a material is bought in and what a garment uses, converted exactly.
 // Fabric width is an attribute of the material, never a quantity consumed (a 60" width is not 60" of length).
-import { R, mul, div, cmp, ZERO } from './money.js';
+import { R, mul, div, cmp, short, ZERO } from './money.js';
 
 /** Base units per dimension, and each unit's size in its base, exact (1 in = 2.54 cm: 1 cm = 50/127 in). */
 export const UNITS = Object.freeze({
@@ -14,6 +14,7 @@ export const UNITS = Object.freeze({
   spool: Object.freeze({ dim: 'count', base: R(1), name: 'spool' }),
 });
 
+const PLURAL = Object.freeze({ in: 'in', yd: 'yd', cm: 'cm', m: 'm', g: 'g', kg: 'kg', piece: 'pieces', spool: 'spools' });
 const unit = (u) => { const x = UNITS[u]; if (!x) throw new RangeError(`Not a unit: ${u}`); return x; };
 /** How many `to` are in one `from` (both of one dimension). */
 export function factor(from, to) {
@@ -41,4 +42,14 @@ export function purchaseUnit({ qty = 1, unit: u, size = null, sizeUnit = 'in' })
 export function inPurchaseUnits(pu, qty, u) {
   if (pu.size && UNITS[u]?.dim !== UNITS[pu.unit].dim) return div(convert(qty, u, pu.sizeUnit), pu.size); // part of a piece
   return div(convert(qty, u, pu.unit), pu.qty);
+}
+/** A material's purchase unit from its record. */
+export const unitOf = (m) => purchaseUnit({ qty: m.unitQty || '1', unit: m.unit, size: m.size || null });
+/** How much of a material something is, as people say it: `units` purchase units of 100 g are "250 g". */
+export const amountOf = (m, units) => { const n = mul(units, m.unitQty || '1'), one = cmp(n, 1) === 0; return `${short(n)} ${one ? m.unit : PLURAL[m.unit] ?? m.unit}`; };
+/** What a quantity of a material can be typed in: [[unit, name]], what it is used in first; a piece with a length also by that. */
+export function unitsFor(m) {
+  const dims = new Set([UNITS[m.unit].dim, ...(m.size ? ['length'] : [])]), use = m.useUnit || (m.unit === 'yd' ? 'in' : m.unit);
+  const all = Object.entries(UNITS).filter(([, x]) => dims.has(x.dim) && (x.dim !== 'count' || x === UNITS[m.unit])).map(([k, x]) => [k, x.name]);
+  return [...all.filter(([k]) => k === use), ...all.filter(([k]) => k !== use)];
 }

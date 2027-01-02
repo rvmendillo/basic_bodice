@@ -2,7 +2,7 @@
 // the background, is checked file by file, and waits until the app starts it at a moment that loses nothing (js/update.js).
 // What is not the app itself (the class notes, the 3D person, the face model, the CAD engines) is kept once used or
 // downloaded (About › Downloads).
-const VERSION = '1.54.1'; // keep in step with js/version.js and package.json
+const VERSION = '1.55.0'; // keep in step with js/version.js and package.json
 // Filled in for the published site by scripts/build-pages.mjs: the start of each file's SHA-256, so a file is used only when
 // it is the one this version was published with (GitHub Pages and the browser may keep an older copy for 10 minutes).
 // Empty in the source tree: there every file comes fresh from the server.
@@ -27,15 +27,20 @@ const ASSETS = [
   './js/tt.js', './js/update.js', './js/vault.js', './js/version.js', './js/view3d.js', './js/styles/blazer.js', './js/styles/bodice.js', './js/styles/bustier.js',
   './js/styles/catalog.js', './js/styles/collars.js', './js/styles/draft.js', './js/styles/index.js', './js/styles/kids.js', './js/styles/ops.js',
   './js/styles/pants.js', './js/styles/skirts.js', './js/styles/skirts2.js', './js/styles/sleeves.js', './js/styles/stretch.js',
-  './js/styles/variations.js', './js/studio/costing.js', './js/studio/devices-ui.js', './js/studio/inventory.js', './js/studio/kit.js',
-  './js/studio/ledger.js', './js/studio/link.js', './js/studio/money.js', './js/studio/more-ui.js', './js/studio/quote.js',
-  './js/studio/quotes-ui.js', './js/studio/reports.js', './js/studio/roles.js', './js/studio/store.js', './js/studio/sync.js', './js/studio/ui.js',
-  './js/studio/units.js', './js/studio/session.js', './js/studio/people.js', './js/studio/backup.js', './js/studio/word.js',
+  './js/styles/variations.js',
+  './js/studio/backup.js', './js/studio/books-ui.js', './js/studio/books.js', './js/studio/clients-ui.js', './js/studio/costing-ui.js',
+  './js/studio/costing.js', './js/studio/designs-ui.js', './js/studio/devices-ui.js', './js/studio/export.js', './js/studio/find-ui.js',
+  './js/studio/find.js', './js/studio/growth-ui.js', './js/studio/inventory.js', './js/studio/kit.js', './js/studio/ledger.js',
+  './js/studio/link.js', './js/studio/measures.js', './js/studio/message.js', './js/studio/money-ui.js', './js/studio/money.js',
+  './js/studio/nav.js', './js/studio/orders-ui.js', './js/studio/people.js', './js/studio/photos.js', './js/studio/quote.js',
+  './js/studio/quotes-ui.js', './js/studio/records.js', './js/studio/reports.js', './js/studio/roles.js', './js/studio/session.js',
+  './js/studio/settings-ui.js', './js/studio/settings.js', './js/studio/stock-ui.js', './js/studio/store.js', './js/studio/sync.js',
+  './js/studio/today-ui.js', './js/studio/ui.js', './js/studio/units.js', './js/studio/versions.js', './js/studio/word.js',
   './vendor/freesewing/core.js', './vendor/clipper2/clipper.js', './vendor/jsts/jsts.js', './vendor/qrcode/qrcode.js',
   './vendor/noble-hashes/_blake.js', './vendor/noble-hashes/_md.js', './vendor/noble-hashes/_u64.js', './vendor/noble-hashes/argon2.js',
   './vendor/noble-hashes/blake2.js', './vendor/noble-hashes/utils.js',
   './vendor/noble-ciphers/_arx.js', './vendor/noble-ciphers/_poly1305.js', './vendor/noble-ciphers/salsa.js', './vendor/noble-ciphers/utils.js',
-  './icons/favicon.svg', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png',
+  './icons/favicon.svg', './icons/apple-touch-icon.png', './icons/icon-192.png', // the large ones are for installing only: that needs the internet anyway
 ];
 
 const BASE = new URL('./', self.location).pathname; // the app's folder on the site

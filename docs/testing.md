@@ -18,6 +18,7 @@ npx playwright install chromium webkit
 | `npm run test:integration` | Integration tests (`tests/integration/`): modules chained as the app chains them, with the real CAD engines. |
 | `npm run e2e:pages` | Builds the published site (`_site/`, minified) and runs the whole browser suite on it. |
 | `npm run perf` | Performance budgets: Node timings and download sizes (`tests/perf/budgets.test.mjs`), then the built site on an emulated iPhone 13 with the CPU slowed 4x (`tests/perf/browser.mjs`). |
+| `npm run audit:ui` | The audit of every screen: about 1,200 in eight ways (iPhone SE and iPad, upright and on their side, light and dark), in a little over a minute. `ONLY=order,sheet-`, `SIZES=`, `SCHEMES=` and `OUT=folder` (pictures) narrow or keep it. Run it before every release that touches a screen, and look at the pictures. |
 | `npm run check` | `lint`, then `coverage` (unit, integration and browser tests). CI also runs `e2e:pages` and `perf`. |
 
 ## Integration tests (`tests/integration/`)
@@ -32,7 +33,7 @@ Budgets with a wide margin over today's numbers, so a real slowdown fails and no
 | Bodice draft / skirt draft | 5 ms | under 0.1 ms |
 | Geometry check (bodice) | 60 ms | about 9 ms |
 | PDF fit / tiled | 80 ms | about 10 ms |
-| App shell, precached: every module of the app (gzipped) | 520 KB | about 483 KB |
+| App shell, precached: every module of the app (gzipped) | 520 KB | about 505 KB |
 | CAD engines, on demand (gzipped) | 20 MB | about 17 MB |
 | Notes file | 8 MB | 7.3 MB |
 | iPhone 13, CPU 4x slower: first contentful paint | 1.8 s | about 0.3 s |
@@ -68,11 +69,11 @@ The test server gzips like GitHub Pages, so transfer sizes are real.
 
 **Two browser versions.** Before a release, one of the two full runs (`check` or `e2e:pages`) is made in the version GitHub uses. In Chromium up to 153 a file that failed to load once is never asked for again until the page is opened anew; in newer ones it is. A retry that the newer version hides stopped the first push of 1.54.0 (`js/ondemand.js`).
 
-**Two engines (1.54.1).** An iPhone keeps keys, files and updates its own way, and Chrome alone did not show it: a key kept in IndexedDB was gone once the app was closed, and after an update the old program went on running. So CI runs the parts that need no Face ID in Safari's engine too, in a job of its own, and deploys only when both jobs pass.
+**Two engines (1.54.1).** An iPhone keeps keys, files and updates its own way, and Chrome alone did not show it: a page drawn again jumped to its top, a tap right after typing was lost, a key kept in IndexedDB was gone once the app was closed, and after an update the old program went on running. So CI runs the parts that need no Face ID in Safari's engine too, in a job of its own, and deploys only when both jobs pass.
 - It has no stand-in for Face ID, the camera, or WebGL in workers on Linux. Those checks run in Chromium only, and on the owner's iPhone.
 - "No connection" is played there by closing the test server's port; cutting requests in the browser upsets its service worker. Pictures are not taken there, because Playwright adds a style tag for them, which the app's own policy refuses.
 - `tests/e2e/keys.mjs` closes the app and opens it again. In every browser test, a page that keeps an X25519 key in IndexedDB as it is writes an error, and the run fails.
-- At 390 px wide nothing in the Studio may stick out at the side (`fits` in `tests/e2e/studio.mjs`).
+- Nothing may be cut off, stick out, break an amount in two or be too small to tap: `tests/e2e/inspect.mjs`, used by the audit of every screen and, for the pages that need two phones, by `tests/e2e/studio.mjs`.
 
 **Waiting for something asynchronous.** Playwright's `waitForFunction` takes the promise of an async condition for a yes and returns at once. ESLint refuses it; ask again with `evaluate` instead.
 

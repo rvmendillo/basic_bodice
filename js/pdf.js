@@ -1,9 +1,8 @@
 // Minimal vector PDF writer for the pattern ops (no dependencies).
 // 72 pt = 1 inch, so 1:1 output is exact when printed at 100% / "Actual size".
 
-import { contentBounds, textWidth, toAscii, withLabelsPlaced } from './draw.js';
+import { contentBounds, textWidth, printable, winCode, withLabelsPlaced } from './draw.js';
 import { BRAND, LOGO_BODY } from './brand.js';
-import { VERSION } from './version.js';
 
 export const PAGE = { letter: [612, 792], a4: [595.28, 841.89] };
 export const PDF_TEXT_IN = 0.18; // label height in pattern inches, in every PDF
@@ -13,7 +12,8 @@ function rgb(hex) {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => (v / 255).toFixed(3)).join(' ');
 }
-const pdfStr = (s) => '(' + toAscii(String(s).replace(/•/g, '{{BULLET}}')).replace(/[\\()]/g, (c) => '\\' + c).replace(/\{\{BULLET\}\}/g, '\\225') + ')'; // • is in WinAnsi (149)
+/** A string in a PDF; a letter past ASCII is written by its code, so the file itself stays ASCII. */
+const pdfStr = (s) => `(${[...printable(s)].map((ch) => (ch > '\x7e' ? `\\${winCode(ch).toString(8)}` : /[\\()]/.test(ch) ? `\\${ch}` : ch)).join('')})`;
 const n = (v) => v.toFixed(2);
 
 const plain = (x, y, size, str, bold, color) => `BT ${rgb(color)} rg /${bold === 'serif' ? 'F3' : bold ? 'F2' : 'F1'} ${n(size)} Tf ${n(x)} ${n(y)} Td ${pdfStr(str)} Tj ET\n`;
@@ -50,7 +50,10 @@ export function logo(x, y, sz) {
   }
   return c + 'f\n';
 }
-const brandLine = () => `${BRAND.name} ${VERSION}`;
+let version = '';
+/** The app's version, for the small print of a page. Told, not imported: a new number alone would otherwise make a new file of this one and of all that use it. */
+export const printedBy = (v) => { version = v; };
+const brandLine = () => `${BRAND.name} ${version}`.trim();
 
 /** Font size that fits `str` in `maxW` points, at most `size`. */
 const fitSize = (str, size, maxW, bold) => Math.min(size, maxW / textWidth(str, 1, bold));
@@ -291,6 +294,11 @@ export function wrapText(str, size, maxW, bold = false) {
   for (const w of words) {
     const cand = l ? `${l} ${w}` : w;
     if (l && textWidth(cand, size, bold) > maxW) { lines.push(l); l = w; } else l = cand;
+    while (textWidth(l, size, bold) > maxW && l.length > 1) { // one word longer than the line (an address, a link): broken where it is full
+      let n = l.length - 1;
+      while (n > 1 && textWidth(l.slice(0, n), size, bold) > maxW) n--;
+      lines.push(l.slice(0, n)); l = l.slice(n);
+    }
   }
   if (l) lines.push(l);
   return lines;

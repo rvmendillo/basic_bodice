@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compute, DEFAULTS, fmt, parseInches, roundTo, cleanCurves, CURVE_DEFAULTS } from '../js/calc.js';
-import { buildOps, toSVG, contentBounds, textWidth, armholePath, pieceOutlines, offsetOutline, withLabelsPlaced, labelBoxes, placeLabels, applyPlacement, helveticaEm, toAscii } from '../js/draw.js';
+import { buildOps, toSVG, contentBounds, textWidth, armholePath, pieceOutlines, offsetOutline, withLabelsPlaced, labelBoxes, placeLabels, applyPlacement, helveticaEm, toAscii, printable, winCode } from '../js/draw.js';
 import { pdfFit, pdfTiled, pdfText, tiledPages, fitPage, tilePlan, tileName, patternBounds, PAGE } from '../js/pdf.js';
 import { pngWithDpi, crc32 } from '../js/png.js';
 
@@ -166,7 +166,7 @@ test('renderers produce valid output', () => {
     const startAt = m.index + m[0].length;
     assert.equal(t.pdf.slice(startAt + +m[1], startAt + +m[1] + 10), '\nendstream');
   }
-  assert.match(pdfText([{ text: 'hello ½ × −' }]), /hello 1\/2 x -/);
+  assert.match(pdfText([{ text: 'hello ½ × −' }]), /hello \\275 \\327 -/);
   // exported SVG declares its size in inches, so its 1 inch test square is 1 inch in any viewer
   const phys = toSVG(ops, b, { pxPerIn: 72, physical: true });
   assert.match(phys, new RegExp(`^<svg [^>]*width="${(b.maxX - b.minX).toFixed(4)}in" height="${(b.maxY - b.minY).toFixed(4)}in"`));
@@ -375,7 +375,11 @@ test('label widths use the Helvetica metrics the PDF prints with', () => {
   // non-ASCII is measured as the PDF prints it
   assert.equal(toAscii('½ “x” — é'), '1/2 "x" - ?');
   assert.equal(toAscii('a 45° line'), 'a 45 deg line', 'step 20 text prints without "?"');
-  assert.equal(helveticaEm('½'), helveticaEm('1/2'));
+  assert.equal(helveticaEm('½'), 0.834); assert.equal(helveticaEm('•', true), 0.35);
+  // names and words of western Europe and the Philippines are printed as they are, by their codes, and measured
+  assert.equal(helveticaEm('Peña Renée'), helveticaEm('Pena Renee')); assert.equal(printable('Peña, Šárka, Győr → 王 “x” ₱'), 'Peña, Šárka, Gyor -> ? “x” ?');
+  assert.match(pdfText([{ text: 'Parañaque (Š) “é” • –' }]), /\(Para\\361aque \\\(\\212\\\) \\223\\351\\224 \\225 \\226\)/);
+  assert.deepEqual(['A', 'ñ', '€', 'Ÿ', '\x81', '王'].map(winCode), [65, 241, 128, 159, null, null]);
 });
 
 test('labels never overlap in a wider screen font either', () => {

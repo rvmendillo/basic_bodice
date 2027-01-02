@@ -849,15 +849,29 @@ const HELV_BOLD = [
   333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611,
   611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584];
 
-// What the PDF writer prints for characters outside ASCII (anything else prints as '?').
+// Past ASCII those fonts have the letters of western Europe (Peña, Renée) and these marks and signs (WinAnsi): [the signs, their
+// width, and in bold]. A letter with an accent is as wide as the letter.
+const SIGNS = [['‚‘’', 222, 278], ['„“”', 333, 500], ['…‰Œ—™Æ', 1000, 1000], ['ˆ‹˜›¡¨¯²³´¸¹\u00ad', 333, 333], ['•', 350, 350], ['€ƒ†‡–¢£¤¥§«»', 556, 556], ['œ', 944, 944], ['æ', 889, 889], ['·\u00a0', 278, 278], ['¼½¾', 834, 834],
+  ['©®', 737, 737], ['°', 400, 400], ['¬±×÷', 584, 584], ['ª', 370, 370], ['º', 365, 365], ['¦', 260, 280], ['¶', 537, 556], ['µðþ', 556, 611], ['¿ßø', 611, 611], ['Ð', 722, 722], ['Ø', 778, 778], ['Þ', 667, 667]];
+const SIGN = new Map(SIGNS.flatMap(([all, ...w]) => [...all].map((ch) => [ch, w])));
+const HIGH = new Map([...'€ ‚ƒ„…†‡ˆ‰Š‹Œ Ž  ‘’“”•–—˜™š›œ žŸ'].map((ch, i) => [ch, 0x80 + i]).filter(([ch]) => ch !== ' '));
+/** The code of a letter in the PDF's fonts, or null when they do not have it. */
+export const winCode = (ch) => { const c = ch.codePointAt(0); return (c > 31 && c < 127) || (c > 159 && c < 256) ? c : HIGH.get(ch) ?? null; };
+/** `s` as the PDFs print it: a letter their fonts do not have loses its accent, or is written another way, or is a "?". */
+export const printable = (s) => (/^[\x20-\x7e]*$/.test(s) ? String(s) : [...String(s).normalize('NFC')].map((ch) => {
+  if (winCode(ch) !== null) return ch;
+  const bare = ch.normalize('NFD').replace(/\p{M}/gu, '');
+  return bare !== ch && bare && [...bare].every((x) => winCode(x) !== null) ? bare : toAscii(ch);
+}).join(''));
+// Another way to write what the fonts do not have (anything else prints as '?').
 const ASCII_MAP = { '½': '1/2', '¼': '1/4', '¾': '3/4', '×': 'x', '−': '-', '—': '-', '–': '-', '→': '->', '“': '"', '”': '"', '″': '"', '’': "'", '‘': "'", '•': '-', '°': ' deg' };
-export const toAscii = (s) => String(s).replace(/[½¼¾×−—–→“”″’‘•°]/g, (ch) => ASCII_MAP[ch]).replace(/[^\x20-\x7e]/g, '?');
+export const toAscii = (s) => String(s).replace(/[½¼¾×−—–→“”″’‘•°]/g, (ch) => ASCII_MAP[ch]).replace(/[^\x20-\x7e]/gu, '?');
 
 /** Width of `text` in em, as Helvetica (Bold) prints it. */
 export function helveticaEm(text, bold = false) {
   const t = bold ? HELV_BOLD : HELV;
   let w = 0;
-  for (const ch of toAscii(text)) w += t[ch.charCodeAt(0) - 32];
+  for (const ch of printable(text)) w += SIGN.get(ch)?.[bold ? 1 : 0] ?? t[(ch < '\x7f' ? ch : ch.normalize('NFD')).charCodeAt(0) - 32];
   return w / 1000;
 }
 

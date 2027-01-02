@@ -1,17 +1,16 @@
-// The Studio's devices, sync and backup (story 11.0 G2, G3, G5, §4F; specs studio-data, studio-roles): a status line on
-// every tab (saved on this device, or synced), and on Today the sync, the people who share this phone, the devices in the
-// Studio, and the backup. Devices get their role on the class notes' Approved devices page (studioDesk); a device that asks
+// The Studio's devices, sync and backup (story 11.0 G2, G3, G5, §4F, 11.2; specs studio-data, studio-roles): a status line on
+// every tab (saved on this device, or synced), and, from Settings, the sync, the devices in the Studio, the people who share
+// this phone, and the backup. Devices get their role on the Approved devices page (studioDesk); a device that asks
 // can also be let in here.
 import { ROLES, setRole } from './roles.js';
 import { remote } from './sync.js';
 import * as K from './link.js';
 import * as B from './backup.js';
 import { session } from './session.js';
-import { h, field, input, select, group, button, today } from './kit.js';
+import { today, plural, h, field, fileField, input, select, group, note, empty, button, need, at, page, formPage } from './kit.js';
 
 export const roleOptions = Object.entries(ROLES).map(([k, r]) => [k, r.name]);
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const at = (iso) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? `at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : `on ${d.toLocaleDateString()}`; };
+const when = (iso) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? `at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : `on ${d.toLocaleDateString()}`; };
 const codeHere = (S) => K.safetyCode(S.pair.publicRaw);
 /** What a role decides, in words. */
 const roleSays = ({ name, finance, tabs, manage }) => { const t = tabs.map((x) => x[0].toUpperCase() + x.slice(1)); return `${name}: sees ${t.slice(0, -1).join(', ')} and ${t.at(-1)}, ${finance ? 'with prices and money' : 'no prices or money'}${manage ? ', and gives the others their role' : ''}.`; };
@@ -24,7 +23,7 @@ export async function syncText(S) {
   if (state !== 'in') return '';
   if (S.trouble) return S.trouble;
   if (n) return `${plural(n, 'change')} saved on this device, ${navigator.onLine ? 'not sent yet' : 'sent once it is back online'}.`;
-  return last ? `Synced ${at(last)}.` : 'Not synced yet.';
+  return last ? `Synced ${when(last)}.` : 'Not synced yet.';
 }
 /** A line that follows the sync for as long as it is on screen. */
 export function statusLine(S, cls = 'st-status') {
@@ -50,76 +49,87 @@ async function syncByHand(S) {
   }
 }
 const SYNC_BUTTON = { in: 'Sync now', asked: 'Check again', out: 'Ask to join again' };
-/** The section, drawn on Today after the cards. After an action the page and its tabs are drawn again (`S.ctx.refresh`), unless something is half typed. */
-export async function devicesSection(S) {
+/** What the devices that ask to join say to the Studio's owner: '' when none does. */
+export const asking = (S) => (S.asking && ROLES[S.role].manage && S.place?.state === 'in' ? plural(S.asking, 'device asks to join', 'devices ask to join') : '');
+/** The sync, for Settings: how it stands, and the button. */
+export function syncCells(S) {
   const state = S.place?.state;
   const syncNow = async (e) => {
     const tapped = e.currentTarget, label = tapped.textContent;
     let says;
-    tapped.disabled = true; tapped.textContent = 'Syncing…';
+    tapped.textContent = 'Syncing…';
     try {
       const r = await syncByHand(S);
       says = r.state === 'asked' ? `Asked to join: the Studio's owner lets this device in. Its safety code is ${await codeHere(S)}.` : r.state === 'busy' ? 'The app is syncing in another tab.'
         : `Synced: ${r.sent} sent, ${r.received} received${r.sealed ? ` (${plural(r.sealed, 'file')} kept sealed from this role)` : ''}.${r.unread ? ` ${plural(r.unread, 'file')} from another device cannot be read here yet.` : ''}`;
     } catch (err) { says = err.message; }
-    tapped.disabled = false; tapped.textContent = label;
+    tapped.textContent = label;
     await S.ctx.refresh(); S.ctx.toast(says); // said once the screen shows it
   };
-  const out = [...group('Sync between devices',
-    state ? statusLine(S, 'cell muted st-sync-state') : h('div', { class: 'cell muted st-sync-state', text: 'The Studio is on this device only. The first device to share it is its owner\'s; the others ask to join.' }),
-    button(SYNC_BUTTON[state] ?? 'Share the Studio, or ask to join it', syncNow, 'cell cell-button st-sync'),
-    state ? h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: 'This device\'s safety code' }), h('span', { class: 'cell-value st-code', text: await codeHere(S) })) : null),
-  state ? h('p', { class: 'footnote', text: 'The Studio\'s owner sees the same six digits for this device in Class notes › Approved devices, and compares them before letting it in.' }) : null].filter(Boolean);
-  if (S.store.unreadable.size) out.push(h('p', { class: 'footnote st-unreadable', text: `${plural(S.store.unreadable.size, 'record')} on this device cannot be opened with its keys: sync, or restore a backup.` }));
-  if (!ROLES[S.role].manage) return out;
-
-  const people = S.ctx.people();
-  if (people.length > 1) { // a phone several people share: the owner gives each their role
-    const rows = people.map((p) => {
-      const now = p.id === S.user ? S.role : S.roles()[p.id] ?? 'seamstress', sel = select('role', roleOptions, now, `Role for ${p.name}`);
-      sel.addEventListener('change', async () => {
-        try {
-          S.saveRoles(setRole(S.roles(), p.id, sel.value, S.user)); // read fresh: another tab may have changed them
-          if (p.id === S.user) S.open(); // your own role: its keys and tabs now
-          await S.ctx.refresh(); S.ctx.toast(`${p.name} is now ${ROLES[sel.value].name}.`);
-        } catch (e) { sel.value = now; S.ctx.toast(e.message); }
-      });
-      return h('div', { class: 'cell st-person' }, h('span', { class: 'cell-label', text: `${p.name}${p.id === S.user ? ' (you)' : ''}` }), sel);
-    });
-    out.push(...group('People on this phone', ...rows), h('p', { class: 'footnote', text: 'Each person opens the Studio with their role. A role without money sees no prices here, but the money key is on the phone itself: to keep money apart, give that person their own phone.' }));
-  }
-
-  if (state === 'in') {
-    const box = h('div', { id: 'st-devices' });
-    out.push(...group('Devices in the Studio', button(S.asking ? `${plural(S.asking, 'device asks', 'devices ask')} to join: show` : 'Show the devices and their roles', () => drawDevices(S, box).catch((e) => S.ctx.toast(e.message)), 'cell cell-button st-devices-show')), box);
-  }
-
-  const pass = input('pass', { type: 'password', autocomplete: 'new-password' }), picker = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, 'aria-label': 'Backup file' });
-  const mine = state === 'in' && S.place.role === 'owner', kept = Object.values(S.me.good?.backups ?? {}).map((b) => b.at).sort().at(-1); // the backups that make a new phone the owner
-  out.push(...group('Backup', field('Passphrase (10+ characters; keep it apart from the file)', pass),
-    button('Save a backup', async () => {
-      try {
-        const back = mine ? { ...(await B.backupPair()), root: S.me.root } : null, text = await B.backup(S.whole, S.all, pass.value, { back });
-        await S.ctx.deliver(new Blob([text], { type: 'application/json' }), `tdr-studio-backup-${today()}.json`);
-        pass.value = '';
-        const sorry = back && await remoteOf(S).then((rem) => K.addBackup(rem, S.me, back)).then(() => '', (e) => e.message);
-        await S.ctx.refresh();
-        S.ctx.toast(sorry ? `Backup saved: it opens your records, but it cannot make a new phone the Studio's owner. Save one again later for that. (${sorry})` : 'Backup saved: the records stay encrypted; the passphrase opens it.');
-      } catch (e) { S.ctx.toast(e.message); }
-    }, 'cell cell-button st-backup'),
-    button('Restore a backup', () => { if (pass.value) picker.click(); else S.ctx.toast('Type the backup\'s passphrase first.'); }, 'cell cell-button st-restore')), picker,
-  ...(mine ? [h('p', { class: 'footnote st-backup-state', text: kept ? `Last backup ${at(kept)}. If this phone is lost, a new one with the backup is the Studio's owner again.` : 'No backup yet. If this phone is lost, only a backup makes a new phone the Studio\'s owner: save one, and keep it off this phone.' })] : []));
-  picker.onchange = async () => {
-    const f = picker.files[0]; picker.value = '';
-    try {
-      const got = await B.readBackup(await f.text(), pass.value);
-      if (state !== 'in') { await S.setKeys(await K.keepOld(got.keys, S.all, { own: true })); await S.box.put('back', got.back); } // a new device takes the backup's keys, and is the Studio's owner again at its next sync
-      const n = await B.restoreInto(S.whole, got);
-      pass.value = ''; await S.ctx.refresh(); S.ctx.toast(`Restored ${plural(n.restored, 'record')}: what was newer here is kept.${n.unread ? ` ${plural(n.unread, 'record')} could not be opened.` : ''}`); S.soon(1000);
-    } catch (e) { S.ctx.toast(e.message); }
-  };
-  return out;
+  const code = h('span', { class: 'cell-value st-code' });
+  codeHere(S).then((c) => { code.textContent = c; });
+  return [state ? statusLine(S, 'cell muted st-sync-state') : h('div', { class: 'cell muted st-sync-state', text: 'The Studio is on this device only. The first device to share it is its owner\'s; the others ask to join.' }), button(SYNC_BUTTON[state] ?? 'Share the Studio, or ask to join it', syncNow, 'cell cell-button st-sync'),
+    state ? h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: 'This device\'s safety code' }), code) : null];
 }
+/** Records that the keys here do not open, said in Settings. */
+export const unreadable = (S) => (S.store.unreadable.size ? note(`${plural(S.store.unreadable.size, 'record')} on this device cannot be opened with its keys: sync, or restore a backup.`, 'st-unreadable') : null);
+
+/** The devices in the Studio, read from GitHub when the page is opened (`p`), and again when one more asks to join. */
+function devicesBox(S, p) {
+  const was = S.devicesBox;
+  if (was?.page === p && was.asking === S.asking) return was.el;
+  const el = h('div', { id: 'st-devices' }, ...(was?.page === p ? was.el.childNodes : [h('p', { class: 'footnote', text: 'Reading the list…' })]));
+  S.devicesBox = { page: p, asking: S.asking, el };
+  drawDevices(S, el).catch((e) => { S.devicesBox = null; el.replaceChildren(note(e.message, 'st-wrong')); });
+  return el;
+}
+/** Whether this phone's backup can make a new one the Studio's owner. */
+const owns = (S) => S.place?.state === 'in' && S.place.role === 'owner';
+/** When the last backup that can do that was saved: '' for none, or on a phone that is not the owner's. */
+export const lastBackup = (S) => { const at_ = Object.values(S.me.good?.backups ?? {}).map((b) => b.at).filter(Boolean).sort().at(-1); return owns(S) ? (at_ ? `the last one ${when(at_)}` : 'none yet') : ''; };
+
+export const devicePages = {
+  /** The devices in a shared Studio; on a device on its own, how to share it (Find leads here either way). */
+  devices: (S, D, p) => page('Devices in the Studio', '', S.place?.state === 'in' ? devicesBox(S, p) : group('', ...syncCells(S))),
+  /** A phone several people share: the owner gives each their role. */
+  people: (S) => page('People on this phone', '', h('div', { class: 'group' }, ...(S.ctx.people().length ? S.ctx.people() : [null]).map((p) => {
+    if (!p) return empty('Only you so far. Whoever is added in About › Users on this device has a role here.');
+    const now = p.id === S.user ? S.role : S.roles()[p.id] ?? 'seamstress', sel = select('role', roleOptions, now, `Role for ${p.name}`);
+    sel.addEventListener('change', async () => {
+      try {
+        S.saveRoles(setRole(S.roles(), p.id, sel.value, S.user)); // read fresh: another tab may have changed them
+        if (p.id === S.user) S.open(); // your own role: its keys and tabs now
+        await S.ctx.refresh(); S.ctx.toast(`${p.name} is now ${ROLES[sel.value].name}.`);
+      } catch (e) { sel.value = now; S.ctx.toast(e.message); }
+    });
+    return h('label', { class: 'cell st-person' }, h('span', { class: 'cell-label', text: `${p.name}${p.id === S.user ? ' (you)' : ''}` }), sel);
+  })), note('Each person opens the Studio with their role. A role without money sees no prices here, but the money key is on the phone itself: to keep money apart, give that person their own phone.')),
+  backup(S) {
+    const save = async (v) => {
+      const back = owns(S) ? { ...(await B.backupPair()), root: S.me.root } : null, text = await at_(() => B.backup(S.whole, S.all, v.pass, { back }));
+      await S.ctx.deliver(new Blob([text], { type: 'application/json' }), `tdr-studio-backup-${today()}.json`);
+      const sorry = back && await remoteOf(S).then((rem) => K.addBackup(rem, S.me, back)).then(() => '', (e) => e.message);
+      return sorry ? `Backup saved: it opens your records, but it cannot make a new phone the Studio's owner. Save one again later for that. (${sorry})` : 'Backup saved: the records stay encrypted; the passphrase opens it.';
+    };
+    return formPage(S, 'backup', 'Save a backup', { sub: lastBackup(S), cls: 'st-backup-form', save: 'Save the backup file', saveCls: 'st-backup', run: save }, h('div', { class: 'group' }, field('Passphrase', input('pass', { type: 'password', autocomplete: 'new-password', placeholder: '10 or more characters' }))),
+      note(`Everything in the Studio, encrypted: the records, the photos and their keys. Keep the passphrase apart from the file: without it nothing in the file can be read.${owns(S) ? ' If this phone is lost, a new one with the backup is the Studio\'s owner again.' : ''}`));
+  },
+  restore(S) {
+    const restore = async (v, _, el) => {
+      const f = el.querySelector('[name="file"]').files[0];
+      need(f, 'file', 'Choose the backup file.'); need(v.pass, 'pass', 'Type the backup\'s passphrase.');
+      const text = await f.text(), got = await at_(() => B.readBackup(text, v.pass));
+      if (S.place?.state !== 'in') { await S.setKeys(await K.keepOld(got.keys, S.all, { own: true })); await S.box.put('back', got.back); } // a new device takes the backup's keys, and is the Studio's owner again at its next sync
+      const n = await B.restoreInto(S.whole, got);
+      S.renew(); S.soon(1000);
+      return `Restored ${plural(n.restored, 'record')}: what was newer here is kept.${n.unread ? ` ${plural(n.unread, 'record')} could not be opened.` : ''}`;
+    };
+    return formPage(S, 'restore', 'Restore a backup', { cls: 'st-restore-form', save: 'Restore it', saveCls: 'st-restore', run: restore }, h('div', { class: 'group' }, fileField('Backup file', 'file', { accept: 'application/json,.json' }), field('Its passphrase', input('pass', { type: 'password', autocomplete: 'off' }))),
+      note('What is in the file is added to what is here. Where both have a record, what was changed last stays.'));
+  },
+};
+/** What is wrong with a passphrase is said at its field. */
+const at_ = (fn) => at('pass', fn);
 
 const remoteOf = async (S) => {
   const token = await S.ctx.token();
@@ -132,7 +142,7 @@ async function drawDevices(S, box) {
   const rem = await remoteOf(S), file = await K.ownerFile(rem, S.me), again = () => drawDevices(S, box);
   const run = (fn, done) => async () => { try { await fn(); await again(); S.soon(300); S.ctx.toast(done()); } catch (e) { S.ctx.toast(e.message); } };
   const listed = (x) => (x.appDev && S.ctx.deviceName(x.appDev)) || '', nameOf = (d, x) => (d === S.device ? 'This device' : listed(x) || `Device ${d.slice(0, 6)}`);
-  const asking = await Promise.all(Object.entries(file.requests ?? {}).map(async ([d, r]) => {
+  const asks = await Promise.all(Object.entries(file.requests ?? {}).map(async ([d, r]) => {
     const name = nameOf(d, r), role = select('role', roleOptions, file.presets?.[r.appDev] ?? 'seamstress', `Role for ${name}`);
     return h('div', { class: 'cell st-request' }, h('span', { class: 'cell-label', text: `${name} asks to join · safety code ${await K.requestCode(r)}` }), role,
       button('Let in', run(() => K.giveRole(rem, S.me, { device: d }, role.value, { admit: true }), () => `${name} is in, as ${ROLES[role.value].name}.`), 'nav-text st-admit'),
@@ -147,13 +157,13 @@ async function drawDevices(S, box) {
       if (confirm(`Take ${name} out of the Studio? It keeps what it has, but gets nothing new.`)) await run(() => K.takeOut(rem, S.me, { device: d }), () => `${name} is out; the Studio has new keys.`)();
     }, 'nav-text danger st-dismiss'));
   }));
-  box.replaceChildren(...(asking.length ? group('Asking to join', ...asking) : []), ...group('In the Studio', ...ins, button('Open Approved devices', S.ctx.openDevices, 'cell cell-button st-open-devices')),
-    h('p', { class: 'footnote', text: 'Set each device\'s role in Class notes › Approved devices: tap the device. An asking device shows a safety code: let it in when it is the same as here.' }));
+  box.replaceChildren(...(asks.length ? group('Asking to join', ...asks) : []), ...group('In the Studio', ...ins, button('Open Approved devices', S.ctx.openDevices, 'cell cell-button st-open-devices')),
+    h('p', { class: 'footnote', text: 'Set each device\'s role in About › Approved devices: tap the device. An asking device shows a safety code: let it in when it is the same as here.' }));
 }
 
 const WHY = { // why a role cannot be given here, and what to do
-  none: 'The Studio is on this device only, so no other device has a role in it yet. Open it, and under Today tap “Share the Studio, or ask to join it”.',
-  asked: 'This device asked to join the Studio itself. Its owner lets it in on their own device, on this same page.', out: 'This device is not in the Studio any more. To ask again, open the Studio, and under Today tap “Ask to join again”.',
+  none: 'The Studio is on this device only, so no other device has a role in it yet. Open it, and under Settings tap “Share the Studio, or ask to join it”.',
+  asked: 'This device asked to join the Studio itself. Its owner lets it in on their own device, on this same page.', out: 'This device is not in the Studio any more. To ask again, open the Studio, and under Settings tap “Ask to join again”.',
   in: 'Only the Studio\'s owner gives roles, on their own device, on this same page.',
 };
 /**

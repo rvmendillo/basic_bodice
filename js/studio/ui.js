@@ -1,244 +1,185 @@
-// The Studio's screens (story 11.0): Today, Clients, Costing, Orders and Money, loaded on demand when the Studio
-// layout opens. Built from DOM nodes (never HTML strings). Everything is kept in the encrypted store (store.js);
-// money is exact (money.js); each role sees only its tabs, and prices and costs only with finance access (roles.js).
-import { php, fixed, toJSON, fromJSON, sum, cmp, mul, round, ZERO } from './money.js';
-import { purchaseUnit, UNITS } from './units.js';
-import { materialLine, laborTotal, priceMethods, DEFAULT_RATES, DEFAULTS } from './costing.js';
-import { stockOf, lowStock, orderCost } from './inventory.js';
+// The Studio's screens (story 11.0, 11.2; spec studio-screens): Today, Clients, Costing, Orders and Money, loaded on demand
+// when the Studio layout opens. A tab is its list, and the pages opened over it (nav.js): on a phone the page takes the list's
+// place, on a wide screen they stand side by side. Everything is drawn from one reading of the records (records.js), aside, and
+// then put in place; forms that are half typed are carried over (kit.js put). At the top of every tab: Back and where it goes,
+// Find and Add (find-ui.js). Each role sees only its tabs, and only the pages it may open (find.js).
 import { session } from './session.js';
-import { devicesSection, statusLine } from './devices-ui.js';
-import { stockSection, orderDetail, delivered, owedRow, clientExtras, growthSection, payablesSection, useStages, METHODS } from './more-ui.js';
+import { statusLine, devicePages } from './devices-ui.js';
 import { ROLES, can } from './roles.js';
-import * as L from './ledger.js';
-
-import { h, field, input, area, select, group, button, empty, valuesOf, changedIn, today, amount, paidAmount, priced, receivables, stockState } from './kit.js';
-import { createQuote, quotesSection, latest } from './quotes-ui.js';
+import { mayOpen } from './find.js';
+import { movePrices } from './records.js';
+import { renumber } from './versions.js';
 import { linkProfiles, linkDue } from './people.js';
-export { amount };
+import { trail } from './nav.js';
+import { h, note, put, failsTo } from './kit.js';
+import { today } from './today-ui.js';
+import { clients, clientPages } from './clients-ui.js';
+import { designPages } from './designs-ui.js';
+import { costing, costingPages } from './costing-ui.js';
+import { stockPages } from './stock-ui.js';
+import { orders, orderPages } from './orders-ui.js';
+import { quotePages } from './quotes-ui.js';
+import { money, moneyPages } from './money-ui.js';
+import { bookPages } from './books-ui.js';
+import { growthPages } from './growth-ui.js';
+import { settingsPages } from './settings-ui.js';
+import { findPages, opened } from './find-ui.js';
 export { rolesFor } from './session.js';
 export { studioDesk } from './devices-ui.js';
 
-// ---------- measurement fields (story 11.0 §1C), with the drafting's own where they are the same ----------
-export const MEASURES = Object.freeze([
-  ['bust', 'Bust'], ['highBust', 'High bust'], ['underbust', 'Underbust'], ['waist', 'Waist'], ['shoulderWidth', 'Shoulder width'], ['shoulderToBust', 'Shoulder to bust'],
-  ['shoulderToWaist', 'Shoulder to waist'], ['backWidth', 'Back width'], ['frontWidth', 'Front width'], ['armholeDepth', 'Armhole depth'], ['neck', 'Neck'],
-  ['sleeveLength', 'Sleeve length'], ['upperArm', 'Upper arm'], ['wrist', 'Wrist'], ['highHip', 'High hip'], ['hip', 'Full hip'], ['waistToHip', 'Waist to hip'],
-  ['waistToKnee', 'Waist to knee'], ['waistToFloor', 'Waist to floor'], ['crotchDepth', 'Crotch depth'], ['inseam', 'Inseam'], ['outseam', 'Outseam'],
-  ['thigh', 'Thigh'], ['knee', 'Knee'], ['hemCirc', 'Hem circumference'],
-]);
-export const DEFAULT_STAGES = Object.freeze(['Design approval', 'Pattern drafting', 'Toile/mock-up', 'Fitting', 'Pattern adjustment', 'Fabric cutting', 'Construction', 'Embellishment', 'Final fitting', 'Finishing', 'Quality inspection', 'Ready for release', 'Delivered']);
-useStages(DEFAULT_STAGES);
-export const CATEGORIES = Object.freeze(['Chiffon', 'Organza', 'Duchess satin', 'Silk charmeuse', 'Crepe', 'Tulle', 'Mesh', 'Lace', 'Lining', 'Coutil', 'Gina fabric', 'Other fabric', 'Zipper', 'Buttons', 'Eyelets', 'Hooks', 'Boning', 'Horsehair braid', 'Elastic', 'Bias tape', 'Thread', 'Beads', 'Pearls', 'Rhinestones', 'Sequins', 'Embroidery appliqués', 'Other accessory']);
-export const EXPENSES = Object.freeze(Object.keys(L.EXPENSE_ACCOUNT));
+const TABS = { today: ['Today', today], clients: ['Clients', clients], costing: ['Costing', costing], orders: ['Orders', orders], money: ['Money', money] };
+/** Every page: page(S, D, { id, … }) gives { title, sub, nodes }, or null when what it shows is not there (any more). */
+const PAGES = { ...clientPages, ...designPages, ...costingPages, ...stockPages, ...orderPages, ...quotePages, ...moneyPages, ...bookPages, ...growthPages, ...settingsPages, ...devicePages, ...findPages };
+const TOOLS = ['find', 'add'];
+const nothingShown = () => ({ seg: {}, open: new Set(), lists: {} });
+const TAP = 300; // ms after a finger is lifted in which an iPhone may still send its tap
+let pressed = 0; // until when what is on screen may be tapped: for ever while a finger or the mouse button is down
+for (const [type, more] of [['pointerdown', Infinity], ['pointerup', TAP], ['pointercancel', 0]]) window.addEventListener(type, () => { pressed = Date.now() + more; }, { capture: true, passive: true });
+/** Someone types in `root`, or is about to tap: what is there stays where it is until they are done. */
+const atWork = (root) => Date.now() < pressed || (root.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]), select, textarea'));
 
-// ---------- data, derived ----------
-async function journalOf(st) {
-  const out = [], book = (post, e) => { if (cmp(round(e.amount), ZERO) > 0) out.push(post(e)); }; // what moves no money (an order at ₱0) is no entry
-  for (const p of await st.list('stock')) if (p.kind === 'purchase') book(L.postPurchase, { id: p.id, date: p.at, amount: fromJSON(p.total), method: p.method === 'account' ? null : p.method || 'cash', supplier: p.supplier });
-  for (const b of await st.list('payable')) {
-    if (b.kind === 'bill' && !b.stock) book(L.postPurchase, { id: b.id, date: b.date, amount: fromJSON(b.owed), method: null, supplier: b.supplier }); // a bill not from a stock purchase
-    if (b.kind === 'pay') book(L.postPayable, { id: b.id, date: b.date, amount: fromJSON(b.amount), method: b.method });
-  }
-  const orders = await priced(st, await st.list('order')), state = await stockState(st, orders);
-  for (const o of orders) if (o.price) book(L.postSale, { id: o.id, date: o.date, order: o.number, amount: fromJSON(o.price) });
-  for (const p of await st.list('payment')) book(L.postPayment, { id: p.id, date: p.date, order: p.order, amount: fromJSON(p.amount), method: p.method });
-  for (const o of orders) book(L.postMaterialsUsed, { id: o.id, date: o.date, order: o.number, amount: orderCost(state, o.id) });
-  for (const e of await st.list('expense')) book(L.postExpense, { id: e.id, date: e.date, amount: fromJSON(e.amount), category: e.category, method: e.method, memo: e.memo });
-  return out;
+let seen = null; // the Studio on screen
+const nav = trail({ hist: history, address: () => seen.ctx.address(), moved: async (closed) => { await seen.redraw(); land(seen, closed); } });
+window.addEventListener('popstate', (e) => { if (seen) nav.turned(e.state); });
+
+/** What was opened starts at its top, with a screen reader at its name. What one goes back to (`closed`: the page that closed) is as it was left, at the row that was tapped. */
+function land(S, closed) {
+  const { root } = S.on, key = closed?.from && `[data-k="${CSS.escape(closed.from)}"]`, row = key && (root.querySelector(`.st-main ${key}`) ?? root.querySelector(key));
+  window.scrollTo(0, closed?.top ?? 0);
+  const to = row ? (row.matches('details') ? row.firstElementChild : row) : root.querySelector('.st-main .st-h');
+  if (to && !to.matches('button, summary, a')) to.setAttribute('tabindex', '-1');
+  to?.focus({ preventScroll: true });
 }
 
-// ---------- the tabs ----------
-const TABS = {
-  async today(root, S) {
-    const { store: st, role } = S, fin = ROLES[role].finance, clients = await st.list('client'), orders = fin ? await priced(st, await st.list('order')) : await st.list('order');
-    const active = orders.filter((o) => o.stage !== 'Delivered');
-    const cards = [['Active clients', clients.length], ['Active garment projects', active.length]];
-    if (fin) {
-      const quotes = await st.list('quotation'), state = await stockState(st, orders), mats = await st.list('material'), owed = sum([...(await receivables(st, orders)).values()].map((r) => r.balance));
-      cards.push(['Current quotations', quotes.filter((q) => ['draft', 'sent'].includes(latest(q).status)).length], ['Pending approvals', quotes.filter((q) => latest(q).status === 'sent').length],
-        ['Materials running low', lowStock(state, mats).length], ['Recent purchases', (await st.list('stock')).filter((e) => e.kind === 'purchase').length], ['Outstanding balances', php(owed)]);
-      if (state.problems.length) cards.push(['Stock moves to check (Costing)', state.problems.length]);
-    }
-    root.replaceChildren(h('div', { class: 'st-cards' }, ...cards.map(([t, v]) => h('div', { class: 'st-card' }, h('div', { class: 'st-card-v', text: String(v) }), h('div', { class: 'st-card-t', text: t })))),
-      h('p', { class: 'footnote', text: `Signed in as ${ROLES[role].name}. Everything here is encrypted on this device.` }), ...await devicesSection(S));
-  },
+/** Give the session what the screens need: opening a page and going back, drawing again, and forgetting a half-typed form. */
+function ready(S) {
+  if (S.go) return;
+  S.shown = nothingShown(); S.pictures = new Map(); S.untidy = true;
+  S.attic = h('div', { class: 'st-attic', hidden: true }); // half-typed forms whose place is not on screen wait here (kit.js put)
+  document.querySelectorAll('.st-attic').forEach((a) => a.remove());
+  document.body.append(S.attic);
+  failsTo((why) => S.ctx.toast(why));
+  S.redraw = () => draw(S, S.on.tab, S.on.root);
+  /** Whether page `page` of record `id`, or for order `order`, is what is open from the list. */
+  S.shows = (page, { id, order }) => { const p = nav.pages[0]; return p?.page === page && p.id === id && p.order === order; };
+  /** Open a page over what is on screen; from the list (beside the page, on a wide screen) in the place of the one that is open. */
+  S.go = async (page, args = {}) => {
+    const tapped = S.tapped?.isConnected ? S.tapped : null, p = { page, ...args, back: S.name, top: window.scrollY, from: tapped?.closest('[data-k]')?.dataset.k ?? null };
+    S.tapped = null;
+    if (tapped?.closest('.st-side')) nav.only(p); else nav.open(p);
+    await S.redraw(); land(S, null); await opened(S, p);
+  };
+  /** The page on screen is done with: what it was opened from is back, or `page` takes its place. */
+  S.done = async (page = null, args = {}) => {
+    const closed = page ? null : nav.back();
+    if (page) nav.swap({ page, ...args });
+    await S.redraw(); land(S, closed);
+    if (page) await opened(S, { page, ...args });
+  };
+  S.became = (was, id) => nav.became(was, id);
+  /** Another part of the tab. */
+  S.part = async (tab, seg) => { S.shown.seg[tab] = seg; nav.only(); await S.redraw(); };
+  /** The pages under the one on screen, the nearest first: what Add offers for. */
+  S.under = () => nav.pages.slice(0, -1).reverse();
+  /** A record was archived: what was half typed for it is not kept. */
+  S.drop = (id) => { for (const el of document.querySelectorAll(`.st-root [data-k$=":${CSS.escape(id)}"], .st-attic [data-k$=":${CSS.escape(id)}"]`)) if (S.attic.contains(el)) el.remove(); else el.removeAttribute('data-k'); };
+}
+/** What only a device that has the records can put right, once after opening and after each sync: prices kept in an order from before 1.50, and two quotations with one number. */
+async function tidy(S) {
+  if (!S.untidy) return;
+  S.untidy = false;
+  if (!S.store.finance) return;
+  await movePrices(S.store, await S.data());
+  const D = await S.data();
+  await renumber(S.store, D.all('quotation'), D.versions);
+}
 
-  async clients(root, S) {
-    const st = S.store, open = S.shown;
-    await linkProfiles(S);
-    const list = h('div', { class: 'group', id: 'st-client-list' }), old = h('div', { id: 'st-client-archived' }), detail = h('div', { id: 'st-client-detail' });
-    const byName = (a, b) => a.name.localeCompare(b.name);
-    const draw = async () => {
-      const all = (await st.list('client', { archived: true })).sort(byName), cs = all.filter((c) => !c.archived), put = all.filter((c) => c.archived);
-      list.replaceChildren(...(cs.length ? cs.map((c) => button(`${c.name}${c.phone ? ` · ${c.phone}` : ''}`, () => openClient(c.id, true), 'cell cell-button st-client')) : [empty('No clients yet: add the first one above, or in the Dressmaker.')]));
-      old.replaceChildren(...(put.length ? [h('details', { class: 'st-more' }, h('summary', { text: `Archived (${put.length})` }), h('div', { class: 'group' }, ...put.map((c) => h('div', { class: 'cell st-archived' }, h('span', { class: 'cell-label', text: c.name }),
-        button('Restore', async () => { await st.restore(c.id); await linkProfiles(S); await draw(); S.ctx.toast(`${c.name} is back in the list.`); }, 'nav-text st-restore-client')))))] : []));
-    };
-    const form = h('form', { class: 'st-form', id: 'st-client-form' }, ...group('New client', field('Full name', input('name', { required: true })), field('Contact number', input('phone', { inputmode: 'tel' })),
-      field('Email', input('email', { inputmode: 'email' })), field('Address (optional)', input('address')), field('Design preferences', input('prefs')), field('Notes', input('notes')),
-      button('Add client', async () => {
-        const v = valuesOf(form);
-        if (!v.name) { S.ctx.toast('Type the client\'s name.'); return; }
-        await st.create('client', { ...v, created: today() }); form.reset(); await linkProfiles(S); await draw(); S.ctx.toast(`Added ${v.name}: also in the Dressmaker's clients.`);
-      })));
-    /** Show a client; `go`: the person opened it, so bring it into view (a redraw after a sync does not move the page). */
-    async function openClient(id, go = false) {
-      const c = await st.get(id).catch(() => null);
-      if (!c || c.archived) { open.client = null; detail.replaceChildren(); return; }
-      open.client = id;
-      const sets = (await st.list('measurement')).filter((m) => m.client === id).sort((a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created));
-      const again = () => openClient(id);
-      const cform = h('form', { class: 'st-form st-client-edit' }, ...group('Details', field('Full name', input('name', { value: c.name })), field('Contact number', input('phone', { inputmode: 'tel', value: c.phone ?? '' })), field('Email', input('email', { inputmode: 'email', value: c.email ?? '' })),
-        field('Address (optional)', input('address', { value: c.address ?? '' })), field('Design preferences', input('prefs', { value: c.prefs ?? '' })), field('Notes', area('notes', c.notes ?? '')),
-        button('Save the details', async () => {
-          const v = changedIn(cform);
-          if (v.name === '') { S.ctx.toast('Type the client\'s name.'); return; }
-          if (Object.keys(v).length) { await st.update(id, v); await linkProfiles(S); await draw(); }
-          await again(); S.ctx.toast(`${v.name ?? c.name}: saved.`);
-        }, 'cell cell-button st-client-save')));
-      const mform = h('form', { class: 'st-form st-measure-form' }, ...group(`New measurements for ${c.name}`, field('Unit', select('unit', [['in', 'Inches'], ['cm', 'Centimetres']], 'in')),
-        ...MEASURES.map(([k, t]) => field(t, input(k, { inputmode: 'decimal' }))), field('Custom (name = value; …)', input('custom')),
-        button('Save these measurements', async () => {
-          const v = valuesOf(mform), values = {};
-          try {
-            for (const [k, t] of MEASURES) if (v[k]) values[k] = toJSON(amount(v[k], t));
-            for (const kv of (v.custom || '').split(';').map((x) => x.trim()).filter(Boolean)) { const [n, val] = kv.split('=').map((x) => x.trim()); if (n && val) values[`custom:${n}`] = toJSON(amount(val, n)); }
-            if (!Object.keys(values).length) throw new Error('Type at least one measurement.');
-          } catch (e) { S.ctx.toast(e.message); return; }
-          await st.create('measurement', { client: id, date: today(), unit: v.unit, values }); await linkProfiles(S); await again(); S.ctx.toast('Measurements saved; the earlier sets are kept.');
-        })));
-      detail.replaceChildren(h('h2', { class: 'st-h', text: c.name }),
-        ...group(`Measurement history (${sets.length})`, ...(sets.length ? sets.map((m) => h('div', { class: 'cell st-mset' }, h('span', { class: 'cell-label', text: m.date }),
-          h('span', { class: 'cell-value muted', text: Object.entries(m.values).map(([k, x]) => `${MEASURES.find(([q]) => q === k)?.[1] ?? k.replace('custom:', '')} ${fixed(fromJSON(x), 2)}${m.unit === 'cm' ? ' cm' : '"'}`).join(', ') }))) : [empty('None yet.')])),
-        mform, cform, ...await clientExtras(S, c, again), button('Archive this client', async () => {
-          if (!confirm(`Archive ${c.name}? Nothing is erased: Restore is under Archived, below the clients.`)) return;
-          await st.archive(id); open.client = null; detail.replaceChildren(); await draw();
-        }, 'cell cell-button danger st-client-archive'));
-      if (go) detail.scrollIntoView?.({ block: 'nearest' });
-    }
-    await draw();
-    if (open.client) await openClient(open.client);
-    root.replaceChildren(form, ...group('Clients', list), old, detail);
-  },
+const ICONS = { find: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.4 15.4 20.5 20.5', add: 'M12 4.5v15M4.5 12h15', settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4zM9 14.8a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4z' };
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+/** Find's field takes the keyboard: an iPhone brings it up only for a field that gets the focus in the tap itself, so one stands in until the page is drawn. */
+async function openFind() {
+  const hold = h('input', { class: 'st-hold', tabindex: -1, 'aria-hidden': 'true' });
+  document.body.append(hold); hold.focus({ preventScroll: true });
+  seen.tapped = null; seen.shown.find = '';
+  try { await seen.go('find'); seen.on.root.querySelector('.st-find-all')?.focus({ preventScroll: true }); } finally { hold.remove(); }
+}
+/** The bar of the tab: Back with the name of the place it goes to, the name of what is open, and Find and Add. */
+function bar(tab, root, at) {
+  const view = root.closest('.view'), box = view.querySelector('.nav-bar'), p = nav.page;
+  if (!box.querySelector('.st-tools')) {
+    const tool = (name, label, onclick) => h('button', { class: `st-tool st-tool-${name}`, type: 'button', 'aria-label': label, title: label, onclick }, icon(name));
+    box.prepend(h('button', { class: 'nav-back st-back', type: 'button', onclick: () => seen.done() }), ...(tab === 'today' ? [tool('settings', 'Settings', () => { seen.tapped = null; return seen.go('settings'); })] : []));
+    box.append(h('span', { class: 'st-tools' }, tool('find', 'Find', openFind), tool('add', 'Add', () => { seen.tapped = null; return seen.go('add'); })));
+  }
+  const back = box.querySelector('.st-back');
+  back.hidden = !p; back.textContent = `‹ ${p?.back ?? 'Back'}`; back.setAttribute('aria-label', p?.back ? `Back to ${p.back}` : 'Back');
+  view.classList.toggle('st-paged', !!p); view.classList.toggle('st-deep', nav.pages.length > 1); // deep: Back goes to another page, not to the list that a wide screen shows anyway
+  box.querySelector('.st-tools').hidden = TOOLS.includes(p?.page);
+  box.querySelector('.nav-small').textContent = at?.title ?? TABS[tab][0];
+}
 
-  async costing(root, S) {
-    const st = S.store;
-    const state = await stockState(st), mats = await st.list('material');
-    // materials and their purchase batches
-    const mform = h('form', { class: 'st-form', id: 'st-material-form' }, ...group('New material and its first purchase',
-      field('Name', input('name')), field('Category', select('category', CATEGORIES.map((c) => [c, c]), 'Chiffon')), field('Colour', input('colour')),
-      field('Bought per', input('unitQty', { value: '1', inputmode: 'decimal' })), field('Unit', select('unit', Object.entries(UNITS).map(([k, u]) => [k, u.name]), 'yd')),
-      field('Piece length, if sold by the piece (in)', input('size', { inputmode: 'decimal' })), field('Fabric width (in, kept apart from length)', input('width', { inputmode: 'decimal' })),
-      field('Price per purchase unit (₱)', input('price', { inputmode: 'decimal' })), field('Quantity bought (purchase units)', input('qty', { inputmode: 'decimal' })),
-      field('Supplier', input('supplier')), field('Batch or lot', input('lot')), field('Material markup (%)', input('markup', { value: DEFAULTS.materialMarkup, inputmode: 'decimal' })),
-      field('Reorder level (purchase units)', input('reorder', { inputmode: 'decimal' })),
-      button('Add material and purchase', async () => {
-        const v = valuesOf(mform);
-        if (!v.name) { S.ctx.toast('Type the material\'s name.'); return; }
-        try {
-          const price = amount(v.price, 'The price'), qty = amount(v.qty, 'The quantity'); purchaseUnit({ qty: v.unitQty || '1', unit: v.unit });
-          const m = await st.create('material', { name: v.name, category: v.category, colour: v.colour, unit: v.unit, unitQty: v.unitQty || '1', size: v.size || null, width: v.width || null, markup: v.markup || DEFAULTS.materialMarkup, reorder: v.reorder || null });
-          await st.create('stock', { kind: 'purchase', material: m.id, batch: crypto.randomUUID(), qty: toJSON(qty), price: toJSON(price), total: toJSON(round(mul(price, qty))), at: today(), supplier: v.supplier, lot: v.lot });
-          await TABS.costing(root, S); S.ctx.toast(`Added ${v.name}.`);
-        } catch (e) { S.ctx.toast(e.message); }
-      })));
-    const stockRows = mats.map((m) => { const s = stockOf(state, m.id); return h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: `${m.name}${m.colour ? `, ${m.colour}` : ''}` }), h('span', { class: 'cell-value muted', text: `${fixed(s.qty, 2)} × ${m.unitQty} ${m.unit} left in ${s.batches} batch${s.batches === 1 ? '' : 'es'} · ${php(s.value)}` })); });
-    // the calculator: material lines, labor lines, other costs → the three methods side by side
-    const lines = h('div', { class: 'group', id: 'st-lines' }), labor = h('div', { class: 'group', id: 'st-labor' }), result = h('div', { id: 'st-result' });
-    const addLine = () => lines.append(h('div', { class: 'cell st-line' }, select('material', mats.map((m) => [m.id, m.name]), mats[0]?.id, 'Material'), input('qty', { placeholder: 'used', inputmode: 'decimal', 'aria-label': 'Quantity used' }),
-      select('qtyUnit', Object.keys(UNITS).map((k) => [k, k]), 'in', 'Unit used'), h('label', { class: 'st-whole' }, h('input', { type: 'checkbox', name: 'whole' }), 'whole')));
-    const addLabor = () => labor.append(h('div', { class: 'cell st-labor' }, select('activity', DEFAULT_RATES.map((r) => [r.id, `${r.name} (₱${fixed(r.rate, 0)}/h)`]), 'construction', 'Labor activity'), input('hours', { placeholder: 'hours', inputmode: 'decimal', 'aria-label': 'Hours' })));
-    const extra = h('form', { class: 'st-form' }, ...group('Settings', field('Other direct costs (₱)', input('other', { value: '0', inputmode: 'decimal' })), field('Overhead (% of labor)', input('overhead', { value: DEFAULTS.overhead })),
-      field('Profit markup (% of production cost)', input('profit', { value: DEFAULTS.profit })), field('Client', select('client', [['', '—'], ...(await st.list('client')).map((c) => [c.id, c.name])], '')), field('Garment', input('garment'))));
-    let last = null;
-    const compute = () => {
-      const priced = [...lines.querySelectorAll('.st-line')].map((row) => valuesOf(row)).filter((v) => v.qty);
-      let material = ZERO;
-      for (const v of priced) {
-        const m = mats.find((x) => x.id === v.material), b = [...state.batches.values()].filter((x) => x.material === m.id && cmp(x.left, ZERO) > 0)[0] ?? [...state.batches.values()].find((x) => x.material === m.id);
-        if (!b) throw new Error(`${m.name} has no purchase yet.`);
-        material = sum([material, materialLine({ price: b.price, unit: purchaseUnit({ qty: m.unitQty, unit: m.unit, size: m.size }), qty: amount(v.qty, 'A quantity'), qtyUnit: v.qtyUnit, whole: v.whole, markup: '0' }).cost]);
-      }
-      const lab = laborTotal([...labor.querySelectorAll('.st-labor')].map((row) => valuesOf(row)).filter((v) => v.hours).map((v) => ({ hours: amount(v.hours, 'Hours'), rate: DEFAULT_RATES.find((r) => r.id === v.activity).rate })));
-      const ex = valuesOf(extra), markup = mats[0]?.markup ?? DEFAULTS.materialMarkup;
-      const methods = priceMethods({ material, labor: lab.cost, other: amount(ex.other, 'Other costs'), settings: { ...DEFAULTS, materialMarkup: markup, overhead: ex.overhead || DEFAULTS.overhead, profit: ex.profit || DEFAULTS.profit } });
-      last = { material, labor: lab, methods, ex };
-      result.replaceChildren(h('div', { class: 'st-methods' }, ...methods.map((m) => h('div', { class: 'st-method' }, h('div', { class: 'st-method-n', text: m.name }), h('div', { class: 'st-method-p', text: php(m.price) }),
-        h('div', { class: 'muted small', text: `profit ${php(m.profit)} · margin ${fixed(mul(m.margin, 100), 1)}% · markup on cost ${fixed(mul(m.markupOnCost, 100), 1)}%` }),
-        button(`Quote at ${php(m.price)}`, () => saveQuote(m), 'cell cell-button st-quote')))),
-      h('p', { class: 'footnote', text: `Material actual cost ${php(material)} · labor ${fixed(lab.hours, 2)} h, ${php(lab.cost)}. A markup on cost is not the margin on the price: both are shown.` }));
-    };
-    const saveQuote = async (m) => {
-      const ex = { ...last.ex, ...valuesOf(extra) }, client = ex.client ? await st.get(ex.client) : null; // the client and garment as chosen now
-      if (!client) { S.ctx.toast('Choose the client first.'); return; }
-      const rec = await createQuote(st, { client, garment: ex.garment, price: m.price, method: m.id,
-        inputs: { material: toJSON(last.material), labor: toJSON(last.labor.cost), hours: toJSON(last.labor.hours), other: ex.other, overhead: ex.overhead, profit: ex.profit } });
-      S.ctx.toast(`Quotation ${rec.number} made (${m.name}): edit and send it in Orders.`);
-      const { pdfOf } = await import('./quotes-ui.js');
-      S.ctx.deliver(await pdfOf(st, rec), `${rec.number}.pdf`);
-    };
-    addLine(); addLabor();
-    root.replaceChildren(...group('Materials in stock', ...(stockRows.length ? stockRows : [h('div', { class: 'cell muted', text: 'No materials yet.' })])), mform,
-      h('div', { class: 'group-title', text: 'Garment costing' }), lines, button('Add a material line', addLine, 'cell cell-button st-add'), labor, button('Add a labor line', addLabor, 'cell cell-button st-add'),
-      extra, button('Compare the three methods', () => { try { compute(); } catch (e) { S.ctx.toast(e.message); } }, 'cell cell-button st-compare'), result, ...await stockSection(S, () => TABS.costing(root, S)));
-  },
-
-  async orders(root, S) {
-    const { store: st, role } = S, fin = ROLES[role].finance, orders = await st.list('order'), cfg = (await st.list('config')).find((c) => c.key === 'stages'), STAGES = cfg?.list ?? DEFAULT_STAGES;
-    useStages(STAGES);
-    const detail = h('div', { id: 'st-order-detail' }), redraw = () => TABS.orders(root, S);
-    const orows = orders.map((o) => h('div', { class: 'cell st-order' }, h('span', { class: 'cell-label', text: `${o.number} · ${o.clientName} · ${o.garment}` }),
-      select('stage', [...STAGES.map((s) => [s, s]), ...(STAGES.includes(o.stage) ? [] : [[o.stage, `${o.stage} (not in the list)`]])], o.stage, `${o.number} stage`), button('Details', () => orderDetail(S, o.id, detail, redraw, true), 'nav-text st-order-open')));
-    orows.forEach((row, i) => row.querySelector('select').addEventListener('change', async (e) => {
-      if (e.target.value === 'Delivered') { await delivered(S, orders[i].id, redraw); return; }
-      await st.update(orders[i].id, { stage: e.target.value, deliveredAt: null }); S.ctx.toast(`${orders[i].number}: ${e.target.value}.`);
-    }));
-    const ordersGroup = group('Orders and their stage', ...(orows.length ? orows : [h('div', { class: 'cell muted', text: 'No orders yet.' })]));
-    const sform = h('form', { class: 'st-form', id: 'st-stages-form' }, ...group('Production stages (one per line; the last is Delivered)', h('label', { class: 'cell' }, area('stages', STAGES.join('\n'), { rows: 6, 'aria-label': 'Production stages' })),
-      button('Save the stages', async () => {
-        const list = valuesOf(sform).stages.split('\n').map((x) => x.trim()).filter(Boolean);
-        if (list.length < 2 || list.at(-1) !== 'Delivered') { S.ctx.toast('List at least two stages, ending with Delivered.'); return; }
-        if (cfg) await st.update(cfg.id, { list }); else await st.create('config', { key: 'stages', list });
-        await TABS.orders(root, S); S.ctx.toast('Stages saved.');
-      }, 'cell cell-button st-stages-save')));
-    if (S.shown.order) await orderDetail(S, S.shown.order, detail, redraw);
-    root.replaceChildren(...ordersGroup, detail, ...(ROLES[role].manage ? [sform] : []), ...(fin ? await quotesSection(S, redraw) : []));
-  },
-
-  async money(root, S) {
-    const st = S.store, all = await priced(st, await st.list('order')), orders = all.filter((o) => o.price), owed = await receivables(st, all);
-    const eform = h('form', { class: 'st-form', id: 'st-exp-form' }, ...group('Record an expense', field('Category', select('category', EXPENSES.map((c) => [c, c[0].toUpperCase() + c.slice(1)]), 'rent')),
-      field('Amount (₱)', input('amount', { inputmode: 'decimal' })), field('Paid by', select('method', METHODS, 'cash')), field('What for', input('memo')),
-      button('Record expense', async () => {
-        const v = valuesOf(eform);
-        try { const a = paidAmount(v.amount); await st.create('expense', { category: v.category, amount: toJSON(a), method: v.method, memo: v.memo, date: today() }); await TABS.money(root, S); S.ctx.toast(`Recorded ${php(a)}.`); } catch (e) { S.ctx.toast(e.message); }
-      })));
-    const ar = []; // who owes what, the unpaid first
-    for (const o of [...orders.filter((x) => owed.get(x.id).status !== 'paid'), ...orders.filter((x) => owed.get(x.id).status === 'paid')]) ar.push(...await owedRow(S, o, owed.get(o.id), `${o.number} · ${o.clientName}`, () => TABS.money(root, S)));
-    const j = await journalOf(st), is = L.incomeStatement(j), bs = L.balanceSheet(j), cf = L.cashFlow(j), tb = L.trialBalance(j);
-    const line = (t, v) => h('div', { class: 'cell' }, h('span', { class: 'cell-label', text: t }), h('span', { class: 'cell-value', text: v }));
-    root.replaceChildren(...group('Accounts receivable', ...(ar.length ? ar : [h('div', { class: 'cell muted', text: 'No orders yet.' })])), eform,
-      ...group('Income statement', line('Sales', php(is.sales)), line('Cost of materials and labor', php(is.cogs)), line('Gross profit', php(is.gross)), line('Operating expenses', php(is.expenses)), line('Net income', php(is.net))),
-      ...group('Balance sheet', line('Assets', php(bs.assets)), line('Liabilities', php(bs.liabilities)), line('Equity and earnings', php(bs.equity)), line('Balanced', bs.balanced ? 'Yes' : 'No')),
-      ...group('Cash flow', line('Money in', php(cf.inflow)), line('Money out', php(cf.outflow)), line('Net', php(cf.net))),
-      h('p', { class: 'footnote', text: `Trial balance: debits ${php(tb.debit)}, credits ${php(tb.credit)}. ${L.ACCOUNTANT_NOTE} ${L.BIR_NOTE}` }), ...await payablesSection(S, () => TABS.money(root, S)), ...await growthSection(S, j, () => TABS.money(root, S)));
-  },
-};
+/** Draw `tab` in `root` with the records as they are now. */
+async function draw(S, tab, root) {
+  const run = root.run = (root.run ?? 0) + 1;
+  await tidy(S);
+  const D = await S.data();
+  let p, at = null;
+  while ((p = nav.page) && !(at = PAGES[p.page] && mayOpen(S.role, p.page) ? await PAGES[p.page](S, D, p) : null) && run === root.run) nav.back(); // archived meanwhile, here or on another device: what it was opened from
+  if (run !== root.run) return; // drawn again meanwhile
+  S.here = TABS[tab][0];
+  const list = await TABS[tab][1](S, D);
+  if (run !== root.run) return;
+  S.name = at?.title ?? S.here;
+  if (root.session !== S) { root.session = S; root.replaceChildren(statusLine(S), h('div', { class: 'st-body' })); }
+  const body = root.querySelector('.st-body'), side = h('div', { class: 'st-side' }, ...list.flat(3).filter(Boolean)), top = body.querySelector('.st-side')?.scrollTop ?? 0; // on a wide screen the list has its own scroll
+  side.querySelectorAll('h3').forEach((t) => t.setAttribute('aria-level', '2')); // the list stands under the tab's name, a page's parts under the page's
+  put(S, body, [h('div', { class: `st-split${at ? ' has-page' : ''}` }, side,
+    at ? h('div', { class: 'st-main', 'data-page': p.page }, h('h2', { class: 'st-h', text: at.title }), at.sub ? h('p', { class: 'st-h-sub', text: at.sub }) : null, ...at.nodes.flat(3).filter(Boolean))
+      : h('div', { class: 'st-main st-none', text: 'Open something from the list, or use Find and Add above.' }))]);
+  body.querySelector('.st-side').scrollTo(0, top);
+  bar(tab, root, at);
+}
 
 /**
- * Show Studio tab `tab` in `root` for the app's current user. ctx: { user, toast(text), deliver(blob, name), token(), repo(),
- * refresh(): draw the tab on screen again, … }.
+ * Show Studio tab `tab` in `root` for the app's current user, with what other tabs or devices wrote meanwhile. ctx: { user,
+ * toast(text, action, fn), deliver(blob, name), token(), repo(), address(), refresh(): draw the tab on screen again, … }.
  */
 export async function render(tab, root, ctx) {
-  const s = await session(ctx), run = root.run = (root.run ?? 0) + 1;
-  if (!can(s.role, tab)) { root.replaceChildren(h('p', { class: 'footnote', text: `${tab[0].toUpperCase()}${tab.slice(1)} is not for your role here (${ROLES[s.role].name}).` })); return; }
-  if (can(s.role, 'clients') && linkDue(s)) await linkProfiles(s); // the Dressmaker's clients are in every list, whichever tab is opened first
-  const body = h('div', { class: 'st-body' }); // drawn aside, then put in place at once
-  await TABS[tab](body, s);
-  s.touch();
-  const now = root.session === s && root.querySelector('.st-body');
-  if (run !== root.run || (now && ctx.typing(root))) return; // drawn again meanwhile, or a form was begun while this was drawn: it stays
-  if (now) now.replaceWith(body); else { root.session = s; root.replaceChildren(statusLine(s), body); }
+  const S = await session(ctx);
+  ready(S);
+  if (S.drawnAs !== S.role || (seen && seen !== S)) { // another person or another role: nothing of the last one stays on screen
+    if (S.drawnAs || seen) { nav.forget(); S.shown = nothingShown(); S.attic.replaceChildren(); document.querySelectorAll('.st-root').forEach((r) => { r.session = null; r.replaceChildren(); }); }
+    S.drawnAs = S.role;
+  }
+  seen = S;
+  if (!can(S.role, tab)) { root.session = null; root.replaceChildren(note(`${TABS[tab][0]} is not for your role here (${ROLES[S.role].name}).`)); return; }
+  if (root.session === S && S.on.root === root && !S.on.left && atWork(root)) { // drawn again once they are done, and a tap that left the field has done its work
+    root.later ??= setInterval(() => { if (atWork(root)) return; clearInterval(root.later); root.later = null; if (root.offsetParent) render(tab, root, ctx); }, 400);
+    return;
+  }
+  if (!root.heard) { root.heard = true; root.addEventListener('click', (e) => { seen.tapped = e.target.closest('button, a, summary'); }, true); } // where a page is opened from: an iPhone gives a tapped button no focus
+  S.on = { tab, root };
+  nav.show(tab);
+  S.renew();
+  if (can(S.role, 'clients') && (tab === 'clients' || linkDue(S))) await linkProfiles(S); // the Dressmaker's clients are the same ones, in every list, whichever tab is opened first
+  if (S.on.root !== root || S.on.left) return; // another tab was tapped meanwhile
+  await draw(S, tab, root);
+  S.touch();
 }
+/** The tab on screen is tapped again: its pages close, and its list is where it was left. With none open the list goes to its top. */
+export async function home() {
+  const low = nav.pages[0];
+  if (low) { nav.only(); await seen.redraw(); land(seen, low); return; }
+  window.scrollTo(0, 0); seen.on.root.querySelector('.st-side')?.scrollTo(0, 0);
+}
+/** Every tab shows its list (the guided tour points at them); what is half typed waits where it was. */
+export async function lists() { nav.forget(); if (seen?.on) await seen.redraw(); }
+/** Another part of the app is on screen. */
+export function left() { if (seen?.on) seen.on.left = true; nav.leave(); }
 /** The tabs the current user may open. */
 export async function tabsFor(ctx) { return ROLES[(await session(ctx)).role].tabs; }

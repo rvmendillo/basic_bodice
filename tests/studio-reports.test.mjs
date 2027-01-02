@@ -26,6 +26,8 @@ test('actual costing: materials used net of remnants and labor logged, against t
   assert.equal(php(a.profit), '₱3,380.47'); assert.equal(fixed(a.margin, 4), '0.2579'); assert.equal(php(a.diff), '₱25.00');
   const z = Rp.actualCost({ order: { id: 'x', number: 'X', price: '0' }, state });
   assert.equal(z.margin, null); assert.equal(z.diff, undefined);
+  const all = Rp.actualCost({ order: orders[0], state, labor: [{ hours: '10', rate: '250' }], overhead: '20', extras: ['100', '50.50'] });
+  assert.deepEqual([all.material, all.labor, all.overhead, all.extra, all.total].map(php), ['₱625.00', '₱2,500.00', '₱500.00', '₱150.50', '₱3,775.50'], 'overhead on the labor logged, and the order\'s own expenses');
 });
 test('monthly, best sellers, most used, repeat clients, production', () => {
   const m = Rp.monthly({ orders, payments: [{ date: '2027-01-09', amount: '6552.74' }], expenses: [{ date: '2027-02-01', amount: '8000' }] });
@@ -58,7 +60,7 @@ test('CSV: quoting, and the journal for an accountant with exact two-place amoun
   assert.ok(Rp.journalCsv([{ date: 'd', id: 'i', memo: '', lines: [{ account: 9999, debit: { n: -1n, d: 200n }, credit: null }] }], L.CHART).includes('9999,,-0.01,,'));
 });
 test('profitability by garment type, payables with status, expenses by category', () => {
-  const p = Rp.profitability(orders, state, [{ order: 'o1', hours: '10', rate: '250' }]);
+  const p = Rp.profitability(orders, (order) => Rp.actualCost({ order, state, labor: order.id === 'o1' ? [{ hours: '10', rate: '250' }] : [] }));
   assert.deepEqual(p.map((x) => [x.name, x.orders, php(x.sales), php(x.cost), php(x.profit)]), [['Evening gown', 2, '₱22,105.47', '₱3,725.00', '₱18,380.47'], ['Custom garment', 1, '₱5,000.00', '₱0.00', '₱5,000.00']]);
   const bills = [{ id: 'b1', supplier: 'Made-up Textiles', ref: 'INV-1', owed: '5000', due: '2027-02-01' }, { id: 'b2', supplier: 'Made-up Fabrics', owed: '1000', due: '2027-03-01' }, { id: 'b3', supplier: 'X', owed: '200' }, { id: 'b4', supplier: 'Y', owed: '300', due: '2027-03-01' }];
   const ap = Rp.payables(bills, [{ bill: 'b1', amount: '2000' }, { bill: 'b3', amount: '200' }, { bill: 'b4', amount: '100' }], '2027-02-15');

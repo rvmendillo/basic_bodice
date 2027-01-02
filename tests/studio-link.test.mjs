@@ -306,7 +306,7 @@ test('years of small change files become one, photos stay in their own; a new de
   await own.store.create('client', { name: 'Seven' }); gh.before = (m, p) => (p.startsWith('/git/refs/heads/') ? 422 : 0); await own.sync({ tidyAt: 1 }); gh.before = null;
   await own.store.create('client', { name: 'Eight' }); await own.sync({ tidyAt: 1 }); await tab.sync(); assert.equal((await names(tab)).length, 8);
   // changes too large for one file are split
-  for (let i = 0; i < 4; i++) await own.store.create('material', { name: `M${i}`, a: 'x'.repeat(40000), b: 'y'.repeat(40000) });
+  for (let i = 0; i < 4; i++) await own.store.create('material', { name: `M${i}`, unit: 'yd', a: 'x'.repeat(40000), b: 'y'.repeat(40000) });
   assert.ok((await own.sync()).sent === 4); await tab.sync(); assert.equal((await names(tab, 'material')).length, 4);
 });
 
@@ -328,13 +328,12 @@ test('the key-value store in IndexedDB', async () => {
 });
 
 test('an order keeps no money: a price from before 1.50 moves to the money scope; without that key it stays for the owner', async () => {
-  const { priced } = await import('../js/studio/kit.js');
+  const { readAll, movePrices } = await import('../js/studio/records.js');
   const keys = await made(), backend = memoryBackend(), st = openStore({ backend, keys });
   const o = await st.create('order', { number: 'ORD-1', price: '100', schedule: [{ share: '100' }] });
-  const seam = openStore({ backend, keys: { studio: keys.studio } });
-  assert.equal((await priced(seam, [await seam.get(o.id)]))[0].price, null, 'a seamstress sees no price');
+  const seam = openStore({ backend, keys: { studio: keys.studio } }), hers = await readAll(seam);
+  assert.deepEqual([hers.orders()[0].price, hers.orders()[0].schedule], [null, null], 'a seamstress sees no price'); assert.equal(await movePrices(seam, hers), 0);
   assert.equal((await seam.get(o.id)).price, '100', 'left for the owner to move');
-  const [p] = await priced(st, [await st.get(o.id)]);
-  assert.equal(p.price, '100'); assert.equal((await st.get(o.id)).price, null, 'moved out of the order');
-  assert.equal((await priced(st, [await st.get(o.id)]))[0].price, '100', 'and found again in the money scope');
+  assert.equal((await readAll(st)).orders()[0].price, '100'); assert.equal(await movePrices(st, await readAll(st)), 1);
+  assert.equal((await st.get(o.id)).price, null, 'moved out of the order'); assert.equal((await readAll(st)).orders()[0].price, '100', 'and found again in the money scope');
 });

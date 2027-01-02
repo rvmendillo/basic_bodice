@@ -2,6 +2,48 @@
 
 All notable changes. Dates are 2026 unless they say otherwise. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.55.0 (2 Jan 2027)
+The Studio complete, on screens that are easier to get around in (stories 11.0 and 11.2). Every screen of the app was measured and looked at, on an iPhone and an iPad.
+
+**Finding your way in the Studio**
+- Every tab shows its lists first. What you open is a page of its own, and **Back**, at the top, says where it goes. A swipe from the edge, or Android's Back, does the same. On an iPad on its side the list stays beside the page.
+- **Find** on every tab: a name, a number, a fabric, a phone number, or a place ("backup", "rates").
+- **+** on every tab: everything you can add, what belongs to the open page first.
+- **Settings** in one place, on Today: sync, people, backup, prices, payment methods, stages, export.
+- An order is one short page of rows with their state ("next Jan 4", "₱4,828.50 left").
+- What you were typing stays, also when a sync arrives or you go elsewhere and come back.
+- A tour of the Studio, and its part in How to use.
+
+**What was missing from the specification**
+- **Clients and designs:** a date and an order for each measurement set; a design library with every field, categories and several photos.
+- **Costing:** your own rates, percentages and multipliers; each material's own markup; how each price is made up; a cost replaced with a note; costings kept.
+- **Stock:** materials, batches (lot, place, usability, receipts) and suppliers open and can be changed; counting; prices side by side.
+- **Quotations:** each version is kept as its own record, estimated completion, number of fittings, filled in from a design.
+- **Orders:** measurements, design, deposit, who makes it, photos of the garment with the quality check, messages for the share sheet; overhead and own expenses in the actual cost.
+- **Money:** dates, due dates, own payment methods, corrections that keep the history. Statements for a period, the journal, each account's ledger, money put in or taken out.
+- **Growth:** a plan of posts; what is in stock, at cost.
+- **Export:** every table as CSV, all of them in one .zip, or everything as JSON.
+- Measurements and amounts can be typed as they are written: 35 4/8, 2½. "12,5" is refused, because it could mean 12.5 (it was read as 125).
+
+**Approved devices**
+- Notes and **Approved devices** are two parts of one sheet, also in About. Each device has a row and a page of its own, with its actions in order: way in, Studio role and safety code, remove.
+- To add a device: scan its code, and only then **Approve** shows, with whose it is and its safety code.
+
+**Fixed**
+- The client's PDF printed "Peña" as "Pe?a". Names and words are printed as you type them, in every PDF. If a letter cannot be printed, the app says which.
+- In the PDF, a long e-mail address ran into the dates, and the total could stand alone on the second page.
+- Designer › Styles: the drawings of many styles stayed empty the first time, until you tapped something.
+- Find › Devices in the Studio did nothing on a phone whose Studio is not shared. It now offers to share it.
+- On the iPhone, a tap right after typing could be lost, and a screen that was drawn again could jump to its top.
+- A message no longer blocks the buttons under it, and shows over an open sheet.
+- The 3D view, face matching, the styles and the Studio are tried again after a load that failed. Before, they could stay unavailable until the app was closed.
+- About said that nothing is uploaded, also for a Studio that is shared. It now says what goes where.
+- Text that was cut off or too pale, uneven cards, and titles out of line on the iPad: 15 findings in all (`_bmad-output/ui-audit-1-55.md`).
+
+**For developers**
+- `npm run audit:ui` opens every screen in eight ways and measures it. A page that is not in the audit is a finding.
+- minimatch and glob updated: three advisories of 30 December.
+
 ## 1.54.1 (1 Jan 2027)
 Faults in 1.54.0, most of them on the iPhone only (story 11.3). The browser tests had run in Chrome's engine only. They now run in Safari's too, and a version is published only when both pass.
 

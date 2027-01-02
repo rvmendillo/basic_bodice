@@ -107,8 +107,7 @@ export async function updateChecks({ browser, device, ok, watch, out, users }) {
       ok('update: a minute later, still in use: nothing restarts, nothing is asked', await running(d.p) === VERSION && !/9\.9\.9/.test(await toast(d.p)));
       // half a form typed in the Studio: never lost
       await d.p.click('.tab[data-view="view-measure"]'); await d.p.click('#view-measure .seg-mode button[data-v="studio"]'); await d.p.click('.tab[data-view="view-st-clients"]');
-      const name = d.p.locator('#st-clients input[name="name"]').first(); await name.waitFor({ state: 'attached' });
-      await name.evaluate((e) => { for (let x = e.closest('details'); x; x = x.parentElement?.closest('details')) x.open = true; });
+      await d.p.click('.view.active .st-to-client-new'); const name = d.p.locator('.view.active .st-main [name="name"]');
       await name.fill('Half a na');
       await d.p.clock.fastForward(20 * 60e3); await d.p.waitForTimeout(500);
       ok('update: a form half typed keeps it waiting, however long', await running(d.p) === VERSION && await name.inputValue() === 'Half a na');

@@ -11,10 +11,10 @@ export const ready = !globalThis.document ? Promise.resolve() : new Promise((res
   document.head.append(link);
 });
 
-/** Each layout's steps: the screen (view), the control (target), what to say, and `act`: 'click' moves on once you tap the control. */
+/** Each layout's steps: the screen (view), the control (target), what to say, and `act`: 'click' moves on once you tap the control. `tab`: only for a person who has that tab too. */
 export const TOURS = Object.freeze({
   dressmaker: Object.freeze([
-    { view: 'view-measure', target: '#view-measure .seg-mode', title: 'Two layouts', text: 'Dressmaker or Designer: the tabs change to fit your work. Switch any time.' },
+    { view: 'view-measure', target: '#view-measure .seg-mode', title: 'Three layouts', text: 'Dressmaker, Designer or Studio: the tabs change to fit your work. Switch any time.' },
     { view: 'view-measure', target: '#fields .cell', title: 'Your measurements', text: 'Type each one in inches (36 1/2 works). The pattern is drafted again as you type, step by step from the class notes.' },
     { view: 'view-measure', target: '#btn-style', title: 'Choose a style', text: 'The bodice and skirt blocks from the class notes, and the styles drafted from them.' },
     { view: 'view-measure', target: '.tab[data-view="view-steps"]', title: 'Draft', text: 'Every step of the draft, with its numbers. Tap Draft.', act: 'click' },
@@ -26,7 +26,7 @@ export const TOURS = Object.freeze({
     { view: 'view-cut', target: '.tab[data-view="view-clients"]', title: 'Your clients', text: 'A profile for each client, with the next fitting and your notes. That is the tour: About › Take the tour shows it again.' },
   ]),
   designer: Object.freeze([
-    { view: 'view-styles', target: '#view-styles .seg-mode', title: 'Two layouts', text: 'Designer or Dressmaker: the tabs change to fit your work. Switch any time.' },
+    { view: 'view-styles', target: '#view-styles .seg-mode', title: 'Three layouts', text: 'Dressmaker, Designer or Studio: the tabs change to fit your work. Switch any time.' },
     { view: 'view-styles', target: '#lookbook', title: 'Your lookbook', text: 'Each style of a family, drawn. Tap one to make it yours; tick Compare on up to three.' },
     { view: 'view-styles', target: '.tab[data-view="view-design3d"]', title: '3D', text: 'Try the style on the person made from your measurements. Tap 3D.', act: 'click' },
     { view: 'view-design3d', target: '#d3-swatches', title: 'Fabric colours', text: 'Change the colour, the style and its length, then See it on the person. Nothing is uploaded.' },
@@ -35,18 +35,34 @@ export const TOURS = Object.freeze({
     { view: 'view-spec', target: '#spec-pdf', title: 'Share the spec', text: 'The spec sheet as a PDF, with the pattern.' },
     { view: 'view-spec', target: '.tab[data-view="view-export"]', title: 'Export', text: 'PDF to print at home or 1:1, PNG, SVG and DXF-AAMA for CAD. That is the tour: About › Take the tour shows it again.' },
   ]),
+  studio: Object.freeze([
+    { view: 'view-st-today', target: '#view-st-today .seg-mode', title: 'Three layouts', text: 'Dressmaker, Designer or Studio: the tabs change to fit your work. Switch any time.' },
+    { view: 'view-st-today', target: '#st-today .st-cards', title: 'Today', text: 'What needs you: fittings, deliveries, money owed, materials running low. Tap a figure or a line to open it.' },
+    { view: 'view-st-today', target: '#view-st-today .st-tools', title: 'Find and Add', text: 'At the top of every tab. Find knows every name, number, fabric and place, such as backup. + adds anything, first what belongs to what is open.' },
+    { view: 'view-st-today', target: '.tab[data-view="view-st-clients"]', title: 'Clients', text: 'The same clients as the Dressmaker\'s. Tap Clients.', act: 'click' },
+    { view: 'view-st-clients', target: '#st-clients .st-seg', title: 'Clients and designs', text: 'Tap a client for their measurements, orders and designs. Back, at the top or with a swipe, leads to where you were.' },
+    { view: 'view-st-clients', target: '.tab[data-view="view-st-costing"]', title: 'Costing', text: 'Your stock, your rates, and what a garment costs. Tap Costing.', act: 'click' },
+    { view: 'view-st-costing', target: '#st-costing .st-seg', title: 'What a piece costs', text: 'Materials, labor and overhead, then the price. The client never sees these figures.' },
+    { view: 'view-st-costing', target: '.tab[data-view="view-st-orders"]', title: 'Orders', text: 'From the quotation to the delivery. Tap Orders.', act: 'click' },
+    { view: 'view-st-orders', target: '#st-orders .st-seg', title: 'The quotation document', text: 'Under Quotations, open one and tap Open the PDF: the design\'s photo, the price and the terms, ready to send or print. Once approved it becomes an order.', tab: 'view-st-costing' },
+    { view: 'view-st-orders', target: '.tab[data-view="view-st-money"]', title: 'Money', text: 'What clients owe and what you owe. Tap Money.', act: 'click' },
+    { view: 'view-st-money', target: '#st-money .st-seg', title: 'The books', text: 'Payments, bills and expenses keep the books by themselves. Statements, reports and exports are here too.' },
+    { view: 'view-st-today', target: '#view-st-today .st-tool-settings', title: 'Settings', text: 'Your other devices, and for the owner prices, stages and backup, in one place. That is the tour: About › Take the tour shows it again.' },
+  ]),
 });
-export const tourOf = (layout) => TOURS[layout === 'designer' ? 'designer' : 'dressmaker'];
+export const tourOf = (layout) => (Object.hasOwn(TOURS, layout) ? TOURS[layout] : TOURS.dressmaker);
 
 const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const button = (cls, text, label) => { const b = make('button', cls, text); b.type = 'button'; if (label) b.setAttribute('aria-label', label); return b; };
 
 /**
- * Run the tour of `layout`. `app.showView(id)` moves between screens; `app.onEnd(finished)` is told how it ended.
- * Returns { stop }.
+ * Run the tour of `layout`: only the steps on tabs this person has (the Studio's follow the role). `app.showView(id)` moves
+ * between screens; `app.onEnd(finished)` is told how it ended. Returns { stop }.
  */
 export function startTour(layout, app) {
-  const steps = tourOf(layout);
+  const has = (view) => !view || !document.querySelector(`.tab[data-view="${view}"]`)?.hidden;
+  const toTab = (s) => /^\.tab\[data-view="([^"]+)"/.exec(s.target)?.[1]; // the tab a step asks for: it can be tapped from any other
+  const steps = tourOf(layout).filter((s) => has(s.tab) && has(toTab(s)) && (toTab(s) || has(s.view)));
   const root = make('div', 'tour'), ring = make('div', 'tour-ring'), card = make('div', 'tour-card');
   card.setAttribute('role', 'dialog'); card.setAttribute('aria-labelledby', 'tour-title'); card.setAttribute('aria-describedby', 'tour-text');
   const count = make('p', 'tour-count'), title = make('h2', 'tour-title'), text = make('p', 'tour-text');
@@ -56,7 +72,7 @@ export function startTour(layout, app) {
   card.append(close, count, title, text, bar);
   root.append(ring, card);
   document.body.append(root);
-  let i = -1, target = null, unwait = () => {};
+  let i = -1, target = null, unwait = () => {}, drawn = null;
   const place = () => {
     const r = target?.getBoundingClientRect();
     const seen = !!r && r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; // shown, and on screen
@@ -67,12 +83,14 @@ export function startTour(layout, app) {
     card.style.top = `${Math.max(8, Math.min(top, innerHeight - h - 8))}px`; // always on screen
   };
   const go = (k) => {
-    unwait();
+    unwait(); drawn?.disconnect();
     i = Math.max(0, Math.min(k, steps.length - 1));
     const s = steps[i];
-    if (!document.getElementById(s.view)?.classList.contains('active')) app.showView(s.view);
-    target = document.querySelector(s.target);
-    target?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    if (has(s.view) && !document.getElementById(s.view).classList.contains('active')) app.showView(s.view);
+    const find = () => { target = document.querySelector(s.target); target?.scrollIntoView({ block: 'center', behavior: 'instant' }); };
+    find();
+    drawn = new MutationObserver(() => { if (!target?.isConnected) { find(); place(); } }); // the Studio's screens are drawn a moment later, in the place of what was there
+    drawn.observe(document.getElementById(s.view), { childList: true, subtree: true });
     count.textContent = `${i + 1} of ${steps.length}`; title.textContent = s.title; text.textContent = s.text;
     back.disabled = i === 0;
     next.textContent = i === steps.length - 1 ? 'Done' : 'Next';
@@ -86,7 +104,7 @@ export function startTour(layout, app) {
     next.focus({ preventScroll: true });
   };
   const stop = (finished = false) => {
-    unwait();
+    unwait(); drawn?.disconnect();
     removeEventListener('resize', place); removeEventListener('scroll', place, true); removeEventListener('keydown', key);
     root.remove();
     app.onEnd(finished);
@@ -108,5 +126,5 @@ export function renderHelp(box) {
     list.append(...steps.map((s) => { const li = make('li'); li.append(make('b', '', s.title), document.createTextNode(` ${s.text}`)); return li; }));
     return [make('h3', 'help-title', name), list];
   };
-  box.replaceChildren(...part('Dressmaker', TOURS.dressmaker), ...part('Designer', TOURS.designer));
+  box.replaceChildren(...part('Dressmaker', TOURS.dressmaker), ...part('Designer', TOURS.designer), ...part('Studio', TOURS.studio));
 }

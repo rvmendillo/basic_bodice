@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as M from '../js/studio/money.js';
-import { UNITS, factor, convert, purchaseUnit, inPurchaseUnits } from '../js/studio/units.js';
+import { UNITS, factor, convert, purchaseUnit, inPurchaseUnits, unitOf, amountOf, unitsFor } from '../js/studio/units.js';
 import { materialLine, laborTotal, priceMethods, DEFAULT_RATES, DEFAULTS } from '../js/studio/costing.js';
 import { applyEvents, replay, stockOf, lowStock, valuation, orderCost } from '../js/studio/inventory.js';
 
@@ -82,11 +82,11 @@ test('Test 7, remnant: back into its batch, never new stock; wastage once; a rep
   assert.throws(() => applyEvents([{ id: 'r2', kind: 'remnant', batch: 'c1', qty: 5 }], s1), /more than was bought/);
   const s2 = applyEvents([{ id: 'd', kind: 'wastage', batch: 'c1', qty: '0.25', reason: 'damaged', fromStock: true }, { id: 'd2', kind: 'wastage', batch: 'c1', qty: '0.25', reason: 'wastage', order: 'o9' }], s1);
   assert.equal(M.toJSON(stockOf(s2, 'crepe').qty), '5/4', 'damage in storage out of stock once; cutting wastage only recorded');
-  assert.throws(() => applyEvents([{ id: 'd3', kind: 'wastage', batch: 'c1', qty: 9, fromStock: true }], s2), /below zero/);
+  assert.throws(() => applyEvents([{ id: 'd3', kind: 'wastage', batch: 'c1', qty: 9, fromStock: true }], s2), /more than was left on that day/);
   assert.throws(() => applyEvents([{ id: 'a', kind: 'adjustment', batch: 'c1', qty: 1 }], s2), /needs a note/);
   assert.equal(M.toJSON(stockOf(applyEvents([{ id: 'a', kind: 'adjustment', batch: 'c1', qty: '-0.25', note: 'recount' }], s2), 'crepe').qty), '1');
-  assert.throws(() => applyEvents([{ id: 'x', kind: 'remnant', batch: 'nope', qty: 1 }], s2), /No batch nope/);
-  assert.throws(() => applyEvents([{ id: 'x', kind: 'withdrawal', batch: 'nope', qty: 1 }], s2), /No batch nope/);
+  assert.throws(() => applyEvents([{ id: 'x', kind: 'remnant', batch: 'nope', qty: 1 }], s2), /was not bought yet, or its purchase was cancelled/);
+  assert.throws(() => applyEvents([{ id: 'x', kind: 'withdrawal', batch: 'nope', qty: 1 }], s2), /was not bought yet, or its purchase was cancelled/);
   assert.throws(() => applyEvents([{ id: 'x', kind: 'withdrawal', material: 'crepe', qty: 0 }], s2), /more than nothing/);
   assert.throws(() => applyEvents([{ id: 'x', kind: 'purchase', material: 'm', batch: 'z', qty: 0, price: 1 }], s2), /more than nothing/);
   assert.throws(() => applyEvents([{ id: 'x', kind: 'sale' }]), /Not a stock event/);
@@ -103,9 +103,13 @@ test('money: exact, half up, PHP format, JSON round trip, guards', () => {
   assert.equal(M.cmp(1, 2), -1); assert.equal(M.cmp(2, 1), 1); assert.equal(M.cmp(R('0.5'), M.div(1, 2)), 0);
   assert.equal(M.isNeg(R(-1)), true); assert.equal(M.toJSON(M.sub(1, R('0.25'))), '3/4'); assert.equal(M.toJSON(R(3n)), '3');
   assert.equal(M.toJSON(M.div(R(-1), R(-2))), '1/2'); assert.equal(M.toJSON(M.div(R(1), R(-2))), '-1/2'); assert.equal(M.toJSON(R('.5')), '1/2');
+  assert.deepEqual(['1,250.50', '35 4/8', '3/4', '2½', ' 7⅝ ', '1,234,567', '', '0.125'].map((x) => M.toJSON(M.amount(x))), ['2501/2', '71/2', '3/4', '5/2', '61/8', '1234567', '0', '1/8'], 'as people write it');
+  for (const bad of ['12,5', '1,50', '12,34,567', '1/0', '1/2/3', '4 5', 'about 5', ',']) assert.throws(() => M.amount(bad, 'Bust'), /Bust: type a number/, bad);
+  assert.throws(() => M.amount('-3', 'Bust'), /Bust cannot be negative/);
   assert.throws(() => R(0.1), /decimal string/); assert.throws(() => R('abc'), /Not a number/); assert.throws(() => R('.'), /Not a number/);
   assert.throws(() => M.div(1, 0), /Division by zero/); assert.throws(() => M.fromJSON('1.5'), /Not an exact value/);
   assert.equal(M.ONE.n, 1n); assert.equal(M.toJSON(M.pct('12.5')), '1/8');
+  assert.deepEqual([M.short(R('12.50')), M.short(R('3')), M.short(R('100')), M.short(M.div(1, 3), 4), M.short(R('0.004')), M.short(R('-2.10'))], ['12.5', '3', '100', '0.3333', '0', '-2.1'], 'no zeros at the end');
 });
 test('units: exact conversions; dimensions kept apart; purchase units', () => {
   assert.equal(M.toJSON(factor('yd', 'in')), '36'); assert.equal(M.toJSON(convert(254, 'cm', 'in')), '100'); assert.equal(M.toJSON(convert(1, 'm', 'cm')), '100');
@@ -115,12 +119,18 @@ test('units: exact conversions; dimensions kept apart; purchase units', () => {
   assert.equal(M.toJSON(inPurchaseUnits(purchaseUnit({ unit: 'yd' }), 1, 'm')), '1250/1143'); // 1 m of a yard-priced fabric
   assert.equal(Object.keys(UNITS).length, 8);
 });
+test('units: an amount as people say it, and what it can be typed in, what it is used in first', () => {
+  const beads = { unit: 'g', unitQty: '100' }, cloth = { unit: 'yd', unitQty: '1' }, zip = { unit: 'piece', unitQty: '1', size: '24' };
+  assert.deepEqual([amountOf(beads, R('2.5')), amountOf(cloth, R(1)), amountOf(cloth, M.div(5, 4)), amountOf(zip, R(3)), amountOf(zip, R(1)), amountOf({ unit: 'spool' }, R(2))], ['250 g', '1 yd', '1.25 yd', '3 pieces', '1 piece', '2 spools']);
+  assert.deepEqual([unitsFor(cloth), unitsFor(beads), unitsFor(zip), unitsFor({ ...zip, useUnit: 'in' }), unitsFor({ unit: 'm', useUnit: 'cm' })].map((l) => l.map(([u]) => u).join()), ['in,yd,cm,m', 'g,kg', 'piece,in,yd,cm,m', 'in,yd,cm,m,piece', 'cm,in,yd,m']);
+  assert.equal(M.toJSON(inPurchaseUnits(unitOf(zip), 20, 'in')), '5/6'); assert.equal(M.toJSON(inPurchaseUnits(unitOf({ unit: 'yd' }), 45, 'in')), '5/4');
+});
 test('stock: two devices that used the same cloth offline do not stop the figures: what there was is used, and it is listed to check', () => {
   const buy = { id: 'p', kind: 'purchase', material: 'crepe', batch: 'c1', qty: 4, price: 300, at: '2026-12-01' };
   const s = replay([{ id: 'w2', kind: 'withdrawal', material: 'crepe', qty: 3, order: 'o2', at: '2026-12-03' }, { id: 'w1', kind: 'withdrawal', material: 'crepe', batch: 'c1', qty: 3, order: 'o1', at: '2026-12-02' }, buy,
     { id: 'r', kind: 'remnant', batch: 'nowhere', qty: 1, at: '2026-12-04' }, { id: 'w3', kind: 'withdrawal', material: 'crepe', qty: 1, order: 'o3', at: '2026-12-05' }]);
   assert.equal(M.fixed(stockOf(s, 'crepe').qty, 2), '0.00'); assert.equal(M.fixed(orderCost(s, 'o1'), 2), '900.00'); assert.equal(M.fixed(orderCost(s, 'o2'), 2), '300.00', 'what was left'); assert.equal(M.fixed(orderCost(s, 'o3'), 2), '0.00');
-  assert.deepEqual(s.problems.map((x) => [x.event.id, x.message]), [['w2', 'Not enough in stock: 3.00 asked, 1.00 left.'], ['r', 'No batch nowhere.'], ['w3', 'Not enough in stock: 1.00 asked, 0.00 left.']]);
+  assert.deepEqual(s.problems.map((x) => [x.event.id, x.message]), [['w2', 'Not enough in stock: 3.00 asked, 1.00 left.'], ['r', 'On that day it was not bought yet, or its purchase was cancelled.'], ['w3', 'Not enough in stock: 1.00 asked, 0.00 left.']]);
   assert.deepEqual(replay([]).problems, []); assert.equal(replay([buy, { ...buy, id: 'p2' }]).problems.length, 1);
   assert.equal(M.fixed(stockOf(replay([{ ...buy, at: '2026-12-01' }, { id: 'w', kind: 'withdrawal', material: 'crepe', qty: 1, at: '2026-12-01' }].reverse()), 'crepe').qty, 2), '3.00', 'bought and used on one day');
 });

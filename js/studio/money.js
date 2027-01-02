@@ -29,6 +29,21 @@ export const div = (a, b) => { a = R(a); b = R(b); return make(a.n * b.d, a.d * 
 export const cmp = (a, b) => { a = R(a); b = R(b); const x = a.n * b.d - b.n * a.d; return x > 0n ? 1 : x < 0n ? -1 : 0; };
 export const sum = (list) => list.reduce((s, x) => add(s, x), ZERO);
 export const isNeg = (a) => R(a).n < 0n;
+const PARTS = { '½': '1/2', '¼': '1/4', '¾': '3/4', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8' };
+/**
+ * A typed amount as an exact value: "1,250.50", "35 4/8", "3/4", "2½". Refused, in words, when it is not a number or is
+ * negative. A comma only parts thousands: "12,5" is refused, as it could be meant as 12.5.
+ */
+export function amount(s, what = 'An amount') {
+  const t = String(s || '0').replace(/[½¼¾⅛⅜⅝⅞]/g, (c) => ` ${PARTS[c]}`).trim(), part = /^(?:(\d+)\s+)?(\d+)\/(\d+)$/.exec(t);
+  let r;
+  try {
+    if (t.includes(',') && !/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(t)) throw new TypeError('a comma elsewhere');
+    r = part ? add(part[1] ?? 0, div(part[2], part[3])) : R(t);
+  } catch { throw new Error(`${what}: type a number.`); }
+  if (cmp(r, ZERO) < 0) throw new Error(`${what} cannot be negative.`);
+  return r;
+}
 /** A percentage as a rational: pct('15') = 3/20. */
 export const pct = (p) => div(p, 100);
 
@@ -53,6 +68,8 @@ export function fixed(a, places = 2) {
   const s = v.toString().padStart(places + 1, '0');
   return `${neg && v ? '-' : ''}${places ? `${s.slice(0, -places)}.${s.slice(-places)}` : s}`;
 }
+/** The same without zeros at its end: "12.5", "3". */
+export const short = (a, places = 2) => { const s = fixed(a, places); return s.includes('.') ? s.replace(/\.?0+$/, '') : s; };
 /** A rational as a JSON-safe string "n/d", and back (records keep exact values). */
 export const toJSON = (a) => { a = R(a); return a.d === 1n ? `${a.n}` : `${a.n}/${a.d}`; };
 export function fromJSON(s) {

@@ -126,9 +126,15 @@ A static ES-module PWA. It runs from the source as it is; the published site is 
 - Only caches whose name starts with `bodice-` are ever deleted: the owner's other Pages sites share this origin.
 
 ## The Studio
+- **Rules and screens apart.** `records.js` reads everything once (`readAll`) and works out the rest when asked: stock, what is owed, the journal, what an order cost. The screens draw from that. Which module does what: [the Studio's README](studio/README.md#for-a-developer); the records: [data](studio/data.md).
+- **Pages.** `ui.js` has the five tabs and every page; `nav.js` keeps the pages that are open, each with an entry in the browser's history; `find.js` says who may open each. A page is `{ title, sub, nodes }`, made new each time. `kit.js` `put` puts it in place of the old one: a half-typed form stays the element it is, the focus stays, and the page keeps its height meanwhile (Safari would go to its top).
+- **On an iPhone** a field reports its change in the very tap that leaves it, and the tap is lost when what is under the finger is replaced or moves. So figures are written into the text that is there (`kit.js` `say`), and a redraw waits until the finger has done its work.
 - `js/studio/store.js` keeps records in IndexedDB, each sealed for its scope (`studio`, `finance`, `owner`), with every change in an audit list. `js/studio/sync.js` sends and reads sealed changes on the `studio-data` branch, one file per device and number; for each field the later change wins, by a clock that all devices agree on.
 - `js/studio/word.js` holds the list of devices as its owner signed it; `js/studio/link.js` lets devices in and out and renews keys. See [security](security.md#the-studio-on-several-devices-1540).
 - Money (`js/studio/money.js`) is exact rational numbers over BigInt.
+
+## Parts that load when needed
+`js/ondemand.js` loads a part once and, when that failed, again the next time under an address of its own, because a browser may remember that an address failed. What the part itself imports and the phone may not have yet (three.js) is fetched first, so that nothing is remembered as failed.
 
 ## The Studio render (1.49.0, 1.54.0)
 - `js/studio.js` seals the photos and sends them to the `studio` branch; `js/studioui.js` is the sheet. `js/sealedbox.js` seals the key's secret the way GitHub wants it.

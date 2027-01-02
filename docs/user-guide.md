@@ -245,18 +245,18 @@ If someone published first, close the notes, open them again, and make the chang
 
 ### Change the passphrase, the recovery code, a user
 
-- **Notes passphrase:** unlock, then under Passphrase type a **New passphrase** and tap **Change the passphrase**.
-- **Recovery code** (strict mode): **Make a new recovery code…**, save it, confirm, and tap **Turn off the passphrase**.
+- **Notes passphrase:** unlock, then **Approved devices › Other ways in › Passphrase**: type a **New passphrase** and tap **Change the passphrase**.
+- **Recovery code** (strict mode): in the same place, **Make a new recovery code…**, save it, confirm, and tap **Turn off the passphrase**.
 - **A user** (About, Users on this device): **Edit** to rename anyone; for yourself, also set a new passphrase or switch **Face ID opens the app** on or off.
-- **NFC tag link:** open the notes with the tag, tap **Edit** on it, then **Show the tag link again**.
+- **NFC tag link:** open the notes with the tag, tap the tag under **Approved devices**, then **Show the tag link again**.
 
 ### Edit an approved device
 
-Unlock the notes and tap **Edit** on the device, key or tag. Change the **Name** or **Owner**, or the **PIN** (keep, set a new one, or remove it), and tap **Save**. A PIN change asks for that device's Face ID, so do it on that device (or another one that shares its passkey through iCloud Keychain); for an NFC tag, open the notes with that tag first. Then download the updated vault and send it to Claude, or let the token publish it.
+Unlock the notes, choose **Approved devices**, and tap the device, key or tag. Its own page opens. Change the **Name** or **Owner**, or the **PIN** under **Way in** (keep, set a new one, or remove it), and tap **Save**. **Remove** is at the end. **‹ Approved devices** goes back to the list. A PIN change asks for that device's Face ID, so do it on that device (or another one that shares its passkey through iCloud Keychain); for an NFC tag, open the notes with that tag first. Then download the updated vault and send it to Claude, or let the token publish it.
 
 **Studio role and safety code (1.54.1).** Every device's page shows both, on any device.
 - The **Studio role** decides which tabs of the TDR Studio that device's person sees, and whether they see prices and money. The Studio's owner changes it here. Anyone else sees the role, and why they cannot change it.
-- The **safety code** is six digits made from that device's own key. The device itself shows the same ones in Studio › Today. Compare the two before you let it into the Studio: if they differ, someone else is asking in its name. A device that has not opened the Studio yet has none.
+- The **safety code** is six digits made from that device's own key. The device itself shows the same ones in Studio › Settings. Compare the two before you let it into the Studio: if they differ, someone else is asking in its name. A device that has not opened the Studio yet has none.
 - Each device in the list shows its role. See [the Studio on several devices](#the-studio-on-several-devices).
 
 ### The whole app is locked
@@ -284,15 +284,15 @@ With the lock on, About shows **Users on this device**. To add someone: type the
 
 On the new device: open the app (or Class notes › **New device? Register it**), type the device name and its owner, and tap **Create a request (Face ID)**. It shows a QR code, the request code, and a 6-digit **safety code**.
 
-On the approved device: unlock the notes, and under **Approve a registration** either
-- tap **Scan the new device's QR code** and hold the camera in front of it (**Or choose a photo of the QR code**, if someone sent you one), or
-- paste the request code, or open the approve link that was sent to you.
+On the approved device: unlock the notes, choose **Approved devices**, and under **Add another device** either
+- tap **Scan its QR code** and hold the camera in front of it (**Choose a photo of the QR code**, if someone sent you one), or
+- open **Paste its request** and paste the code, or open the approve link that was sent to you.
 
-Check that both devices show the same safety code, then tap **Approve the device**. With a token kept or shared it publishes itself; otherwise download the updated vault and send it to Claude. A device asking again (a new passkey, or its website data cleared) updates its own entry instead of adding another. Names stay unique: another app on an approved device is named after it with its place, for example **RV (Browser)**; any other name already in use is refused. Once it is published, the new device opens the notes with **Unlock with Face ID or key**. The request holds no secret: only the new device can open what the approval wraps for it.
+Whose device it is and its safety code show up. Check that both devices show the same safety code, then tap **Approve the device**. With a token kept or shared it publishes itself; otherwise download the updated vault and send it to Claude. A device asking again (a new passkey, or its website data cleared) updates its own entry instead of adding another. Names stay unique: another app on an approved device is named after it with its place, for example **RV (Browser)**; any other name already in use is refused. Once it is published, the new device opens the notes with **Unlock with Face ID or key**. The request holds no secret: only the new device can open what the approval wraps for it.
 
-Before **Create a request**, you can set a **PIN** (6 or more), **PIN optional** and **Face ID opens the whole app**. They stay on the new device and are applied the first time it opens the notes after the approval is published: the entry is then bound to this device's ID; download the updated vault and send it to be published. Afterwards **Edit** on that device can set, change or remove the PIN.
+Before **Create a request**, you can set a **PIN** (6 or more), **PIN optional** and **Face ID opens the whole app**. They stay on the new device and are applied the first time it opens the notes after the approval is published: the entry is then bound to this device's ID; download the updated vault and send it to be published. Afterwards its page under **Approved devices**, opened on that device, can set, change or remove the PIN.
 
-**This device's ID** is in About › This device (Copy). It is not secret. Older approvals with no device ID show **Update to this device's ID**: tap it on that device (one more Face ID; type its PIN again if it has one). On any other device the button says "This can only be done on <name>'s device." and changes nothing.
+This device's ID is in About › This device, **Device ID** (Copy). It is not secret. Older approvals with no device ID show **Update to this device's ID**: tap it on that device (one more Face ID; type its PIN again if it has one). On any other device the button says "This can only be done on <name>'s device." and changes nothing.
 
 #### Read as a book
 After unlocking, **Read as a book** opens the typed notes one page at a time:
@@ -367,17 +367,11 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 - 3D › **Photo** (on iPhone: Expression › **As in the photo**) shows the face as in your photo: its expression and its own colours and light.
 - If the match is unsure of your hairstyle, pick it in Customize › Hair.
 
-**TDR Studio (1.49.0, first slice).** Choose **Studio** in the layout switch.
-- **Today:** a dashboard of clients, quotations, projects, low materials and balances.
-- **Clients:** add a client, then their measurements (inches or cm; custom fields as "name = value; …"). Each set is dated and kept.
-- **Costing:** add a material with its first purchase. Then add material lines (the quantity used, and Whole for a piece charged whole) and labor lines, and tap **Compare the three methods**. **Quote at …** saves the quotation and downloads the client's PDF.
-- **Orders:** approve a quotation to make an order, and set its stage.
-- **Money:** who owes what, with **Receive payment** on each line: what is left, today's date and the method used last are filled in, so one tap records it. It is on the order too (Orders › Details), and opens by itself when you mark an order Delivered with money still owed. Record expenses here as well; the statements follow.
-- Amounts that are agreed, paid or billed are whole centavos: paying the amount shown settles it (1.54.1).
+**TDR Studio (new screens in 1.55.0).** Choose **Studio** in the layout switch: clients, designs, costing, quotations, orders, money and the books of the atelier.
+- **How each part works:** [Using the Studio](studio/guide.md). About › **Take the tour** shows it in the app.
+- **Find** and **+** are on every tab. **Settings** (the sliders on Today) holds what is set once: sync, people, backup, prices, stages, export.
+- **Several devices, roles and a lost phone:** see [below](#the-studio-on-several-devices).
 - Have a qualified Philippine accountant review the accounting before relying on it for tax or regulatory reporting. A quotation or receipt here is not a BIR-compliant sales invoice.
-- **Quotations:** Costing › Quote makes one in the TDR Atelier layout. Orders › Quotations: edit it (garment details, services as `Name = amount`, inclusions, terms, payment shares such as 50/30/20, validity, a design photo), then Print, Email or Share (choose Messenger in the share sheet). Changing a sent quotation saves a new version. When the client approves, make the production order.
-- **Several devices, roles and backup:** see [below](#the-studio-on-several-devices).
-- **Costing › Stock moves:** buy more, use for an order, remnants, wastage and corrections; suppliers. **Orders › Details:** fittings, quality check, delivery, labor and actual cost; **Draft the pattern** opens Measure with the client's bust, waist and hip (the rest start at the Size 8 values). **Clients:** designs, preferences, history. **Money › Reports and growth:** monthly figures, best sellers, suppliers, CSV for your accountant, campaigns and inquiries.
 
 **Studio render (1.49.0, optional).**
 - 3D › Customize › **Studio render…**: your 3D person with your own face, pictured as in a photo studio: three stills and a turning clip, made from 3 to 22 photos of your face (front, turned a little either way, profile).
@@ -406,11 +400,11 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 
 ### The Studio on several devices
 
-**Sharing it.** Today › Sync between devices. On your own device, tap **Share the Studio, or ask to join it**: the first device to share it is its owner's. It needs the GitHub token. From then on the Studio syncs by itself while it is open, and **Sync now** does it at once. What you record without internet is kept and sent later. Everything on GitHub is encrypted.
+**Sharing it.** Studio › Today › **Settings**. On your own device, tap **Share the Studio, or ask to join it**: the first device to share it is its owner's. It needs the GitHub token. From then on the Studio syncs by itself while it is open, and **Sync now** does it at once. What you record without internet is kept and sent later. Everything on GitHub is encrypted.
 
 **Who is in, and with what role** (1.54.0). Do it where you approve devices: **Class notes › Approved devices**, tap the device, **Studio role**.
 - Choose a role before that person has ever opened the Studio: they are let in by themselves the first time they ask.
-- A role that sees money (**Owner / admin**, **Accounting staff**) waits for your tap. Compare the 6-digit safety code with the one that device shows in Studio › Today, then tap **Let it into the Studio**.
+- A role that sees money (**Owner / admin**, **Accounting staff**) waits for your tap. Compare the 6-digit safety code with the one that device shows in Studio › Settings, then tap **Let it into the Studio**.
 - On the other devices the same page shows each role and safety code, to read only.
 - **Not in the Studio** takes a device out: it keeps what it has and gets nothing new. Removing a device from the approved devices takes it out of the Studio too.
 - Only you, as the owner, can change this. If someone else changes the list on GitHub, no device follows it, and your next sync puts yours back.
@@ -422,13 +416,13 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 | Designer, Pattern maker | Today, Clients, Orders; no prices, costs or profit |
 | Seamstress, Production assistant | Today, Orders; no prices, costs or profit |
 
-**A phone several people share.** Studio › Today › **People on this phone**: give each person their role. The Studio opens with the role of whoever is signed in. Someone without a role yet sees what a seamstress sees. A role without money sees no prices, but the key to them is on that phone; to keep money apart, give that person a phone of their own.
+**A phone several people share.** Studio › Settings › **People on this phone**: give each person their role. The Studio opens with the role of whoever is signed in. Someone without a role yet sees what a seamstress sees. A role without money sees no prices, but the key to them is on that phone; to keep money apart, give that person a phone of their own.
 
 **One list of clients.** The Dressmaker's clients and the Studio's are the same people, on every device. Add or rename one, or measure them again, in either place. Each measurement is kept with its date.
 
 **Backup, and a lost phone.**
-- Studio › Today › **Backup**: type a passphrase, tap **Save a backup**, and keep the file off the phone (Files, iCloud Drive) with the passphrase somewhere else. The page says when the last one was made.
-- **If your only owner's phone is lost:** on a new, approved device open Studio › Today, type the passphrase, **Restore a backup**, then **Sync now**. It is the owner's device again, with everything that was synced. This needs a backup that was saved on the owner's device while it was the owner's (the page then says "Last backup"); any other file brings back its records, but cannot make a new phone the owner. **Save a new backup after updating to 1.54.1**: on an iPhone, the earlier ones may not.
+- Studio › Settings › **Save a backup**: type a passphrase, and keep the file off the phone (Files, iCloud Drive) with the passphrase somewhere else. Settings says when the last one was made. More: [Backup and restore](studio/backup.md).
+- **If your only owner's phone is lost:** on a new, approved device open Studio › Settings › **Restore a backup**, choose the file, type its passphrase, then **Sync now**. It is the owner's device again, with everything that was synced. This needs a backup that was saved on the owner's device while it was the owner's (the page then says "Last backup"); any other file brings back its records, but cannot make a new phone the owner. **Save a new backup after updating to 1.54.1**: on an iPhone, the earlier ones may not.
 - **If your iPhone had lost its place as the owner** (it asked to join its own Studio, in 1.54.0): open the Studio or Approved devices once with 1.54.1. It is the owner again, and everything on it goes to GitHub again.
 - After any lost or stolen phone: remove it from the approved devices, take it out of the Studio, and **change the GitHub token** (revoke it on GitHub, make a new one, share it in About › Publishing). The lost phone still has the old one.
 
@@ -440,8 +434,8 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 
 ### Approved devices and Face ID
 
-After you unlock, **Approved devices** appears at the top of the notes.
-1. **Approve this device:** type a name (for example "Ana's iPhone"), tap **Approve this device**, and look at the phone.
+After you unlock, choose **Approved devices** beside **Notes** (or open it from About). Each row says whose device it is, since when, how it opens the notes, and its Studio role. Tap a row to change something.
+1. **Approve this device:** open **Other ways in › This device, a security key or an NFC tag**, type a name (for example "Ana's iPhone"), tap **Approve this device**, and look at the phone.
 2. Tap **Download updated vault** and send the file to Claude. Approval counts once that file is published.
 3. From then on, tap **Unlock with Face ID or key** on that device. No passphrase needed.
 
@@ -450,7 +444,7 @@ Approving this device again (for example with a new passkey) updates its entry i
 Older passkeys: when a passkey is no longer used by any approved device (removed or replaced), the users file lists it as retired, and it cannot be chosen again for an approval. **About › Older passkeys no longer used › Remove them from Passwords** removes them, after you confirm (iOS 26 and recent Chrome; elsewhere delete them in Settings › Passwords). They go from every device with the same iCloud Keychain, so a passkey an app lock on this device still uses is kept; nothing is ever removed by itself.
 
 Two factors and security keys:
-- **PIN (optional):** fill in a PIN before you tap **Approve this device**. A PIN also keeps a restore copy, so Face ID and the PIN restore this device after its website data is cleared (see Restore after clearing website data). That device then needs Face ID **and** the PIN: type the PIN in **Device PIN** before you tap **Unlock with Face ID or key**. iOS can always accept the iPhone passcode in place of Face ID, so the PIN keeps out someone who only knows your passcode. The file keeps only Argon2id settings for the PIN, never the PIN.
+- **PIN (optional):** under **More options**, fill in a PIN before you tap **Approve this device**. A PIN also keeps a restore copy, so Face ID and the PIN restore this device after its website data is cleared (see Restore after clearing website data). That device then needs Face ID **and** the PIN: type the PIN in **Device PIN** before you tap **Unlock with Face ID or key**. iOS can always accept the iPhone passcode in place of Face ID, so the PIN keeps out someone who only knows your passcode. The file keeps only Argon2id settings for the PIN, never the PIN.
 - **Approve a security key:** adds a hardware key (for example a YubiKey 5 with NFC or USB-C) as another way in. It needs a key that supports hmac-secret (PRF). It works with a PIN too.
 - The list shows how each entry unlocks: **Face ID**, **Security key**, **+ PIN** and **+ code**.
 
@@ -516,7 +510,8 @@ To change the passphrase, re-seal the notes; see [deploy](deploy.md#class-notes-
 
 ## Privacy
 
-- No accounts, no analytics, and nothing sent anywhere: measurements stay in this browser on this device.
+- No accounts and no analytics. What you type stays in this browser on this device.
+- What leaves it, and only when you choose to: a Studio you share (encrypted, through GitHub, to your other devices), a change to the class notes you publish (encrypted), photos for the Studio render (sealed, deleted once rendered), and **Higher quality** in Match my face.
 - A share link carries the measurements in the link itself, so only send it to people who should see them.
 
 ## Troubleshooting

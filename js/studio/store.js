@@ -11,10 +11,17 @@ export const SCOPES = Object.freeze(['studio', 'finance']);
 /** Record types and their scope: everything about money is finance (sealed apart, for the roles that see it). */
 export const TYPES = Object.freeze({
   client: 'studio', measurement: 'studio', design: 'studio', supplier: 'studio', material: 'studio', order: 'studio',
-  stage: 'studio', config: 'studio', fitting: 'studio', qc: 'studio', file: 'studio', campaign: 'studio', inquiry: 'studio',
-  batch: 'finance', stock: 'finance', rate: 'finance', costing: 'finance', quotation: 'finance', payment: 'finance',
-  expense: 'finance', payable: 'finance', journal: 'finance', setting: 'finance',
+  stage: 'studio', config: 'studio', fitting: 'studio', qc: 'studio', file: 'studio', campaign: 'studio', inquiry: 'studio', post: 'studio',
+  batch: 'finance', stock: 'finance', rate: 'finance', costing: 'finance', quotation: 'finance', version: 'finance', payment: 'finance',
+  expense: 'finance', payable: 'finance', journal: 'finance', setting: 'finance', document: 'finance',
 });
+/**
+ * What a record of each type has from the moment it is made. One without it is a change that came here before the record itself
+ * (a sync cut short, or a file this device cannot open yet): it is kept, and shown once the rest has arrived.
+ */
+const MADE_WITH = Object.freeze({ client: ['name'], measurement: ['client', 'values'], design: ['name'], supplier: ['name'], material: ['name', 'unit'], order: ['number'], fitting: ['date'], qc: ['items'], inquiry: ['name'], campaign: ['name'], post: ['text'],
+  quotation: ['versions'], stock: ['kind'], costing: ['kind'], payment: ['amount'], expense: ['amount'], payable: ['kind'], journal: ['lines'] });
+const arrived = (type, rec) => (MADE_WITH[type] ?? []).every((k) => rec[k] !== undefined);
 export const scopeOf = (type) => { const s = TYPES[type]; if (!s) throw new TypeError(`Not a Studio record type: ${type}`); return s; };
 
 export const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
@@ -40,13 +47,16 @@ export async function openScoped(keys, scope, aad, sealed) {
   throw why;
 }
 
+/** Photos and documents: large, and read one at a time. Their ids say so (since 1.55), so a list never loads them. */
+const LARGE = new Set(['file', 'document']), LARGE_ID = 'file-';
+
 /** Records and audit entries in memory (tests, and a store not yet persisted). */
 export function memoryBackend() {
   const recs = new Map(), audit = [];
   return {
     get: async (id) => structuredClone(recs.get(id) ?? null),
     put: async (rec, was) => { if (was !== undefined && (recs.get(rec.id)?.v ?? 0) !== was) return false; recs.set(rec.id, structuredClone(rec)); return true; },
-    all: async () => [...recs.values()].map((r) => structuredClone(r)),
+    all: async ({ large = true } = {}) => [...recs.values()].filter((r) => large || !r.id.startsWith(LARGE_ID)).map((r) => structuredClone(r)),
     log: async (e) => { audit.push(structuredClone(e)); },
     audit: async () => audit.map((e) => structuredClone(e)),
   };
@@ -55,8 +65,10 @@ export function memoryBackend() {
 /**
  * Records and audit entries in IndexedDB (`bodice-studio-data`). `put(rec, was)` writes only over version `was` (0: no
  * record yet), in one transaction, and says whether it did: two tabs, or a save during a sync, never undo each other.
+ * `all({ large: false })` leaves the photos and documents where they are.
  */
 export function idbBackend(name = 'bodice-studio-data', idb = globalThis.indexedDB) {
+  const full = (e) => (e.name === 'QuotaExceededError' ? new Error('This device is full, so this was not saved. Make room on it, then try again.') : e);
   const open = () => new Promise((ok, no) => {
     const r = idb.open(name, 1);
     r.onupgradeneeded = () => { r.result.createObjectStore('records', { keyPath: 'id' }); r.result.createObjectStore('audit', { autoIncrement: true }); };
@@ -65,7 +77,7 @@ export function idbBackend(name = 'bodice-studio-data', idb = globalThis.indexed
   const run = async (store, mode, fn) => {
     const db = await open();
     try {
-      return await new Promise((ok, no) => { const t = db.transaction(store, mode), out = fn(t.objectStore(store)); t.oncomplete = t.onerror = t.onabort = () => (t.error ? no(t.error) : ok(out.result)); });
+      return await new Promise((ok, no) => { const t = db.transaction(store, mode), out = fn(t.objectStore(store)); t.oncomplete = t.onerror = t.onabort = () => (t.error ? no(full(t.error)) : ok(out.result)); });
     } finally { db.close(); }
   };
   return {
@@ -75,13 +87,19 @@ export function idbBackend(name = 'bodice-studio-data', idb = globalThis.indexed
       q.onsuccess = () => { done.result = was === undefined || (q.result?.v ?? 0) === was; if (done.result) s.put(rec); };
       return done;
     }),
-    all: () => run('records', 'readonly', (s) => s.getAll()),
+    all: ({ large = true } = {}) => run('records', 'readonly', (s) => {
+      if (large) return s.getAll();
+      const before = s.getAll(IDBKeyRange.upperBound(LARGE_ID, true)), after = s.getAll(IDBKeyRange.lowerBound(`${LARGE_ID}\uffff`));
+      return { get result() { return [...before.result, ...after.result]; } };
+    }),
     log: (e) => run('audit', 'readwrite', (s) => s.add(e)),
     audit: () => run('audit', 'readonly', (s) => s.getAll()),
   };
 }
 
-const newId = () => crypto.randomUUID();
+/** Freeze a value with all that is in it. */
+const fixed = (v) => { if (v && typeof v === 'object') { Object.values(v).forEach(fixed); Object.freeze(v); } };
+const newId = (type) => `${LARGE.has(type) ? LARGE_ID : ''}${crypto.randomUUID()}`;
 const ARCHIVED = '$archived'; // the clock of the archived flag, among the fields' clocks
 const later = (a, b) => b == null || String(a) > String(b); // clocks compare as text (hlc strings are zero-padded)
 const newest = (clocks) => Object.values(clocks).reduce((a, b) => (later(b, a) ? b : a), '');
@@ -129,10 +147,19 @@ export function openStore({ backend = memoryBackend(), keys, user = 'owner', dev
     onWrite?.();
     return out;
   }
-  const full = async (r) => ({ id: r.id, type: r.type, v: r.v, archived: r.archived, created: r.created, updated: r.updated, ...shown(await fieldsOf(r)) });
+  const opened = new Map(); // what was opened, by record: a sealed body has its own iv, so the same iv is the same content (frozen: every reader gets this one)
+  const full = async (r) => {
+    const kept = opened.get(r.id);
+    if (kept?.iv === r.body.iv) return { ...kept.rec };
+    const rec = { id: r.id, type: r.type, v: r.v, archived: r.archived, created: r.created, updated: r.updated, ...shown(await fieldsOf(r)) };
+    if (LARGE.has(r.type)) return rec;
+    for (const v of Object.values(rec)) fixed(v);
+    opened.set(r.id, { iv: r.body.iv, rec });
+    return { ...rec };
+  };
   const store = {
     /** Create a record; returns it with its id. */
-    async create(type, { id = newId(), ...fields }) {
+    async create(type, { id = newId(type), ...fields }) {
       need(type);
       const out = await put(id, type, 'create', byMe, (base) => {
         if (base) throw new Error(`There is a record ${id} already.`);
@@ -143,21 +170,30 @@ export function openStore({ backend = memoryBackend(), keys, user = 'owner', dev
     },
     /** Change fields (a new version; what changed when stays in the audit). */
     update: (id, patch) => change(id, 'update', patch),
-    /** Delete = archive (kept, with its history; Undo restores it). */
-    archive: (id) => change(id, 'archive', {}, true),
-    restore: (id) => change(id, 'restore', {}, false),
+    /** Change record `id`, or make it when there is none yet (a setting has the same id on every device). */
+    save: async (type, id, patch) => ((await backend.get(id)) ? store.update(id, patch) : store.create(type, { id, ...patch })),
+    /** Delete = archive (kept, with its history; Undo restores it). `patch`: changed in the same write (why it was cancelled). */
+    archive: (id, patch = {}) => change(id, 'archive', patch, true),
+    restore: (id, patch = {}) => change(id, 'restore', patch, false),
     /** Read one record (null when missing or not visible to this role). */
     async get(id) { const r = await backend.get(id); return r && sees(r.scope) ? full(r) : null; },
-    /** All visible records of a type (archived ones only when asked), oldest first. One no key opens is left out (`unreadable`). */
-    async list(type, { archived = false } = {}) {
-      const out = [];
-      for (const r of await backend.all()) {
-        if (r.type !== type || (r.archived && !archived) || !sees(r.scope)) continue;
-        try { out.push(await full(r)); store.unreadable.delete(r.id); } catch { store.unreadable.add(r.id); }
+    /**
+     * All visible records of several types, read at once: { type: [records, oldest first] } (archived ones only when asked;
+     * none for a type this role cannot see). One no key opens is left out (`unreadable`), and one that has not wholly arrived.
+     */
+    async lists(types, { archived = false } = {}) {
+      const out = Object.fromEntries(types.map((t) => [t, []]));
+      for (const r of await backend.all({ large: types.some((t) => LARGE.has(t)) })) {
+        if (!Object.hasOwn(out, r.type) || (r.archived && !archived) || !sees(r.scope)) continue;
+        try { const rec = await full(r); if (arrived(r.type, rec)) out[r.type].push(rec); store.unreadable.delete(r.id); } catch { store.unreadable.add(r.id); }
       }
-      return out.sort((a, b) => String(a.created).localeCompare(String(b.created)));
+      for (const l of Object.values(out)) l.sort((a, b) => String(a.created).localeCompare(String(b.created)));
+      return out;
     },
+    /** All visible records of one type, the same way. */
+    list: async (type, how) => (await store.lists([type], how))[type],
     unreadable: new Set(),
+    finance: sees('finance'), // whether this role holds the money key
 
     // ---------- between devices (link.js) ----------
     /**

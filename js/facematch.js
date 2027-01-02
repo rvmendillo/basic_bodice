@@ -3,11 +3,11 @@
 // js/facefit.js. The photo is never stored or sent unless asked; the canvas that shows it is cleared when the sheet closes.
 import { cleanLook, HAIRSTYLES } from './look.js';
 import { readJSON, writeJSON, removeKey } from './store.js';
+import { stopped, view3dModule } from './ondemand.js';
 
 const $ = (s) => document.querySelector(s);
 const txt = (s) => document.createTextNode(s);
 const elem = (tag, kids, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
-const stopped = (e) => e?.message || 'it stopped (no connection, or not enough memory)';
 let faceWorker = null, faceMatch = null, faceIds = null, faceBusy = false;
 let faceCtx = null; // while the sheet is open, after a match: what the free server's profile needs (the photo's pixels among it)
 const HF_KEY = 'bodice.hfToken'; // the Hugging Face token, only if the person chose to keep it
@@ -70,7 +70,7 @@ let checkView = null;
 const untilFaceShown = (view, t = 0) => new Promise((r) => (view.wearsFace() || t >= 100 ? requestAnimationFrame(() => requestAnimationFrame(r)) : setTimeout(() => r(untilFaceShown(view, t + 1)), 50)));
 /** Pixel likeness (SSIM) of the person wearing the face, rendered front on, against the photo; null if not found. */
 async function pixelCheck(F, T, A, avatar, parts, lk, faceCanvas, px, w, h, pts, tris, exact, shapes = null, expression = null) {
-  const { createView } = await import('./view3d.js');
+  const { createView } = await view3dModule();
   checkView ??= createView($('#face-check'));
   // compared as in the photo: wearing its expression (story 10.9)
   const pos = F.withShapes(A.morph(avatar, A.solveWeights(avatar, app.measurements(), lk.sex), { sex: lk.sex, face: lk.face, exact }), shapes, expression), none = new Float32Array(0);

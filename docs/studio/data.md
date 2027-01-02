@@ -1,0 +1,70 @@
+# The Studio's data
+
+Structured records, each sealed on its own. There is no server and no database service: the records are in the browser's database on each device, and travel as sealed changes.
+
+## A record
+| Part | Meaning |
+|---|---|
+| `id` | Its own, for ever: a random one, or for some a fixed one (a setting, the price of an order), so that two devices make the same record |
+| `type` | One of the 26 below |
+| `scope` | `studio`, or `finance` for records with money. Each scope has its own key; a role without money never has the second |
+| `v` | How many times it was written here |
+| `hlc` | When it was last changed, by a clock that agrees between devices |
+| `created`, `updated` | Times |
+| `archived` | Put away. Nothing is erased |
+| `wait` | Not sent yet: which changes, or all of it |
+| `body` | The fields, sealed with AES-256-GCM under the scope's key and tied to this record. Inside, each field has its own clock: when two people change one record, each field keeps the later change |
+
+Amounts and quantities are exact: a fraction as text (`"71/2"`), never a floating-point number. What is agreed, paid, billed or booked is whole centavos. Dates are `YYYY-MM-DD`.
+
+## The records
+**Scope `studio`** (every role gets these):
+| Type | Holds | Belongs to |
+|---|---|---|
+| `client` | name, phone, email, address, preferences, colours, important dates, notes | |
+| `measurement` | date, unit, the values by name (`custom:…` for your own) | client, order |
+| `design` | name, category, the words of §1D, a small picture | client (or no one) |
+| `supplier` | name, contact, address, what they supply, rating, notes | |
+| `material` | name, category, colour, description, the unit it is bought in and used in, width, length of a piece, reorder level, notes | supplier |
+| `order` | number, garment, stage, dates, who makes it, construction notes, references. Its price is not here: it is in a `costing` | client, quotation, design, measurement |
+| `fitting` | date, what was seen, what to change, the next appointment | order |
+| `qc` | the nine checks, notes, passed or not | order |
+| `file` | one photo or sketch, redrawn without its metadata | the record that names it |
+| `campaign`, `post`, `inquiry` | the marketing plan, each post, who asked | campaign, client |
+| `config`, `stage` | the production stages | |
+
+**Scope `finance`** (roles that see money):
+| Type | Holds | Belongs to |
+|---|---|---|
+| `stock` | every move: bought, used, left over, wasted, counted; with amount, price, day | material, batch, order |
+| `batch` | what is noted beside the moves: lot, place, usability, its receipts | material |
+| `document` | a receipt: a photo or a PDF | batch |
+| `costing` | a costing kept (`sheet`), hours worked (`labor`), the agreed price of an order (`order`) | client, order |
+| `rate` | what an hour of each activity costs | |
+| `setting` | how prices are worked out, your own payment methods, a material's own markup | |
+| `quotation`, `version` | a quotation and each of its versions, with the calculation it came from | client |
+| `payment` | amount, day, method, reference | order |
+| `expense` | category, amount, day, method | order, if it was for one |
+| `payable` | a supplier's bill, or a payment of one | supplier, purchase |
+| `journal` | entries of your own | |
+
+What is worked out is not stored: stock on hand, what is owed, the journal, the statements and the reports come from these records each time (`records.js`, `books.js`, `ledger.js`, `reports.js`).
+
+## Corrections
+A money record is never changed in place. Changing its amount, day or order makes a new record that `replaces` it, and the old one gets `voided` with the day and the reason. The journal takes the old one back on the day of the correction, so a month that is over stays as it was.
+
+## On the device
+| IndexedDB | Holds |
+|---|---|
+| `bodice-studio-data` | the sealed records, and a log of every change (when, who, which record; not the contents) |
+| `bodice-studio-keys` | the keys of the two scopes, in use and earlier |
+| `bodice-studio-sync` | this device's own key pair, its place in the Studio, what it has sent and read |
+
+## On GitHub (only when the Studio is shared)
+The branch `studio-data`:
+| File | Holds |
+|---|---|
+| `keys.json` | the devices and their roles, signed by the owner, and the keys sealed for each device |
+| `ops/<device>/<number>.json` | the sealed changes of one device, in order. After 60 files they are made into one |
+
+Nothing in it can be read without a key: no name, no amount, no title. What can be seen: how many devices there are, their roles, when they write and how much. More in [security](../security.md#the-studio-on-several-devices-1540).

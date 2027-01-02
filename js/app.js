@@ -6,7 +6,7 @@ import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEF
 import { computeSkirt } from './skirt.js';
 import { STYLES, FAMILIES, styleById, styleFields, loadStyles, garmentOf } from './styles/index.js';
 import { pieceOutlines, buildOps, saleOps, saleSizeLine, toSVG, contentBounds, placeLabels, applyPlacement, withLabelsPlaced, helveticaEm, FONT_STACK } from './draw.js';
-import { assemble, fitPage, tiledPages, textPages, tilePlan, patternBounds } from './pdf.js';
+import { assemble, fitPage, tiledPages, textPages, tilePlan, patternBounds, printedBy } from './pdf.js';
 import { pngWithDpi } from './png.js';
 import { toDXF } from './dxf.js';
 import { VERSION } from './version.js';
@@ -14,8 +14,8 @@ import { updates } from './update.js';
 import { BRAND, logoSVG } from './brand.js';
 import { makeBackup, readBackup, restoreInto, backupKeyFrom, makeFaceBackup, readFaceBackup, backupInfo, keepAutoBackup, autoBackups, dropAutoBackups } from './backup.js';
 import { readJSON, writeJSON, storageAvailable, protect, unprotect, prime, removeKey } from './store.js';
-import { today } from './day.js';
-import { onDemand } from './ondemand.js';
+import { today, shortDay } from './day.js';
+import { onDemand, stopped, view3dModule } from './ondemand.js';
 import { LOCK_KEY, LOCK_ERROR, USERS_KEY, loadUsers, newUserId, cleanUserName, makeLock, openLock, openLocal, sealLocal, isOpenUser, needsLockScreen, rewrapPass, LOCK_PIN_ERROR } from './applock.js';
 import { openVault, openPart, changeVault, vaultRecipients, passkeyRecipients, tagRecipients, needsCode, vaultHasTotp, vaultTotp, newRecoveryCode, b64ToBytes, NOTES_ERROR, retiredCreds, withApprovers, openApprovers } from './vault.js';
 import { newTotpSecret, checkCode, otpauthURI } from './totp.js';
@@ -34,6 +34,7 @@ import { SIZES, DEFAULT_RULES, cleanRules, grade, baseSize } from './grading.js'
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
+printedBy(VERSION);
 const VIEWS = { clients: 'view-clients', measure: 'view-measure', steps: 'view-steps', pattern: 'view-pattern', export: 'view-export', cut: 'view-cut', styles: 'view-styles', '3d': 'view-design3d', spec: 'view-spec',
   'studio-today': 'view-st-today', 'studio-clients': 'view-st-clients', 'studio-costing': 'view-st-costing', 'studio-orders': 'view-st-orders', 'studio-money': 'view-st-money' };
 /** View id named by the URL hash (#pattern), or null (the Studio's only in the Studio layout). Own keys only: "#constructor" must not match Object.prototype. */
@@ -307,8 +308,6 @@ async function renderGeometry(c) {
 
 // Full CAD check: OpenCascade and ezdxf in a worker (js/cadworker.js), loaded only when asked (about 17 MB once).
 let cadWorker = null, cadFor = null;
-/** Why a worker or a module did not load or stopped (offline before it was stored, out of memory), in words. */
-const stopped = (e) => e?.message || 'it stopped (no connection, or not enough memory)';
 async function runCadCheck() {
   const c = state.result, out = $('#cad-out'), btn = $('#cad-run');
   const fail = (e) => { btn.disabled = false; cadWorker?.terminate(); cadWorker = null; out.replaceChildren(elem('li', [txt(`The CAD check could not run: ${stopped(e)}`)], 'geo-bad')); };
@@ -437,9 +436,10 @@ function saveLook(patch) {
 // Customize (like Sims): body, hairstyle, and colours with the sRGB + alpha picker.
 let lookTarget = 'fabric';
 // Match my face: js/facematch.js, loaded when first used (the photo is never stored or sent unless asked).
+const faceModule = onDemand((again) => import(`./facematch.js${again}`));
 let faceUi = null;
 async function faceMatcher() {
-  if (!faceUi) { faceUi = await import('./facematch.js'); faceUi.setup({ openSheet, currentLook, measurements: () => state.m, personFiles }); }
+  if (!faceUi) { faceUi = await faceModule(); faceUi.setup({ openSheet, currentLook, measurements: () => state.m, personFiles }); }
   return faceUi;
 }
 /** Keep the face layer and the 1:1 face shape for this profile, encrypted on this device, and show them. */
@@ -611,7 +611,7 @@ async function open3D() {
   const fail = (e) => { drapeWorker?.terminate(); drapeWorker = null; status.textContent = `The 3D view could not be made: ${stopped(e)}`; };
   let files, lk, exact;
   try {
-    const { createView } = await import('./view3d.js');
+    const { createView } = await view3dModule();
     view3d ??= createView($('#view3d-stage'));
     files = await personFiles(); lk = currentLook(); exact = await savedFaceShape();
   } catch (e) { fail(e); return; }
@@ -645,6 +645,7 @@ function needStyles(retry = false) {
     styleLoad = null;
     update();
     if ($('#sheet-style').open) renderStyles();
+    if ($('#view-styles').classList.contains('active')) renderLookbook(); // the drawings it could not make yet
   });
   return styleLoad;
 }
@@ -1223,6 +1224,8 @@ function bindExports() {
 }
 
 // ---------- chrome ----------
+/** The address of the view on screen. */
+const addressNow = () => { const { id } = $('.view.active'); return `#${Object.keys(VIEWS).find((k) => VIEWS[k] === id)}`; };
 function showView(id, { scroll = true } = {}) {
   if (id !== 'view-pattern') closeFullscreen();
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === id));
@@ -1231,14 +1234,14 @@ function showView(id, { scroll = true } = {}) {
     t.classList.toggle('active', on);
     t.setAttribute('aria-selected', String(on));
   });
-  if (id.startsWith('view-st-') && !halfTyped($(`#${id}`))) renderStudio(id.slice(8)); // a form left half typed is still there when they come back
+  if (id.startsWith('view-st-')) renderStudio(id.slice(8)); // a form left half typed is still there when they come back (js/studio/kit.js put)
   if (id === 'view-clients') renderClients();
   if (id === 'view-cut') renderCut();
   if (id === 'view-styles') renderLookbook();
   if (id === 'view-design3d') renderDesign3D();
   if (id === 'view-spec') renderSpec();
-  const name = Object.keys(VIEWS).find((k) => VIEWS[k] === id);
-  try { history.replaceState(null, '', `#${name}`); } catch { /* sandboxed frames may refuse */ }
+  try { history.replaceState(history.state, '', addressNow()); } catch { /* sandboxed frames may refuse */ } // the state is the Studio's own (js/studio/nav.js)
+  if (!id.startsWith('view-st-')) studioUi?.left(); // after the address is written: this may ask the browser to go back
   if (scroll) window.scrollTo(0, 0);
   onScroll();
 }
@@ -1261,24 +1264,33 @@ function segmented(sel, get, set) {
 }
 
 // ---------- toast ----------
-let toastTimer = 0;
-/** Short message above the tab bar, with an optional action (Undo, Reload). ms = 0 keeps it until used or closed. */
+let toastTimer = 0, toastRead = Infinity; // when the next tap may put it away
+const hideToast = () => { clearTimeout(toastTimer); toastRead = Infinity; const t = $('#toast'); t.hidden = true; t.innerHTML = ''; };
+/** The sheet on top, if one is open: it covers all that is outside it, a message too. */
+const topSheet = () => $$('dialog[open]').sort((a, b) => a.openedAt - b.openedAt).at(-1);
+/** Short message above the tab bar, with an optional action (Undo, Reload). ms = 0 keeps it until used or closed. A tap beside its buttons reaches what is under it, and puts away a message that only says something, once there was time to read it. */
 function toast(msg, action = null, onAction = null, ms = 5000) {
-  const t = $('#toast');
+  const t = $('#toast'), home = topSheet() ?? document.body;
   clearTimeout(toastTimer);
+  if (t.parentNode !== home) home.append(t);
   t.innerHTML = `<span class="toast-msg">${esc(msg)}</span>${action ? `<button class="toast-action">${esc(action)}</button>` : ''}<button class="toast-close" aria-label="Dismiss">×</button>`;
   t.hidden = false;
-  const hide = () => { t.hidden = true; t.innerHTML = ''; };
-  t.querySelector('.toast-close').onclick = hide;
-  if (action) t.querySelector('.toast-action').onclick = () => { hide(); onAction(); };
-  if (ms) toastTimer = setTimeout(hide, action ? Math.max(ms, 8000) : ms);
+  t.querySelector('.toast-close').onclick = hideToast;
+  if (action) t.querySelector('.toast-action').onclick = () => { hideToast(); onAction(); };
+  if (ms) toastTimer = setTimeout(hideToast, action ? Math.max(ms, 8000) : ms);
+  toastRead = ms && !action ? Date.now() + 1000 : Infinity;
 }
+document.addEventListener('pointerdown', (e) => { if (Date.now() > toastRead && !e.target.closest('#toast')) hideToast(); }, { capture: true, passive: true });
 
 // ---------- sheets (dialogs) ----------
 function openSheet(id) {
   const d = $(id);
-  if (!d.open) (d.showModal ? d.showModal() : d.setAttribute('open', ''));
+  if (d.open) return;
+  d.openedAt = performance.now();
+  if (d.showModal) d.showModal(); else d.setAttribute('open', '');
 }
+/** The message a closed sheet held stays on screen. */
+document.addEventListener('close', (e) => { if (e.target.contains($('#toast'))) (topSheet() ?? document.body).append($('#toast')); }, true);
 function closeSheet(id) {
   const d = $(id);
   if (!(d.open || d.hasAttribute('open'))) return;
@@ -1414,13 +1426,14 @@ function bindTableMode() {
 const FIRST = { dressmaker: 'view-measure', designer: 'view-styles', studio: 'view-st-today' }; // where each layout opens
 /** Show the tabs of the current layout (Dressmaker | Designer) and fit the back buttons to it. */
 /** The TDR Studio (story 11.0), loaded on demand: its tab, drawn for the app's current user and their role. */
-const studio = () => import('./studio/ui.js');
+const studioModule = onDemand((again) => import(`./studio/ui.js${again}`)), studio = async () => (studioUi = await studioModule());
+let studioUi = null; // once it is loaded
 /** The Studio tab on screen ('today', 'orders', …), or '' (another screen, or the app locked). */
 const studioTab = () => ($('#app-lock').hidden && $('.view.active')?.id.match(/^view-st-(.+)$/)?.[1]) || '';
-const studioCtx = () => ({ user: lockRec?.id ?? 'owner', deviceId: async () => (await deviceKey()).id, people: () => users.map((u) => ({ id: u.id, name: u.name })),
-  toast: (t) => toast(t), deliver, during, token: githubToken, tokenShared: () => sharedIn(notesText || publishedUsers), repo: async () => (await publisher()).repoOf(), // sync through the app's GitHub token (story 11.0 G2)
-  onScreen: () => !!studioTab(), typing: (root) => halfTyped(root), refresh: async () => { await studioTabs(); if (studioTab() && !halfTyped($('.view.active'))) await renderStudio(studioTab()); }, // a form half typed is never redrawn from under the fingers
-  deviceName: (dev) => vaultRecipients(notesText || publishedUsers).find((d) => d.dev === dev)?.name, openDevices: () => $('#btn-notes').click(),
+const studioCtx = () => ({ version: VERSION, user: lockRec?.id ?? 'owner', deviceId: async () => (await deviceKey()).id, people: () => users.map((u) => ({ id: u.id, name: u.name })),
+  toast, address: addressNow, deliver, during, token: githubToken, tokenShared: () => sharedIn(notesText || publishedUsers), repo: async () => (await publisher()).repoOf(), // sync through the app's GitHub token (story 11.0 G2)
+  onScreen: () => !!studioTab(), typing: (root) => halfTyped(root), refresh: async () => { await studioTabs(); if (studioTab()) await renderStudio(studioTab()); },
+  deviceName: (dev) => vaultRecipients(notesText || publishedUsers).find((d) => d.dev === dev)?.name, openDevices: () => openNotesSheet('devices'),
   // one list of clients (the Dressmaker's profiles are the Studio's clients, js/studio/people.js): read them, add one, follow a change
   defaults: DEFAULTS, isSample: (p) => p.name === SAMPLE_NAME && Object.keys(DEFAULTS).every((k) => p.m[k] === DEFAULTS[k]),
   profiles: () => { save(); return data.profiles.map((p) => ({ id: p.id, name: p.name, m: { ...p.m } })); },
@@ -1447,7 +1460,7 @@ function changeProfile(id, { name, m }) {
 }
 async function renderStudio(tab) {
   const root = $(`#st-${tab}`);
-  try { await (await studio()).render(tab, root, studioCtx()); } catch (e) { root.textContent = `The Studio could not open: ${e.message}`; }
+  try { await (await studio()).render(tab, root, studioCtx()); } catch (e) { root.textContent = `The Studio could not open: ${stopped(e)}`; }
 }
 /** Only the tabs the user's role opens, in the Studio layout. */
 async function studioTabs() {
@@ -1469,7 +1482,7 @@ function setLayout(v) {
   state.layout = v === 'designer' || v === 'studio' ? v : 'dressmaker';
   touring?.stop(false); // its steps are the other layout's
   save(); applyLayout(); showView(FIRST[state.layout]);
-  toast(state.layout === 'designer' ? 'Designer: Styles, 3D, Spec and Export' : state.layout === 'studio' ? 'Studio: Today, Clients, Costing, Orders and Money' : 'Dressmaker: Clients, Measure, Draft and Cut');
+  if (!offerTour()) toast(state.layout === 'designer' ? 'Designer: Styles, 3D, Spec and Export' : state.layout === 'studio' ? 'Studio: Today, Clients, Costing, Orders and Money' : 'Dressmaker: Clients, Measure, Draft and Cut');
 }
 let lbFamily = null;
 const compared = []; // up to three style ids, side by side
@@ -1595,10 +1608,11 @@ function renderSpec() {
     elem('tbody', keys.map(([k, label]) => row([label, ...sizes.map((x) => fmt(x.m[k], 8))], ['', ...sizes.map((x) => (x.size === base ? 'base' : ''))]))));
   $('#spec-size').replaceChildren(...sizes.filter((x) => x.size !== base).map((x) => { const o = elem('option', [txt(`Size ${x.size}`)]); o.value = String(x.size); return o; }));
   const rl = rules();
-  $('#spec-rules').replaceChildren(...keys.map(([k, label]) => {
-    const inp = elem('input', []); inp.inputMode = 'decimal'; inp.dataset.k = k; inp.value = fmt(rl[k], 8); inp.setAttribute('aria-label', `${label}: inches per size step`);
+  if ($$('#spec-rules input').map((x) => x.dataset.k).join() !== keys.map(([k]) => k).join()) $('#spec-rules').replaceChildren(...keys.map(([k, label]) => { // the same fields stay: the next one may be under the finger that left the last
+    const inp = elem('input', []); inp.type = 'text'; inp.inputMode = 'decimal'; inp.dataset.k = k; inp.setAttribute('aria-label', `${label}: inches per size step`);
     return elem('label', [elem('span', [txt(label)], 'cell-label'), inp], 'cell');
   }));
+  for (const x of $$('#spec-rules input')) x.value = fmt(rl[x.dataset.k], 8);
 }
 /** The spec sheet as a PDF: its tables as text pages, then the pattern on one page. */
 function specPdf() {
@@ -1644,10 +1658,11 @@ const tourModule = () => import('./tour.js');
 async function takeTour() {
   if (touring) return;
   closeSheet('#sheet-about'); closeSheet('#sheet-help');
-  clearTimeout(toastTimer); $('#toast').hidden = true; // the offer, or any other toast, would sit over the card
+  hideToast(); // the offer, or any other message, would sit over the card
   let T;
   try { T = await tourModule(); await T.ready; } catch { toast('Connect to the internet once to take the tour.'); return; }
   const layout = state.layout;
+  if (layout === 'studio') await studioUi?.lists();
   touring = T.startTour(layout, { showView, onEnd: (finished) => {
     touring = null;
     writeJSON(TOURED, { ...(readJSON(TOURED) ?? {}), [layout]: true });
@@ -1658,11 +1673,12 @@ async function openHelp() {
   try { const T = await tourModule(); await T.ready; T.renderHelp($('#help-body')); } catch { toast('Connect to the internet once to see how to use it.'); return; }
   closeSheet('#sheet-about'); openSheet('#sheet-help');
 }
-/** At start: a short tour offered once for each layout on this device. */
+/** The first time a layout is open: a short tour of it, offered once on this device. Whether it was offered now. */
 function offerTour() {
-  if (readJSON(TOURED)?.[state.layout]) return;
+  if (readJSON(TOURED)?.[state.layout]) return false;
   writeJSON(TOURED, { ...(readJSON(TOURED) ?? {}), [state.layout]: true }); // offered once: About › Take the tour any time
   toast('New here? A short tour shows how it works.', 'Take the tour', takeTour, 8000);
+  return true;
 }
 
 // ---------- profiles ----------
@@ -1775,7 +1791,7 @@ async function shareProfile() {
 function openSharedLink() {
   const d = decodeShare(location.search);
   if (!d) return;
-  try { history.replaceState(null, '', location.pathname + location.hash); } catch { /* sandboxed */ }
+  try { history.replaceState(history.state, '', location.pathname + location.hash); } catch { /* sandboxed */ }
   if (!d.ok) { toast(d.error, null, null, 8000); return; }
   const { profile: sp } = d;
   $('#share-name').textContent = sp.name;
@@ -1867,6 +1883,19 @@ async function drawQR(canvas, parts, level = 'M') {
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) g.fillRect(at + c * cell, at + r * cell, cell, cell);
 }
 
+let notesPart = 'notes'; // which part of the open notes is on screen: 'notes', or 'devices' (Approved devices)
+function showNotesPart(part = notesPart) {
+  notesPart = part;
+  const devices = !!notesKey && part === 'devices';
+  $('#seg-notes').hidden = !notesKey; $('#faceid-manage').hidden = !devices; $('#notes-read').hidden = devices;
+  $('#sheet-notes').classList.toggle('at-devices', devices);
+  for (const b of $$('#seg-notes button')) { b.classList.toggle('on', b.dataset.v === part); b.setAttribute('aria-pressed', String(b.dataset.v === part)); }
+}
+/** Open the class notes at one of their parts; they unlock by themselves when the app was unlocked with a way in that opens them. */
+function openNotesSheet(part = 'notes') {
+  closeSheet('#sheet-about'); notesPart = part; openSheet('#sheet-notes'); syncFaceId();
+  if (preNotes || sessionKey()) unlockNotes('pre'); // unlocked at startup or earlier this session: the notes open without asking again
+}
 function notesBusy(on) {
   const b = $('#notes-unlock');
   b.classList.toggle('busy', on);
@@ -1875,9 +1904,10 @@ function notesBusy(on) {
 }
 /** Back to locked: typed notes and photos removed, the photos' URLs revoked, passphrase cleared. */
 function lockNotes() {
-  notesRun++; desk = null; closeEdit();
+  notesRun++; desk = null; closeEdit(); notesPart = 'notes';
   notesKey = null; notesText = ''; notesBase = ''; notesPending = false; recoveryCode = ''; notesParts = null; partLoads.clear();
-  $('#faceid-manage').hidden = true;
+  showNotesPart(); $('#vault-pending').hidden = true;
+  for (const d of $$('#faceid-manage details')) d.open = false;
   $('#strict-confirm').hidden = true;
   $('#recovery-code').textContent = '';
   $('#new-pass').value = '';
@@ -2309,8 +2339,10 @@ async function unlockNotes(how = false) {
   $('#notes-msg').textContent = `Unlocked: ${shown.join(' and ')}.`;
   $('#notes-search').hidden = !texts.length;
   prepareBook(texts, items);
-  list.focus({ preventScroll: true });
+  if (notesPart === 'notes') list.focus({ preventScroll: true });
   await syncFaceId();
+  $('#own-more').open = !$('#faceid-list .this-dev'); // not approved yet: that is what one comes for
+  if (notesPart === 'devices' && $('#reg-paste').value) await readPasted(); // an approve link opened it: now its name can be read too
   if (applied) {
     const pin = applied.convert.pin ? ` with its PIN${applied.convert.alt ? ' (optional)' : ''}` : '';
     const app = applied.scope === 'app' ? ' To open the whole app with Face ID, choose Face ID opens › Whole app once it is published.' : '';
@@ -2321,19 +2353,11 @@ async function unlockNotes(how = false) {
 /** Whether this device holds the sealed request key for a registered entry (it was registered here). */
 const regHere = (id) => !!readJSON(REG_KEY)?.[id];
 const onlyThere = (d) => `This can only be done on ${d.name}'s device.`;
-/** "Update to this device's ID": the entry's key re-wrapped bound to this device; on any other device, an error and no change. */
-async function bindNow(id) {
-  const d = passkeyRecipients(notesText).find((r) => r.id === id);
-  if (!(await canBindHere(d))) { $('#notes-msg').textContent = onlyThere(d); return; }
-  // Its PIN is part of the wrap: typed again in Edit to keep it.
-  if (d.pin) { openEdit(id); $('#edit-pin-action').value = 'set'; $('#edit-pin-cell').hidden = false; $('#notes-msg').textContent = `Type ${d.name}'s PIN again to keep it (or remove it), then Save.`; return; }
-  await changeNotes(async () => ({ convert: await convertRequestEntry(d, notesKey) }), `Updated ${d.name} to this device's ID. ${pendingNote}`);
-}
 /** Face ID unlock on devices that have it; while unlocked, the approved devices, the passphrase switch and the pending download. */
 const rowActions = new Map(); // a device row's actions, shown in its Edit panel
 async function syncFaceId() {
   rowActions.clear();
-  $('#faceid-manage').hidden = !notesKey;
+  showNotesPart();
   const ok = await faceIdAvailable(), keys = !!globalThis.PublicKeyCredential; // security keys need no built-in check
   const totp = vaultHasTotp(notesText);
   $('#notes-faceid-group').hidden = !keys;
@@ -2346,51 +2370,50 @@ async function syncFaceId() {
   const joined = (d) => !!d.group || rs.some((y) => y.group === d.id); // a device with more than one place shows which this is
   const label = (d) => { const head = d.group ? (rs.find((y) => y.id === d.group)?.name ?? d.name) : d.name; return joined(d) && d.place ? `${head} · ${d.place}` : head; };
   const here = (await deviceKey().catch(() => null))?.id; // this device's id: its own approval is marked
-  const face = (d) => (d.place === NATIVE_PLACE ? 'Face ID (the iOS app, on its iPhone)' : d.epk ? 'Face ID (registered by request)' : !d.dev ? 'Face ID (synced: any device on the Apple ID)' : d.dev === here ? 'Face ID (this device)' : 'Face ID (one device)');
+  const face = (d) => (d.place === NATIVE_PLACE ? 'Face ID (the iOS app, on its iPhone)' : d.epk ? 'Face ID (registered by request)' : !d.dev ? 'Face ID (synced: any device on the Apple ID)' : 'Face ID');
   const mine = (d) => (d.epk ? regHere(credOf(d)) && (!d.dev || d.dev === here) : !!d.dev && d.dev === here); // a request entry: its sealed key is here
   const rows = devices.map((d) => {
-    const remove = elem('button', [txt('Remove')], 'nav-text faceid-remove');
+    const remove = elem('button', [txt(`Remove ${label(d)}`)], 'cell cell-button danger faceid-remove');
     remove.dataset.id = d.id;
-    remove.setAttribute('aria-label', `Remove ${d.name}`);
     const tags = [d.type === 'tag' ? 'NFC tag' : d.kind === 'key' ? 'Security key' : face(d), ...(d.pin ? [d.pinOptional ? 'PIN (optional)' : 'PIN'] : []),
       ...(d.server ? ['code server'] : []), ...(totp ? [d.code !== false ? 'code' : 'code (optional)'] : [])].join(' + ');
     // A PIN entry's PIN can be made optional (a face check, or the tag just read) or required again.
     const canOpt = d.pin && !d.pinOptional && !d.server && (d.type === 'passkey' || tagRead?.id === d.id);
-    const pinBtn = d.pin && (d.pinOptional || canOpt) ? elem('button', [txt(d.pinOptional ? 'PIN required' : 'PIN optional')], 'nav-text pin-toggle') : null;
-    if (pinBtn) { pinBtn.dataset.id = d.id; pinBtn.dataset.on = d.pinOptional ? '1' : ''; pinBtn.setAttribute('aria-label', `${d.name}: make the PIN ${d.pinOptional ? 'required' : 'optional'}`); }
-    const who = [d.owner, d.registered].filter(Boolean).join(', '); // registered devices: owner and date
-    const bind = bindable(d) ? elem('button', [txt('Update to this device\'s ID')], 'cell cell-button faceid-bind') : null;
-    if (bind) { bind.dataset.id = d.id; bind.setAttribute('aria-label', `${d.name}: update to this device's ID`); }
-    // the row: its name and one summary; the actions are in its Edit panel (tap the row)
-    if (pinBtn) pinBtn.className = 'cell cell-button pin-toggle';
-    remove.className = 'cell cell-button danger faceid-remove';
+    const pinBtn = d.pin && (d.pinOptional || canOpt) ? elem('button', [txt(d.pinOptional ? 'Ask for its PIN every time' : 'Let it open without its PIN too')], 'cell cell-button pin-toggle') : null;
+    if (pinBtn) { pinBtn.dataset.id = d.id; pinBtn.dataset.on = d.pinOptional ? '1' : ''; }
+    const who = [d.owner, d.registered && `since ${shortDay(d.registered)}`].filter(Boolean).join(', '); // registered devices: owner and date
+    // the row: its name and one summary; the actions are in Edit (tap the row)
     const codeRow = totp ? elem('label', [elem('span', [txt('Also needs the authenticator code')], 'cell-label'), codeSwitch(d.id, d.name, d.code !== false)], 'cell') : null;
-    rowActions.set(d.id, { wayIn: [...(codeRow ? [codeRow] : []), ...(pinBtn ? [pinBtn] : []), ...(bind ? [bind] : [])], remove });
-    const row = elem('div', [elem('span', [elem('span', [txt(label(d))], 'cell-label'), ...(mine(d) ? [elem('span', [txt('(this device)')], 'badge this-dev')] : [])], 'faceid-head'),
-      elem('span', [elem('span', [txt(tags)], 'cell-value muted'), ...(who ? [elem('span', [txt(who)], 'muted small reg-who')] : [])], 'faceid-sub'), elem('span', [txt('›')], 'chev')], 'cell faceid-row faceid-edit');
+    rowActions.set(d.id, { title: label(d), wayIn: [codeRow, pinBtn].filter(Boolean), remove });
+    const row = elem('div', [elem('span', [elem('span', [txt(label(d))], 'cell-label'), ...(mine(d) ? [elem('span', [txt('This device')], 'badge this-dev')] : [])], 'faceid-head'),
+      elem('span', [...(who ? [elem('span', [txt(who)], 'reg-who')] : []), elem('span', [txt(tags)], 'way-in')], 'faceid-sub'), elem('span', [txt('›')], 'chev')], 'cell faceid-row faceid-edit');
     row.dataset.id = d.id; row.tabIndex = 0; row.setAttribute('role', 'button'); // named by its own text (the device's name and summary)
     return row;
   });
   const typed = rs.find((x) => x.type === 'passphrase') ?? rs.find((x) => x.type === 'recovery');
+  $('#totp-typed').hidden = !(totp && typed);
   if (totp && typed) { // the passphrase (or recovery code) can ask for the code too
-    const label = typed.type === 'passphrase' ? 'Passphrase' : 'Recovery code';
-    rows.push(elem('div', [elem('span', [txt(label)], 'cell-label'), elem('span', [txt(typed.code !== false ? 'code' : 'code (optional)')], 'cell-value muted'), codeSwitch(typed.type, label, typed.code !== false)], 'cell'));
+    const name = typed.type === 'passphrase' ? 'The passphrase' : 'The recovery code';
+    $('#totp-typed').replaceChildren(elem('span', [txt(`${name} needs it too`)], 'cell-label'), codeSwitch(typed.type, name, typed.code !== false));
   }
+  const on = document.activeElement?.closest('#faceid-list .faceid-row')?.dataset.id;
   $('#faceid-list').replaceChildren(...(rows.length ? rows : [elem('div', [txt(v3 ? 'None yet' : 'Needs the notes sealed again (version 3)')], 'cell muted')]));
+  if (on) rows.find((r) => r.dataset.id === on)?.focus({ preventScroll: true });
   $('#faceid-add').disabled = !ok || !v3;
   $('#faceid-key').disabled = !keys || !v3;
   $('#tag-add').disabled = !v3;
   fillJoin('#faceid-group', notesText);
   $('#code-server-cell').hidden = !codeServer(); $('#code-server-note').hidden = !codeServer();
   const hasPass = rs.some((x) => x.type === 'passphrase');
-  $('#strict-off').hidden = !v3 || !hasPass || !$('#strict-confirm').hidden;
+  $('#pass-state').textContent = !v3 ? '' : hasPass ? 'On' : 'Off'; $('#code-state').textContent = totp ? 'On' : 'Off';
+  $('#strict-start').hidden = !v3 || !hasPass || !$('#strict-confirm').hidden;
   $('#strict-on').hidden = !v3 || hasPass;
   $('#pass-change').hidden = !v3 || !hasPass;
-  $('#recovery-renew').hidden = !v3 || hasPass || !$('#strict-confirm').hidden;
+  $('#recovery-new').hidden = !v3 || hasPass || !$('#strict-confirm').hidden;
   $('#vault-pending').hidden = !notesPending;
   $('#vault-publish').hidden = !canPublish();
   $('#faceid-code-cell').hidden = !totp;
-  $('#totp-off').hidden = !v3 || totp || !$('#totp-setup').hidden;
+  $('#totp-start').hidden = !v3 || totp || !$('#totp-setup').hidden;
   $('#totp-on').hidden = !v3 || !totp;
   studioBadges();
 }
@@ -2531,13 +2554,15 @@ async function approveThisDevice(securityKey = false) {
 const withCode = (r) => (vaultHasTotp(notesText) ? { ...r, code: $('#faceid-code').checked } : r);
 /** An approval as a notes change: a device approved again updates its entry where it is (1.39.1), any other is added. */
 const asChange = ({ replaces, ...entry }) => (replaces ? { replace: { id: replaces, entry } } : { addPasskey: entry });
-// ---------- Edit an approved device, key or tag: name and owner (no key needed); the PIN (a new wrap of the key) ----------
-let editId = null;
+// ---------- Edit an approved device, key or tag, on a page of its own: name and owner (no key needed); the PIN (a new wrap of the key) ----------
+let editId = null, editFrom = 0; // the one whose page is open, and how far the list was scrolled
 function openEdit(id) {
   const d = vaultRecipients(notesText).find((x) => x.id === id);
   if (!d) return;
+  const { title, wayIn, remove } = rowActions.get(id);
+  if (!editId) editFrom = $('#sheet-notes').scrollTop;
   editId = id;
-  $('#edit-title').textContent = `Edit ${d.name}`;
+  $('#edit-title').textContent = title;
   $('#edit-name').value = d.name; $('#edit-owner').value = d.owner ?? '';
   $('#edit-pin-action').value = 'keep'; $('#edit-pin').value = ''; $('#edit-pin-cell').hidden = true;
   $('#edit-pin-action').querySelector('[value=remove]').disabled = !d.pin;
@@ -2548,19 +2573,18 @@ function openEdit(id) {
     ? (d.type === 'tag' ? 'A new PIN uses the tag you just opened the notes with.' : bindable(d) ? `A new or removed PIN, or the update, binds ${d.name} to its own device's ID with Face ID: only on that device.` : 'A new or removed PIN asks for Face ID with this device.')
     : d.type === 'tag' ? 'To change this tag\'s PIN, open the notes with the tag first.' : 'This entry\'s PIN cannot be changed here.';
   $('#edit-tag-link').hidden = !(d.type === 'tag' && tagRead?.id === d.id);
-  const { wayIn, remove } = rowActions.get(id);
   $('#edit-extra').replaceChildren(...wayIn);
   $('#edit-remove').replaceChildren(remove);
   editStudioRole(d);
-  $('#edit-panel').hidden = false;
-  $('#edit-panel').scrollIntoView({ block: 'nearest' });
-  $('#edit-name').focus();
+  $('#devices-main').hidden = true; $('#edit-panel').hidden = false;
+  $('#sheet-notes').scrollTop = 0;
+  $('#edit-title').focus({ preventScroll: true }); // not a field: on a phone the keyboard would cover half of the page
 }
 // ---------- the Studio role and safety code on each approved device's page (story 11.0 §4F, 11.3): always shown; only the Studio's owner changes the role ----------
 let desk = null; // while the notes are open: what the Studio says of the devices (js/studio/devices-ui.js studioDesk)
 /** Asked once per opening of the notes. Where the Studio was never opened it is not even loaded. */
 const studioDesk = () => (desk ??= (async () => (localStorage.getItem('bodice-studio-roles') ? (await studio()).studioDesk(studioCtx())
-  : { why: 'The Studio was never opened on this device. Open it, and under Today tap “Share the Studio, or ask to join it”.', next: true }))().catch((e) => ({ why: e.message })));
+  : { why: 'The Studio was never opened on this device. Open it, and under Settings tap “Share the Studio, or ask to join it”.', next: true }))().catch((e) => ({ why: e.message })));
 /** Each approved device's place in the Studio, on its row. */
 async function studioBadges() {
   const run = notesRun, D = notesKey && await studioDesk();
@@ -2611,9 +2635,23 @@ async function leaveStudio(d) {
     if ((await D.stateOf(d.dev)).state === 'none') return '';
     if (!D.can) throw new Error(D.why);
     await D.takeOut(d.dev); return ' It is out of the Studio too.';
-  } catch (e) { return ` Check that it is out of the Studio too (Studio › Today › Devices): ${e.message}`; }
+  } catch (e) { return ` Check that it is out of the Studio too (Studio › Settings › Devices in the Studio): ${e.message}`; }
 }
-function closeEdit() { editId = null; $('#edit-panel').hidden = true; $('#edit-pin').value = ''; }
+/** Back to the list, at the row one came from. */
+function closeEdit() {
+  const row = $$('#faceid-list .faceid-row').find((r) => r.dataset.id === editId);
+  editId = null; $('#edit-pin').value = '';
+  $('#edit-panel').hidden = true; $('#devices-main').hidden = false;
+  if (row) { $('#sheet-notes').scrollTop = editFrom; row.focus({ preventScroll: true }); }
+}
+/** "Update to this device's ID": the entry's key re-wrapped bound to this device, with what Edit says; on any other device, an error and no change. */
+async function bindEdit() {
+  const d = passkeyRecipients(notesText).find((r) => r.id === editId);
+  if (d.pin && $('#edit-pin-action').value === 'keep' && await canBindHere(d)) { // its PIN is part of the wrap
+    $('#edit-pin-action').value = 'set'; $('#edit-pin-cell').hidden = false; $('#edit-pin').focus();
+    $('#notes-msg').textContent = `Type ${d.name}'s PIN again to keep it (or remove it), then Save.`;
+  } else await saveEdit(true);
+}
 async function saveEdit(bind = false) {
   const id = editId, d = vaultRecipients(notesText).find((x) => x.id === id);
   if (!d) { closeEdit(); return; }
@@ -2627,7 +2665,6 @@ async function saveEdit(bind = false) {
       const opts = { pin: action === 'remove' ? '' : pin, pinOptional: !!full.alt && action !== 'remove' };
       if (bindable(full)) { // never re-wrapped unbound: a request-approved or older entry becomes bound to its own device
         if (!(await canBindHere(full))) throw new Error(onlyThere(full));
-        if (action === 'keep' && full.pin) throw new Error(`Type ${full.name}'s PIN again to keep it (Set a new PIN), or remove it.`);
         t = await changeVault(t, notesKey, { convert: await convertRequestEntry(full, notesKey, opts) });
       } else {
         const w = full.type === 'tag' ? await rewrapTag(tagRead, notesKey, opts) : await rewrapEntry(full, notesKey, opts);
@@ -2681,23 +2718,35 @@ function offerRenew(p, text, say) {
     } catch (e) { say(e.message); }
   };
 }
-/** An approve link (#approve=…) opened here: the request goes into Approve a registration, with who it is from. */
+/** An approve link (#approve=…) opened here: the request goes into Add another device, with who it is from. */
 async function openApproveLink() {
   if (!location.hash.startsWith('#approve=')) return;
   const hash = location.hash;
-  try { history.replaceState(null, '', location.pathname + location.search); } catch { /* sandboxed */ }
+  try { history.replaceState(history.state, '', location.pathname + location.search); } catch { /* sandboxed */ }
   const code = (await import('./qrscan.js')).requestFrom(hash);
   let r;
+  if (!notesKey) notesPart = 'devices';
   try { r = await openRequest(code, { approvers: notesKey ? await openApprovers(notesText, notesKey) : null }); } catch (e) { openSheet('#sheet-notes'); $('#notes-msg').textContent = e.message; return; }
   openSheet('#sheet-notes');
   await showRequest(code, r);
 }
-/** A request read (an approve link, or its QR code scanned here): into Approve a registration, with who it is from. */
+/** A request read (an approve link, or its QR code scanned here): into Add another device, with who it is from and its safety code. */
 async function showRequest(code, r) {
   $('#reg-paste').value = code;
-  const who = r.sealed ? 'a new device (unlock the notes to see whose: its name is sealed for approved devices)' : `${r.name}${r.owner ? ` (${r.owner})` : ''}`;
-  $('#notes-msg').textContent = `A registration request from ${who}, made ${r.at ?? 'today'}, safety code ${await requestSafetyCode(code)}. Approve it only if the new device shows the same safety code: open the notes, then tap Approve the device and publish.`;
-  $('#reg-title').scrollIntoView?.({ block: 'center' });
+  const sas = await requestSafetyCode(code), name = r.sealed ? 'A new device' : `${r.name}${r.owner ? ` (${r.owner})` : ''}`;
+  $('#reg-from').textContent = name; $('#reg-code-here').textContent = sas;
+  $('#reg-found').hidden = $('#reg-approve').hidden = false;
+  $('#notes-msg').textContent = `A registration request from ${r.sealed ? 'a new device (unlock the notes to see whose: its name is sealed for approved devices)' : name}, made ${r.at ? shortDay(r.at) : 'today'}, safety code ${sas}. Approve it only if the new device shows the same safety code${notesKey ? '' : ': unlock the notes, then tap Approve the device'}.`;
+  if (notesKey) showNotesPart('devices');
+  $('#reg-found').scrollIntoView?.({ block: 'center' });
+}
+/** What was pasted (a request or its approve link): whose it is and its safety code are shown before it is approved, as when scanned. */
+async function readPasted() {
+  const box = $('#reg-paste'), pasted = box.value;
+  $('#reg-found').hidden = true; $('#reg-approve').hidden = !pasted.trim();
+  const code = (await import('./qrscan.js')).requestFrom(pasted);
+  const r = await openRequest(code, { approvers: notesKey ? await openApprovers(notesText, notesKey) : null }).catch(() => null); // half of one, or none: Approve says why
+  if (r && box.value === pasted) await showRequest(code, r);
 }
 /** The text of a scanned QR code (an approve link) as a request; a QR that is not one says so. */
 async function useScanned(text) {
@@ -2719,12 +2768,7 @@ function bindScan() {
   };
   $('#reg-scan-stop').onclick = () => scanner?.stop();
   $('#reg-photo').onclick = () => $('#reg-photo-file').click();
-  // a request or its approve link pasted: whose it is and its safety code are shown before it is approved, as when scanned
-  $('#reg-paste').oninput = async () => {
-    const box = $('#reg-paste'), pasted = box.value, code = (await import('./qrscan.js')).requestFrom(pasted);
-    const r = await openRequest(code, { approvers: notesKey ? await openApprovers(notesText, notesKey) : null }).catch(() => null); // half of one, or none: Approve says why
-    if (r && box.value === pasted) await showRequest(code, r);
-  };
+  $('#reg-paste').oninput = readPasted;
   $('#reg-photo-file').onchange = async () => {
     const f = $('#reg-photo-file').files?.[0]; $('#reg-photo-file').value = '';
     if (!f) return;
@@ -2737,7 +2781,7 @@ function bindScan() {
 function openTagLink() {
   const t = readTagHash(location.hash);
   if (!t) return;
-  try { history.replaceState(null, '', location.pathname + location.search); } catch { /* sandboxed */ }
+  try { history.replaceState(history.state, '', location.pathname + location.search); } catch { /* sandboxed */ }
   closeSheet('#sheet-notes'); // locks any notes on show first
   tagRead = t;
   openSheet('#sheet-notes');
@@ -2793,12 +2837,9 @@ async function applyStrict() {
   $('#recovery-code').textContent = '';
 }
 function bindNotes() {
-  const open = () => {
-    closeSheet('#sheet-about'); openSheet('#sheet-notes'); syncFaceId();
-    if (preNotes || sessionKey()) unlockNotes('pre'); // unlocked at startup or earlier this session: the notes open without asking again
-  };
-  $('#btn-notes').onclick = open;
-  $('#btn-notes-about').onclick = open;
+  $('#btn-notes').onclick = $('#btn-notes-about').onclick = () => openNotesSheet();
+  $('#btn-devices-about').onclick = () => openNotesSheet('devices');
+  $('#seg-notes').onclick = (e) => { const b = e.target.closest('button'); if (b) { showNotesPart(b.dataset.v); $('#sheet-notes').scrollTop = 0; } };
   $('#notes-unlock').onclick = () => unlockNotes();
   $('#notes-faceid').onclick = () => unlockNotes(true);
   $('#faceid-add').onclick = () => approveThisDevice();
@@ -2811,8 +2852,8 @@ function bindNotes() {
   $('#totp-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret($('#totp-key').textContent.replace(/\s/g, ''))) ? 'Key copied (it is wiped from the clipboard in a minute). Paste it into the authenticator app.' : 'Could not copy: type the key into the app.'; };
   $('#tag-add').onclick = addTag;
   $('#edit-save').onclick = () => saveEdit();
-  $('#edit-bind').onclick = () => saveEdit(true);
-  $('#edit-cancel').onclick = closeEdit;
+  $('#edit-bind').onclick = bindEdit;
+  $('#edit-cancel').onclick = $('#edit-back').onclick = closeEdit;
   $('#edit-studio-open').onclick = () => { closeSheet('#sheet-notes'); setLayout('studio'); showView(FIRST.studio); };
   $('#edit-tag-link').onclick = () => {
     $('#tag-url').value = tagLink(tagRead, location.origin + location.pathname);
@@ -2853,9 +2894,11 @@ function bindNotes() {
   $('#reg-approve').onclick = async () => {
     let r;
     try { r = await approveRequest($('#reg-paste').value, notesKey, notesText); } catch (e) { $('#notes-msg').textContent = e.message; return; }
-    const sas = await requestSafetyCode($('#reg-paste').value);
+    const sas = await requestSafetyCode($('#reg-paste').value), was = notesText;
     await changeNotes(() => asChange(withCode(r)), `${r.replaces ? 'Updated' : 'Approved'}: ${r.name}${r.owner ? ` (${r.owner})` : ''}. Safety code ${sas}: check it matches the new device's. ${pendingNote}`);
-    $('#reg-paste').value = '';
+    if (notesText === was) return; // it did not work: the message says why
+    $('#reg-paste').value = ''; $('#reg-paste-box').open = false; $('#reg-found').hidden = $('#reg-approve').hidden = true;
+    if ((await studioDesk())?.stateOf) toast(`${r.name} is approved.`, 'Give it a Studio role', () => openEdit(r.id));
   };
   $('#tag-copy').onclick = async () => { $('#notes-msg').textContent = (await copySecret($('#tag-url').value)) ? 'Tag link copied. Paste it into the NFC writer app (it is wiped from the clipboard in a minute).' : 'Could not copy: select the link and copy it.'; };
   $('#tag-write').onclick = async () => {
@@ -2883,8 +2926,6 @@ function bindNotes() {
   $('#faceid-manage').addEventListener('click', (e) => {
     const ed = e.target.closest('.faceid-edit');
     if (ed) { openEdit(ed.dataset.id); return; }
-    const bd = e.target.closest('.faceid-bind');
-    if (bd) { closeEdit(); bindNow(bd.dataset.id); return; }
     const b = e.target.closest('.pin-toggle');
     if (!b) return;
     closeEdit();
@@ -2892,7 +2933,7 @@ function bindNotes() {
     if (!d) return; // the list changed since it was drawn
     const pk = passkeyRecipients(notesText).find((x) => x.id === id);
     if (!b.dataset.on && bindable(pk)) { // never an unbound wrap: the entry is bound to its device first
-      canBindHere(pk).then((ok) => { $('#notes-msg').textContent = ok ? `Update ${d.name} to this device's ID first, then make its PIN optional.` : onlyThere(d); });
+      canBindHere(pk).then((ok) => { $('#notes-msg').textContent = ok ? `Update ${d.name} to this device's ID first, then let it open without its PIN.` : onlyThere(d); });
       return;
     }
     if (b.dataset.on) changeNotes(() => ({ dropAlt: id }), `${d.name} needs its PIN again. ${pendingNote}`);
@@ -3028,7 +3069,7 @@ const leaveApp = () => (updater ? updater.leave() : restartApp());
 function followUpdates() {
   const touch = () => { use.touched = true; use.last = Date.now(); use.away = 0; };
   for (const t of ['pointerdown', 'keydown', 'input']) addEventListener(t, touch, { capture: true, passive: true });
-  document.addEventListener('input', (e) => { if (e.target.closest(/^(checkbox|select-one)$/.test(e.target.type) ? '.st-form' : '#app-lock, .st-root')) typed.add(e.target); });
+  document.addEventListener('input', (e) => { if (!e.target.matches('[type=search]') && e.target.closest(/^(checkbox|select-one)$/.test(e.target.type) ? '.st-form' : '#app-lock, .st-root')) typed.add(e.target); }); // a search is not something to lose
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { use.hiddenAt = Date.now(); return; }
     use.away = use.hiddenAt ? Date.now() - use.hiddenAt : 0; use.hiddenAt = 0;
@@ -3069,7 +3110,7 @@ function init() {
   load();
   buildFields();
   buildCurves();
-  $$('.tab').forEach((t) => t.addEventListener('click', () => showView(t.dataset.view)));
+  $$('.tab').forEach((t) => t.addEventListener('click', () => { if (t.dataset.st && studioUi && $('.view.active').id === t.dataset.view) studioUi.home(); else showView(t.dataset.view); })); // the Studio's tab on screen, tapped again: back to its list
   window.addEventListener('scroll', onScroll, { passive: true });
   syncDen = segmented('#seg-den', () => state.den, (v) => { state.den = +v; });
   segmented('#seg-paper', () => state.paper, (v) => { state.paper = v; });
@@ -3579,7 +3620,7 @@ async function restoreNow() {
   try {
     const text = await file.text(), face = backupInfo(text)?.face;
     const back = face ? await readFaceBackup(text, await faceBackupKey(face)) : await readBackup(text, $('#restore-pass').value);
-    if (applyRestore(back, $('#restore-how').value)) { $('#restore-pass').value = ''; $('#restore-file').value = ''; }
+    if (applyRestore(back, $('#restore-how').value)) { $('#restore-pass').value = ''; $('#restore-file').value = ''; $('#restore-name').textContent = 'Choose'; }
   } catch (err) { toast(faceError(err, 'the backup')); }
 }
 /** Put a backup's profiles in ("replace" asks first); true when done. */
@@ -3633,6 +3674,7 @@ function bindAppLock() {
   $('#search-next').onclick = () => stepHit(1);
   $('#search-prev').onclick = () => stepHit(-1);
   $('#backup-go').onclick = backupNow;
+  $('#restore-file').onchange = (e) => { $('#restore-name').textContent = e.target.files[0]?.name ?? 'Choose'; };
   $('#restore-go').onclick = restoreNow;
   $('#auto-backup-list').addEventListener('click', async (e) => {
     const b = e.target.closest('.auto-restore');

@@ -8,7 +8,7 @@ import * as K from './link.js';
 import { ROLES, can, withOwner } from './roles.js';
 import { linkProfiles } from './people.js';
 import { newPair, openPair } from '../keybox.js';
-import { VERSION } from '../version.js';
+import { readAll } from './records.js';
 
 const req = (r) => new Promise((ok, no) => { r.onsuccess = r.onerror = () => (r.error ? no(r.error) : ok(r.result)); });
 /** This device's Studio keys, made once and kept in IndexedDB (`bodice-studio-keys`); `replace`: kept in their place. */
@@ -44,8 +44,7 @@ async function open(ctx, user) {
   if (!pair) { const made = await newPair(); await box.put('pair', made); pair = await openPair(made); }
   const clock = hlcClock(device), backend = idbBackend();
   const me = { device, pair, ...(await box.get('trust')), keep: () => box.put('trust', { root: me.root, turn: me.turn, good: me.good }) }; // what it knows of the Studio's owner (link.js join)
-  const S = { ctx, user, box, device, pair, appDev, me, trouble: '', running: null, all: await localKeys(), place: (await box.get('place')) ?? null, roles: savedRoles, saveRoles,
-    shown: {} }; // what is open on the tabs ({ client, order, quote }), so a redraw keeps it open
+  const S = { ctx, user, box, device, pair, appDev, me, trouble: '', running: null, all: await localKeys(), place: (await box.get('place')) ?? null, roles: savedRoles, saveRoles };
   if (!S.place && await box.get('joined')) S.place = { state: 'in', role: savedRoles()[user] ?? 'seamstress', user, gen: null }; // synced before 1.54: the keys file says its role at the next sync
   const people = () => S.ctx.people?.() ?? [], alonePerson = () => people().length <= 1;
 
@@ -60,12 +59,16 @@ async function open(ctx, user) {
     if (!own && role === S.place.role && S.place.state === 'in') saveRoles({ ...savedRoles(), [user]: role }); // kept: the next person is not the first
     return role;
   };
+  let read = null;
+  /** Everything the screens show (records.js): read once, and again after something was written here, by the sync or in another tab. */
+  S.data = () => (read ??= readAll(S.store).catch((e) => { read = null; throw e; }));
+  S.renew = () => { read = null; };
   /** (Re)open the store with the keys the person's role sees; `whole` is the phone's own, for the sync. */
   S.open = () => {
     S.role = roleHere();
     S.keys = ROLES[S.role].finance ? S.all : { studio: S.all.studio, old: S.all.old.map(({ studio }) => ({ studio })) }; // a role without finance access is not given the finance key, even here
-    const of = (keys) => openStore({ backend, keys, user, device, clock, onWrite: () => { S.tell(); if (S.place?.state === 'in') S.soon(AFTER_CHANGE); } });
-    S.store = of(S.keys); S.whole = of(S.all);
+    const of = (keys) => openStore({ backend, keys, user, device, clock, onWrite: () => { S.renew(); S.tell(); if (S.place?.state === 'in') S.soon(AFTER_CHANGE); } });
+    S.store = of(S.keys); S.whole = of(S.all); S.renew();
   };
   S.setKeys = async (keys) => { S.all = await localKeys(keys); S.open(); };
   S.setPlace = async (p) => { S.place = p; await box.put('place', p); };
@@ -104,11 +107,11 @@ async function open(ctx, user) {
     await box.put('back', null);
     if (j.role === 'owner') { await K.welcome(rem, me, j.file); S.asking = Object.keys(j.file.requests ?? {}).length; } // devices given a role beforehand are let in with it
     if ((await box.get('outbox'))?.length) { await S.whole.resendAll(); await box.put('outbox', []); } // waiting since before 1.54, when changes were kept in a list of their own
-    const retry = changed || !!(await box.get('retry')) || (await box.get('version')) !== VERSION; // files that could not be read may be readable now
+    const retry = changed || !!(await box.get('retry')) || (await box.get('version')) !== (S.ctx.version ?? ''); // files that could not be read may be readable now
     if (retry) await box.put('retry', true);
     const r = await K.syncRound({ rem, box, store: S.whole, keys: S.all, device, clock, retry, manual });
-    await box.put('retry', false); await box.put('version', VERSION);
-    if ((r.received || changed) && can(S.role, 'clients')) await linkProfiles(S); // clients from the other devices are in the Dressmaker too
+    await box.put('retry', false); await box.put('version', S.ctx.version ?? '');
+    if (r.received || changed) { S.renew(); S.untidy = true; if (can(S.role, 'clients')) await linkProfiles(S); } // clients from the other devices are in the Dressmaker too
     return { state: 'in', changed, ...r };
   }
   /** Forget the Studio this device was in (its owner started it again): it asks to join as a new one, with all it has. */
@@ -143,6 +146,7 @@ async function open(ctx, user) {
   S.touch = () => { if (Date.now() - (S.last ?? 0) > FRESH) S.soon(300); else if (!timer) S.soon(ON_SCREEN); };
   S.leaving = () => { if (timer && S.place?.state === 'in') S.auto(); }; // the app goes to the background: what waits goes now
   S.open();
+  navigator.storage?.persist?.().catch(() => false); // the browser may not clear the records to make room for other sites
   clock.see(await S.whole.lastClock());
   return S;
 }

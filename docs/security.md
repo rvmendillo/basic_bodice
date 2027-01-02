@@ -256,7 +256,7 @@ An outside review scored the request token 62/100. It found:
 ## Approve link and QR code (1.45.0)
 - A registration shows its request as a QR code and an approve link (`#approve=` followed by the request).
 - The request holds only the new device's public key, name and owner: no secret.
-- Opening the link on an approved device only fills in Approve a registration and names who the request is from. Approving it still needs the notes unlocked and a tap on Approve, then Publish.
+- Opening the link on an approved device only fills in Approved devices › Add another device and names who the request is from. Approving it still needs the notes unlocked and a tap on Approve, then Publish.
 - The address is cleared at once, so the request does not stay in the browser's history.
 - New approvals no longer need the authenticator code by default. Approved devices keep the setting they have.
 

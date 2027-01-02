@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DEFAULTS, FIELDS, parseInches, compute } from '../js/calc.js';
 import { buildOps } from '../js/draw.js';
-import { pdfText, fitPage, assemble } from '../js/pdf.js';
+import { pdfText, fitPage, assemble, printedBy } from '../js/pdf.js';
 import { VERSION } from '../js/version.js';
 import { BRAND, logoSVG, logoPathD } from '../js/brand.js';
 import {
@@ -151,7 +151,8 @@ test('outline view drops guides and the labels that name them, nothing else', ()
 
 test('brand mark and version on PDF pages', () => {
   const pdf = pdfText([{ text: 'hello' }]);
-  assert.ok(pdf.includes(`(Basic Bodice Block ${VERSION})`));
+  assert.ok(pdf.includes('(Basic Bodice Block)'), 'the name alone until the app has told its version'); printedBy(VERSION);
+  assert.ok(pdfText([{ text: 'x' }]).includes(`(Basic Bodice Block ${VERSION})`));
   assert.ok(pdf.includes('(Basic Bodice Block)'));
   const c = compute({ ...DEFAULTS });
   const fit = assemble([fitPage(buildOps(c), 'T', 'letter', [])]);
