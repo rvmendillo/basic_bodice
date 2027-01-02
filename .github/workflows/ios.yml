@@ -2,11 +2,9 @@
 # No signing secrets: the IPA is unsigned (sign it locally or in a later, secret-holding workflow).
 name: ios
 
+# Paused (2 Jan 2027: all work goes to the web app): it runs only when started by hand. Before that, every push and pull
+# request that touched ios/, icons/, assets/, vendor/mediapipe/, scripts/ios-* or a js/ file the app shares started it.
 on:
-  push:
-    paths: ['ios/**', 'icons/**', 'js/calc.js', 'js/skirt.js', 'js/draw.js', 'js/dxf.js', 'js/vault.js', 'js/faceid.js', 'js/styles/**', 'js/avatar.js', 'js/look.js', 'js/facefit.js', 'js/facetex.js', 'js/facematch.js', 'js/faceworker.js', 'js/view3d.js', 'assets/**', 'vendor/mediapipe/**', 'scripts/ios-golden.mjs', 'scripts/ios-vault-golden.mjs', 'scripts/ios-face-*.mjs', '.github/workflows/ios.yml']
-  pull_request:
-    paths: ['ios/**', 'icons/**', 'js/calc.js', 'js/skirt.js', 'js/draw.js', 'js/dxf.js', 'js/vault.js', 'js/faceid.js', 'js/styles/**', 'js/avatar.js', 'js/look.js', 'js/facefit.js', 'js/facetex.js', 'js/facematch.js', 'js/faceworker.js', 'js/view3d.js', 'assets/**', 'vendor/mediapipe/**', 'scripts/ios-golden.mjs', 'scripts/ios-vault-golden.mjs', 'scripts/ios-face-*.mjs', '.github/workflows/ios.yml']
   workflow_dispatch:
 
 permissions:
