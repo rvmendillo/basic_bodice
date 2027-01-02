@@ -35,8 +35,8 @@ The system SHALL keep the page at the device's own scale: no pinch or double-tap
 - **THEN** the page does not zoom
 
 ### Requirement: The app shell within its budget
-The system SHALL keep the files cached at install (the app shell) within 320 KB gzipped, as published. It SHALL load features used rarely (Match my face, publishing) on first use.
+The system SHALL keep the files cached at install (the app shell) within 520 KB gzipped, as published. The shell SHALL hold every module of the app, so that a version is always whole on the device, and an update SHALL download only the files that changed. Files that only the installation itself needs, such as the large icons, SHALL NOT be in it.
 
 #### Scenario: A feature added
 - **WHEN** the published build is measured
-- **THEN** the app shell SHALL be at most 320 KB gzipped
+- **THEN** the app shell SHALL be at most 520 KB gzipped

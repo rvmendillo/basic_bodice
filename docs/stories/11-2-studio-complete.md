@@ -1,6 +1,6 @@
 # Story 11.2: The Studio complete, on screens that lose nothing
 
-Status: in-progress (1.55.0)
+Status: done (1.55.0, live 2 January 2027)
 Parent: story 11.0 (all phases), after story 11.1
 
 ## Story

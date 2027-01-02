@@ -35,11 +35,15 @@ The system SHALL offer one switch, Dressmaker | Designer, kept in the settings, 
 - **THEN** the tab bar SHALL show Styles, 3D, Spec and Export, and the choice SHALL be kept for the next start
 
 ### Requirement: Lookbook and comparison
-The designer's Styles tab SHALL show each style of a family with its drawing and source, make a tapped style the current one, and compare up to three styles side by side with their pieces and fabric.
+The designer's Styles tab SHALL show each style of a family with its drawing and source, make a tapped style the current one, and compare up to three styles side by side with their pieces and fabric. The drawings SHALL be there by themselves once the styles' code has loaded.
 
 #### Scenario: A fourth style compared
 - **WHEN** three styles are compared and a fourth is ticked
 - **THEN** it SHALL NOT be added, and the app SHALL say to untick one first
+
+#### Scenario: The first time Styles is opened
+- **WHEN** Styles is opened before the styles' code has loaded
+- **THEN** every drawing SHALL appear without a tap
 
 ### Requirement: Variations on the person
 The designer's 3D tab SHALL change the style, its length and the fabric colour, and show them on the person made from the measurements, with nothing uploaded.
@@ -64,3 +68,14 @@ The layout switch SHALL offer Studio beside Dressmaker and Designer. Its tabs ar
 #### Scenario: iPad landscape
 - **WHEN** the Studio opens on an iPad in landscape
 - **THEN** a list and its detail are shown side by side
+
+### Requirement: Every screen fits
+Every view, sheet and page of the app SHALL fit an iPhone (375 px wide) and an iPad, upright and on its side, in light and in dark. No text SHALL be cut off or run off the side, no amount SHALL break over two lines, also in the millions, every button SHALL be at least 44 px and not under another one, and the end of a page SHALL be above the tab bar. An audit SHALL open every screen and measure this, and SHALL fail for a page it does not know.
+
+#### Scenario: A new page
+- **WHEN** a page is added to the Studio and not to the audit
+- **THEN** the audit SHALL say so
+
+#### Scenario: Seven figures
+- **WHEN** a client owes ₱1,234,567.89
+- **THEN** the amount SHALL be on one line on every screen that shows it

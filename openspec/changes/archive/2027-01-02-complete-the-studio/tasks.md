@@ -31,4 +31,4 @@ Moved to 1.56.0: the Studio in the automatic backups (was 2.7).
 
 ## 5. Gate and ship
 - [x] 5.1 `npm run check` with 100% lines and functions, budgets, the Pages build
-- [ ] 5.2 Version 1.55.0, deploy, check the live site
+- [x] 5.2 Version 1.55.0, deploy, check the live site

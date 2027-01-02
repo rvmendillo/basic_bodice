@@ -47,7 +47,7 @@ The Studio SHALL sync through the repository's `studio-data` branch:
 - **THEN** the change SHALL be sent the next time the Studio is opened
 
 ### Requirement: Backup, restore and export
-The Studio SHALL make a full encrypted backup file, restore it into a test profile, and export each table as CSV and all data as JSON. A backup of a Studio that is shared SHALL let a new device be its owner again, also when keys were renewed after it was saved. The page SHALL say when the last backup was made.
+The Studio SHALL make a full encrypted backup file and restore it into a test profile. A backup of a Studio that is shared SHALL let a new device be its owner again, also when keys were renewed after it was saved. The page SHALL say when the last backup was made. Each table SHALL be exported as CSV, all of them together in one .zip, and all data as JSON; the app SHALL say that these files are not encrypted. A role without money gets no table with money.
 
 #### Scenario: Backup and restore
 - **WHEN** a backup is restored into a test profile
@@ -64,6 +64,10 @@ The Studio SHALL make a full encrypted backup file, restore it into a test profi
 #### Scenario: A backup from before 1.54
 - **WHEN** such a file is restored
 - **THEN** its records SHALL come back, archived ones archived, and the device SHALL ask to join as before
+
+#### Scenario: Everything as tables
+- **WHEN** the owner saves all tables
+- **THEN** one .zip holds a CSV for each table that has something in it, with exact amounts
 
 ### Requirement: Keys that every browser keeps
 A device's private keys (its Studio key, a backup's key on its way back, a render's one-time key) SHALL be kept so that Safari and Chrome both read them back after the app was closed: sealed under an AES key of this device that cannot be read out. A key kept the earlier way SHALL go on working where the browser reads it.
@@ -94,3 +98,10 @@ An owner's device that lost its key SHALL be the Studio's owner again at its nex
 #### Scenario: A signed list
 - **WHEN** the list was signed, and its owner's key is gone
 - **THEN** the device SHALL ask to join, and a backup file SHALL be the way to be the owner again
+
+### Requirement: A change that comes before its record
+A change to a record that has not arrived on this device yet (a sync cut short, or a file this device cannot open) SHALL be kept, and SHALL show with the record once that has arrived. Until then no screen SHALL show it, and no screen SHALL stop working because of it.
+
+#### Scenario: The order comes after its new stage
+- **WHEN** a sync brings a change to an order's stage, and is cut short before the order itself
+- **THEN** the lists show the orders that are there, and after the next sync the order is listed at its new stage
