@@ -129,11 +129,22 @@ export async function unite(S, { day = today() } = {}) {
     drop.push(c.id);
   }
   if (!to.size) return [];
-  const links = await linksOf(S), names = [...to.values()].map((t) => t.name), fits = (o) => all.fitting.filter((f) => f.orderId === o.id && !f.archived);
+  const links = await linksOf(S), theirsToo = new Set(Object.values(links).filter((l) => to.has(l.client)).map((l) => to.get(l.client).id));
+  for (const [id, l] of Object.entries(links)) if (theirsToo.has(l.client)) { S.ctx.dropProfile(id); delete links[id]; } // the second profile it got when it came without measurements yet, and nobody could tell that it is the same
+  const names = [...to.values()].map((t) => t.name), fits = (o) => all.fitting.filter((f) => f.orderId === o.id && !f.archived);
   for (const [id, l] of Object.entries(links)) {
     const t = to.get(l.client), meets = t && clientFitting(t, { orders: all.order.filter((o) => !o.archived), fits, day });
     if (t) links[id] = { client: t.id, mine: l.mine, theirs: l.theirs, values: {}, ...(meets ? { fitting: l.fitting } : {}) }; // the name is written as the organization has it, and the next fitting is theirs, when they have one
   }
   await st.backend.drop(drop); await keepLinks(S, links); await st.note('united', { title: names.join(', ') }); S.renew();
   return names;
+}
+/**
+ * A sync in two halves (`round(send)`: link.js syncRound): what they have is read, and compared with what is here, before anything goes
+ * there; what came while it was sent is compared too. `changed`: this device's place is a new one. Returns what the sync did, and the
+ * names of who was the `same`.
+ */
+export async function inHalves(S, round, changed) {
+  const first = await round(false), same = first.received || changed ? await unite(S) : [], r = await round(true);
+  return { ...r, received: first.received + r.received, same: r.received ? [...same, ...await unite(S)] : same };
 }

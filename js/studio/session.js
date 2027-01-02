@@ -12,7 +12,7 @@ import { selfOf } from './self.js';
 import { ROLES, can, withOwner } from './roles.js';
 import { LINKED, linkDue, linkProfiles, linksKey, linksOf } from './people.js';
 import { readAll } from './records.js';
-import { claim, nobodyApart, settle, tieToOrders, unite } from './joining.js';
+import { claim, inHalves, nobodyApart, settle, tieToOrders } from './joining.js';
 import { isMine, myName } from './whose.js';
 import { guard } from './closing.js';
 import { shortDay } from '../day.js';
@@ -130,15 +130,13 @@ async function open(ctx, user, room) {
     const retry = changed || !!(await box.get('retry')) || (await box.get('version')) !== (S.ctx.version ?? ''); // files that could not be read may be readable now
     if (retry) await box.put('retry', true);
     const round = (send) => K.syncRound({ rem, box, store: S.whole, keys: S.all, device, clock, retry, manual, send });
-    let first = null, same = [];
-    if (await box.get('joining') || S.share === 'match') { first = await round(false); if (first.received || changed) same = await unite(S); await box.put('joining', null); } // what they have is read before anything goes there: a client both have is one then, now and later
-    const r = await round(true);
-    if (first) r.received += first.received;
+    const both = await box.get('joining') || S.share === 'match', r = both ? await inHalves(S, round, changed) : await round(true); // a client both have is one then, now and later
+    if (both) await box.put('joining', null);
     await box.put('retry', false); await box.put('version', S.ctx.version ?? '');
     const log = await logRound({ rem, box, store: S.whole, keys: S.all, device });
     if (log.mended) await S.whole.note('mended', { title: `${log.mended} ${log.mended === 1 ? 'entry was' : 'entries were'} missing or changed there` });
     if (r.received || changed) { S.renew(); S.untidy = true; S.ctx.changed?.(); if (can(S.role, 'designs')) await linkProfiles(S); } // clients from the other devices are in the Dressmaker too
-    return { state: 'in', changed, same, ...r };
+    return { state: 'in', changed, same: [], ...r };
   }
   /** Forget the Studio this device was in (its owner started it again): it asks to join as a new one, with all it has. */
   S.forget = async () => {

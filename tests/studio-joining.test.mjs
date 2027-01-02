@@ -12,7 +12,7 @@ import { DEFAULT_RATES } from '../js/studio/costing.js';
 import { statementId } from '../js/studio/reconcile.js';
 import { receivables } from '../js/studio/books.js';
 import { fromJSON, php, R } from '../js/studio/money.js';
-import { SAMPLE_NAME } from '../js/profiles.js';
+import { SAMPLE_NAME, give } from '../js/profiles.js';
 import { today, plusDays } from '../js/day.js';
 import { phone, send, newKeys } from './helpers/phone.mjs';
 
@@ -68,6 +68,14 @@ test('only those both have: the others stay on that phone, in no file and no log
   const said = JSON.stringify(await bea.S.store.history()); assert.ok(!said.includes('Mila') && said.includes('Nora') && (await bea.S.store.history()).some((e) => e.action === 'private')); const mila = bea.profiles.find((p) => p.name === 'Made-up Mila'); assert.equal(mila.private, 'match');
   bea.add('Made-up Olga', { bust: 44 }); await bea.link(); assert.equal(bea.profiles.at(-1).private, 'match', 'one added later waits too');
   ana.add('Made-up Mila', { bust: 40 }); await ana.link(); await send(ana, bea); assert.deepEqual(await J.unite(bea.S), ['Made-up Mila']); await bea.link(); assert.equal(mila.private, undefined); assert.deepEqual(await bea.alone(), ['Made-up Olga']); await send(bea, ana); assert.deepEqual((await ana.client('Made-up Mila')).whose, ['Ana', 'Bea']); assert.equal((await ana.clients()).filter((n) => n === 'Made-up Mila').length, 1);
+});
+test('only those both have, while the other owner is still typing: one that comes without measurements first is the same one once they are there, also when they come while this phone sends', async () => {
+  const { keys, ana, bea } = await two(), to = { client: 'Made-up Pia' }; bea.add('Made-up Pia', { bust: 45 }); await bea.link(); await J.choose(bea.S, await J.ownThings(bea.S, await bea.S.data()), 'match'); await join(bea, ana, keys);
+  const pia = ana.add('Made-up Pia'); await ana.link(); await send(ana, bea); assert.deepEqual(await J.unite(bea.S), [], 'the name alone makes nobody one'); await bea.link(); assert.deepEqual(bea.names().filter((n) => n.startsWith(to.client)), ['Made-up Pia', 'Made-up Pia (2)']);
+  give(pia, { bust: 45 }); await ana.link(); const halves = []; // her measurements arrive in the second half
+  const r = await J.inHalves(bea.S, async (sends) => { halves.push(sends); if (!sends) return { received: 0, sent: 0 }; await send(ana, bea); return { received: 1, sent: 2 }; }, false); assert.deepEqual([halves, r], [[false, true], { received: 1, sent: 2, same: ['Made-up Pia'] }]);
+  await bea.link(); const own = bea.profiles.filter((p) => p.name.startsWith(to.client)); assert.deepEqual([own.map((p) => p.name), own[0].private, Object.keys(await bea.links()).length], [['Made-up Pia'], undefined, bea.profiles.length], 'one profile, with its link'); await send(bea, ana); assert.deepEqual((await ana.client('Made-up Pia')).whose, ['Ana', 'Bea']);
+  assert.deepEqual(await J.inHalves(bea.S, async () => ({ received: 0, sent: 0 }), false), { received: 0, sent: 0, same: [] }); assert.deepEqual((await J.inHalves(bea.S, async () => ({ received: 0, sent: 0 }), true)).same, []);
 });
 test('one by one, and chosen again: one taken back goes from the other phones and stays on this one; one shared again is there again', async () => {
   const { keys, ana, bea } = await two(); bea.add('Made-up Mila', { bust: 40 }); bea.add('Made-up Nora', { bust: 41 }); await bea.link(); const id = (n) => bea.profiles.find((p) => p.name === n).id, things = async () => J.ownThings(bea.S, await bea.S.data());
