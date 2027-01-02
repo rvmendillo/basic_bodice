@@ -7,7 +7,7 @@ import { openStore, idbBackend, newScopeKey } from './store.js';
 import { hlcClock, remote } from './sync.js';
 import * as K from './link.js';
 import { FIRST, branchesOf, findOrg, idOn, placeFor, spoken } from './org.js';
-import { inRoom, openRoom, rooms, dropRoom, noteShared } from './rooms.js';
+import { inRoom, openRoom, rooms, dropRoom, filesOf, noteShared } from './rooms.js';
 import { selfOf } from './self.js';
 import { ROLES, can, withOwner } from './roles.js';
 import { LINKED, linkDue, linkProfiles, linksKey, linksOf } from './people.js';
@@ -22,7 +22,7 @@ const req = (r) => new Promise((ok, no) => { r.onsuccess = r.onerror = () => (r.
 const KEYS = 'bodice-studio-keys', DATA = 'bodice-studio-data', SYNC = 'bodice-studio-sync', ROLES_KEY = 'bodice-studio-roles';
 /** The keys of room `room` on this device, made once and kept in IndexedDB; `replace`: kept in their place. */
 async function localKeys(room, replace = null) {
-  const open = indexedDB.open(inRoom(KEYS, room), 1);
+  const open = filesOf(room).open(inRoom(KEYS, room), 1);
   open.onupgradeneeded = () => open.result.createObjectStore('k');
   const db = await req(open);
   try {
@@ -36,9 +36,9 @@ const alone = (room, fn) => (navigator.locks ? navigator.locks.request(inRoom(SY
 const AFTER_CHANGE = 5000, ON_SCREEN = 120000, ELSEWHERE = 300000, ASKED = 30000, FRESH = 60000, TROUBLE = [60000, 900000], HOUR = 3600000; // ms: when the sync runs by itself; how often the log says that a person opened the Studio
 
 async function open(ctx, user, room) {
-  const box = K.kv(inRoom(SYNC, room)), appDev = (await ctx.deviceId?.().catch(() => null)) ?? null; // this approved device's id (the notes' devices page)
+  const files = filesOf(room), box = K.kv(inRoom(SYNC, room), files), appDev = (await ctx.deviceId?.().catch(() => null)) ?? null; // this approved device's id (the notes' devices page)
   const { device, pair } = await selfOf(K.kv(SYNC), appDev); // the same device in every organization
-  const clock = hlcClock(device), backend = idbBackend(inRoom(DATA, room));
+  const clock = hlcClock(device), backend = idbBackend(inRoom(DATA, room), files);
   const savedRoles = () => JSON.parse(localStorage.getItem(inRoom(ROLES_KEY, room)) ?? '{}'), saveRoles = (r) => { localStorage.setItem(inRoom(ROLES_KEY, room), JSON.stringify(r)); };
   /** Roles of the people on a phone whose Studio is its own, with an owner among them. */
   const rolesFor = (all) => { const was = savedRoles(), roles = withOwner(was, user, all.map((p) => p.id)); if (roles !== was) saveRoles(roles); return roles; };
@@ -165,10 +165,11 @@ async function open(ctx, user, room) {
   S.leave = async () => {
     if (S.org?.branch) await decline(S.org.branch); // its owner may not have taken this phone off the list yet: it does not go in again by itself
     const gone = room ? S.profiles() ?? [] : await theirs(), drop = () => { for (const p of gone) S.ctx.dropProfile(p.id); };
+    await S.still();
     if (room) { opening.clear(); await dropRoom(room, [KEYS, DATA, SYNC, ROLES_KEY]); drop(); return; } // the room first: what is shown then is another one's
-    drop();
+    await S.forget(); await S.setOrg(null); drop(); // nothing syncs from here on
     await S.whole.backend.clear(); await Promise.all([linksKey(S), 'seq', 'mine', 'back', 'retry', 'outbox', 'joining'].map((k) => box.put(k, null)));
-    await S.forget(); await S.alone(); saveRoles({}); await S.setKeys({ studio: await newScopeKey(), finance: await newScopeKey() }); S.unlinked = true; S.tell();
+    await S.alone(); saveRoles({}); await S.setKeys({ studio: await newScopeKey(), finance: await newScopeKey() }); S.unlinked = true; S.tell();
   };
   /**
    * Sync now: `manual` (the button) also puts an owner's list back, or asks again; `ask`: an organization's ID, to join it; `start`:
@@ -181,13 +182,15 @@ async function open(ctx, user, room) {
     try { const r = await S.running; S.trouble = ''; S.fails = 0; S.last = Date.now(); return r; } finally { S.tell(); }
   };
   let timer = null;
+  /** No sync is running, and none is to come by itself: what it still wrote would be there again after everything is taken away. */
+  S.still = async () => { clearTimeout(timer); timer = null; await S.running?.catch(() => null); clearTimeout(timer); timer = null; };
   /** This phone is the only one in it: its files go from GitHub. In the first room what is here stays, and is this phone's own; a further room goes as a whole. */
-  S.end = async () => { clearTimeout(timer); timer = null; await S.running?.catch(() => null); await (await S.remote()).drop(); if (room) { await S.leave(); return; } await S.forget(); await S.alone(); S.tell(); };
+  S.end = async () => { await S.still(); await (await S.remote()).drop(); if (room) { await S.leave(); return; } await S.forget(); await S.alone(); S.tell(); };
   /** Sync by itself in `ms`, once: several changes in a row go together. */
   S.soon = (ms) => { clearTimeout(timer); timer = setTimeout(S.auto, ms); };
   S.auto = async () => {
     clearTimeout(timer); timer = null;
-    if (!navigator.onLine || S !== current) return;
+    if (!navigator.onLine || S !== current || (room && !rooms().includes(room))) return;
     if (S.ctx.writing?.()) { S.soon(AFTER_CHANGE); return; } // they type in the Dressmaker: nothing changes under their fingers
     try {
       const r = await S.sync();
@@ -239,7 +242,11 @@ export async function look(ctx) {
   const token = await ctx.token?.(), main = K.kv(SYNC);
   if (!token) return [];
   const self = await selfOf(main, (await ctx.deviceId?.().catch(() => null)) ?? null), repo = await ctx.repo(), at = (branch) => remote({ token, repo, branch }), no = new Set((await main.get('declined')) ?? []), out = [];
-  for (const room of rooms()) { const box = K.kv(inRoom(SYNC, room)), org = await box.get('org'); if (org || await box.get('place') || await box.get('joined')) no.add(org?.branch ?? FIRST); }
+  for (const room of rooms()) {
+    if (!rooms().includes(room)) continue; // taken off the phone meanwhile
+    const box = K.kv(inRoom(SYNC, room), filesOf(room)), [org, place, joined] = await Promise.all(['org', 'place', 'joined'].map((k) => box.get(k)));
+    if (org || place || joined) no.add(org?.branch ?? FIRST);
+  }
   for (const branch of await branchesOf(at)) {
     if (no.has(branch)) continue;
     const j = await K.join({ rem: at(branch), me: { ...self }, user: ctx.user || 'owner', keys: {}, appDev: (await ctx.deviceId?.().catch(() => null)) ?? null, make: false, ask: 'given' }).catch((e) => { if (e.status === 0) throw e; return { state: 'none' }; }); // one that reads badly is none

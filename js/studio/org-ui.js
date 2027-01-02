@@ -3,7 +3,7 @@
 // phone goes anywhere its person chooses what: everything, only the clients both have, one by one, or nothing.
 import { ROLES, can } from './roles.js';
 import { idFrom, newId, spoken } from './org.js';
-import { addRoom, chooseRoom, roomFor, rooms } from './rooms.js';
+import { addRoom, beginRoom, chooseRoom, roomFor, rooms } from './rooms.js';
 import { choose, keepHere, nothing, ownThings, shareAgain, staying } from './joining.js';
 import { linkProfiles, linksOf } from './people.js';
 import { decline, look, session } from './session.js';
@@ -52,7 +52,7 @@ async function enter(S, id, how, share, el, done) {
     try { await choose(S, await ownThings(S, await S.data()), share, ticked(el)); r = alone(await S.sync({ manual: true, ...how })); } catch (e) { if (!S.org) await S.alone(); throw e; }
     return `${await done(S, r)}${r.same?.length ? ` The same client in both, one now: ${r.same.join(', ')}.` : ''}`;
   }
-  const room = roomFor(id ?? newId()), N = await session(S.ctx, room);
+  const room = beginRoom(roomFor(id ?? newId())), N = await session(S.ctx, room);
   let says;
   try { says = await done(N, alone(await N.sync({ manual: true, ...how }))); } catch (e) { await N.leave(); throw e; }
   addRoom(room); await openIt(S, room); S.ctx.toast(says); await S.ctx.openStudio('organization');

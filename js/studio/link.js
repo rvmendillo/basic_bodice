@@ -30,7 +30,7 @@ export async function openChanges(keys, text) {
 }
 
 /** This device's id and key pair, its place in the Studio, and what was seen (js/kv.js). */
-export const kv = (name = 'bodice-studio-sync') => store(name);
+export const kv = (name = 'bodice-studio-sync', idb = undefined) => store(name, idb);
 
 // ---------- the keys file ----------
 /** This device's keys from the keys file, the older ones with them: { studio, finance?, owner?, old }, or null when it is not in. `pair`: in use, or as it is kept. */

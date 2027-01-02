@@ -62,6 +62,7 @@ export async function everyStudio(studio, copy) {
   if (!S) return null;
   const all = await studioThings(S, copy), more = {};
   for (const room of rooms().slice(1)) {
+    if (!rooms().includes(room)) continue; // left while the others were read
     const x = await studioThings(await studio(true, room), copy);
     for (const [k, v] of x.things) all.things.set(`o:${room}:${k}`, v);
     for (const k of Object.keys(x.counts)) all.counts[k] += x.counts[k];

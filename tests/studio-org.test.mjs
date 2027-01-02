@@ -8,7 +8,7 @@ import * as Rooms from '../js/studio/rooms.js';
 import { selfOf } from '../js/studio/self.js';
 import { remote } from '../js/studio/sync.js';
 import { newKeyPair, url64 } from '../js/studio.js';
-import { memoryKv } from '../js/kv.js';
+import { kv, memoryKv } from '../js/kv.js';
 import { everyStudio, everyStudioBack } from '../js/studio/whole.js';
 import { phone, newKeys } from './helpers/phone.mjs';
 import { fakeGitHub } from './helpers/github.mjs';
@@ -62,6 +62,9 @@ test('each organization has a room of its own on a phone; the first keeps the na
   Rooms.addRoom('k7qx3mpa'); Rooms.addRoom('k7qx3mpa'); Rooms.addRoom(''); assert.deepEqual(Rooms.rooms(), ['', 'k7qx3mpa']); Rooms.chooseRoom('ana', 'k7qx3mpa'); assert.deepEqual([Rooms.openRoom('ana'), Rooms.openRoom('bea')], ['k7qx3mpa', '']); Rooms.chooseRoom('bea', 'never-there'); assert.equal(Rooms.openRoom('bea'), '');
   Rooms.noteShared('k7qx3mpa', true); Rooms.noteShared('k7qx3mpa', true); Rooms.noteShared('', false); assert.ok(Rooms.isShared('k7qx3mpa') && !Rooms.isShared('')); Rooms.noteShared('', true); Rooms.noteShared('', false); assert.ok(!Rooms.isShared(''));
   const idb = { deleteDatabase: (n) => { gone.push(n); const r = {}; setTimeout(() => r.onsuccess()); return r; } }; await Rooms.dropRoom('k7qx3mpa', ['a', 'b'], { idb, drop: (k) => keys.push(k) }); assert.deepEqual([gone, keys, Rooms.rooms(), Rooms.openRoom('ana'), Rooms.isShared('k7qx3mpa')], [['a-k7qx3mpa', 'b-k7qx3mpa'], ['a-k7qx3mpa', 'b-k7qx3mpa'], [''], '', false]);
+  // one that was left is not opened again by what was still at it, until it is begun again
+  const asked = [], real = { open: (...x) => asked.push(x.join()) }, files = Rooms.filesOf('k7qx3mpa', real); assert.throws(() => files.open('a-k7qx3mpa', 1), /not on this phone any more/); await assert.rejects(kv('a-k7qx3mpa', files).get('org'), /not on this phone any more/); Rooms.filesOf('', real).open('a', 1);
+  assert.equal(Rooms.beginRoom('k7qx3mpa'), 'k7qx3mpa'); files.open('a-k7qx3mpa', 1); await Rooms.dropRoom('k7qx3mpa', [], { idb }); assert.throws(() => files.open('a-k7qx3mpa', 1)); Rooms.addRoom('k7qx3mpa'); files.open('a-k7qx3mpa', 2); await Rooms.dropRoom('k7qx3mpa', [], { idb }); assert.deepEqual(asked, ['a,1', 'a-k7qx3mpa,1', 'a-k7qx3mpa,2']);
 });
 test('a device is the same one in every organization: its id and key pair are made once', async () => {
   const box = memoryKv(), a = await selfOf(box, 'AB+/c='), b = await selfOf(box, 'other'); assert.equal(a.device, 'AB-_c'); assert.deepEqual([b.device, url64(b.pair.publicRaw)], [a.device, url64(a.pair.publicRaw)]); assert.match((await selfOf(memoryKv())).device, /^[0-9a-f]{8}$/);

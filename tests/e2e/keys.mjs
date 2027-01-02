@@ -79,5 +79,19 @@ export async function keyChecks({ b, devices, ok, newPage, closePage, closeConte
   ok('keys: two organizations on one phone, each with its own clients; the app closed and opened again, both are there and sync', begun === 'in AAAA2222 owner Made-up Rosa | in BBBB3333 owner Made-up Vera | 2' && again === begun, `${begun} || ${again}`);
   const gone = await pg.evaluate(async ([[s, r]]) => { const { session } = await import(s), base = document.querySelector('.view.active .st-root').session.ctx; await (await session(base, 'bbbb3333')).end(); return [(await indexedDB.databases()).filter((d) => d.name.endsWith('-bbbb3333')).length, (await import(r)).rooms().length].join(); }, [mods]);
   ok('keys: one that is ended leaves nothing on the phone or on GitHub, and the other stays', gone === '0,1' && !site.refs.has('org-bbbb3333') && site.refs.has('studio-data'), gone);
+  // left in the middle of a sync: what that still does brings nothing back
+  for (const p of ['git/ref/heads/org-cccc4444', 'contents/keys.json']) provoked.add(`keys-fourth: Failed to load resource: the server responded with a status of 404 (Not Found) @ /repos/${REPO}/${p}`); // not there before the first sync
+  const left = await pg.evaluate(async ([[s, r]]) => {
+    const { session } = await import(s), R = await import(r), base = document.querySelector('.view.active .st-root').session.ctx, c = { ...base, token: async () => 'made-up', repo: async () => ({ owner: 'made-up', repo: 'atelier' }) }, S = await session(c, 'cccc4444');
+    Object.defineProperty(S, 'ctx', { configurable: true, get: () => c, set() {} }); await S.sync({ manual: true, start: 'CCCC4444' }); R.addRoom('cccc4444'); await S.store.create('client', { name: 'Made-up Lia', created: '2027-01-02' });
+    const going = S.sync({ manual: true }).then((x) => x?.state, (e) => e.message); await S.leave(); const late = await Promise.all([going, S.sync({ manual: true }).then((x) => x?.state, (e) => e.message), S.store.list('client').then((l) => l.length, (e) => e.message)]);
+    await new Promise((ok) => { setTimeout(ok, 400); }); return [(await indexedDB.databases()).map((d) => d.name).filter((n) => n.endsWith('cccc4444')).join() || 0, R.rooms().join(), ...late].join(' | ');
+  }, [mods]);
+  ok('keys: one that is left in the middle of a sync leaves nothing either; the sync is waited for, and nothing opens its files again', left.startsWith('0 |  | in | ') && left.split('not on this phone any more').length === 3, left);
+  const first = await pg.evaluate(async ([[s]]) => {
+    const { session } = await import(s), base = document.querySelector('.view.active .st-root').session.ctx, S = await session(base, ''), c = { ...base, token: async () => 'made-up', repo: async () => ({ owner: 'made-up', repo: 'atelier' }) };
+    Object.defineProperty(S, 'ctx', { configurable: true, get: () => c, set() {} }); const was = S.place?.state, going = S.sync({ manual: true }); await S.leave(); return [was, (await going)?.state, S.org, S.place, (await S.whole.list('client')).length, (await S.sync({ manual: true })).state].join(' | ');
+  }, [mods]);
+  ok('keys: the first one too: its records go, and nothing syncs there any more', first === 'in | in |  |  | 0 | none', first);
   await closeContext(ctx);
 }
