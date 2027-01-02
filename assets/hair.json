@@ -1,0 +1,392 @@
+[
+{
+"id": "bob02",
+"name": "Bob",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "bob01",
+"name": "Side bob",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "ponytail01",
+"name": "Ponytail",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "long01",
+"name": "Long",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "braid01",
+"name": "Braid",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "short01",
+"name": "Short",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "short02",
+"name": "Crop",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "short03",
+"name": "Buzz",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "short04",
+"name": "Fade",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "afro01",
+"name": "Afro",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "cortushaggygreenhair",
+"name": "Shaggy",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "cortushortmessyhair",
+"name": "Short messy",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "cortustraightbangs",
+"name": "Straight bangs",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "cortustrawberrycloudhair",
+"name": "Cloud curls",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "culturalibrehair01",
+"name": "Layered long",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "culturalibrehair02",
+"name": "Short layered",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "culturalibrehair05",
+"name": "Side part",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "culturalibrehair06",
+"name": "Wavy long",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "elvsdoublemhbraid",
+"name": "Double braids",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "elvsfrenchbraidvariation",
+"name": "French braid",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "elvsreversefrenchbraidbu",
+"name": "Braided bun",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "elvsunkemptfrenchbraid",
+"name": "Loose French braid",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "faydaenhair1",
+"name": "Shoulder length",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "learninganimehair",
+"name": "Anime",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "littlerightbobcuthair",
+"name": "Bob cut",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "o4sakenlong01",
+"name": "Long straight",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "rehmanpolanskihairbunbro",
+"name": "Bun",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "sonntag78blondwithheadba",
+"name": "Headband",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "sonntag78junglebookhair",
+"name": "Tousled",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "toigobluntbob",
+"name": "Blunt bob",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "toigobluntbobwithbangs",
+"name": "Blunt bob, bangs",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "toigocurledunderbob",
+"name": "Curled-under bob",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "toigocurledunderbobwithb",
+"name": "Curled-under bob, bangs",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "toigoinvertedbob",
+"name": "Inverted bob",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "toigoinvertedbobwithbang",
+"name": "Inverted bob, bangs",
+"licence": "CC0",
+"author": "MakeHuman"
+},
+{
+"id": "elvsadriennehair",
+"name": "Adrienne",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "elvsashleymayhair",
+"name": "Ashley",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "elvsbraidedrows",
+"name": "Cornrows",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "elvsdaisyhair",
+"name": "Daisy",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "elvsgrumphair",
+"name": "Swept back",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "elvshazelhair",
+"name": "Hazel",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "elvsinvertedcurlybob",
+"name": "Curly bob",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "elvsislandprincesshair",
+"name": "Island waves",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "elvsladyhippyhair",
+"name": "Long waves",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "elvslarahair",
+"name": "Long braid",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "elvsmaxwellhair",
+"name": "Side swept",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "elvsmickyafro",
+"name": "Short afro",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "elvsshortdaisyhair",
+"name": "Short Daisy",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "elvsshortsidedo",
+"name": "Short side part",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "elvswavybob",
+"name": "Wavy bob",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "elvswitchylilbob",
+"name": "Little bob",
+"licence": "CC-BY 4.0",
+"author": "elvs"
+},
+{
+"id": "culturalibrehair11",
+"name": "Pixie",
+"licence": "CC-BY 4.0",
+"author": "culturalibre"
+},
+{
+"id": "culturalibrehair12",
+"name": "Undercut",
+"licence": "CC-BY 4.0",
+"author": "culturalibre"
+},
+{
+"id": "culturalibrehair13",
+"name": "Quiff",
+"licence": "CC-BY 4.0",
+"author": "culturalibre"
+},
+{
+"id": "culturalibrehair14",
+"name": "Slick back",
+"licence": "CC-BY 4.0",
+"author": "culturalibre"
+},
+{
+"id": "culturalibrehair17",
+"name": "Messy medium",
+"licence": "CC-BY 4.0",
+"author": "culturalibre"
+},
+{
+"id": "culturalibrehair18",
+"name": "Mohawk",
+"licence": "CC-BY 4.0",
+"author": "culturalibre"
+},
+{
+"id": "grinsegoldwigbowtie",
+"name": "Bow ponytail",
+"licence": "CC-BY 4.0",
+"author": "grinsegold"
+},
+{
+"id": "grinsegoldwigbunblondebr",
+"name": "Bun with braids",
+"licence": "CC-BY 4.0",
+"author": "grinsegold"
+},
+{
+"id": "o4sakenchinesebob01",
+"name": "Straight bob",
+"licence": "CC-BY 4.0",
+"author": "o4saken"
+},
+{
+"id": "o4sakencurly01",
+"name": "Curly",
+"licence": "CC-BY 4.0",
+"author": "o4saken"
+},
+{
+"id": "punkduckalpha7curly",
+"name": "Long curls",
+"licence": "CC-BY 4.0",
+"author": "punkduck"
+},
+{
+"id": "punkduckalpha7curly2",
+"name": "Long curls 2",
+"licence": "CC-BY 4.0",
+"author": "punkduck"
+},
+{
+"id": "punkduckalpha7long",
+"name": "Very long",
+"licence": "CC-BY 4.0",
+"author": "punkduck"
+},
+{
+"id": "punkduckalpha7long2",
+"name": "Very long 2",
+"licence": "CC-BY 4.0",
+"author": "punkduck"
+}
+]

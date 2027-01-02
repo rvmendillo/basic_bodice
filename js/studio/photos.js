@@ -1,0 +1,1 @@
+const i="photo:",n=o=>[...o.image?.url?[{key:"image",...o.image}]:[],...Object.entries(o).filter(([t,e])=>t.startsWith(i)&&e).map(([t,e])=>({key:t,file:t.slice(i.length),...e})).sort((t,e)=>String(t.at).localeCompare(String(e.at)))],r=(o,{w:t,h:e},a=new Date().toISOString())=>({[`${i}${o}`]:{w:t,h:e,at:a}});export{r as photoField,n as photosOf};
