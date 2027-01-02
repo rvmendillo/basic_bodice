@@ -25,6 +25,7 @@ Delete anything, with a log that keeps everything. The Dressmaker's data at work
 
 **Fixed**
 - A payment or an expense of last month that you corrected this month counted twice in last month's statements: the wrong amount and the right one. Now last month stays as it was, and this month has the difference. Statements from before become right by themselves.
+- On a slow iPhone the app could restart itself once, just after it was opened for the very first time.
 - Cut: a wider fabric could be said to need more length than a narrower one. The app now tries several layouts and takes the shortest. About one layout in ten needs less fabric than before.
 
 ## 1.55.0 (2 Jan 2027)

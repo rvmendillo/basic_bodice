@@ -173,8 +173,13 @@ const smallTargets = () => [...document.querySelectorAll('button, summary, selec
   return r.height < 43.5 || r.width < 43.5;
 }).map((e) => `${e.id || e.className || e.tagName}:${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`);
 
+/** What fades or moves has come to rest, however slow the computer is; what never ends is left alone. */
+const still = (pg) => pg.evaluate(async () => {
+  const frame = () => new Promise((ok_) => { requestAnimationFrame(() => ok_()); }), moving = () => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity);
+  for (let i = 0; i < 20; i++) { await frame(); await frame(); const now = moving(); if (!now.length) return; await Promise.race([Promise.allSettled(now.map((a) => a.finished)), new Promise((ok_) => { setTimeout(ok_, 2000); })]); }
+});
 async function axe(pg, what) {
-  await pg.waitForTimeout(350); // let fades (nav title) finish
+  await pg.waitForTimeout(350); await still(pg); // the title in the bar fades in once the page is scrolled
   // Evaluated, not added as a <script>: the page's CSP rightly blocks inline scripts.
   if (!(await pg.evaluate(() => !!window.axe))) await pg.evaluate(readFileSync(AXE, 'utf8'));
   const r = await pg.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'], rules: { 'meta-viewport': { enabled: false } } })).violations.map((v) => `${v.id}(${v.nodes.length}): ${v.nodes[0]?.target}`));

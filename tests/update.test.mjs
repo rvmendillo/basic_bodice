@@ -156,6 +156,13 @@ test('another tab started it, or the first install: only the first is an update'
   assert.equal(b.log.restarts, 0);
 });
 
+test('the very first worker, in charge before it says that it is installed (Safari on a slow phone): no update, and no restart', async () => {
+  const a = app({ controller: false, moment: { ...calm, touched: false, openFor: 1000 } }), first = madeWorker('1.54.0', a.sw); first.state = 'installing'; a.reg.installing = first; await a.up.start();
+  first.state = 'installed'; a.sw.controller = first; first.dispatchEvent(new Event('statechange')); a.sw.dispatchEvent(new Event('controllerchange')); first.active(); await tick(40);
+  assert.equal(a.log.restarts, 0); assert.ok(!first.said.includes('take-over')); assert.equal(a.up.waiting, null);
+  await a.arrives('1.54.1'); await until(() => a.log.restarts); assert.equal(a.log.restarts, 1, 'the next one is an update');
+});
+
 test('looking for updates: not too often, now when asked; offline or blocked is no error', async () => {
   const a = app(); await a.up.check(); assert.equal(a.log.looks, 0, 'not registered yet');
   await a.up.start(); await a.up.check(); await a.up.check(); assert.equal(a.log.looks, 1);

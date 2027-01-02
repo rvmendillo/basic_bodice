@@ -105,7 +105,7 @@ export function updates({ sw, version, auto, state, session, restart, offer, rea
       });
       try { reg = await sw.register('sw.js'); } catch { /* blocked here */ }
       if (!reg) return;
-      const watch = (w) => w?.addEventListener('statechange', () => { if (w.state === 'installed' && sw.controller) found(w); });
+      const watch = (w) => w?.addEventListener('statechange', () => { if (w.state === 'installed' && sw.controller && sw.controller !== w) found(w); }); // the first one ever here is no update, also where it is in charge before it says that it is installed (Safari on a slow phone)
       watch(reg.installing);
       reg.addEventListener('updatefound', () => watch(reg.installing));
       if (reg.waiting) await found(reg.waiting); // downloaded the last time the app was open
