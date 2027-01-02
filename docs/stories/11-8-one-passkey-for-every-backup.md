@@ -1,6 +1,6 @@
 # Story 11.8: One passkey for every backup
 
-Status: in-progress (1.57.0)
+Status: done (1.57.0)
 Parent: story 11.0 (G3, G5), after story 11.6
 
 ## Story

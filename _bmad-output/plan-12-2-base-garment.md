@@ -3,7 +3,7 @@ title: 'Nobody in the 3D view without a base garment'
 type: bugfix
 ticket: '12-2-nobody-without-a-base-garment'
 created: '2027-01-02'
-status: in-progress
+status: built
 baseline_revision: 'b027b6c70818573f9380b2b1617dcbb872dbe33d'
 route: 'oneshot'
 route_source: 'pinned'

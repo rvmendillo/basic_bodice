@@ -3,7 +3,7 @@ title: 'A layout for someone who knows QuickBooks'
 type: feature
 ticket: '11-7-a-layout-for-an-accountant'
 created: '2027-01-02'
-status: in-progress
+status: built
 baseline_revision: '56cdccc9d5390f73b58bfd8e03545ade6cfada71'
 route: 'oneshot'
 route_source: 'pinned'

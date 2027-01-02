@@ -1,6 +1,6 @@
 # Story 11.7: A layout for someone who knows QuickBooks
 
-Status: in-progress (1.57.0)
+Status: done (1.57.0)
 Parent: story 11.0 (Phase 3, §2 reports), after stories 11.2, 11.4 and 11.5
 
 ## Story

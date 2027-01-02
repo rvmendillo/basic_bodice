@@ -3,7 +3,7 @@ title: 'The 3D view loads side by side'
 type: refactor
 ticket: '12-1-3d-view-side-by-side'
 created: '2027-01-02'
-status: in-progress
+status: built
 baseline_revision: 'c47d630fea6100109251a872ebd08c4ccf4ba445'
 route: 'oneshot'
 route_source: 'pinned'

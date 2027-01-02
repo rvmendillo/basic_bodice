@@ -7,4 +7,4 @@
 - [x] 2.2 Browser: the body asked for once, no shapes before an expression, each failure said (`tests/e2e/run.mjs`)
 - [x] 2.3 The time limit counts until the picture is drawn (`tests/perf/browser.mjs`, `docs/testing.md`)
 - [x] 2.4 Architecture, decisions, CHANGELOG
-- [ ] 2.5 `npm run check` with 100% lines and functions, budgets, the Pages build; released with 1.57.0
+- [x] 2.5 `npm run check` with 100% lines and functions, budgets, the Pages build; released with 1.57.0

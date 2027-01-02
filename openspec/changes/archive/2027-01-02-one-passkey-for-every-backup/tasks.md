@@ -8,4 +8,4 @@
 - [x] 2.2 Browser: in with the passphrase, one check uploads; the file without a passphrase; a lock without Face ID; no token (`tests/e2e/copies.mjs`)
 - [x] 2.3 User guide, `docs/studio/backup.md`, security, decisions, CHANGELOG
 - [x] 2.4 `npm run check` with 100% lines and functions, budgets, the Pages build, `npm run audit:ui`
-- [ ] 2.5 Version 1.57.0, deploy, check the live site
+- [x] 2.5 Version 1.57.0, deploy, check the live site

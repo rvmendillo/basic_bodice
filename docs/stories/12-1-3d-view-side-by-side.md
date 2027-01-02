@@ -1,6 +1,6 @@
 # Story 12.1: The 3D view loads side by side
 
-Status: in-progress (1.57.0)
+Status: done (1.57.0)
 Parent: epic 12, performance
 
 ## Story

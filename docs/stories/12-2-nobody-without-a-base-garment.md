@@ -1,6 +1,6 @@
 # Story 12.2: Nobody in the 3D view without a base garment
 
-Status: in-progress (1.57.0)
+Status: done (1.57.0)
 Parent: epic 12; found on 2 January 2027 while comparing the drapes of two versions
 
 ## Story

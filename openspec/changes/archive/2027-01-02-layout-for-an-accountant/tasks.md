@@ -13,4 +13,4 @@
 - [x] 3.1 Unit tests for each; browser tests on a phone and on a wide screen, also in Safari's engine; the statement's pages looked at
 - [x] 3.2 Tour, Help, user guide, `docs/studio/`, decisions, architecture, security, testing, CHANGELOG
 - [x] 3.3 `npm run check` with 100% lines and functions, budgets, the Pages build, `npm run audit:ui` in eight ways, a real update from 1.56.0, a device on 1.56.0 beside it
-- [ ] 3.4 Version 1.57.0, deploy, check the live site
+- [x] 3.4 Version 1.57.0, deploy, check the live site

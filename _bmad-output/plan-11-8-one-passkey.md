@@ -3,7 +3,7 @@ title: 'One passkey for every backup'
 type: feature
 ticket: '11-8-one-passkey-for-every-backup'
 created: '2027-01-02'
-status: in-progress
+status: built
 baseline_revision: 'ecc753d1e667c6228787024f235b9c9d0fe46e65'
 route: 'oneshot'
 route_source: 'pinned'
