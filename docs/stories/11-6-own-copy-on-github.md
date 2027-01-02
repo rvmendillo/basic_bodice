@@ -1,6 +1,6 @@
 # Story 11.6: A copy of one's own, by itself, encrypted
 
-Status: done (1.56.0)
+Status: done (1.56.0, live 2 January 2027)
 Parent: story 11.0 (G3, G5, G7), after stories 8.5 (automatic backups) and 11.1
 
 ## Story

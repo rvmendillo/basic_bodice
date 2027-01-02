@@ -1,6 +1,6 @@
 # Story 11.4: Delete anything, with a log that keeps everything
 
-Status: done (1.56.0)
+Status: done (1.56.0, live 2 January 2027)
 Parent: story 11.0 (G3, G5), after story 11.2
 
 ## Story

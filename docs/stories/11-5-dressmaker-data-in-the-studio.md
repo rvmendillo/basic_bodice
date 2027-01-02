@@ -1,6 +1,6 @@
 # Story 11.5: The Dressmaker's data at work in the Studio
 
-Status: done (1.56.0)
+Status: done (1.56.0, live 2 January 2027)
 Parent: story 11.0 (1C, 1J, 1K, 2A), after story 11.2
 
 ## Story
