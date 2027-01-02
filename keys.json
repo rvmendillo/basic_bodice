@@ -10,23 +10,32 @@
   }
  },
  "studio": {
-  "345ee48a": "{\"v\":1,\"epk\":\"CADH1v1l07nVbccD8EaNrjo5F1kpJuQJWOKPSvnQfzY\",\"iv\":\"_4tJm0Tt_PLje5Ms\",\"ct\":\"W-IiYCiL1Yd5n_mxx42RKwsipbMSgwSIicpjROAwINn3LrcgWSuerOhQ4adEuG6K\"}"
+  "345ee48a": "{\"v\":1,\"epk\":\"CADH1v1l07nVbccD8EaNrjo5F1kpJuQJWOKPSvnQfzY\",\"iv\":\"_4tJm0Tt_PLje5Ms\",\"ct\":\"W-IiYCiL1Yd5n_mxx42RKwsipbMSgwSIicpjROAwINn3LrcgWSuerOhQ4adEuG6K\"}",
+  "backup-40f9026d": "{\"v\":1,\"epk\":\"NWoc9Kpa8y_9hJeYzun6SqN8MdkW-MJcjZozW1m-9jY\",\"iv\":\"zMLvIdWov5aYWRw9\",\"ct\":\"qdAia6Zs0yB61n2kOVnGXzQS1jIGKjw2RrWbvj4z0qX6QbdBSKliddL6bFUH_5dZ\"}"
  },
  "finance": {
-  "345ee48a": "{\"v\":1,\"epk\":\"qOO6L5GGTkLZoxh9YaqWhqdQdiKe9iwqRVRZTxsFORQ\",\"iv\":\"XWgHepNA7DvIst-5\",\"ct\":\"2saFq8UoyKbwvBXJWkRF4vUvaKRlTuO2oiXexQT8eJEPxGC0HplIj6XQHGD7z3Sq\"}"
+  "345ee48a": "{\"v\":1,\"epk\":\"qOO6L5GGTkLZoxh9YaqWhqdQdiKe9iwqRVRZTxsFORQ\",\"iv\":\"XWgHepNA7DvIst-5\",\"ct\":\"2saFq8UoyKbwvBXJWkRF4vUvaKRlTuO2oiXexQT8eJEPxGC0HplIj6XQHGD7z3Sq\"}",
+  "backup-40f9026d": "{\"v\":1,\"epk\":\"Oip6l-JOtp7SzkGuWkzJF8MLM9OfIq0lJjWdkliBLn4\",\"iv\":\"4XUgXW32M_0ZrZD0\",\"ct\":\"PihxtlhocREXEmc5YIy5OOujLpZsuAazhS-ujzuhKI4pZCM4ddfJiISGUajqLzI3\"}"
  },
  "owner": {
-  "345ee48a": "{\"v\":1,\"epk\":\"ULmxhwX6FOl9B6KcXpf5z0jfAtLToP00X40xuPHcuxY\",\"iv\":\"3otgGrMTvtvsWQnA\",\"ct\":\"Nswmq26n7bGONk8d_6m0zCzqZSGzL0mkHZ4d2sd1bObRXiCi_04P7p4amj23hNoWVLUUjF2eGZRzVRk7rVRUIavPWnQaKyyhhKISjXPoGDUFwwsG6CgHZgxGcS4u5QBEnlOQl37QPyy0sVpXRY3bie6VyDlzFuPr2Iy7xu_5KRWWkpkmPQ27BVZ9OIXyBXhnOXvA1m16ewZKT0cctiJr_0p_dFGbqTtkG_rZC85UneIHkHTCxoiPr6yaVwi32IQz-gQm_H2pbFjuM4jxdMDQ7CBXOPgcPnjDpDQsgsiH\"}"
+  "345ee48a": "{\"v\":1,\"epk\":\"ULmxhwX6FOl9B6KcXpf5z0jfAtLToP00X40xuPHcuxY\",\"iv\":\"3otgGrMTvtvsWQnA\",\"ct\":\"Nswmq26n7bGONk8d_6m0zCzqZSGzL0mkHZ4d2sd1bObRXiCi_04P7p4amj23hNoWVLUUjF2eGZRzVRk7rVRUIavPWnQaKyyhhKISjXPoGDUFwwsG6CgHZgxGcS4u5QBEnlOQl37QPyy0sVpXRY3bie6VyDlzFuPr2Iy7xu_5KRWWkpkmPQ27BVZ9OIXyBXhnOXvA1m16ewZKT0cctiJr_0p_dFGbqTtkG_rZC85UneIHkHTCxoiPr6yaVwi32IQz-gQm_H2pbFjuM4jxdMDQ7CBXOPgcPnjDpDQsgsiH\"}",
+  "backup-40f9026d": "{\"v\":1,\"epk\":\"fs-jLzE2YteC0dtPGZ_HqHY2rD-KaKjtIGEUTrKzvjE\",\"iv\":\"l95u86zjautVhOcC\",\"ct\":\"gIH9NC5NQxRKbwxSJjAIpXughFEamgpgZoyNQ7soiukmIozkpeuwlDfRB6YC0qCCJGkAql8LIlNIB63GrAyOUnQpILGhCNBkp6anR5_WNURV_tKkKo1ikxEbgmhJwbLvKbaAYxoI1eQPb6D4QzVw4QY-58aak4EjBLCvTufO4YUR7palx-u3EXD9V5Wwem3UeDcSFUCgtoDRxXqz13fJcempJYyKlfUmxaapLLiKyBXyQA59bG53Y94sSBrCF41XrXtQM6jXhGEEZnimlgxN6iN89rQ5rhK6ccqHcmrd\"}"
  },
- "turn": 1798873051243,
+ "turn": 1798873158356,
  "root": {
   "x": "JY2hatPMpCsFiL3WfGA-uMihQsHaz08ZKJjIO5z4B0g",
   "y": "advgtuAqKNUhWkvIPncJ8983NW2pKvfZ6URXyz2rF9Y"
  },
  "gen": 0,
  "presets": {},
- "backups": {},
- "sealed": "943yAAvMoTw7Awuf5c05o702iGvpG3AXH7qUJHTgYDA=",
- "word": "{\"turn\":1798873051243,\"root\":{\"x\":\"JY2hatPMpCsFiL3WfGA-uMihQsHaz08ZKJjIO5z4B0g\",\"y\":\"advgtuAqKNUhWkvIPncJ8983NW2pKvfZ6URXyz2rF9Y\"},\"gen\":0,\"devices\":{\"345ee48a\":{\"pub\":\"6Hp1AwpW465WE-H-TsVkDw0GjSd1Jjk8eD2t-iQZEQc\",\"user\":\"uUQTgdYwq\",\"role\":\"owner\",\"appDev\":\"+ELx1NWHSovizuCoAQU3AA==\"}},\"presets\":{},\"backups\":{},\"sealed\":\"943yAAvMoTw7Awuf5c05o702iGvpG3AXH7qUJHTgYDA=\"}",
- "sig": "hONpnRKoTxKDJU8hGHADuK1LuFH82Q7jRiYFjyKOyuWvI0RYVLMByLnap3XQ2HZFmB4Sb4o9o/uM8yv0mGgUaQ=="
+ "backups": {
+  "backup-40f9026d": {
+   "pub": "qKPBfAognL_VdTA6KVN00Aca1CGlHh-QZc6DwsiX83c",
+   "at": "2027-01-02T06:59:18.353Z",
+   "by": "345ee48a"
+  }
+ },
+ "sealed": "zSmuNTAUnBH9v4zWhvg5n0SisPA/1CmP5djg9rJrN3I=",
+ "word": "{\"turn\":1798873158356,\"root\":{\"x\":\"JY2hatPMpCsFiL3WfGA-uMihQsHaz08ZKJjIO5z4B0g\",\"y\":\"advgtuAqKNUhWkvIPncJ8983NW2pKvfZ6URXyz2rF9Y\"},\"gen\":0,\"devices\":{\"345ee48a\":{\"pub\":\"6Hp1AwpW465WE-H-TsVkDw0GjSd1Jjk8eD2t-iQZEQc\",\"user\":\"uUQTgdYwq\",\"role\":\"owner\",\"appDev\":\"+ELx1NWHSovizuCoAQU3AA==\"}},\"presets\":{},\"backups\":{\"backup-40f9026d\":{\"pub\":\"qKPBfAognL_VdTA6KVN00Aca1CGlHh-QZc6DwsiX83c\",\"at\":\"2027-01-02T06:59:18.353Z\",\"by\":\"345ee48a\"}},\"sealed\":\"zSmuNTAUnBH9v4zWhvg5n0SisPA/1CmP5djg9rJrN3I=\"}",
+ "sig": "nMz2nf0etvxJASAITpRs+5hU1IUdzHX5JMiKtjkR+oHRs5Y/g9nk5FwW/Ko777QZz9hWWbynQV/Dn2bzyxfqaA=="
 }
