@@ -11,7 +11,7 @@ Structured records, each sealed on its own. There is no server and no database s
 | `v` | How many times it was written here |
 | `hlc` | When it was last changed, by a clock that agrees between devices |
 | `created`, `updated` | Times |
-| `archived` | Put away. Nothing is erased |
+| `archived` | Put away. With a field `voided` in the body it no longer counts; with `deleted` it is in no list, total or export. Nothing is erased: it can be brought back |
 | `wait` | Not sent yet: which changes, or all of it |
 | `body` | The fields, sealed with AES-256-GCM under the scope's key and tied to this record. Inside, each field has its own clock: when two people change one record, each field keeps the later change |
 
@@ -21,8 +21,8 @@ Amounts and quantities are exact: a fraction as text (`"71/2"`), never a floatin
 **Scope `studio`** (every role gets these):
 | Type | Holds | Belongs to |
 |---|---|---|
-| `client` | name, phone, email, address, preferences, colours, important dates, notes | |
-| `measurement` | date, unit, the values by name (`custom:…` for your own) | client, order |
+| `client` | name, phone, email, address, preferences, colours, important dates, notes, the next fitting that no order arranges | |
+| `measurement` | date, unit, the values by name: the Studio's, the drafting's (`neckline`), those a style adds (`draft:cuff`), your own (`custom:…`); `null` for one that was taken out that day | client, order |
 | `design` | name, category, the words of §1D, a small picture | client (or no one) |
 | `supplier` | name, contact, address, what they supply, rating, notes | |
 | `material` | name, category, colour, description, the unit it is bought in and used in, width, length of a piece, reorder level, notes | supplier |
@@ -51,12 +51,15 @@ Amounts and quantities are exact: a fraction as text (`"71/2"`), never a floatin
 What is worked out is not stored: stock on hand, what is owed, the journal, the statements and the reports come from these records each time (`records.js`, `books.js`, `ledger.js`, `reports.js`).
 
 ## Corrections
-A money record is never changed in place. Changing its amount, day or order makes a new record that `replaces` it, and the old one gets `voided` with the day and the reason. The journal takes the old one back on the day of the correction, so a month that is over stays as it was.
+A money record is never changed in place. Changing its amount, day or order makes a new record that `replaces` it, and the old one gets `voided` with the day and the reason. The journal takes the old one back on the day of the correction. When the new one is dated in a month that is over by then, it goes in on that day too: a month that is over stays as it was. Deleting is the exception: the record leaves the journal as if it had never been there, and the log says so.
+
+## The audit log
+One entry for each action, written in the same transaction as the change. Every device has its own chain: its entries are numbered without a gap, and each carries the SHA-256 fingerprint of the one before. Kept as `{ d, n, s, p, iv, ct }`: device, number, scope, fingerprint, and the sealed entry (person, role, device name, time, action, record, each field before and after, reason). A role without money keeps the entries about money, and cannot open them.
 
 ## On the device
 | IndexedDB | Holds |
 |---|---|
-| `bodice-studio-data` | the sealed records, and a log of every change (when, who, which record; not the contents) |
+| `bodice-studio-data` | the sealed records, and the sealed audit log |
 | `bodice-studio-keys` | the keys of the two scopes, in use and earlier |
 | `bodice-studio-sync` | this device's own key pair, its place in the Studio, what it has sent and read |
 
@@ -66,5 +69,6 @@ The branch `studio-data`:
 |---|---|
 | `keys.json` | the devices and their roles, signed by the owner, and the keys sealed for each device |
 | `ops/<device>/<number>.json` | the sealed changes of one device, in order. After 60 files they are made into one |
+| `audit/<device>/<first>-<last>.json` | the sealed log entries of one device. After 40 files they are made into one |
 
-Nothing in it can be read without a key: no name, no amount, no title. What can be seen: how many devices there are, their roles, when they write and how much. More in [security](../security.md#the-studio-on-several-devices-1540).
+Nothing in it can be read without a key: no name, no amount, no title. What can be seen: how many devices there are, their roles, when they write and how much. A person's own copies are on branches of their own, `copy-…`: [user guide](../user-guide.md#copies-on-github). More in [security](../security.md#the-studio-on-several-devices-1540).

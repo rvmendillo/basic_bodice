@@ -24,7 +24,7 @@ export function designs(S, D) {
   return [list(S, 'designs', seen.map((d) => ({ text: [d.name, d.category, name(d.client), ...DETAILS.map(([k]) => d[k]), d.description, d.notes].join(' '),
     make: () => to(S, { title: d.name, sub: [d.category, name(d.client), d.colours].filter(Boolean).join(' · '), image: thumb(d) }, 'design', { id: d.id }, 'st-design') })),
   { cls: 'st-design-list', what: 'designs', none: 'No designs yet: keep sketches and photos here, for a client or for later.', before: [adds(S, 'Add a design', 'design-new'), all.length ? field('Show', pick) : null] }),
-  archived(S, 'old-designs', D.all('design').filter((d) => d.archived), (d) => d.name, 'st-restore-design')];
+  archived(S, 'old-designs', D.all('design').filter((d) => d.archived), (d) => d.name, 'st-restore-design', 'design')];
 }
 
 export const designPages = {
@@ -52,7 +52,7 @@ export const designPages = {
     const remove = (p, i) => button('Remove', async () => {
       if (!confirm('Remove this picture from the design?')) return;
       const next = i === 0 ? pics[1] : null;
-      if (p.file) await S.store.archive(p.file);
+      if (p.file) await S.store.remove([p.file]);
       await save({ [p.key]: null, ...(i === 0 ? { thumb: next ? await thumbOf({ url: next.url ?? (await S.store.get(next.file)).url }) : null } : {}) }, 'Picture removed.');
     }, 'nav-text danger st-pic-remove');
     const add = async () => {

@@ -26,9 +26,6 @@ Two samples of the client's document: [without](sample-quotation.pdf) and [with 
 - A device without a money role never receives the key to the money records.
 
 ## Not built yet
-- Delete and Void for every record, with a log of who did what that one can read (planned: 1.56.0). Today things are archived or cancelled, and can be brought back.
-- All the drafting measurements in the Studio; today bust, waist and hip are shared (planned: 1.56.0).
-- A copy of everything that goes to GitHub by itself, encrypted, also for a phone that shares with no one (planned: 1.56.0). Today: save a backup.
 - The layout for someone used to QuickBooks, with Reconcile, Close the books, a statement for the client and recurring expenses (planned: 1.57.0).
 - An organization ID to choose which devices work together (planned: 1.58.0).
 - Replying to Messenger from the app. It needs Meta's approval and a server. Sharing works through the share sheet.
@@ -39,11 +36,11 @@ Two samples of the client's document: [without](sample-quotation.pdf) and [with 
 
 ## For a developer
 - **Code:** `js/studio/`, one module per concern.
-  - Rules, without a screen: `money`, `units`, `costing`, `inventory`, `quote`, `versions`, `ledger`, `books`, `reports`, `settings`, `records` (one reading of everything), `export`, `message`, `measures`, `roles`, `find`, `nav`.
-  - Storage and sync: `store`, `sync`, `link` and `word` (the signed list of devices), `session`, `backup`, `people` (one list of clients with the Dressmaker).
-  - Screens: `ui` (tabs, pages, drawing), `kit` (forms, lists, rows), and one per part: `today-ui`, `clients-ui`, `designs-ui`, `costing-ui`, `stock-ui`, `orders-ui`, `quotes-ui`, `money-ui`, `books-ui`, `growth-ui`, `settings-ui`, `devices-ui`, `find-ui`.
+  - Rules, without a screen: `money`, `units`, `costing`, `inventory`, `quote`, `versions`, `ledger`, `books`, `reports`, `settings`, `records` (one reading of everything), `belongs` (what goes with a record), `fittings`, `drafting` and `drafted` (the Dressmaker's measurements and drafts), `words` (records in words, for the log), `export`, `message`, `measures`, `roles`, `find`, `nav`.
+  - Storage and sync: `store` and `seal`, `audit` and `logsync` (the log), `sync`, `link` and `word` (the signed list of devices), `session`, `backup`, `whole` (the Studio in a person's own copy), `people` (one list of clients with the Dressmaker).
+  - Screens: `ui` (tabs, pages, drawing), `kit` (forms, lists, rows), and one per part: `today-ui`, `clients-ui`, `designs-ui`, `costing-ui`, `stock-ui`, `orders-ui`, `quotes-ui`, `money-ui`, `books-ui`, `growth-ui`, `settings-ui`, `devices-ui`, `find-ui`, `delete-ui`, `audit-ui`, `draft-ui`.
 - **A new page:** add it to a module's pages, to the roles in `find.js` and to `scripts/ui-audit.mjs`. The tests fail until all three know it.
 - **Money** is exact: fractions over BigInt (`money.js`). Costs keep their fractions until they are shown. What is agreed with a client, paid, billed or booked is whole centavos, so paying the amount shown settles it.
 - **Key pairs** are kept through `js/keybox.js`: Safari loses an X25519 key that is kept as it is.
 - **Tests:** `tests/studio-*.test.mjs`, with the specification's acceptance tests 1 to 7; `tests/e2e/studio.mjs` with one, two and three phones; `tests/e2e/keys.mjs` (the app closed and opened again); `npm run audit:ui` (every page, on an iPhone and an iPad). What needs no Face ID also runs in Safari's engine. All clients and amounts are made up (`scripts/studio-demo.mjs`).
-- **Specs:** `docs/stories/11-0-tdr-studio.md` (checked line by line in `_bmad-output/story-11-0-check-1-55.md`), stories 11.1 to 11.3, `openspec/specs/studio-*`, constitution VII. What is protected and what is not: [security](../security.md#the-studio-on-several-devices-1540).
+- **Specs:** `docs/stories/11-0-tdr-studio.md` (checked line by line in `_bmad-output/story-11-0-check-1-55.md`), stories 11.1 to 11.6, `openspec/specs/studio-*`, constitution VII. What is protected and what is not: [security](../security.md#the-studio-on-several-devices-1540).

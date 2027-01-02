@@ -7,14 +7,14 @@ import { saveRate, showRate, readPricing, PRICING_ID, METHODS, addMethod } from 
 import { DEFAULTS } from './costing.js';
 import { LAST } from './orders-ui.js';
 import { syncCells, unreadable, asking, lastBackup } from './devices-ui.js';
-import { h, field, input, number, area, check, section, to, adds, page, line, note, button, need, at, formPage, putAway, archived, plural } from './kit.js';
+import { h, field, input, number, area, check, section, to, adds, page, line, note, button, need, at, formPage, putAway, archived, deleteRow, plural } from './kit.js';
 
 // ---------- an activity and what an hour of it costs ----------
 const RATE = (r) => h('div', { class: 'group' }, field('Activity', input('name', { value: r?.name ?? '', placeholder: 'Required' })), field('An hour costs (₱)', number('rate', r ? short(r.rate) : '')));
 const keepRate = (S, id) => async (v, now) => {
   const rate = at('rate', () => amount(v.rate, 'The rate'));
   need(v.name, 'name', 'Name the activity.'); need(R(rate).n > 0n, 'rate', 'Type what an hour costs.');
-  need(!now.rates().some((x) => x.id !== id && x.name.toLowerCase() === v.name.toLowerCase()), 'name', `${v.name} is in the list already.`);
+  need(!now.rates().some((x) => x.id !== id && !x.gone && x.name.toLowerCase() === v.name.toLowerCase()), 'name', `${v.name} is in the list already.`);
   await saveRate(S.store, id, { name: v.name, rate });
   return `${v.name}: ${php(rate)} an hour.`;
 };
@@ -31,7 +31,7 @@ export const settingsPages = {
       fin ? section('For your accountant', [to(S, 'Export', 'export')]) : null, note('Everything here is encrypted on this device.'));
   },
   rates(S, D) {
-    const all = D.rates(), gone = all.filter((r) => r.archived);
+    const all = D.rates().filter((r) => !r.gone), gone = all.filter((r) => r.archived);
     return page('What an hour costs', '', section('', [adds(S, 'Add an activity', 'rate-new'), ...all.filter((r) => !r.archived).map((r) => to(S, { title: r.name, value: `${php(r.rate)} / h` }, 'rate', { id: r.id }, 'st-rate'))]),
       gone.length ? section(`Archived (${gone.length})`, gone.map((r) => h('div', { class: 'cell st-archived' }, h('span', { class: 'cell-label', text: r.name }), button('Restore', showAgain(S, r), 'nav-text st-restore-rate')))) : null,
       note('A new rate counts from now on. Hours already logged keep the rate they were logged at.'));
@@ -40,7 +40,7 @@ export const settingsPages = {
     const r = D.rates().find((x) => x.id === id && !x.archived);
     if (!r) return null;
     const p = formPage(S, `rate:${id}`, r.name, { cls: 'st-rate-form', save: 'Save the rate', saveCls: 'st-rate-save', run: keepRate(S, id) }, RATE(r));
-    p.nodes.push(section('', [button('Archive this activity', async () => { await showRate(S.store, r, false); S.drop(id); await S.done(); S.ctx.toast(`${r.name}: archived. Hours logged with it stay as they are.`, 'Undo', showAgain(S, r)); }, 'cell cell-button danger st-rate-away')]));
+    p.nodes.push(section('', [button('Archive this activity', async () => { await showRate(S.store, r, false); S.drop(id); await S.done(); S.ctx.toast(`${r.name}: archived. Hours logged with it stay as they are.`, 'Undo', showAgain(S, r)); }, 'cell cell-button st-rate-away'), D.get(id) ? deleteRow(S, D.get(id)) : null]));
     return p;
   },
   'rate-new': (S) => formPage(S, 'rate-new', 'New activity', { cls: 'st-rate-form', save: 'Add the activity', saveCls: 'st-rate-add', run: keepRate(S, null) }, RATE(null)),
@@ -55,7 +55,7 @@ export const settingsPages = {
   },
   methods(S, D) {
     const own = D.all('setting').filter((s) => s.kind === 'method');
-    return page('Ways people pay', '', section('', [adds(S, 'Add a way to pay', 'method-new'), ...METHODS.map(([, name]) => line(name, '')), ...own.filter((m) => !m.archived).map((m) => h('div', { class: 'cell st-paid-by' }, h('span', { class: 'cell-label', text: m.name }), button('Archive', () => putAway(S, m.id, m.name), 'nav-text danger st-method-away'))), line('Other', '')]),
+    return page('Ways people pay', '', section('', [adds(S, 'Add a way to pay', 'method-new'), ...METHODS.map(([, name]) => line(name, '')), ...own.filter((m) => !m.archived).map((m) => h('div', { class: 'cell st-paid-by' }, h('span', { class: 'cell-label', text: m.name }), button('Archive', () => putAway(S, m.id, m.name), 'nav-text st-method-away'), button('Delete', () => S.go('delete', { id: m.id }), 'nav-text danger st-method-delete'))), line('Other', '')]),
       archived(S, 'old-methods', own.filter((m) => m.archived), (m) => m.name, 'st-restore-method'), note('What is paid in a way of your own is kept under "Other payment channels" in the books. What was paid with an archived one stays.'));
   },
   'method-new': (S) => formPage(S, 'method-new', 'A way to pay', { cls: 'st-method-form', save: 'Add it', saveCls: 'st-method-add', run: async (v, now) => { await at('name', () => addMethod(S.store, now.methods(), v.name)); return `${v.name}: added.`; } }, h('div', { class: 'group' }, field('Name', input('name', { placeholder: 'Credit card, PayPal…' })))),

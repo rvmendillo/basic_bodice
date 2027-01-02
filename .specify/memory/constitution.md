@@ -42,8 +42,12 @@ accounts) are encrypted on each device (AES-256-GCM) and leave it only sealed: s
 this repository's `studio-data` branch as ciphertext, never in the clear, never to another service. Costs, rates, prices,
 payments and accounts are sealed with a separate finance key, given only to devices whose user's role has finance access.
 Money is exact (no binary floats): costs keep their fractions, and what is agreed, paid, billed or entered in the books is
-whole centavos, so an amount that is shown can be paid. History is never rewritten (archive, not delete; a saved quotation never
-changes), and every financial or stock event is applied once. Tests, demos and screenshots use made-up businesses and clients only.
+whole centavos, so an amount that is shown can be paid. Every action is logged (who, when, what it was before and after) in the
+same write as the change: what cannot be logged is not done. A record may be deleted or voided; the log keeps it, and nobody can
+change or delete an entry in the app. A month that is closed or over does not change by a later correction, a quotation that was
+sent never changes, and every financial or stock event is applied once. A person's own copy of all they have may go to this
+repository too (branches `copy-…`): only as ciphertext under a key from their own Face ID, after they were told, and never with
+the money key for a role without it. Tests, demos and screenshots use made-up businesses and clients only.
 
 ## Process
 
@@ -56,4 +60,4 @@ changes), and every financial or stock event is applied once. Tests, demos and s
 
 Version in 4 places (`js/version.js`, `sw.js`, `package.json`, `tests/e2e/run.mjs`); CHANGELOG and decisions updated; privacy checks (no images outside `icons/`, `store/` and the CC0 3D textures in `assets/`, no passphrase in the repository); then commit, push, deploy to `gh-pages` and check the live version.
 
-**Version**: 1.6.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2027-01-01 (VII: agreed prices, payments, bills and entries are whole centavos; 2026-12-27: VII: business records, the Studio; VI: the opt-in Studio render, sealed to the repository's own job; 2026-12-23 VI: the native app's face store; 2026-12-22: the opt-in free server for the profile, confirmed each time; I: vault v4)
+**Version**: 1.7.0 | **Ratified**: 2026-12-19 | **Last Amended**: 2027-01-02 (VII: deleting is allowed and everything is logged; a person's own encrypted copy; 2027-01-01: VII: agreed prices, payments, bills and entries are whole centavos; 2026-12-27: VII: business records, the Studio; VI: the opt-in Studio render, sealed to the repository's own job; 2026-12-23 VI: the native app's face store; 2026-12-22: the opt-in free server for the profile, confirmed each time; I: vault v4)

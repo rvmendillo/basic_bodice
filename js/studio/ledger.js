@@ -39,8 +39,8 @@ export function entry({ id, date, memo = '', ref = null, reverses = null, lines 
   if (cmp(sum(ls.map((l) => l.debit)), ZERO) === 0) throw new RangeError('An entry must move something.');
   return Object.freeze({ id, date, memo, ref, reverses, lines: Object.freeze(ls) });
 }
-/** What takes an entry back: the same amounts on the other side, on the day it was cancelled. The entry itself stays. */
-export const reverse = (e, { date, memo = '' }) => entry({ id: `void:${e.id}`, date: date < e.date ? e.date : date, ref: e.ref, reverses: e.id, memo: `Cancelled: ${e.memo}${memo ? ` (${memo})` : ''}`,
+/** What takes an entry back: the same amounts on the other side, on the day it was voided (an order: cancelled). The entry itself stays. */
+export const reverse = (e, { date, memo = '', word = 'Void' }) => entry({ id: `void:${e.id}`, date: date < e.date ? e.date : date, ref: e.ref, reverses: e.id, memo: `${word}: ${e.memo}${memo ? ` (${memo})` : ''}`,
   lines: e.lines.map((l) => ({ account: l.account, debit: l.credit, credit: l.debit })) });
 
 /** One event's entry: the same amount, in whole centavos, on both sides. */
@@ -114,7 +114,7 @@ export function balanceSheet(entries, { to = '9999' } = {}) {
   const earnings = sub(ofType(b, 'income'), ofType(b, 'expense'));
   return Object.freeze({ assets, liabilities, equity: add(equity, earnings), balanced: cmp(assets, add(liabilities, add(equity, earnings))) === 0 });
 }
-/** Cash flow for a period: money in and out through cash, bank and the e-wallets. What was cancelled comes off the side it was on. */
+/** Cash flow for a period: money in and out through cash, bank and the e-wallets. What was voided comes off the side it was on. */
 export function cashFlow(entries, period = {}) {
   const cash = new Set([1000, 1010, 1020, 1030, 1040]);
   let inflow = ZERO, outflow = ZERO;

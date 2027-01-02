@@ -4,6 +4,8 @@ import { today, shortDay, clockTime, plusDays } from '../day.js';
 import { photoField } from './photos.js';
 export { today, shortDay, clockTime, plusDays };
 import { amount, round, cmp, ZERO } from './money.js';
+import { mayDelete } from './belongs.js';
+import { thisOne } from './words.js';
 export { amount };
 
 /** An element: h('div', { class, text, onclick, … }, ...children). Never HTML strings (the CSP's Trusted Types). */
@@ -111,7 +113,7 @@ export const orderOptions = (D, none = '—', orders = D.orders()) => [...(none 
 /** Shown on what was left half typed and is opened again: it can be begun again (put, below, brings it out). */
 export const earlier = (S) => h('div', { class: 'st-again', hidden: true }, h('span', { text: 'You began this earlier.' }), button('Start over', (e) => { e.currentTarget.closest('[data-k]').removeAttribute('data-k'); return S.redraw(); }, 'nav-text'));
 /**
- * A form with one button. `run(values, D, form)` checks and writes, and returns what to say; then the form closes and the tab is
+ * A form with one button. `run(values, D, form)` checks and writes, and returns what to say (or { text, undo }: with Undo); then the form closes and the tab is
  * drawn again. What is wrong is said under the button, at its field. `key` names it: half typed, it stays through every redraw,
  * and when it is opened again later it says so and can be begun again. `whole`: it is a page of its own (formPage).
  */
@@ -122,11 +124,13 @@ export function form(S, key, { id = null, cls = '', save, saveCls = '', whole = 
     e.preventDefault();
     busyOnce(go, async () => {
       wrong.hidden = true; el.querySelectorAll('[aria-invalid]').forEach((f) => f.removeAttribute('aria-invalid'));
+      const deep = S.under().length; // how many pages are under this one
       try {
         const done = await run(valuesOf(el), await S.data(), el);
         if (done == null) return; // not after all (they said no)
         const [says, ...next] = [done].flat();
-        shut(S, el); await (whole ? S.done(...next) : S.redraw()); S.ctx.toast(says); // said once the screen shows it
+        shut(S, el); await (whole && (next.length || S.under().length === deep) ? S.done(...next) : S.redraw()); // the page may have closed by itself: what it was about is gone
+        if (says.undo) S.ctx.toast(says.text, 'Undo', says.undo); else S.ctx.toast(says); // said once the screen shows it
       } catch (err) {
         wrong.textContent = err.message; wrong.hidden = false;
         const f = err.input ?? (err.field && el.querySelector(`[name="${err.field}"]`));
@@ -158,9 +162,17 @@ export function fold(S, key, says, make, cls = '') {
   fill();
   return el;
 }
-/** "Cancel it": a record of something that did not happen, or not so, is cancelled with a line that says why. It stays in the history. */
-export const cancelForm = (S, id, title, run) => fold(S, `cancel:${id}`, title, () => form(S, `cancel:${id}`, { cls: 'st-cancel-form', save: title, saveCls: 'danger st-cancel', run: async (v, D) => { need(v.why, 'why', 'Say why: it is kept in the history.'); return run({ at: today(), why: v.why }, D); } },
-  h('div', { class: 'group' }, field('Why', input('why', { placeholder: 'Required' })))), 'st-add st-undo');
+/** "Void it": what happened otherwise, or not at all, no longer counts from today on. It stays in the list at ₱0.00, with why, and the books take it back. */
+export const voidForm = (S, r, run = null) => fold(S, `void:${r.id}`, `Void ${thisOne(r)}`, () => form(S, `void:${r.id}`, { cls: 'st-void-form', save: `Void ${thisOne(r)}`, saveCls: 'danger st-void', run: async (v, D) => {
+  need(v.why, 'why', 'Say why: it is kept with it.');
+  const voided = { at: today(), why: v.why };
+  await run?.(voided, D); await S.store.archive(r.id, { voided });
+  return `Void: ${thisOne(r)} no longer counts, and stays in the list at ₱0.00.`;
+} }, h('div', { class: 'group' }, field('Why', input('why', { placeholder: 'Required' })))), 'st-add st-undo');
+/** The row that opens a record's deleting (delete-ui.js), for whoever may change it. */
+export const deleteRow = (S, r) => (mayDelete(S.role, r) ? to(S, `Delete ${thisOne(r)}`, 'delete', { id: r.id }, 'danger') : null);
+/** At the end of a record's page: voiding it, unless it is void already or something else makes it (`may`), and deleting it. */
+export const voidAndDelete = (S, r, { may = true, run = null } = {}) => [r.archived || !may ? null : voidForm(S, r, run), section('', [deleteRow(S, r)])];
 
 // ---------- drawing again ----------
 const FOCUS = 'input, select, textarea, button, summary, a[href]';
@@ -231,18 +243,18 @@ export function segments(S, tab, label, parts) {
   return [bar, on[2]()].flat();
 }
 
-/** Archive a record (nothing is erased), and offer to take that back at once. `leave`: its own page closes. */
+/** Put a record away: it is only out of use. Offers to take that back at once. `leave`: its own page closes. */
 export async function putAway(S, id, name, { leave = false } = {}) {
   await S.store.archive(id); S.drop(id);
   await (leave ? S.done() : S.redraw());
   S.ctx.toast(`${name}: archived.`, 'Undo', async () => { await S.store.restore(id); await S.redraw(); S.ctx.toast(`${name} is back.`); });
 }
-/** At the end of a record's page: archive it (`ask`: what to confirm first), or, when it is archived, bring it back. */
+/** At the end of a record's page: archive it (`ask`: what to confirm first), or, when it is archived, bring it back; and delete it. */
 export const archiveButton = (S, r, what, { cls = '', ask = '' } = {}) => section('', [r.archived
   ? button(`This ${what} is archived. Bring it back`, async () => { await S.store.restore(r.id); await S.redraw(); S.ctx.toast(`${r.name ?? `The ${what}`} is back in the list.`); }, 'cell cell-button st-bring-back')
-  : button(`Archive this ${what}`, () => (!ask || confirm(ask) ? putAway(S, r.id, r.name ?? `The ${what}`, { leave: true }) : null), `cell cell-button danger ${cls}`.trim())]);
-/** What was archived, under a row that opens: each can be brought back. */
-export const archived = (S, key, items, nameOf, cls = 'st-restore') => (items.length ? fold(S, key, `Archived (${items.length})`, () => items.map((r) => h('div', { class: 'cell st-archived' }, h('span', { class: 'cell-label', text: nameOf(r) }),
+  : button(`Archive this ${what}`, () => (!ask || confirm(ask) ? putAway(S, r.id, r.name ?? `The ${what}`, { leave: true }) : null), `cell cell-button ${cls}`.trim()), deleteRow(S, r)]);
+/** What was archived, under a row that opens: each can be brought back, and its name opens it (`page`), or its deleting. */
+export const archived = (S, key, items, nameOf, cls = 'st-restore', page = 'delete') => (items.length ? fold(S, key, `Archived (${items.length})`, () => items.map((r) => h('div', { class: 'cell st-archived' }, button(nameOf(r), () => S.go(page, { id: r.id }), 'cell-label nav-text st-archived-open'),
   button('Restore', async () => { await S.store.restore(r.id); await S.redraw(); S.ctx.toast(`${nameOf(r)} is back in the list.`); }, `nav-text ${cls}`))), 'st-old') : null);
 
 // ---------- photos ----------

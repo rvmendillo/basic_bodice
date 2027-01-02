@@ -11,6 +11,7 @@ A static ES-module PWA. It runs from the source as it is; the published site is 
 | `js/png.js` | PNG pHYs (dpi) chunk. |
 | `js/store.js` | Storage that never throws, with a memory fallback. |
 | `js/profiles.js` | Data schema v2, cleaning, v1 migration, share-link encode and decode (pure). |
+| `js/measures.js` | Every measurement there is: its name, its part of the body, and the drafting's keys for it. What no block asks for stands under More measurements, and is kept in a profile's `body` (pure). |
 | `js/vault.js` | Class-notes vault: `sealNotes` and `openNotes`. Argon2id key (vendor/noble-hashes), AES-256-GCM with Web Crypto, base64 text (browser and Node). |
 | `js/faceid.js` | Approved devices: passkeys with the WebAuthn PRF extension. The PRF secret (HKDF-SHA-256) wraps the vault's data key as a passkey recipient in the vault file. |
 | `js/md.js` | `parseMarkdown()`: the typed notes as a tree of blocks and inline runs (pure). The app builds the DOM from it with `textContent`, so no HTML is ever parsed. |
@@ -18,6 +19,7 @@ A static ES-module PWA. It runs from the source as it is; the published site is 
 | `js/update.js` | When a new version starts by itself, and when it is offered (pure but for the browser it is given). |
 | `js/qrscan.js` | Reads a request's QR code from the camera or a photo (the browser's own detector, else `vendor/jsqr`). |
 | `js/day.js` | Dates of the person's own day. |
+| `js/copies.js`, `js/owncopy.js` | A person's own encrypted copy on GitHub: `copies.js` makes, finds, reads and deletes copies (files of what changed, and a list of the files that make each copy); `owncopy.js` decides when, tells the person first, and is About › Copies on GitHub. The Studio's part: `js/studio/whole.js`. What was sent is remembered in IndexedDB `bodice-copies` (`js/kv.js`). |
 | `js/keybox.js` | Keeps an X25519 key pair in a form that every browser reads back: its private half as ciphertext under an AES key that cannot be read out. Used for the Studio's device key, a backup's key and a render's one-time key. |
 | `js/ondemand.js` | Parts that load when first needed (the geometry libraries, the drafting code): after a failed load, the next try asks at an address of its own, because some browsers remember a failed one until the app is opened again. |
 | `js/version.js` | `VERSION`. Must match `sw.js`, `package.json` and the e2e script (unit test). |
@@ -129,7 +131,7 @@ A static ES-module PWA. It runs from the source as it is; the published site is 
 - **Rules and screens apart.** `records.js` reads everything once (`readAll`) and works out the rest when asked: stock, what is owed, the journal, what an order cost. The screens draw from that. Which module does what: [the Studio's README](studio/README.md#for-a-developer); the records: [data](studio/data.md).
 - **Pages.** `ui.js` has the five tabs and every page; `nav.js` keeps the pages that are open, each with an entry in the browser's history; `find.js` says who may open each. A page is `{ title, sub, nodes }`, made new each time. `kit.js` `put` puts it in place of the old one: a half-typed form stays the element it is, the focus stays, and the page keeps its height meanwhile (Safari would go to its top).
 - **On an iPhone** a field reports its change in the very tap that leaves it, and the tap is lost when what is under the finger is replaced or moves. So figures are written into the text that is there (`kit.js` `say`), and a redraw waits until the finger has done its work.
-- `js/studio/store.js` keeps records in IndexedDB, each sealed for its scope (`studio`, `finance`, `owner`), with every change in an audit list. `js/studio/sync.js` sends and reads sealed changes on the `studio-data` branch, one file per device and number; for each field the later change wins, by a clock that all devices agree on.
+- `js/studio/store.js` keeps records in IndexedDB, each sealed for its scope (`studio`, `finance`, `owner`). A change and its entry in the audit log (`audit.js`) are one transaction. `logsync.js` keeps the log the same on every device and on GitHub. `belongs.js` says what goes with a record that is deleted. `js/studio/sync.js` sends and reads sealed changes on the `studio-data` branch, one file per device and number; for each field the later change wins, by a clock that all devices agree on.
 - `js/studio/word.js` holds the list of devices as its owner signed it; `js/studio/link.js` lets devices in and out and renews keys. See [security](security.md#the-studio-on-several-devices-1540).
 - Money (`js/studio/money.js`) is exact rational numbers over BigInt.
 

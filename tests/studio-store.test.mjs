@@ -1,21 +1,21 @@
-// The Studio's record store (story 11.0 G3–G5, spec studio-data): sealed records, versions, audit, archive and undo,
-// finance sealed apart, older keys, and what waits to be sent. Made-up atelier data only.
+// The Studio's record store (story 11.0 G3–G5, 11.4; spec studio-data): sealed records, versions, archive and undo, deleting
+// and bringing back, finance sealed apart, older keys, and what waits to be sent. Its log: studio-audit.test.mjs. Made-up
+// atelier data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openStore, memoryBackend, newScopeKey, scopeOf, sealJSON, openScoped, TYPES, SCOPES, idbBackend } from '../js/studio/store.js';
 import { hlcClock } from '../js/studio/sync.js';
+import { fakeIdb } from './helpers/idb.mjs';
 
 const keys = async () => ({ studio: await newScopeKey(), finance: await newScopeKey(), old: [] });
 
-test('a client is one sealed record, version 1, with an audit entry; nothing readable in the clear', async () => {
+test('a client is one sealed record, version 1; nothing readable in the clear', async () => {
   const k = await keys(), be = memoryBackend(), st = openStore({ backend: be, keys: k, user: 'Ana' });
   const c = await st.create('client', { name: 'Made-up Client', phone: '0917 000 0000' });
   const raw = await be.get(c.id);
   assert.equal(raw.v, 1); assert.equal(raw.scope, 'studio'); assert.ok(!JSON.stringify(raw).includes('Made-up'), 'fields sealed');
   assert.equal((await st.get(c.id)).name, 'Made-up Client');
-  const log = await st.audit();
-  assert.deepEqual(log.map((e) => [e.action, e.type, e.user, e.v]), [['create', 'client', 'Ana', 1]]);
-  assert.ok(!JSON.stringify(log).includes('Made-up'), 'the audit names the change, never the fields');
+  assert.ok(!JSON.stringify(await be.entries()).includes('Made-up'), 'nor in its log');
   await assert.rejects(st.create('client', { id: c.id, name: 'Another' }), /There is a record .* already/);
 });
 test('updates make new versions; a sealed body cannot be moved to another record', async () => {
@@ -24,12 +24,13 @@ test('updates make new versions; a sealed body cannot be moved to another record
   const a2 = await st.update(a.id, { notes: 'y' });
   assert.equal(a2.v, 2); assert.equal(a2.name, 'A'); assert.equal(a2.notes, 'y');
   const ra = await be.get(a.id), rb = await be.get(b.id);
-  await be.put({ ...rb, body: ra.body });
+  await be.write([[{ ...rb, body: ra.body }]]);
   await assert.rejects(st.get(b.id), 'bound to its own id');
   assert.deepEqual((await st.list('client')).map((c) => c.name), ['A'], 'the list goes on without it');
   assert.deepEqual([...st.unreadable], [b.id], 'and says which cannot be opened');
-  await be.put(rb); assert.equal((await st.list('client')).length, 2); assert.equal(st.unreadable.size, 0);
+  await be.write([[rb]]); assert.equal((await st.list('client')).length, 2); assert.equal(st.unreadable.size, 0);
   await assert.rejects(st.update('nope', {}), /No record nope/);
+  assert.equal((await st.update(a.id, { notes: 'y', phone: null })).v, 2, 'what is saved as it was makes no new version');
 });
 test('a change that comes before the record itself waits: nothing half there is listed, and nothing is lost', async () => {
   const st = openStore({ keys: await keys() }), set = (id, type, fields, hlc, more = {}) => ({ kind: 'set', id, type, fields, hlc, hlcs: Object.fromEntries(Object.keys(fields).map((k) => [k, hlc])), at: '2027-01-01T00:00:00.000Z', ...more });
@@ -38,14 +39,13 @@ test('a change that comes before the record itself waits: nothing half there is 
   await st.applyRemote(set('o1', 'order', { number: 'ORD-1', stage: 'Design approval', garment: 'Gown' }, '2027-01-01T00:00:00.000Z-0-phone'));
   assert.deepEqual((await st.list('order')).map((o) => [o.number, o.stage, o.garment]), [['ORD-1', 'Fitting', 'Gown']], 'the later change is still the one that counts');
 });
-test('delete archives: kept with its history, hidden from the list, Undo restores it', async () => {
+test('put away: kept with its history, hidden from the list, Undo restores it', async () => {
   const st = openStore({ keys: await keys() });
   const m = await st.create('material', { name: 'Chiffon, made-up', unit: 'yd' });
   await st.archive(m.id);
   assert.deepEqual((await st.list('material')).length, 0); assert.equal((await st.list('material', { archived: true })).length, 1);
   await st.restore(m.id);
   assert.equal((await st.list('material'))[0].name, 'Chiffon, made-up');
-  assert.deepEqual((await st.audit()).map((e) => e.action), ['create', 'archive', 'restore']);
   await assert.rejects(st.archive('x'), /No record/); await assert.rejects(st.restore('x'), /No record/);
 });
 test('finance is sealed apart: a role without the finance key cannot read or write it', async () => {
@@ -118,7 +118,7 @@ test('two saves at once: both are kept (each reads the record again when the oth
 });
 test('a record from before 1.54 (no clock per field) keeps working: it changes, and goes out whole when asked', async () => {
   const k = await keys(), be = memoryBackend(), rec = { id: 'old', type: 'client', scope: 'studio', v: 3, hlc: '000000000005000-000000-phone', created: '2026-12-01T00:00:00.000Z', updated: '2026-12-02T00:00:00.000Z', archived: false };
-  await be.put({ ...rec, body: await sealJSON(k.studio, 'client:old', { name: 'Made-up Client', phone: '1' }) });
+  await be.write([[{ ...rec, body: await sealJSON(k.studio, 'client:old', { name: 'Made-up Client', phone: '1' }) }]]);
   const st = openStore({ backend: be, keys: k, device: 'phone', clock: hlcClock('phone', () => 6000) });
   assert.equal(await st.waiting(), 0); await st.update('old', { phone: '2' });
   const x = await st.get('old'); assert.deepEqual([x.name, x.phone, x.v], ['Made-up Client', '2', 4]);
@@ -132,46 +132,15 @@ test('a record that cannot be opened is left where it is when the others are sen
   assert.equal((await st.pending()).length, 1); assert.equal(st.unreadable.size, 1); assert.equal((await st.sealed()).length, 2);
 });
 
-// A small stand-in for IndexedDB (the parts idbBackend uses), so its path runs here too; the browser runs the real one.
-globalThis.IDBKeyRange ??= { upperBound: (b, open) => (k) => (open ? k < b : k <= b), lowerBound: (b) => (k) => k >= b };
-function fakeIdb({ fails = null } = {}) { // `fails`: what every writing ends with
-  const dbs = new Map();
-  const req = (fn) => { const r = { result: undefined, error: null }; queueMicrotask(() => { try { r.result = fn(); } catch (e) { r.error = e; } r.onsuccess?.(); }); return r; };
-  return {
-    open(name) {
-      const r = { result: null, error: null };
-      queueMicrotask(() => {
-        let db = dbs.get(name);
-        const fresh = !db;
-        if (fresh) { db = { stores: new Map(), createObjectStore(n, o) { db.stores.set(n, { o, rows: new Map(), seq: 0 }); } }; dbs.set(name, db); }
-        db.close = () => {};
-        db.transaction = (n, mode) => {
-          const st = db.stores.get(n), t = {};
-          t.objectStore = () => ({
-            get: (k) => req(() => structuredClone(st.rows.get(k))),
-            put: (v) => req(() => { st.rows.set(v[st.o.keyPath], structuredClone(v)); }),
-            add: (v) => req(() => { st.rows.set(++st.seq, structuredClone(v)); }),
-            getAll: (range) => req(() => [...st.rows].filter(([k]) => !range || range(k)).map(([, x]) => structuredClone(x))),
-          });
-          setTimeout(() => { if (fails && mode === 'readwrite') { t.error = fails; t.onabort?.(); } else t.oncomplete?.(); }, 0);
-          return t;
-        };
-        r.result = db;
-        if (fresh) r.onupgradeneeded?.();
-        r.onsuccess?.();
-      });
-      return r;
-    },
-  };
-}
-test('the IndexedDB backend keeps records and the audit, and writes only over the version it was given', async () => {
+test('the IndexedDB backend keeps records, and writes only over the version it was given', async () => {
   const be = idbBackend('t', fakeIdb()), st = openStore({ backend: be, keys: await keys() });
   const c = await st.create('client', { name: 'Kept' }); await st.update(c.id, { name: 'Kept again' });
   assert.equal((await st.get(c.id)).name, 'Kept again'); assert.equal((await st.list('client')).length, 1);
-  assert.equal((await st.audit()).length, 2); assert.equal(await be.get('missing'), null);
+  assert.equal(await be.get('missing'), null);
   const r = await be.get(c.id);
-  assert.equal(await be.put({ ...r, v: 9 }, 1), false); assert.equal((await be.get(c.id)).v, 2);
-  assert.equal(await be.put({ ...r, v: 9 }, 2), true); assert.equal((await be.get(c.id)).v, 9); assert.equal(await be.put({ ...r, v: 1 }), true);
+  assert.equal(await be.write([[{ ...r, v: 9 }, 1]]), false); assert.equal((await be.get(c.id)).v, 2);
+  assert.equal(await be.write([[{ ...r, v: 9 }, 2]]), true); assert.equal((await be.get(c.id)).v, 9); assert.equal(await be.write([[{ ...r, v: 1 }]]), true); assert.equal(await be.write([]), true);
+  assert.equal(await be.write([[{ ...r, id: 'new', v: 1 }, 0], [{ ...r, v: 2 }, 7]]), false); assert.equal(await be.get('new'), null, 'several records: all of them or none');
 });
 test('a full device, or another fault, is said, and nothing counts as saved', async () => {
   for (const [name, says] of [['QuotaExceededError', /^Error: This device is full, so this was not saved/], ['UnknownError', /made-up fault/]]) {
@@ -191,7 +160,7 @@ test('several types in one reading; photos and receipts are never read with a li
     assert.deepEqual(Object.entries(l).map(([t, rs]) => [t, rs.length]), [['client', 1], ['order', 1], ['payment', 1]]); assert.equal(reads.at(-1), 'client client order payment', 'the photo and the receipt stayed where they are');
     assert.equal((await st.lists(['client'], { archived: true })).client[1].why, 'twice', 'why, written together with putting it away');
     assert.equal((await st.list('file')).length, 1); assert.equal(reads.at(-1), 'client client document file order payment'); assert.equal((await st.get(f.id)).url, 'data:image/jpeg;base64,photo'); assert.equal((await st.lists(['document'])).document[0].name, 'receipt');
-    assert.equal((await st.restore(gone.id, { why: null })).archived, false); assert.ok(a);
+    assert.deepEqual((await backend.large()).sort(), [f.id, d.id].sort(), 'their ids, without reading them'); assert.equal((await st.restore(gone.id, { why: null })).archived, false); assert.ok(a);
   }
 });
 test('a record that did not change is opened once; what a screen gets can not be changed for the others', async () => {
@@ -207,4 +176,24 @@ test('save: made the first time, changed after that; nothing is lost when anothe
   const st = openStore({ backend: memoryBackend(), keys: await keys() });
   assert.equal((await st.save('setting', 'setting-costing', { profit: '30' })).v, 1); assert.equal((await st.save('setting', 'setting-costing', { overhead: '12' })).v, 2);
   const s = await st.get('setting-costing'); assert.deepEqual([s.profit, s.overhead], ['30', '12']);
+});
+test('deleted: out of every list at once, sealed with who and why, and back as it was; what goes with it does too', async () => {
+  for (const backend of [memoryBackend(), idbBackend('deleted', fakeIdb())]) {
+    const st = openStore({ backend, keys: await keys(), user: 'u1', who: () => ({ name: 'Ana', role: 'owner' }) });
+    const o = await st.create('order', { number: 'ORD-1', garment: 'Gown' }), p = await st.create('payment', { amount: '500', orderId: o.id }), v = await st.create('payment', { amount: '20', orderId: o.id }); await st.archive(v.id, { voided: { at: '2027-01-02', why: 'Typed twice' } });
+    const gone = await st.remove([o.id, p.id, v.id], 'A test order');
+    assert.deepEqual(gone.map((r) => [r.archived, r.deleted.by, r.deleted.name, r.deleted.why, r.deleted.was]), [[true, 'u1', 'Ana', 'A test order', false], [true, 'u1', 'Ana', 'A test order', false], [true, 'u1', 'Ana', 'A test order', true]]); assert.equal(new Set(gone.map((r) => r.deleted.group)).size, 1);
+    assert.deepEqual(Object.values(await st.lists(['order', 'payment'], { archived: true })).map((l) => l.length), [0, 0]); assert.deepEqual(Object.values(await st.lists(['order', 'payment'], { archived: true, deleted: true })).map((l) => l.length), [1, 2]);
+    assert.deepEqual(await st.remove([o.id]), [null], 'once'); await assert.rejects(st.remove(['nothing']), /No record nothing/);
+    const back = await st.bringBack([o.id, p.id, v.id]); assert.deepEqual(back.map((r) => [r.archived, r.deleted]), [[false, null], [false, null], [true, null]], 'one that was voided before is void again'); assert.deepEqual(await st.bringBack([o.id]), [null]);
+    assert.equal((await st.get(v.id)).voided.why, 'Typed twice');
+  }
+});
+test('deleting between devices: an earlier version sees a record put away; one it brings back is there again, and stays when it is put away', async () => {
+  const k = await keys(), here = openStore({ keys: k, device: 'a', clock: hlcClock('a', () => 1000) }), there = openStore({ keys: k, device: 'b', clock: hlcClock('b', () => 2000) }), send = async (from, to) => { for (const { change } of await from.pending()) await to.applyRemote(change); };
+  const c = await here.create('client', { name: 'Made-up' }); await here.remove([c.id]); await send(here, there);
+  assert.equal((await there.get(c.id)).archived, true); assert.equal((await there.list('client', { archived: true })).length, 0);
+  // version 1.55 knows no deleting: its "Restore" changes only whether the record is put away
+  await here.applyRemote({ kind: 'restore', id: c.id, type: 'client', hlc: '000000000003000-000000-old' }); assert.deepEqual((await here.list('client')).map((x) => x.name), ['Made-up']);
+  await here.archive(c.id); assert.equal((await here.list('client', { archived: true })).length, 1, 'put away now, not deleted');
 });

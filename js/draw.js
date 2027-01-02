@@ -517,6 +517,15 @@ const reversePath = (d) => {
   }
   return out;
 };
+/** A small drawing of a draft's pieces, as an SVG: in the style picker, and beside a client in the Studio. */
+export function smallDrawing(c) {
+  const all = pieceOutlines(c), pcs = c.pieces ? (c.garment === 'skirt' ? all.slice(0, -1) : all) : all.filter((pc) => pc.pts.length > 4); // no waist band
+  const pts = pcs.flatMap((pc) => pc.pts), x0 = Math.min(...pts.map((q) => q.x)), x1 = Math.max(...pts.map((q) => q.x));
+  const y0 = Math.min(...pts.map((q) => q.y)), y1 = Math.max(...pts.map((q) => q.y)), w = x1 - x0, h = y1 - y0;
+  const colour = (pc, i) => (pc.kinds ? (c.pieces[i]?.color === 'back' ? 'var(--back, #0a84ff)' : 'var(--front, #ff375f)') : i === 0 ? '#0a84ff' : '#ff375f');
+  const paths = pcs.map((pc, i) => `<path d="M${pc.pts.map((q) => `${(q.x - x0).toFixed(2)} ${(y1 - q.y).toFixed(2)}`).join('L')}Z" fill="none" stroke="${colour(pc, i)}" stroke-width="${(Math.max(w, h) / 90).toFixed(3)}"/>`).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.5 -0.5 ${(w + 1).toFixed(2)} ${(h + 1).toFixed(2)}" aria-hidden="true">${paths}</svg>`;
+}
 /**
  * Closed outline of each finished piece as points with the seam allowance of the edge leaving each point
  * (0 on the front fold at CF). Back: hip line, side seam, armhole, shoulder, neck, CB. Front likewise, CF on fold.

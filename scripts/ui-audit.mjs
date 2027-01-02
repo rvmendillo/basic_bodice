@@ -27,10 +27,10 @@ const AXE = new Set(['phone light', 'phone dark', 'ipad-side light']), axeCode =
 /** The Studio's pages by the tab they are opened on: page, or page:record (a name of the made-up atelier, or an id as it is). */
 const PAGES = {
   today: 'find add settings rates rate:rate rate-new pricing methods method-new stages backup restore',
-  clients: 'client-list client-new client:mara client-edit:mara measures:mara measure:mara measure design-list design-new design:column design-edit:column',
-  costing: 'sheet-list sheet:new sheet:sheet material-list material:satin material-new material-edit:pearls low-list buy:satin buy use:satin use remnant:chiffon waste:satin count:satin moves:satin move:u1 batch:demo-b2 batch-edit:demo-b2 supplier-list supplier:tela supplier-new supplier-edit:tela prices',
-  orders: 'order-list order:o1 order:o2 order:o4 order-about:o1 order-measures:o1 order-edit:o1 order-fittings:o1 fitting:fitting fitting-new:o1 fitting-new fitting-edit:fitting order-qc:o1 order-write:o1 order-pay:o1 order-hours:o1 hours-new:o1 order-materials:o1 order-cost:o1 order-cancel:o3 quote-list quote-list:sent quote:q9 quote:q6 quote:q8 quote:q1 quote-inside:q1 quote-edit:q9',
-  money: 'owed-list payments payment:payment payment-new payment-edit:payment expenses expense:expense expense-new expense-edit:expense bills bill:dye bill-new bill-pay:dye bill-pay bill-paid:paid income cash balance accounts account:1100 journal entry:entry entry-new own-money export growth months report:profit report:best report:used report:spent report:made report:stock post:post post-new post-edit:post inquiry:inquiry inquiry-new inquiry-edit:inquiry campaign:fair campaign-new campaign-edit:fair',
+  clients: 'client-list client-new client:mara client:tala client:bea client-edit:mara client-edit:bea measures:mara measures delete:mara delete:column design-list design-new design:column design-edit:column',
+  costing: 'sheet-list sheet:new sheet:sheet material-list material:satin material-new material-edit:pearls low-list buy:satin buy use:satin use remnant:chiffon waste:satin count:satin moves:satin move:u1 delete:satin delete:b1 delete:b3 delete:u1 batch:demo-b2 batch-edit:demo-b2 supplier-list supplier:tela supplier-new supplier-edit:tela prices',
+  orders: 'delete:o1 delete:o4 delete:fitting delete:q1 order-list order:o1 order:o2 order:o4 order-about:o1 order-measures:o1 order-edit:o1 order-fittings:o1 order-fittings:o5 fitting:fitting fitting-new:o1 fitting-new fitting-edit:fitting order-qc:o1 order-write:o1 order-pay:o1 order-hours:o1 hours-new:o1 order-materials:o1 order-cost:o1 order-cancel:o3 quote-list quote-list:sent quote:q9 quote:q6 quote:q8 quote:q1 quote-inside:q1 quote-edit:q9',
+  money: 'audit audit:deleted audit-entry:changed audit-entry:gone delete:payment delete:dye delete:wrong expense:wrong owed-list payments payment:payment payment-new payment-edit:payment expenses expense:expense expense-new expense-edit:expense bills bill:dye bill-new bill-pay:dye bill-pay bill-paid:paid income cash balance accounts account:1100 journal entry:entry entry-new own-money export growth months report:profit report:best report:used report:spent report:made report:stock post:post post-new post-edit:post inquiry:inquiry inquiry-new inquiry-edit:inquiry campaign:fair campaign-new campaign-edit:fair',
 };
 /** The Studio's tabs, part by part. */
 const TABS = { today: [''], clients: ['clients', 'designs'], costing: ['costing', 'materials', 'suppliers'], orders: ['orders', 'quotes'], money: ['flow', 'books', 'growth'] };
@@ -40,7 +40,7 @@ const ELSEWHERE = ['sheet-3d', 'sheet-face', 'sheet-studio', 'sheet-book', 'devi
 const click = (sel) => (pg) => pg.click(sel), sheet = (open, id) => async (pg) => { await open(pg); await pg.waitForSelector(`#${id}[open]`); };
 const view = (v) => async (pg) => { await pg.click(`.tab[data-view="${v}"]`); await pg.waitForSelector(`#${v}.active`); };
 /** What is open is closed first. */
-const closed = (pg) => pg.evaluate(() => { for (const d of document.querySelectorAll('dialog[open]')) d.querySelector('[data-close]')?.click(); });
+const closed = (pg) => pg.evaluate(() => { for (const d of document.querySelectorAll('dialog[open]')) { const x = d.querySelector('[data-close]'); if (x) x.click(); else d.close(); } }); // one that waits for an answer has no Done
 /** The app's views and sheets: [name, how to get there]. */
 const VIEWS = [
   ['view-clients', async (pg) => { await view('view-clients')(pg); await pg.evaluate(() => document.querySelectorAll('#client-list details').forEach((d) => { d.open = true; })); }],
@@ -58,6 +58,9 @@ const VIEWS = [
   }, 'sheet-share')],
   ['sheet-table', sheet(async (pg) => { await view('view-cut')(pg); await pg.click('#btn-table'); }, 'sheet-table')],
   ['sheet-about', sheet(async (pg) => { await view('view-measure')(pg); await pg.click('#btn-about'); await pg.evaluate(() => document.querySelectorAll('#sheet-about details').forEach((d) => { d.open = true; })); }, 'sheet-about')],
+  ['sheet-copy', sheet(async (pg) => { // the notice before the first copy, with one of theirs from another phone
+    await pg.evaluate(() => { document.getElementById('copy-found').hidden = false; document.getElementById('copy-found-what').textContent = 'A copy of yours is there, from Ana phone (today, 2:05 PM): 12 profiles, the Studio with 1,204 records and 38 photos.'; document.getElementById('sheet-copy').showModal(); });
+  }, 'sheet-copy')],
   ['sheet-help', sheet(async (pg) => { await view('view-measure')(pg); await pg.click('#btn-about'); await pg.click('#help-open'); }, 'sheet-help')],
   ['view-styles', async (pg) => { await layout('designer')(pg); await view('view-styles')(pg); await pg.waitForFunction(() => { const l = [...document.querySelectorAll('#lookbook .look-pick')]; return l.length > 0 && l.every((x) => x.querySelector('svg')); }); }],
   ['view-spec', async (pg) => { await view('view-spec')(pg); await pg.evaluate(() => document.querySelectorAll('#view-spec details').forEach((d) => { d.open = true; })); }],
@@ -78,7 +81,7 @@ async function studio(pg) {
   await layout('studio')(pg); await pg.waitForSelector('#st-today .st-cards');
   const made = await fillStudio(pg), id = { ...made, ...await pg.evaluate(async (q) => {
     const S = document.querySelector('.view.active .st-root').session, D = await S.data(), one = (t, f = () => true) => D.live(t).find(f)?.id;
-    return { fitting: one('fitting', (f) => f.changes), payment: one('payment', (x) => !x.voided), expense: one('expense', (x) => !x.voided && x.orderId), paid: one('payable', (x) => x.kind === 'pay'), post: one('post', (x) => x.status === 'ready'), inquiry: one('inquiry', (x) => x.status === 'new'), sheet: one('costing', (x) => x.kind === 'sheet'), rate: D.rates()[0].id, entry: D.journal()[0].id, version: D.versions(D.get(q)).at(-1).id };
+    return { fitting: one('fitting', (f) => f.changes), payment: one('payment', (x) => !x.voided), expense: one('expense', (x) => !x.voided && x.orderId), paid: one('payable', (x) => x.kind === 'pay'), post: one('post', (x) => x.status === 'ready'), inquiry: one('inquiry', (x) => x.status === 'new'), sheet: one('costing', (x) => x.kind === 'sheet'), rate: D.rates()[0].id, entry: D.journal()[0].id, version: D.versions(D.get(q)).at(-1).id, ...Object.fromEntries((await S.store.history()).filter((e) => ['update', 'delete'].includes(e.action)).map((e) => [e.action === 'update' ? 'changed' : 'gone', `${e.device}/${String(e.n).padStart(8, '0')}`])) };
   }, made.q1) };
   const on = (tab, part, page = null, args = {}) => (p) => p.evaluate(async ([t, s, x, a]) => {
     document.querySelector(`.tab[data-view="view-st-${t}"]`).click();
@@ -88,7 +91,8 @@ async function studio(pg) {
   }, [tab, part, page, args]);
   const typed = (text) => async (p) => { await on('orders', null, 'find')(p); await p.fill('.view.active .st-find-all', text); await p.waitForFunction(() => document.querySelector('.view.active .st-found')?.textContent); };
   return [...Object.entries(TABS).flatMap(([t, parts]) => parts.map((s) => [`st-${s || t}`, on(t, s || null)])),
-    ...Object.entries(PAGES).flatMap(([t, list]) => list.split(' ').map((x) => { const [page, rec] = x.split(':'); return [x.replace(':', '-'), on(t, null, page, rec ? { id: id[rec] ?? rec, ...(page === 'quote-inside' ? { version: id.version } : {}) } : {})]; })),
+    ...Object.entries(PAGES).flatMap(([t, list]) => list.split(' ').map((x) => { const [page, rec] = x.split(':'); return [x.replace(':', '-'), on(t, null, page, rec === 'deleted' ? { show: 'delete' } : rec ? { id: id[rec] ?? rec, ...(page === 'quote-inside' ? { version: id.version } : {}) } : {})]; })),
+    ['sheet-new-tala', on('costing', null, 'sheet', { id: 'new', client: id.tala })], ['use-satin-o1', on('costing', null, 'use', { id: id.satin, order: id.o1 })],
     ['find-gown', typed('gown')], ['find-place', typed('gcash')], ['find-nothing', typed('zzzz')]];
 }
 

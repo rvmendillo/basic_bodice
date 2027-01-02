@@ -4,12 +4,12 @@ import { ROLES, can } from './roles.js';
 
 /** Who may open each page: those whose role has that tab ('costing' is every role that sees money), the owner ('manage'), or everyone (''). */
 const FOR = Object.freeze({
-  '': ['find', 'add', 'settings'],
-  clients: ['client-list', 'client-new', 'client-edit', 'client', 'measures', 'measure', 'design-list', 'design-new', 'design-edit', 'design'],
+  '': ['find', 'add', 'settings', 'delete'],
+  clients: ['client-list', 'client-new', 'client-edit', 'client', 'measures', 'design-list', 'design-new', 'design-edit', 'design'],
   orders: ['order-list', 'order', 'order-about', 'order-measures', 'order-edit', 'order-fittings', 'fitting', 'fitting-new', 'fitting-edit', 'order-qc', 'order-write'],
   costing: ['sheet-list', 'sheet', 'material-list', 'supplier-list', 'low-list', 'material', 'material-new', 'material-edit', 'buy', 'use', 'remnant', 'waste', 'count', 'moves', 'move', 'batch', 'batch-edit', 'supplier', 'supplier-new', 'supplier-edit', 'prices',
     'quote-list', 'quote', 'quote-inside', 'quote-edit', 'order-pay', 'order-hours', 'hours-new', 'order-materials', 'order-cost', 'order-cancel', 'rates', 'rate', 'rate-new', 'pricing', 'methods', 'method-new'],
-  money: ['owed-list', 'payments', 'payment', 'payment-new', 'payment-edit', 'expenses', 'expense', 'expense-new', 'expense-edit', 'bills', 'bill', 'bill-new', 'bill-pay', 'bill-paid', 'income', 'cash', 'balance', 'accounts', 'account', 'journal', 'entry', 'entry-new', 'own-money', 'export',
+  money: ['owed-list', 'payments', 'payment', 'payment-new', 'payment-edit', 'expenses', 'expense', 'expense-new', 'expense-edit', 'bills', 'bill', 'bill-new', 'bill-pay', 'bill-paid', 'income', 'cash', 'balance', 'accounts', 'account', 'journal', 'entry', 'entry-new', 'own-money', 'export', 'audit', 'audit-entry',
     'growth', 'months', 'report', 'post', 'post-new', 'post-edit', 'inquiry', 'inquiry-new', 'inquiry-edit', 'campaign', 'campaign-new', 'campaign-edit'],
   manage: ['devices', 'people', 'backup', 'restore', 'stages'],
 });
@@ -25,7 +25,7 @@ const PLACES = Object.freeze([
   ['Orders', [['order-list', 'Orders', 'production garments jobs work deliveries fittings stages'], ['quote-list', 'Quotations', 'quotes estimates offers prices pdf documents'], ['quote-list', 'Waiting for approval', 'quotations sent answer', { id: 'sent' }]]],
   ['Prices and materials', [['sheet-list', 'Costings', 'cost calculator price margin profit'], ['material-list', 'Materials', 'fabrics stock inventory lace zippers beads batches'], ['low-list', 'Materials running low', 'reorder shortage restock buy'], ['supplier-list', 'Suppliers', 'vendors shops stores bought from'], ['prices', 'Compare suppliers\' prices', 'cheapest']]],
   ['Money', [['owed-list', 'Owed to you', 'receivables balances unpaid debts deposits collect late'], ['payments', 'Payments received', 'gcash maya cash deposits receipts'], ['expenses', 'Expenses', 'rent electricity water internet wages spending costs'], ['bills', 'Supplier bills', 'payables you owe invoices accounts payable']]],
-  ['Books', [['income', 'Income', 'profit loss statement net sales'], ['cash', 'Cash', 'cash flow money in out'], ['balance', 'Balance sheet', 'assets liabilities equity'], ['journal', 'Journal', 'entries bookkeeping debit credit'], ['accounts', 'Accounts, trial balance', 'ledger chart'], ['own-money', 'Money you put in, took out or moved', 'capital owner drawings transfer bank'], ['export', 'Export for your accountant', 'csv excel spreadsheet zip json download tables']]],
+  ['Books', [['income', 'Income', 'profit loss statement net sales'], ['cash', 'Cash', 'cash flow money in out'], ['balance', 'Balance sheet', 'assets liabilities equity'], ['journal', 'Journal', 'entries bookkeeping debit credit'], ['accounts', 'Accounts, trial balance', 'ledger chart'], ['own-money', 'Money you put in, took out or moved', 'capital owner drawings transfer bank'], ['audit', 'Audit log', 'history trail who changed deleted when log'], ['audit', 'Deleted records', 'bring back restore undo trash bin recover', { show: 'delete' }], ['export', 'Export for your accountant', 'csv excel spreadsheet zip json download tables']]],
   ['Growth', [['months', 'By month', 'sales reports'], ['report', 'Profit by garment', 'reports margin', { id: 'profit' }], ['report', 'Best sellers', 'reports popular', { id: 'best' }], ['report', 'Most used materials', 'reports fabrics', { id: 'used' }], ['report', 'Expenses by category', 'reports spending', { id: 'spent' }], ['report', 'Production', 'reports days repeat clients delivered', { id: 'made' }], ['report', 'What is in stock, at cost', 'reports inventory valuation stock value worth', { id: 'stock' }],
     ['growth', 'Posts, inquiries and campaigns', 'marketing facebook instagram tiktok calendar plan leads who asked bridal fair']]],
   ['Settings', [['settings', 'Settings', 'options sync share devices role preferences'], ['rates', 'What an hour costs', 'labor rates wages activities'], ['pricing', 'How prices are worked out', 'markup overhead profit multipliers percent'], ['methods', 'Ways people pay', 'payment methods gcash bank card paypal'], ['stages', 'Production stages', 'steps orders'],
@@ -75,7 +75,7 @@ export const remembered = (page, id) => !!id && id !== 'new' && KINDS.some(([p])
 
 /** What can be added: [part, [[page, name, more under it, { id }]]]. */
 const ADDS = Object.freeze([
-  ['Clients and designs', [['client-new', 'A client'], ['measure', 'Measurements of a client'], ['design-new', 'A design', 'Sketches and photos, for a client or for later']]],
+  ['Clients and designs', [['client-new', 'A client'], ['measures', 'Measurements of a client', 'They are taken in the Dressmaker'], ['design-new', 'A design', 'Sketches and photos, for a client or for later']]],
   ['Prices and materials', [['sheet', 'A costing or a quotation', 'Work out the price first, then quote it', { id: 'new' }], ['material-new', 'A material', 'New, with its first purchase'], ['buy', 'A purchase', 'More of a material you have'], ['use', 'Material used for an order'], ['count', 'A count of what is left'], ['waste', 'Something wasted or damaged'], ['supplier-new', 'A supplier']]],
   ['Orders', [['quote-list', 'An order', 'Open the quotation the client approved', {}], ['fitting-new', 'A fitting'], ['order-qc', 'A quality check'], ['hours-new', 'Hours worked']]],
   ['Money', [['payment-new', 'Receive payment'], ['expense-new', 'An expense'], ['bill-new', 'A supplier\'s bill, to pay later'], ['bill-pay', 'A payment to a supplier'], ['own-money', 'Money you put in, took out or moved'], ['entry-new', 'Another journal entry']]],
@@ -86,8 +86,8 @@ export const addsFor = (role) => ADDS.map(([part, all]) => [part, all.filter((a)
 
 /** What is added to the record that is open, by its page: (the record) → [[page, name, args]]. */
 const FOR_OPEN = Object.freeze({
-  client: (c) => [['measure', 'New measurements', { id: c.id }], ['sheet', 'Work out a price', { id: 'new', client: c.id }], ['design-new', 'A design', { client: c.id }]],
-  order: (o) => [['payment-new', 'A payment', { order: o.id }], ['fitting-new', 'A fitting', { id: o.id }], ['hours-new', 'Hours', { id: o.id }], ['use', 'A material used', { order: o.id }], ['order-qc', 'A quality check', { id: o.id }], ['expense-new', 'An expense for it', { order: o.id }], ...(o.client ? [['measure', `New measurements of ${o.clientName}`, { id: o.client }]] : [])],
+  client: (c) => [['measures', 'Measurements', { id: c.id }], ['sheet', 'Work out a price', { id: 'new', client: c.id }], ['design-new', 'A design', { client: c.id }]],
+  order: (o) => [['payment-new', 'A payment', { order: o.id }], ['fitting-new', 'A fitting', { id: o.id }], ['hours-new', 'Hours', { id: o.id }], ['use', 'A material used', { order: o.id }], ['order-qc', 'A quality check', { id: o.id }], ['expense-new', 'An expense for it', { order: o.id }], ...(o.client ? [['measures', `Measurements of ${o.clientName}`, { id: o.client }]] : [])],
   design: (d) => [['sheet', 'Work out its price', { id: 'new', design: d.id }]],
   material: (m) => [['buy', 'A purchase', { id: m.id }], ['use', 'Used for an order', { id: m.id }], ['count', 'A count of what is left', { id: m.id }], ['waste', 'Wasted or damaged', { id: m.id }]],
   bill: (b) => [['bill-pay', 'A payment', { id: b.id }]],

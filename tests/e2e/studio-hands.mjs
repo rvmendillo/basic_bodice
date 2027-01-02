@@ -56,8 +56,21 @@ export function hands(pg, tag = 'studio') {
     },
     /** Tap the row that opens page `name` (the one that says `text`), and wait for that page. */
     open: async (name, text = '', title = '') => { await it.press(`.st-to-${name}`, text); await it.on(name, title); },
-    /** Go back with the app's own button, to page `name` ('' for the list). */
-    back: async (name = '', title = '') => { await pg.click(`${V} .st-back`); await it.on(name, title); },
+    /** Go back with the app's own button, to page `name` ('' for the list): once it is drawn, also where a page of the same name was open over it. */
+    back: async (name = '', title = '') => { await pg.evaluate((v) => { document.querySelector(`${v} .st-main`).dataset.was = ''; }, V); await pg.click(`${V} .st-back`); await pg.waitForFunction((v) => !document.querySelector(`${v} .st-main[data-was]`), V); await it.on(name, title); },
+    /**
+     * From a page with a client's measurements: to the Dressmaker, where they are taken, type `values` there ({ bust: '36' }: by
+     * the drafting's key; { Neck: '14' }: another one, by its name), and back to the same page.
+     */
+    measure: async (values) => {
+      const was = await it.page(); await it.press('.st-measure-there'); await pg.waitForSelector('#view-measure.active');
+      for (const [k, v] of Object.entries(values)) {
+        let f = pg.locator(`[id="f-${k}"]`);
+        if (!await f.count()) { if (!await pg.evaluate(() => document.getElementById('more').open)) await pg.click('#more > summary'); await pg.waitForSelector('#more-fields label'); f = pg.locator('#more-fields label', { has: pg.locator(`.cell-label:text-is("${k}")`) }).locator('input'); }
+        await f.fill(v); await f.press('Tab');
+      }
+      await pg.click('#measure-back'); await it.on(was);
+    },
     /** Find at the top of the tab, with `text` typed. */
     find: async (text) => { await pg.click(`${V} .st-tool-find`); await it.on('find'); await pg.fill(`${V} .st-find-all`, text); },
     /** Add at the top of the tab, then the form `name` (the row that says `text`). */

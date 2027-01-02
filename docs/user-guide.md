@@ -42,7 +42,7 @@ Contents: [Install](#install-and-offline) · [Clients](#clients) · [Measure](#m
 Every profile is a client: their measurements, style, step checkmarks, next fitting and notes. The next fitting comes first ("Fitting Fri, 26 Dec (in 4 days)", "Fitting today"), then everyone else by name; a past fitting says "Last fitting". Each client shows bust, waist and hip.
 
 - Tap a client to open their measurements.
-- **Fitting and notes** opens a client's **Next fitting** date and **Notes** (up to 1000 characters), kept with their profile on this device (encrypted with the app lock when it is on, and in backups).
+- **Fitting and notes** opens a client's **Next fitting** date and **Notes** (up to 1000 characters), kept with their profile on this device (encrypted with the app lock when it is on, and in backups). The fitting is the same day in the Studio: change it in either place.
 - **New client with Size 8 values** adds one and opens Measure to name them.
 
 Two columns in landscape.
@@ -68,7 +68,12 @@ Type inches in any of these ways:
 
 Each value must be between 1 and 120 inches. Tapping a field selects its text, so you can type straight over it.
 
+A new client begins with the Size 8 of the class, so that there is a pattern at once. Those values are in grey: they are not the client's. What you type is in black, and only that is taken for the client's, also in the Studio. If the client's hip is the same as the sample's, type it all the same.
+
 The skirt uses only Waist, Hip, Bust Distance, Waist-Hip Level and Skirt Length.
+
+### More measurements
+What the drafting does not ask for: neck, wrist, inseam, high hip and others, by the part of the body. Type them like the rest. **Another one** adds one of your own, such as "Nape to waist". Empty a field to take it out. They stay with the client, and the [Studio](studio/guide.md) shows them too. The pattern does not use them, except crotch depth and waist to knee, which pants and some skirts begin with.
 
 ### Options
 - **Round to** 1/8" or 1/16", the way the notes round.
@@ -84,7 +89,7 @@ Tap **Advanced** to open it; the app remembers whether it is open.
   - Neckline roundness.
   - Hip curve.
   - **Use standard curves** puts them back.
-- **Reset to Size 8:** puts the class sample's values back in this profile.
+- **Reset to Size 8:** puts the class sample's values back in this profile. They are not the client's: in the Studio the client has no measurements for the draft then, and the earlier ones are kept with their day.
 - **Measurement table:** the +1, ½, ¼ and front/back table from the notes, worked out for your measurements.
 
 ## Draft
@@ -171,7 +176,7 @@ Under the pattern, one line says whether every piece passed:
 
 - **Cutting list:** each piece, how many to cut, whether it goes on the fold, and its size (the cut line, with seam allowance when it is on).
 - **Fabric:** 45", 54" or 60" wide. The pieces are laid on fabric folded selvage to selvage (the fold at the top of the drawing), the grain along the length: a pair is cut through both layers at once, an on-fold piece goes against the fold, and a waist band lies with its length along the grain.
-- **You need … yd (… m)**: the length of the layout plus 10% for shrinkage and matching, rounded up to 1/8 yard. Add more for a nap or a print to match. A piece wider than the folded fabric is shown in red and named: cut it from open fabric.
+- **You need … yd (… m)**: the length of the layout plus 10% for shrinkage and matching, rounded up to 1/8 yard. The app tries several layouts and takes the shortest, so wider fabric never needs more. Add more for a nap or a print to match. A piece wider than the folded fabric is shown in red and named: cut it from open fabric.
 - **Cutting-table mode**, **Print full size (1:1 PDF)** and **More exports** (the Export screen; **‹ Cut** goes back).
 
 ## Export
@@ -223,6 +228,21 @@ From then on, opening the app on that device shows only the lock screen. **Unloc
 ### Back up and restore
 
 About, **Backup**: type a backup passphrase (8 or more characters) and tap **Back up my profiles**; keep the file (for example in Files or iCloud Drive) and its passphrase. To restore, choose the file, type its passphrase, pick **Adding its profiles** or **Replacing mine**, and tap **Restore**. Back up before removing the app from the Home Screen: removing it can delete its data.
+
+### Copies on GitHub
+On an approved device that you unlock with Face ID, the app keeps a copy of everything of yours on GitHub, by itself. The first time it says so, and asks.
+
+- **What is in it:** your profiles and settings, and the Studio with its photos and its log, as far as your role sees it.
+- **What never is:** your 3D face, its photo and what was fitted to it, the app lock, your passkeys, this device's own keys, and the GitHub token.
+- **Who can open it:** only your Face ID passkey, on any device that has it. The repository is public, so anyone can download the encrypted files. They can see how many files there are, how large they are and when the last copy was made; nothing else.
+- **When:** after changes, at most every 10 minutes, and when you leave the app. Without internet it waits.
+- **What is kept:** the newest copy, and one for each of the last 7 days that had one.
+
+**About › Copies on GitHub** has the switch, **Copy now**, and when the last one was made.
+
+**A new or cleared phone:** approve it, or restore it with Face ID on the lock screen, with the same passkey. The app offers the newest copy: tap **Restore it now**. For another day: **Restore from GitHub**, then choose it. What is newer on the phone stays.
+
+**Delete my copies from GitHub** takes away all that your Face ID opens, also those of your other devices, and turns copies off here.
 
 ### Search and auto-lock
 
@@ -418,9 +438,10 @@ The app keeps only the encrypted files, for offline use. It closes the notes whe
 
 **A phone several people share.** Studio › Settings › **People on this phone**: give each person their role. The Studio opens with the role of whoever is signed in. Someone without a role yet sees what a seamstress sees. A role without money sees no prices, but the key to them is on that phone; to keep money apart, give that person a phone of their own.
 
-**One list of clients.** The Dressmaker's clients and the Studio's are the same people, on every device. Add or rename one, or measure them again, in either place. Each measurement is kept with its date.
+**One list of clients.** The Dressmaker's clients and the Studio's are the same people, on every device. Add or rename one, or set their next fitting, in either place. Measurements are typed in the Dressmaker only: **Measure in the Dressmaker** on a client's page opens them there, and **‹ Studio** brings you back. The Studio shows each of them, kept with its date.
 
 **Backup, and a lost phone.**
+- **Your own copy on GitHub** has the Studio in it, and makes a new phone the owner again: [Copies on GitHub](#copies-on-github). It is made by itself.
 - Studio › Settings › **Save a backup**: type a passphrase, and keep the file off the phone (Files, iCloud Drive) with the passphrase somewhere else. Settings says when the last one was made. More: [Backup and restore](studio/backup.md).
 - **If your only owner's phone is lost:** on a new, approved device open Studio › Settings › **Restore a backup**, choose the file, type its passphrase, then **Sync now**. It is the owner's device again, with everything that was synced. This needs a backup that was saved on the owner's device while it was the owner's (the page then says "Last backup"); any other file brings back its records, but cannot make a new phone the owner. **Save a new backup after updating to 1.54.1**: on an iPhone, the earlier ones may not.
 - **If your iPhone had lost its place as the owner** (it asked to join its own Studio, in 1.54.0): open the Studio or Approved devices once with 1.54.1. It is the owner again, and everything on it goes to GitHub again.
@@ -510,8 +531,8 @@ To change the passphrase, re-seal the notes; see [deploy](deploy.md#class-notes-
 
 ## Privacy
 
-- No accounts and no analytics. What you type stays in this browser on this device.
-- What leaves it, and only when you choose to: a Studio you share (encrypted, through GitHub, to your other devices), a change to the class notes you publish (encrypted), photos for the Studio render (sealed, deleted once rendered), and **Higher quality** in Match my face.
+- No accounts and no analytics. What you type is kept in this browser on this device.
+- What leaves it: your own copy on GitHub (encrypted, for your Face ID only; the app tells you before the first one, and you can turn it off). And only when you choose to: a Studio you share (encrypted, through GitHub, to your other devices), a change to the class notes you publish (encrypted), photos for the Studio render (sealed, deleted once rendered), and **Higher quality** in Match my face.
 - A share link carries the measurements in the link itself, so only send it to people who should see them.
 
 ## Troubleshooting

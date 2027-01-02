@@ -93,3 +93,16 @@ test('a newer version approved after the order was made: the order takes its pri
   const bare = await st.create('order', { number: 'ORD-9', garment: 'Top' }); await V.repriceOrder(st, rec, { ...v, completion: undefined }, { ...bare, cost: null }, '2027-02-03');
   assert.deepEqual([(await st.get(`price-${bare.id}`)).changes, (await st.get(bare.id)).completion], [undefined, '']);
 });
+
+test('a number is given once: not again after what had it was deleted', async () => {
+  const st = await store(), a = await make(st), b = await make(st), ever = async () => { const all = await st.lists(['quotation', 'version'], { archived: true, deleted: true }); return (type) => all[type]; };
+  await st.remove([b.id]); const c = await V.createQuote(st, (await ever())('quotation'), { client, garment: 'Skirt', price: R(900), method: 'x2.5', inputs: {}, date }); assert.equal(c.number, 'TDR-2027-003');
+  let { rec, vs } = await read(st, a.id); const one = await V.revise(st, rec, vs, vs[0], { price: '100' }, date); await st.remove([one.id]); ({ rec, vs } = await read(st, a.id)); assert.equal(vs.length, 1);
+  const two = await V.revise(st, rec, [...vs, ...(await ever())('version')], vs[0], { price: '200' }, date); assert.equal(two.number, 'TDR-2027-001-r2');
+  // two devices gave the same number, and a later one was deleted: the later draft takes the next that nothing ever had
+  const d = await st.create('quotation', { ...c, id: undefined, created: undefined }); await st.remove([(await V.createQuote(st, (await ever())('quotation'), { client, garment: 'Top', price: R(900), method: 'x2.5', inputs: {}, date })).id]);
+  const twin = await st.create('version', { ...two, id: undefined, created: undefined }), last = await V.revise(st, rec, [...vs, two], vs[0], { price: '300' }, date); await st.remove([last.id]);
+  const ver = await st.list('version'); assert.equal(await V.renumber(st, await st.list('quotation'), (r) => V.versionsOf(r, ver.filter((v) => v.quotation === r.id)), await ever()), 2);
+  assert.deepEqual([(await read(st, c.id)).rec.number, (await read(st, d.id)).rec.number].sort(), ['TDR-2027-003', 'TDR-2027-005']);
+  assert.deepEqual((await read(st, a.id)).vs.map((v) => v.number), ['TDR-2027-001', 'TDR-2027-001-r2', 'TDR-2027-001-r4']); assert.ok(twin.id);
+});

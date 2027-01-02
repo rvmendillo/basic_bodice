@@ -5,7 +5,7 @@
 import { R, add, sub, mul, cmp, sum, fixed, ZERO } from './money.js';
 
 const KINDS = new Set(['purchase', 'withdrawal', 'remnant', 'wastage', 'adjustment']);
-const UNKNOWN = 'On that day it was not bought yet, or its purchase was cancelled.';
+const UNKNOWN = 'On that day it was not bought yet, or its purchase was voided.';
 /**
  * Apply events in order: { id, kind, material, at, qty, … }.
  *   purchase: batch (its id), price (per purchase unit), unitsBought, supplier, lot, location, width, colour
@@ -115,7 +115,7 @@ function trouble(now, then) {
   const before = new Set(replay(now).problems.map((p) => p.event.id));
   return replay(then).problems.find((p) => !before.has(p.event.id))?.message ?? '';
 }
-/** Why move `id` cannot be cancelled ('' when it can): what was recorded after it may need it. */
+/** Why move `id` cannot be taken out ('' when it can): what was recorded after it may need it. */
 export const neededBy = (events, id) => trouble(events, events.filter((e) => e.id !== id));
 /** Why these moves cannot be recorded ('' when they can): more than there was on that day, or than what is recorded later needs. */
 export const refused = (events, added) => trouble(events, [...events, ...added]);

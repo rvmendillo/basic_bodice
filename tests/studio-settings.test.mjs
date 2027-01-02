@@ -1,6 +1,6 @@
 // The atelier's own settings and costing (story 11.2; spec studio-costing): editable labor activities and rates, pricing
 // percentages and multipliers, each material's own markup, payment methods; costing over several batches, the breakdown of
-// every method; batches with their place and usability, and which moves can still be cancelled. Made-up amounts only.
+// every method; batches with their place and usability, and which moves can still be taken out. Made-up amounts only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { php, R, fixed, ZERO } from '../js/studio/money.js';
@@ -70,7 +70,7 @@ test('batches: place and usability are noted beside the moves; an unusable one i
   assert.deepEqual(I.lowStock(st, [{ id: 'm1', reorder: '3' }, { id: 'm1', reorder: '' }, { id: 'm1', reorder: '2' }, { id: 'm1' }]).map((x) => fixed(x.qty, 0)), ['3']);
   assert.equal(I.USABILITY.length, 3);
 });
-test('a move can be cancelled unless a later one needs it', () => {
+test('a move can be taken out unless a later one needs it', () => {
   const ev = [buy('1', '2027-01-01', 2, 100), { id: 'w', kind: 'withdrawal', material: 'm1', batch: 'b-1', qty: R(2), at: '2027-01-02' }, { id: 'r', kind: 'remnant', material: 'm1', batch: 'b-1', qty: R(1), at: '2027-01-03' }];
   assert.match(I.neededBy(ev, '1'), /was not bought yet/); assert.match(I.neededBy(ev, 'w'), /more than was bought/); assert.equal(I.neededBy(ev, 'r'), '');
   assert.equal(I.neededBy([...ev, { id: 'x', kind: 'withdrawal', material: 'm1', batch: 'b-1', qty: R(1), at: '2027-01-04' }], 'r'), 'Not enough in stock: 1.00 asked, 0.00 left.');

@@ -19,19 +19,25 @@ export function cuttingList(c) {
   });
 }
 
+/** In which order the pieces are laid: on the fold first, then the tallest; the tallest; the widest; the largest. */
+const ORDERS = [(a, b) => Number(b.fold) - Number(a.fold) || b.h - a.h, (a, b) => b.h - a.h, (a, b) => b.w - a.w, (a, b) => b.w * b.h - a.w * a.h];
 /**
  * The pieces of `list` laid on fabric `width` inches wide, folded selvage to selvage (so half as wide): each piece
  * once (a pair cut through both layers; an on-fold piece against the fold, x = 0), its grain along the length (no
- * turning), `gap` inches apart. A skyline packing: on-fold pieces first, then the tallest, a too-wide piece last.
- * Returns { length (inches), placed: [{ …piece, x, y, fits }] }; `fits` is false for a piece wider than the folded
- * fabric (cut it from open fabric).
+ * turning), `gap` inches apart. Laid in several orders, and as if the fabric were one of the narrower widths, because one
+ * order can waste length on wider fabric; the shortest layout counts. Returns { length (inches), placed: [{ …piece, x, y,
+ * fits }] }; `fits` is false for a piece wider than the folded fabric (cut it from open fabric).
  */
 export function layOut(list, width, { gap = 0.5 } = {}) {
-  const half = width / 2, placed = [];
+  const halves = [width, ...FABRIC_WIDTHS.filter((w) => w < width)].map((w) => w / 2), wide = (r) => r.placed.filter((p) => !p.fits).length;
+  const better = (a, b) => { const d = wide(a) - wide(b); return d < 0 || (!d && a.length < b.length - 1e-9); };
+  return halves.flatMap((half) => ORDERS.map((order) => pack(list, half, order, gap))).reduce((a, b) => (better(b, a) ? b : a));
+}
+/** One layout: a skyline packing of the pieces in an order, a too-wide piece last. */
+function pack(list, half, before, gap) {
+  const placed = [], wide = (p) => Number(p.w > half + 1e-9); // too wide for the folded fabric: after the rest
   let sky = [{ x: 0, w: half, y: 0 }];
-  const wide = (p) => Number(p.w > half + 1e-9); // too wide for the folded fabric: after the rest
-  const order = [...list].sort((a, b) => wide(a) - wide(b) || Number(b.fold) - Number(a.fold) || b.h - a.h || a.name.localeCompare(b.name));
-  for (const p of order) {
+  for (const p of [...list].sort((a, b) => wide(a) - wide(b) || before(a, b) || a.name.localeCompare(b.name))) {
     let best = null;
     for (const s of sky) {
       if (p.fold && s.x > 0) break; // on the fold: against the fold only

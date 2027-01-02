@@ -85,8 +85,8 @@ test('Test 7, remnant: back into its batch, never new stock; wastage once; a rep
   assert.throws(() => applyEvents([{ id: 'd3', kind: 'wastage', batch: 'c1', qty: 9, fromStock: true }], s2), /more than was left on that day/);
   assert.throws(() => applyEvents([{ id: 'a', kind: 'adjustment', batch: 'c1', qty: 1 }], s2), /needs a note/);
   assert.equal(M.toJSON(stockOf(applyEvents([{ id: 'a', kind: 'adjustment', batch: 'c1', qty: '-0.25', note: 'recount' }], s2), 'crepe').qty), '1');
-  assert.throws(() => applyEvents([{ id: 'x', kind: 'remnant', batch: 'nope', qty: 1 }], s2), /was not bought yet, or its purchase was cancelled/);
-  assert.throws(() => applyEvents([{ id: 'x', kind: 'withdrawal', batch: 'nope', qty: 1 }], s2), /was not bought yet, or its purchase was cancelled/);
+  assert.throws(() => applyEvents([{ id: 'x', kind: 'remnant', batch: 'nope', qty: 1 }], s2), /was not bought yet, or its purchase was voided/);
+  assert.throws(() => applyEvents([{ id: 'x', kind: 'withdrawal', batch: 'nope', qty: 1 }], s2), /was not bought yet, or its purchase was voided/);
   assert.throws(() => applyEvents([{ id: 'x', kind: 'withdrawal', material: 'crepe', qty: 0 }], s2), /more than nothing/);
   assert.throws(() => applyEvents([{ id: 'x', kind: 'purchase', material: 'm', batch: 'z', qty: 0, price: 1 }], s2), /more than nothing/);
   assert.throws(() => applyEvents([{ id: 'x', kind: 'sale' }]), /Not a stock event/);
@@ -130,7 +130,7 @@ test('stock: two devices that used the same cloth offline do not stop the figure
   const s = replay([{ id: 'w2', kind: 'withdrawal', material: 'crepe', qty: 3, order: 'o2', at: '2026-12-03' }, { id: 'w1', kind: 'withdrawal', material: 'crepe', batch: 'c1', qty: 3, order: 'o1', at: '2026-12-02' }, buy,
     { id: 'r', kind: 'remnant', batch: 'nowhere', qty: 1, at: '2026-12-04' }, { id: 'w3', kind: 'withdrawal', material: 'crepe', qty: 1, order: 'o3', at: '2026-12-05' }]);
   assert.equal(M.fixed(stockOf(s, 'crepe').qty, 2), '0.00'); assert.equal(M.fixed(orderCost(s, 'o1'), 2), '900.00'); assert.equal(M.fixed(orderCost(s, 'o2'), 2), '300.00', 'what was left'); assert.equal(M.fixed(orderCost(s, 'o3'), 2), '0.00');
-  assert.deepEqual(s.problems.map((x) => [x.event.id, x.message]), [['w2', 'Not enough in stock: 3.00 asked, 1.00 left.'], ['r', 'On that day it was not bought yet, or its purchase was cancelled.'], ['w3', 'Not enough in stock: 1.00 asked, 0.00 left.']]);
+  assert.deepEqual(s.problems.map((x) => [x.event.id, x.message]), [['w2', 'Not enough in stock: 3.00 asked, 1.00 left.'], ['r', 'On that day it was not bought yet, or its purchase was voided.'], ['w3', 'Not enough in stock: 1.00 asked, 0.00 left.']]);
   assert.deepEqual(replay([]).problems, []); assert.equal(replay([buy, { ...buy, id: 'p2' }]).problems.length, 1);
   assert.equal(M.fixed(stockOf(replay([{ ...buy, at: '2026-12-01' }, { id: 'w', kind: 'withdrawal', material: 'crepe', qty: 1, at: '2026-12-01' }].reverse()), 'crepe').qty, 2), '3.00', 'bought and used on one day');
 });

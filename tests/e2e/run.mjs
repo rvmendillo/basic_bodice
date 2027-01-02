@@ -16,6 +16,9 @@ import { addresses, serve } from './server.mjs';
 import { PARTS, report, runAll, SAFARI } from './parts.mjs';
 import { updateChecks } from './update.mjs';
 import { studioChecks, studioMoneyChecks, studioNavChecks, studioSyncChecks, studioOwnerChecks } from './studio.mjs';
+import { studioLogChecks } from './studio-log.mjs';
+import { studioDraftChecks } from './studio-draft.mjs';
+import { copiesChecks } from './copies.mjs';
 import { reopened, SEAMSTRESS } from './studio-hands.mjs';
 import { keyChecks, guardKeys } from './keys.mjs';
 import { sealNotes, sealFiles, openVault } from '../../js/vault.js';
@@ -116,6 +119,7 @@ const offline = (context, on) => (SAFARI ? srv.reach(!on) : context.setOffline(o
 const ready = new WeakSet(); // contexts with the scripts below
 /** New page in `context`, watched for errors under `tag`. */
 async function newPage(context, tag) {
+  await context.addInitScript(() => { window.__copyMs ??= 1e9; }); // the copies on GitHub, and the notice before the first one, have a part of their own (copies.mjs)
   const pg = await context.newPage();
   watch(pg, tag);
   if (SAFARI) pg.screenshot = async () => {}; // for a picture Playwright adds a style tag there, which the app's CSP refuses
@@ -371,10 +375,11 @@ try {
   await pg.click('#face-shape summary');
   if (!SAFARI) { // that engine has no test camera here
     await pg.context().grantPermissions(['camera']);
+    await pg.evaluate(() => { const W = window.Worker; window.__frames = 0; window.Worker = class extends W { constructor(...a) { super(...a); this.addEventListener('message', () => { window.__frames++; }); } }; });
     await pg.click('#face-live');
     await pg.waitForFunction(() => document.getElementById('face-live').getAttribute('aria-pressed') === 'true', null, { timeout: 20000 }).catch(() => {});
     ok('face live: the camera turns on (a test pattern here: no face, so the face stays as it is)', (await pg.getAttribute('#face-live', 'aria-pressed')) === 'true', await pg.textContent('#view3d-status'));
-    await pg.waitForTimeout(1500);
+    ok('face live: the frames are read on the phone, one after the other', await pg.waitForFunction(() => window.__frames > 1, null, { timeout: 60000 }).then(() => true, () => false));
     await pg.click('#face-live');
     await pg.waitForFunction(() => document.getElementById('face-live').getAttribute('aria-pressed') === 'false', null, { timeout: 10000 }).catch(() => {});
     ok('face live: tapped again, the camera turns off', (await pg.getAttribute('#face-live', 'aria-pressed')) === 'false');
@@ -701,7 +706,7 @@ try {
 
   // about
   await pg.click('#btn-about');
-  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.55.0') && (await pg.textContent('#sheet-about')).includes('what you type stays on this device'));
+  ok('About shows version and privacy note', (await pg.textContent('#sheet-about')).includes('Version 1.56.0') && (await pg.textContent('#sheet-about')).includes('It leaves this device only encrypted'));
   await axe(pg, 'about sheet');
   await pg.screenshot({ path: `${OUT}/m-about.png` });
   await pg.keyboard.press('Escape');
@@ -746,17 +751,17 @@ try {
   await pg.$eval('#btn-about', (b) => b.click()); await pg.waitForSelector('#sheet-about[open]');
   ok('updates: automatic by default, with nothing to restart into', await pg.isChecked('#update-auto') && await pg.isHidden('#update-now') && (await pg.textContent('#update-status')) === '');
   let upd = await checkUpd();
-  ok('Check for updates: the latest version', upd === 'You have the latest version (1.55.0).', upd);
+  ok('Check for updates: the latest version', upd === 'You have the latest version (1.56.0).', upd);
   await pg.evaluate(() => { window.__fetch = window.fetch; window.fetch = (u, o) => (String(u).endsWith('js/version.js') ? Promise.resolve(new Response("export const VERSION = '9.9.9';")) : window.__fetch(u, o)); });
   upd = await checkUpd();
   ok('Check for updates: a newer version downloads', upd === 'Downloading version 9.9.9…', upd);
   await pg.evaluate(() => { window.fetch = () => Promise.resolve(new Response('nothing here')); });
   upd = await checkUpd();
-  ok('Check for updates: an answer that is not a version counts as offline', upd === 'Offline: version 1.55.0 is on this device.', upd);
+  ok('Check for updates: an answer that is not a version counts as offline', upd === 'Offline: version 1.56.0 is on this device.', upd);
   await pg.evaluate(() => { window.fetch = window.__fetch; });
   await offline(ctx, true);
   upd = await checkUpd();
-  ok('Check for updates offline: says the version on this device', upd === 'Offline: version 1.55.0 is on this device.', upd);
+  ok('Check for updates offline: says the version on this device', upd === 'Offline: version 1.56.0 is on this device.', upd);
   await axe(pg, 'about, check for updates');
   await offline(ctx, false);
   // turned off: a new version is offered with its number, in About and with a button that stays; tapping it restarts
@@ -1403,6 +1408,21 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   await dm.setViewportSize({ width: 844, height: 390 });
   ok('clients: two columns in landscape', await dm.$eval('#client-list', (e) => getComputedStyle(e).gridTemplateColumns.split(' ').length === 2));
   await axe(dm, 'clients (landscape)');
+  // more measurements: what the drafting does not ask for, kept with the client (story 11.5)
+  await dm.setViewportSize(devices['iPhone 13'].viewport); await dm.click('.tab[data-view="view-measure"]'); await dm.click('#more > summary'); await dm.waitForSelector('#more-fields label');
+  const moreOf = (n) => dm.locator('#more-fields label', { has: dm.locator(`.cell-label:text-is("${n}")`) }).locator('input'), bodyNow = () => dm.evaluate(() => { const b = window.__bodice.data(); return b.profiles.find((p) => p.id === b.current).body ?? {}; }), drawn = () => dm.evaluate(() => JSON.stringify(window.__bodice.state.result));
+  const asked = await dm.$$eval('#more-fields .cell-label', (l) => l.map((x) => x.textContent)), before = await drawn();
+  ok('more measurements: 21 that the drafting does not ask for, by the part of the body, all empty', asked.length === 21 && asked[0] === 'High bust' && asked.includes('Crotch depth (riser)') && !asked.includes('Bust') && await dm.$$eval('#more-fields input', (l) => l.every((x) => !x.value)) && (await dm.$$eval('#more-fields .group-title', (l) => l.map((x) => x.textContent).join())) === 'Upper body,Lower body', asked.join());
+  await moreOf('Neck').fill('14 4/8'); await moreOf('Neck').press('Enter'); ok('more measurements: the keyboard\'s Next goes to the next one', await dm.evaluate(() => document.activeElement.closest('label').textContent) === 'Sleeve length');
+  await moreOf('Wrist').fill('16 cm'); await moreOf('Wrist').press('Tab'); await moreOf('Crotch depth (riser)').fill('10'); await moreOf('Crotch depth (riser)').press('Tab');
+  ok('more measurements: kept with the client, in inches, and the pattern does not change', await (async () => { const b = await bodyNow(); return b.neck === 14.5 && Math.abs(b.wrist - 6.2992) < 1e-3; })() && await drawn() === before && await dm.evaluate(() => window.__bodice.state.m.riser) === 10, JSON.stringify(await bodyNow()));
+  await moreOf('Thigh').fill('wide'); const wrong = await dm.textContent('#more-msg'), marked = await moreOf('Thigh').getAttribute('aria-invalid'); await moreOf('Thigh').press('Tab'); ok('more measurements: a word is refused, said at the field, and not kept', wrong === 'Thigh: enter 1 to 120 inches, like 14 4/8, 14.5 or 37 cm.' && marked === 'true' && !('thigh' in await bodyNow()) && (await moreOf('Thigh').inputValue()) === '' && (await dm.textContent('#more-msg')) === '');
+  await dm.click('#more-add'); const unnamed = await dm.textContent('#more-msg'); await dm.fill('#more-name', 'Nape to waist'); await dm.click('#more-add'); const unsized = await dm.textContent('#more-msg'); await dm.fill('#more-size', '15 4/8'); await dm.press('#more-size', 'Enter');
+  ok('more measurements: one of one\'s own, by its name; what is missing is said', unnamed === 'Type what you measured.' && unsized.startsWith('Nape to waist: enter 1 to 120') && (await moreOf('Nape to waist').inputValue()) === '15 4/8' && (await dm.inputValue('#more-name')) === '' && (await dm.textContent('#more-count')) === '3 taken');
+  ok('more measurements: tap targets >= 44px', (await dm.evaluate(smallTargets)).length === 0, (await dm.evaluate(smallTargets)).join(' ')); await axe(dm, 'more measurements');
+  await dm.reload(); await dm.waitForSelector('#mtable tr', { state: 'attached' }); await dm.click('.tab[data-view="view-measure"]'); const count = await dm.textContent('#more-count'); await dm.click('#more > summary'); await dm.waitForSelector('#more-fields label'); ok('more measurements: there after a reload, and the row says how many', count === '3 taken' && (await moreOf('Neck').inputValue()) === '14 4/8' && (await moreOf('Crotch depth (riser)').inputValue()) === '10');
+  await moreOf('Neck').fill(''); await moreOf('Neck').press('Tab'); await moreOf('Crotch depth (riser)').fill(''); await moreOf('Crotch depth (riser)').press('Tab'); ok('more measurements: one that is emptied is none of theirs any more', (await bodyNow()).neck === null && await dm.evaluate(() => !('riser' in window.__bodice.state.m)) && (await dm.$$('#more-fields label')).length === 22);
+  await moreOf('Crotch depth (riser)').fill('10 4/8'); await dm.click('#btn-style'); await dm.click('#seg-family button[data-v=skirt]'); await dm.click('.style-card[data-id=skirt-culottes]'); await dm.waitForSelector('#f-riser'); ok('more measurements: one that the style asks for is among the others above, with what was measured', (await dm.inputValue('#f-riser')) === '10 4/8' && !(await moreOf('Crotch depth (riser)').count()));
   // a style's step checkmarks survive a reload (a skirt's "skirt:3", a style's "skirt-panel:4")
   await dm.setViewportSize(devices['iPhone 13'].viewport);
   await dm.click('.tab[data-view="view-measure"]'); await pickBlock(dm, 'skirt');
@@ -3175,6 +3195,9 @@ print(seal(reply, job.pack(sys.argv[1]), 'result'))`, jobOut], { input: Buffer.f
   if (want('studio')) await studioChecks(kit);
   if (want('studiomoney')) await studioMoneyChecks(kit);
   if (want('studionav')) await studioNavChecks(kit);
+  if (want('studiolog')) await studioLogChecks(kit);
+  if (want('studiodraft')) await studioDraftChecks(kit);
+  if (want('copies')) await copiesChecks(kit);
   if (want('studiosync')) await studioSyncChecks(kit);
   if (want('studioowner')) await studioOwnerChecks(kit);
   if (want('keys')) await keyChecks(kit);

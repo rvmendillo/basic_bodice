@@ -6,9 +6,10 @@ import { openStore, idbBackend, newScopeKey } from './store.js';
 import { hlcClock, remote } from './sync.js';
 import * as K from './link.js';
 import { ROLES, can, withOwner } from './roles.js';
-import { linkProfiles } from './people.js';
+import { LINKED, linkProfiles } from './people.js';
 import { newPair, openPair } from '../keybox.js';
 import { readAll } from './records.js';
+import { logRound } from './logsync.js';
 
 const req = (r) => new Promise((ok, no) => { r.onsuccess = r.onerror = () => (r.error ? no(r.error) : ok(r.result)); });
 /** This device's Studio keys, made once and kept in IndexedDB (`bodice-studio-keys`); `replace`: kept in their place. */
@@ -35,7 +36,7 @@ export function rolesFor(user, people = []) {
 const deviceName = (appDev) => (appDev ? appDev.replace(/[+/=]/g, (c) => ({ '+': '-', '/': '_', '=': '' })[c]) : crypto.randomUUID().slice(0, 8));
 /** One sync at a time in the whole browser: another tab of the app may be at it. */
 const alone = (fn) => (navigator.locks ? navigator.locks.request('bodice-studio-sync', { ifAvailable: true }, (l) => (l ? fn() : { state: 'busy' })) : fn());
-const AFTER_CHANGE = 5000, ON_SCREEN = 120000, ASKED = 30000, FRESH = 60000, TROUBLE = [60000, 900000]; // ms: when the sync runs by itself
+const AFTER_CHANGE = 5000, ON_SCREEN = 120000, ASKED = 30000, FRESH = 60000, TROUBLE = [60000, 900000], HOUR = 3600000; // ms: when the sync runs by itself; how often the log says that a person opened the Studio
 
 async function open(ctx, user) {
   const box = K.kv(), appDev = (await ctx.deviceId?.().catch(() => null)) ?? null; // this approved device's id (the notes' devices page)
@@ -67,7 +68,8 @@ async function open(ctx, user) {
   S.open = () => {
     S.role = roleHere();
     S.keys = ROLES[S.role].finance ? S.all : { studio: S.all.studio, old: S.all.old.map(({ studio }) => ({ studio })) }; // a role without finance access is not given the finance key, even here
-    const of = (keys) => openStore({ backend, keys, user, device, clock, onWrite: () => { S.renew(); S.tell(); if (S.place?.state === 'in') S.soon(AFTER_CHANGE); } });
+    const who = () => { const name = people().find((p) => p.id === user)?.name, where = S.ctx.deviceName?.(appDev); return { ...(name ? { name } : {}), role: S.role, ...(where ? { where } : {}) }; };
+    const of = (keys) => openStore({ backend, keys, user, device, clock, who, onWrite: (types) => { S.unlinked ||= types.some((t) => LINKED.has(t)); S.renew(); S.tell(); S.ctx.changed?.(); if (S.place?.state === 'in') S.soon(AFTER_CHANGE); } });
     S.store = of(S.keys); S.whole = of(S.all); S.renew();
   };
   S.setKeys = async (keys) => { S.all = await localKeys(keys); S.open(); };
@@ -101,7 +103,7 @@ async function open(ctx, user) {
       if (moved) await S.setPlace(state ? { ...was, state } : null);
       return { state: state ?? j.state, changed: moved };
     }
-    if (was?.state === 'in' && S.all.finance && !j.keys.finance && await S.whole.waiting()) await K.syncRound({ rem, box, store: S.whole, keys: S.all, device, clock }); // its role lost money: what was recorded here before goes first, for after this there is no key for it
+    if (was?.state === 'in' && S.all.finance && !j.keys.finance) { if (await S.whole.waiting()) await K.syncRound({ rem, box, store: S.whole, keys: S.all, device, clock }); await logRound({ rem, box, store: S.whole, keys: S.all, device }); } // its role lost money: what was recorded here before goes first, for after this there is no key for it
     const changed = await adopt(j);
     if (j.first && was && was.state !== 'in') S.ctx.toast('This device is the Studio\'s owner again. Everything on it goes to GitHub again.');
     await box.put('back', null);
@@ -111,12 +113,14 @@ async function open(ctx, user) {
     if (retry) await box.put('retry', true);
     const r = await K.syncRound({ rem, box, store: S.whole, keys: S.all, device, clock, retry, manual });
     await box.put('retry', false); await box.put('version', S.ctx.version ?? '');
-    if (r.received || changed) { S.renew(); S.untidy = true; if (can(S.role, 'clients')) await linkProfiles(S); } // clients from the other devices are in the Dressmaker too
+    const log = await logRound({ rem, box, store: S.whole, keys: S.all, device });
+    if (log.mended) await S.whole.note('mended', { title: `${log.mended} ${log.mended === 1 ? 'entry was' : 'entries were'} missing or changed there` });
+    if (r.received || changed) { S.renew(); S.untidy = true; S.ctx.changed?.(); if (can(S.role, 'clients')) await linkProfiles(S); } // clients from the other devices are in the Dressmaker too
     return { state: 'in', changed, ...r };
   }
   /** Forget the Studio this device was in (its owner started it again): it asks to join as a new one, with all it has. */
   S.forget = async () => {
-    await Promise.all(['seen', 'unread', 'head'].map((k) => box.put(k, null)));
+    await Promise.all(['seen', 'unread', 'head', 'log'].map((k) => box.put(k, null)));
     Object.assign(me, { root: null, turn: 0, good: null }); await me.keep(); await S.setPlace(null);
   };
   /** Sync now: `manual` (the button) also shares the Studio, or asks to join it; `force`: the owner's own over another's. One at a time; the button waits for its turn. */
@@ -148,6 +152,13 @@ async function open(ctx, user) {
   S.open();
   navigator.storage?.persist?.().catch(() => false); // the browser may not clear the records to make room for other sites
   clock.see(await S.whole.lastClock());
+  await S.whole.takeOver();
+  /** The person looks at the Studio: said in the log at most once an hour. A copy or a sync in the background opens it for nobody. */
+  S.looked = async () => {
+    const opened = (await box.get('opened')) ?? {};
+    if (Date.now() - Date.parse(opened[user]) < HOUR) return;
+    await S.whole.note('open'); await box.put('opened', { ...opened, [user]: new Date().toISOString() });
+  };
   return S;
 }
 

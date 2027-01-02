@@ -28,7 +28,7 @@ export const statusOf = (rec, v, day) => (v.status === 'sent' && Q.figures(view(
 /** Change a version: only what is given, in its own record. */
 export const saveVersion = (st, rec, v, changes) => st.save('version', v.id, { quotation: rec.id, rev: v.rev, ...changes });
 const CLIENT_SIDE = ['garment', 'price', 'services', 'inclusions', 'terms', 'shares', 'validDays', 'completion', 'fittings', 'image', 'clientName', 'contact', 'method', 'inputs', 'design'];
-/** A new version from `v`, a draft dated `date` with `changes`; the one it comes from stays as it was. */
+/** A new version from `v`, a draft dated `date` with `changes`; the one it comes from stays as it was. `versions`: every one there ever was, for its number is not given again. */
 export async function revise(st, rec, versions, v, changes, date) {
   const rev = Math.max(...versions.map((x) => x.rev)) + 1, number = Q.quoteNumber(rec.year, rec.seq, rev);
   const made = await st.create('version', { ...Object.fromEntries(CLIENT_SIDE.filter((k) => v[k] !== undefined).map((k) => [k, v[k]])), ...changes, quotation: rec.id, rev, number, date, status: 'draft', revisedFrom: v.number });
@@ -67,15 +67,16 @@ export async function createQuote(st, quotations, { client, garment, price, meth
 /**
  * Two devices offline can each make TDR-2027-001, or a second version of one quotation. After the sync the later draft
  * takes the next free number; one that was sent keeps its number, for the client has it. `versions(rec)`: versionsOf() with
- * its records. Returns how many were given a new number.
+ * its records; `ever(type)`: those that were deleted too, for their numbers are not given again. Returns how many were given a
+ * new number.
  */
-export async function renumber(st, quotations, versions) {
+export async function renumber(st, quotations, versions, ever = () => []) {
   const all = quotations.map((rec) => ({ rec, vs: versions(rec) })), drafts = ({ vs }) => vs.every((v) => v.status === 'draft'), seen = new Set();
   all.sort((a, b) => drafts(a) - drafts(b) || String(a.rec.created).localeCompare(String(b.rec.created)) || a.rec.id.localeCompare(b.rec.id)); // the sent ones have their number first
   let n = 0;
   for (const { rec: r, vs } of all) {
     if (seen.has(r.number) && drafts({ vs })) {
-      const seq = Math.max(...all.filter((q) => q.rec.year === r.year).map((q) => q.rec.seq ?? 0)) + 1, number = Q.quoteNumber(r.year, seq);
+      const seq = Math.max(...[...quotations, ...ever('quotation')].filter((q) => q.year === r.year).map((q) => q.seq ?? 0)) + 1, number = Q.quoteNumber(r.year, seq);
       await st.update(r.id, { number, seq });
       for (const v of vs) { v.number = Q.quoteNumber(r.year, seq, v.rev); await saveVersion(st, r, v, { number: v.number }); }
       Object.assign(r, { number, seq }); n++;
@@ -84,7 +85,7 @@ export async function renumber(st, quotations, versions) {
     const revs = new Set();
     for (const v of [...vs.filter((x) => x.status !== 'draft'), ...vs.filter((x) => x.status === 'draft')]) {
       if (revs.has(v.rev) && v.status === 'draft') {
-        const rev = Math.max(...vs.map((x) => x.rev)) + 1, number = Q.quoteNumber(r.year, r.seq, rev);
+        const rev = Math.max(...[...vs, ...ever('version').filter((x) => x.quotation === r.id)].map((x) => x.rev)) + 1, number = Q.quoteNumber(r.year, r.seq, rev);
         await st.update(v.id, { rev, number }); Object.assign(v, { rev, number }); n++;
       }
       revs.add(v.rev);

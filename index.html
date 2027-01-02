@@ -96,7 +96,7 @@
       <div class="mode-row"><div class="segmented seg-mode" role="group" aria-label="Layout"><button data-v="dressmaker">Dressmaker</button><button data-v="designer">Designer</button><button data-v="studio">Studio</button></div></div>
       <div class="group"><button class="cell cell-button" id="client-new">New client with Size 8 values <span class="chev">›</span></button></div>
       <div class="client-list" id="client-list"></div>
-      <p class="footnote">Each client is a profile: their measurements, style, step checkmarks, next fitting and notes, on this device (encrypted with the app lock when it is on). They are the Studio's clients too: when the Studio is shared between devices, names and measurements follow. The next fitting comes first.</p>
+      <p class="footnote">Each client is a profile: their measurements, style, step checkmarks, next fitting and notes, on this device (encrypted with the app lock when it is on). They are the Studio's clients too: names, measurements and the next fitting are the same in both, and follow to your other devices when the Studio is shared. The next fitting comes first.</p>
     </div>
   </section>
 
@@ -127,8 +127,20 @@
       </div>
       <div class="group-title">Body measurements</div>
       <div class="group" id="fields"></div>
-      <p class="footnote" id="field-hint">Inches: <b>35 4/8</b>, <b>35.5</b> or <b>35½</b>. Centimetres work too: <b>90 cm</b>. Defaults are the Size 8 sheet.</p>
+      <p class="footnote" id="field-hint">Inches: <b>35 4/8</b>, <b>35.5</b> or <b>35½</b>. Centimetres work too: <b>90 cm</b>. In grey: the Size 8 sheet, until you type the client’s own.</p>
       <p class="field-msg" id="field-msg" role="alert"></p>
+      <details class="advanced" id="more">
+      <summary class="adv-summary"><span>More measurements <span class="muted" id="more-count"></span></span> <span class="chev" aria-hidden="true">›</span></summary>
+      <p class="footnote">Neck, wrist, inseam and others: kept with the client, here and in the Studio. The pattern does not use them.</p>
+      <div id="more-fields"></div>
+      <p class="field-msg" id="more-msg" role="alert"></p>
+      <div class="group-title">Another one</div>
+      <div class="group">
+        <label class="cell"><span class="cell-label">Name</span><input type="text" id="more-name" maxlength="40" autocomplete="off" enterkeyhint="next" placeholder="Nape to waist"></label>
+        <label class="cell"><span class="cell-label">Size</span><input type="text" id="more-size" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="15 4/8"></label>
+        <button class="cell cell-button" id="more-add">Add this measurement</button>
+      </div>
+      </details>
       <div class="group-title">Options</div>
       <div class="group">
         <div class="cell">
@@ -470,7 +482,7 @@
   </div>
   <div class="group about-text">
     <p>Works through the Basic Bodice Block class notes (steps 1 to 20, removing the second front dart, darts below the waist, and a 3" gap between front and back) with your measurements, then draws the pattern to scale for printing.</p>
-    <p><b>Private:</b> what you type stays on this device, and there is no tracking. Only a Studio that you share goes further: to your other devices, through GitHub, encrypted.</p>
+    <p><b>Private:</b> there is no tracking, and nobody else reads what you type. It leaves this device only encrypted: a copy of your own, which only your Face ID opens (Copies on GitHub, below), and a Studio that you share, for your other devices.</p>
     <p id="about-storage" hidden><b>Note:</b> this browser does not allow saving, so changes last until the page is closed.</p>
   </div>
   <div class="group">
@@ -541,6 +553,17 @@
     <div id="auto-backup-list"></div>
     <button class="cell cell-button" id="auto-backup-save">Save the latest to Files <span class="chev">›</span></button>
   </div>
+  <div class="group-title">Copies on GitHub</div>
+  <div class="group">
+    <label class="cell"><span class="cell-label">Keep a copy on GitHub<br><small>Everything of yours on this device, by itself and encrypted: only your Face ID opens it</small></span><input type="checkbox" id="copy-on" class="switch"></label>
+    <div class="cell"><span class="cell-label">Last copy</span><span class="cell-value" id="copy-state" role="status"></span></div>
+    <p class="cell muted" id="copy-why" role="alert" hidden></p>
+    <button class="cell cell-button" id="copy-now">Copy now</button>
+    <button class="cell cell-button" id="copy-find">Restore from GitHub <span class="chev">›</span></button>
+    <div id="copy-list"></div>
+    <button class="cell cell-button destructive" id="copy-delete">Delete my copies from GitHub</button>
+  </div>
+  <p class="footnote">On an approved device, a copy of your profiles, your settings and your Studio goes to the GitHub repository after changes, at most every ten minutes. It is encrypted here, with a key that only your Face ID gives; the repository is public, so anyone can download the encrypted files, and nobody can read them. The newest copy is kept, and one for each of the last 7 days. On a new phone with the same passkey, Restore from GitHub brings everything back. Never in it: your 3D face and its photo, the app lock, your passkeys, this device's own keys and the GitHub token.</p>
   <p class="footnote">A backup is one encrypted file with your profiles, measurements and settings on this device (never the class notes). With no passphrase it opens with your Face ID on any device that has your passkey. While the app is unlocked with Face ID, a backup is made a little after each change and the last 10 are kept on this device; save one to Files or iCloud Drive before removing the app from the Home Screen.</p>
   <div id="users-panel" hidden>
     <div class="group-title" id="users-title">Users on this device</div>
@@ -565,6 +588,19 @@
     </div>
   </div>
   <p class="footnote">Only on this device: opening the app asks who you are, then Face ID (from a device approved for the notes) or your passphrase, before anything shows. Each user has their own profiles and measurements, kept encrypted; everyone shares the class notes. The same Face ID also gets the notes ready. Forgetting a passphrase without Face ID means losing that user's saved data.</p>
+</dialog>
+
+<dialog class="sheet" id="sheet-copy" aria-labelledby="ttl-copy">
+  <div class="sheet-head"><h2 id="ttl-copy">A copy of your own, on GitHub</h2></div>
+  <div class="group" id="copy-found" hidden><p class="cell" id="copy-found-what"></p><button class="cell cell-button" id="copy-found-go">Restore it now</button></div>
+  <div class="group about-text">
+    <p>From now on, everything of yours on this device is copied to GitHub by itself: your profiles and measurements, your settings, and your Studio. If this phone is lost or cleared, a new one brings everything back.</p>
+    <p><b>Encrypted here, before it leaves.</b> Only your Face ID opens it. The repository is public: anyone can download the encrypted files, and nobody can read them.</p>
+    <p><b>Never in it:</b> your 3D face and its photo, the app lock, your passkeys and this device's own keys.</p>
+  </div>
+  <div class="group"><button class="cell cell-button primary" id="copy-yes">Keep a copy</button></div>
+  <div class="group"><button class="cell cell-button" id="copy-no">No copy: turn it off</button></div>
+  <p class="footnote">You can change this at any time: About › Copies on GitHub.</p>
 </dialog>
 
 <dialog class="sheet" id="sheet-notes" aria-labelledby="ttl-notes">

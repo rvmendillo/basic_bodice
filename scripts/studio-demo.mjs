@@ -109,6 +109,19 @@ async function business(day) {
   await st.create('inquiry', { name: 'Ana Tanong', contact: '0900 222 0001', message: 'Bridesmaids, five dresses', campaign: id.fair, status: 'new', date: ago(1) }); await st.create('inquiry', { name: 'Carlo Tanong', contact: 'carlo@example.com', message: 'Barong for a christening', campaign: id.reel, status: 'replied', date: ago(5) });
   await st.create('inquiry', { name: 'Ligaya Demo', contact: '0900 000 0003', message: 'Debut gown', campaign: id.fair, status: 'won', client: id.ligaya, date: ago(42) }); await st.create('inquiry', { name: 'Dina Tanong', contact: '', message: 'Asked the price only', campaign: null, status: 'lost', date: ago(20) });
   await st.create('post', { date: ahead(1), channel: 'Instagram', text: 'Hemming day: how a column gown gets its clean edge.', campaign: id.reel, status: 'ready' }); await st.create('post', { date: ahead(6), channel: 'Facebook', text: 'Three questions to ask before a debut gown fitting.', campaign: null, status: 'idea' }); await st.create('post', { date: ago(4), channel: 'Instagram', text: 'Emerald satin, first look.', campaign: id.reel, status: 'posted' });
+
+  // ---------- what was put right: one expense recorded twice and deleted, one void, a client's number corrected ----------
+  const twice = await st.create('expense', { category: 'transportation', amount: '240', method: 'cash', memo: 'Delivery', date: ago(8) }); await st.remove([twice.id], 'Recorded twice');
+  const wrong = await st.create('expense', { category: 'packaging', amount: '180', method: 'gcash', memo: 'Garment bags', date: ago(11) }); await st.archive(wrong.id, { voided: { at: ago(10), why: 'The shop took them back' } });
+  await st.update(id.tala, { phone: '0900 000 0022' }); Object.assign(id, { twice: twice.id, wrong: wrong.id });
+  S.renew(); await S.redraw(); // each client has a profile in the Dressmaker now
+
+  // ---------- in the Dressmaker on this phone: what is being drafted for them ----------
+  const draft = async (k, what, m = {}) => { const name = (await st.get(id[k])).name, p = window.__bodice.data().profiles.find((x) => x.name === name); if (p) Object.assign(p, what, { m: { ...p.m, ...m }, client: { ...p.client, ...what.client } }); };
+  const steps = (style, n) => Array.from({ length: n }, (_, i) => `${style}:${i + 1}`);
+  await draft('mara', { style: 'bodice-princess-shoulder', done: steps('bodice-princess-shoulder', 6), client: { notes: 'Left shoulder a little lower. Likes a firm waist.' }, spec: { materials: '6 yd ivory duchess satin\n5 yd lining\nInvisible zipper, 22 in\nBoning, 4 yd' } });
+  await draft('tala', { garment: 'skirt', style: 'skirt-ball', done: [] }, { floorLength: 41.5, ballGore: 11 });
+  await st.update(id.bea, { fitting: ahead(4) }); await st.update(id.isko, { fitting: ahead(1) });
   S.renew(); await S.redraw();
   return id;
 }

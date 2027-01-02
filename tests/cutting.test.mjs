@@ -5,6 +5,8 @@ import { DEFAULTS, compute } from '../js/calc.js';
 import { computeSkirt } from '../js/skirt.js';
 import { dxfPieces } from '../js/dxf.js';
 import { cuttingList, layOut, yardage, eighths, FABRIC_WIDTHS, EXTRA } from '../js/cutting.js';
+import { CATALOG } from '../js/styles/catalog.js';
+import { draftStyle } from '../js/styles/draft.js';
 
 const overlap = (a, b) => a.x < b.x + b.w - 1e-9 && b.x < a.x + a.w - 1e-9 && a.y < b.y + b.h - 1e-9 && b.y < a.y + a.h - 1e-9;
 
@@ -54,6 +56,22 @@ test('lay out: a piece wider than the folded fabric is placed after the rest and
   const at = Object.fromEntries(two.placed.map((p) => [p.name, p]));
   assert.deepEqual([at.A.x, at.A.y, at.B.x, at.B.y], [0, 0, 0, 20.5]);
   assert.equal(at.C.y, 0); assert.ok(at.C.x >= 8.5);
+});
+
+test('every style, small and large: nothing overlaps, and a wider fabric never needs more length than a narrower one', () => {
+  for (const s of CATALOG.filter((x) => !x.block)) for (const big of [0, 6]) {
+    const m = { ...DEFAULTS, ...Object.fromEntries((s.fields ?? []).map(([k, , start]) => [k, start])) };
+    for (const k of ['bust', 'waist', 'hip']) m[k] += big;
+    const list = cuttingList(draftStyle(s.id, m, { seam: 0.625 }));
+    let last = Infinity, wide = Infinity;
+    for (const width of [45, 54, 58, 60]) {
+      const { length, placed } = layOut(list, width), odd = placed.filter((p) => !p.fits).length, at = `${s.id} +${big} at ${width}"`;
+      assert.ok(odd <= wide, at); if (odd === wide) assert.ok(length <= last + 1e-9, `${at}: ${length} after ${last}`);
+      for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) assert.ok(!overlap(placed[i], placed[j]), `${at}: ${placed[i].name} and ${placed[j].name}`);
+      for (const p of placed) assert.ok(!p.fold || p.x === 0, `${at}: ${p.name} against the fold`);
+      last = length; wide = odd;
+    }
+  }
 });
 
 test('yardage: plus 10%, up to 1/8 yard, and metres; eighths written as a dressmaker would', () => {

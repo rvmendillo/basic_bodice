@@ -5,12 +5,13 @@ import { R, cmp, fromJSON, toJSON, ZERO } from './money.js';
 import { DEFAULT_RATES, DEFAULTS } from './costing.js';
 
 const rateId = (id) => (DEFAULT_RATES.some((r) => r.id === id) ? `rate-${id}` : id);
-/** The labor activities as they are now: [{ id, name, rate, archived }], the source's ten first. Ones put away are in the list too: hours logged with them keep their name. */
-export function ratesOf(records) {
-  const by = new Map(records.map((r) => [r.id, r])), one = (id, r, d) => Object.freeze({ id, name: r?.name ?? d.name, rate: r?.rate ? fromJSON(r.rate) : d.rate, archived: !!r?.archived });
-  return Object.freeze([...DEFAULT_RATES.map((d) => one(d.id, by.get(rateId(d.id)), d)),
-    ...records.filter((r) => !DEFAULT_RATES.some((d) => rateId(d.id) === r.id)).map((r) => one(r.id, r, { name: 'Labor', rate: ZERO }))]);
+/** The labor activities as they are now: [{ id, name, rate, archived, gone }], the source's ten first. Ones put away, and ones that were deleted (`deleted`), are in the list too: hours logged with them keep their name. */
+export function ratesOf(records, deleted = []) {
+  const by = new Map(records.map((r) => [r.id, r])), one = (id, r, d, gone = false) => Object.freeze({ id, name: r?.name ?? d.name, rate: r?.rate ? fromJSON(r.rate) : d.rate, archived: !!r?.archived, gone }), own = { name: 'Labor', rate: ZERO };
+  return Object.freeze([...DEFAULT_RATES.map((d) => one(d.id, by.get(rateId(d.id)), d)), ...records.filter((r) => !isDefault(r.id)).map((r) => one(r.id, r, own)), ...deleted.map((r) => one(r.id, r, own, true))]);
 }
+/** Whether record `id` is that of one of the source's ten activities: those are put away, not deleted. */
+const isDefault = (id) => DEFAULT_RATES.some((d) => rateId(d.id) === id);
 /** Keep an activity's name and rate (`id` null: a new one). Hours already logged keep the rate they were logged at. */
 export async function saveRate(st, id, { name, rate }) {
   if (!name) throw new Error('Name the activity.');

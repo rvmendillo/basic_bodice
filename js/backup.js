@@ -54,6 +54,12 @@ export async function backupKeyFrom(prf2) {
   const base = await crypto.subtle.importKey('raw', prf2, 'HKDF', false, ['deriveBits']);
   return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: INFO }, base, 256));
 }
+const COPY_INFO = new TextEncoder().encode('Basic Bodice Block own copy v1');
+/** The key of a person's copies on GitHub (js/copies.js), from the same secret under a label of its own; it cannot be read out. */
+export async function copyKeyFrom(prf2) {
+  const base = await crypto.subtle.importKey('raw', prf2, 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: COPY_INFO }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
 /** A backup file of `data` for Face ID: the passkey `id` names which passkey's Face ID opens it. */
 export async function makeFaceBackup(data, backupKey, id) {
   const K = rand(32), iv = rand(12);

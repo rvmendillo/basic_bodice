@@ -127,7 +127,7 @@ An item that does not apply says why.
 - `notes/users.enc.json` is never checked against a version (the app publishes it by itself). It is validated and its keys are sealed, as before.
 
 ## The Studio on several devices (1.54.0)
-Files on the `studio-data` branch: `keys.json` (who is in) and `ops/<device>/<number>.json` (sealed changes). The repository is public, so anyone can read them. They hold random device ids, roles, public keys, times and ciphertext: no names, no clients, no amounts.
+Files on the `studio-data` branch: `keys.json` (who is in) and `ops/<device>/<number>.json` (sealed changes). The repository is public, so anyone can read them. They hold random device ids, roles, public keys, times and ciphertext: no names, no clients, no amounts. Since 1.56.0 also `audit/<device>/<first>-<last>.json`, the sealed log.
 
 **What is protected**
 - Records are sealed with AES-256-GCM, for each scope its own key: `studio` for everyone who is in, `finance` for roles that see money. The keys are wrapped for each device's own X25519 key (HKDF-SHA-256, AES-256-GCM). A role without money never gets the finance key, and taking a device out, or its money role, makes new keys (A01).
@@ -145,6 +145,28 @@ Files on the `studio-data` branch: `keys.json` (who is in) and `ops/<device>/<nu
 - Device names and owners are readable in the users file, as before (`docs/architecture.md`).
 
 **QR approval.** The camera picture stays in the page: it is read by the browser's own detector or by jsQR (vendored, Apache-2.0) and never stored or sent. A scanned code only fills in the request; the notes must be open, and a person must tap Approve.
+
+## The Studio's audit log (1.56.0)
+- Every action is an entry, written in the same transaction as the change (A09). Entries are sealed with the key of their scope and tied to their device, number and the SHA-256 of the entry before. The app has no way to change or delete one.
+- Each device keeps all entries, also those it cannot open, and compares them with the files under `audit/` on GitHub. What is missing or was changed there is put back: a device's own entries by itself, another's by a device whose role sees money. The page says when that happened.
+- **What it does not prove.** Someone who has the GitHub token **and** a device's keys could rewrite the end of that device's own log before another device has read it. A device that was taken out keeps what it had. Devices on versions before 1.56.0 write no entries: what they change is shown as changed, without details.
+- A deleted record is not erased: it stays sealed on every device, so that it can be brought back.
+
+## A person's own copies on GitHub (1.56.0)
+Branches `copy-<random>`, one for each device and passkey, each with one commit.
+
+**What is protected**
+- Everything is encrypted on the device (AES-256-GCM, a new nonce for each file, the file's name as additional data) under a key made by HKDF-SHA-256 from the passkey's second PRF secret, with a label of its own (A04). The browser cannot read that key out, and it is stored nowhere. Without the passkey there is nothing to guess at: the secret has 256 bits.
+- Names of files and branches are random. Nobody can see whose a copy is, or what is in it.
+- It follows the role: no money record, no entry about one and no money key for a role that sees none (A01).
+- Nothing goes before the person has read the notice. The face, its photo, what was fitted to it, the lock, passkeys, device keys and the token are left out (constitution VI).
+- The owner's copy holds a key pair of its own that makes a new phone the owner again, inside the encryption. Taking that device out of the Studio makes it worthless.
+
+**What is not, and what to do** (accepted risks)
+- The repository is public. Anyone can download the files and keep them for ever, and see how many there are, their size and the time of the last one. If a passkey is ever stolen, old downloads open with it. A private repository for the copies would close this; it is not built.
+- Whoever has the token can delete the copies, or put an older one in their place. The device notices at its next copy and sends everything again. Someone who restores in between sees the time of the copy.
+- People who unlock the same phone with the same Face ID have the same passkey, so each can open the other's copies there. That is already so for the app lock itself.
+- Whoever loses the passkey (iCloud Keychain off, or another Apple account) cannot open the copies. Keep a backup file with a passphrase too.
 
 ## The authenticator code on the lock screen (1.44.0)
 - A way in with its Code switch on needs the authenticator code on the app lock too (A07, a second factor when chosen). The code is checked right after Face ID, with the authenticator key opened from that same face check (sealed under the notes' data key, in memory only). A missing or wrong code opens nothing, and nothing is made or changed before it is right.

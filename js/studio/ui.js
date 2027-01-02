@@ -5,6 +5,8 @@
 // Find and Add (find-ui.js). Each role sees only its tabs, and only the pages it may open (find.js).
 import { session } from './session.js';
 import { statusLine, devicePages } from './devices-ui.js';
+import { deletePages } from './delete-ui.js';
+import { auditPages } from './audit-ui.js';
 import { ROLES, can } from './roles.js';
 import { mayOpen } from './find.js';
 import { movePrices } from './records.js';
@@ -29,9 +31,10 @@ export { studioDesk } from './devices-ui.js';
 
 const TABS = { today: ['Today', today], clients: ['Clients', clients], costing: ['Costing', costing], orders: ['Orders', orders], money: ['Money', money] };
 /** Every page: page(S, D, { id, … }) gives { title, sub, nodes }, or null when what it shows is not there (any more). */
-const PAGES = { ...clientPages, ...designPages, ...costingPages, ...stockPages, ...orderPages, ...quotePages, ...moneyPages, ...bookPages, ...growthPages, ...settingsPages, ...devicePages, ...findPages };
+const PAGES = { ...clientPages, ...designPages, ...costingPages, ...stockPages, ...orderPages, ...quotePages, ...moneyPages, ...bookPages, ...growthPages, ...settingsPages, ...devicePages, ...findPages, ...deletePages, ...auditPages };
 const TOOLS = ['find', 'add'];
 const nothingShown = () => ({ seg: {}, open: new Set(), lists: {} });
+const HOUR = 3600000;
 const TAP = 300; // ms after a finger is lifted in which an iPhone may still send its tap
 let pressed = 0; // until when what is on screen may be tapped: for ever while a finger or the mouse button is down
 for (const [type, more] of [['pointerdown', Infinity], ['pointerup', TAP], ['pointercancel', 0]]) window.addEventListener(type, () => { pressed = Date.now() + more; }, { capture: true, passive: true });
@@ -39,6 +42,7 @@ for (const [type, more] of [['pointerdown', Infinity], ['pointerup', TAP], ['poi
 const atWork = (root) => Date.now() < pressed || (root.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]), select, textarea'));
 
 let seen = null; // the Studio on screen
+let turn = 0; // counts the tabs asked for: one that is still opening when another is tapped, or when they leave, is not shown any more
 const nav = trail({ hist: history, address: () => seen.ctx.address(), moved: async (closed) => { await seen.redraw(); land(seen, closed); } });
 window.addEventListener('popstate', (e) => { if (seen) nav.turned(e.state); });
 
@@ -91,7 +95,7 @@ async function tidy(S) {
   if (!S.store.finance) return;
   await movePrices(S.store, await S.data());
   const D = await S.data();
-  await renumber(S.store, D.all('quotation'), D.versions);
+  await renumber(S.store, D.all('quotation'), D.versions, D.ever);
 }
 
 const ICONS = { find: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.4 15.4 20.5 20.5', add: 'M12 4.5v15M4.5 12h15', settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4zM9 14.8a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4z' };
@@ -127,6 +131,7 @@ function bar(tab, root, at) {
 async function draw(S, tab, root) {
   const run = root.run = (root.run ?? 0) + 1;
   await tidy(S);
+  if (can(S.role, 'clients') && linkDue(S)) await linkProfiles(S); // a client, measurements or a fitting was recorded: in the Dressmaker too
   const D = await S.data();
   let p, at = null;
   while ((p = nav.page) && !(at = PAGES[p.page] && mayOpen(S.role, p.page) ? await PAGES[p.page](S, D, p) : null) && run === root.run) nav.back(); // archived meanwhile, here or on another device: what it was opened from
@@ -150,7 +155,9 @@ async function draw(S, tab, root) {
  * toast(text, action, fn), deliver(blob, name), token(), repo(), address(), refresh(): draw the tab on screen again, … }.
  */
 export async function render(tab, root, ctx) {
-  const S = await session(ctx);
+  const mine = ++turn, S = await session(ctx);
+  if (mine !== turn) return;
+  if (!(Date.now() - S.seen < HOUR)) { S.seen = Date.now(); S.looked().catch(() => {}); } // the screen does not wait for it
   ready(S);
   if (S.drawnAs !== S.role || (seen && seen !== S)) { // another person or another role: nothing of the last one stays on screen
     if (S.drawnAs || seen) { nav.forget(); S.shown = nothingShown(); S.attic.replaceChildren(); document.querySelectorAll('.st-root').forEach((r) => { r.session = null; r.replaceChildren(); }); }
@@ -167,7 +174,7 @@ export async function render(tab, root, ctx) {
   nav.show(tab);
   S.renew();
   if (can(S.role, 'clients') && (tab === 'clients' || linkDue(S))) await linkProfiles(S); // the Dressmaker's clients are the same ones, in every list, whichever tab is opened first
-  if (S.on.root !== root || S.on.left) return; // another tab was tapped meanwhile
+  if (mine !== turn) return;
   await draw(S, tab, root);
   S.touch();
 }
@@ -180,6 +187,6 @@ export async function home() {
 /** Every tab shows its list (the guided tour points at them); what is half typed waits where it was. */
 export async function lists() { nav.forget(); if (seen?.on) await seen.redraw(); }
 /** Another part of the app is on screen. */
-export function left() { if (seen?.on) seen.on.left = true; nav.leave(); }
+export function left() { turn += 1; if (seen?.on) seen.on.left = true; nav.leave(); }
 /** The tabs the current user may open. */
 export async function tabsFor(ctx) { return ROLES[(await session(ctx)).role].tabs; }

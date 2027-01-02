@@ -2,6 +2,31 @@
 
 All notable changes. Dates are 2026 unless they say otherwise. See [docs/decisions.md](docs/decisions.md) for why each change was made.
 
+## 1.56.0 (2 Jan 2027)
+Delete anything, with a log that keeps everything. The Dressmaker's data at work in the Studio. And a copy of your own on GitHub, by itself, that only your Face ID opens (stories 11.4, 11.5 and 11.6).
+
+**Delete, Void, and the Audit log**
+- **Delete** is the last row of every page in the Studio. The record leaves lists, totals, stock and books at once. The app first names what goes with it. **Undo** brings all of it back; later, **Find › Deleted records**.
+- **Void** takes back a payment, an expense, a bill, a stock move or an entry, with the reason. It stays in the list at ₱0.00, and a month that is over does not change. This was called Cancel. Cancelling an order stays as it was.
+- **Money › Books › Audit log** (owner and accounting): who did what, when, with which role and on which phone, and what stood there before and after. Filters, a search, and a table to export. Nobody can change or delete an entry in the app, and what is missing or changed on GitHub is put right.
+
+**The Dressmaker's data in the Studio**
+- **Measurements are typed in one place, the Dressmaker.** The Studio shows all of them with their days. **Measure in the Dressmaker** opens the client there, and **‹ Studio** brings you back.
+- **Measure › More measurements:** neck, wrist, inseam and the others that only the Studio had, and your own by name. What you typed in the Studio before is there. The pattern does not use them.
+- A new client begins with the Size 8 of the class, in grey. Only what you type is taken for the client's. Until now a typed waist made the sample's bust and hip the client's too.
+- The client's page shows their garment with its drawing, how far it is drafted, the fabric it needs, your notes and the spec sheet's materials. Each row opens its place.
+- A costing offers the garment's name from the draft, and under each fabric how much the draft needs at that fabric's width. One tap uses it. So does taking fabric from stock for an order.
+- The next fitting is one day, set in the Dressmaker, with the client, or in an order. Today shows all of them.
+
+**Copies on GitHub**
+- An approved phone copies your profiles, settings and Studio to GitHub by itself, encrypted on the phone. It tells you before the first one, and About › **Copies on GitHub** turns it off.
+- A lost or cleared phone: approve the new one with the same passkey, and tap **Restore it now**. The owner's phone is the Studio's owner again.
+- Kept: the newest copy, and one for each of the last 7 days. Never in it: your 3D face, the app lock, passkeys and keys of the phone.
+
+**Fixed**
+- A payment or an expense of last month that you corrected this month counted twice in last month's statements: the wrong amount and the right one. Now last month stays as it was, and this month has the difference. Statements from before become right by themselves.
+- Cut: a wider fabric could be said to need more length than a narrower one. The app now tries several layouts and takes the shortest. About one layout in ten needs less fabric than before.
+
 ## 1.55.0 (2 Jan 2027)
 The Studio complete, on screens that are easier to get around in (stories 11.0 and 11.2). Every screen of the app was measured and looked at, on an iPhone and an iPad.
 

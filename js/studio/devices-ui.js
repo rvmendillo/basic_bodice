@@ -6,6 +6,7 @@ import { ROLES, setRole } from './roles.js';
 import { remote } from './sync.js';
 import * as K from './link.js';
 import * as B from './backup.js';
+import { owns, putBack } from './whole.js';
 import { session } from './session.js';
 import { today, plural, h, field, fileField, input, select, group, note, empty, button, need, at, page, formPage } from './kit.js';
 
@@ -84,7 +85,6 @@ function devicesBox(S, p) {
   return el;
 }
 /** Whether this phone's backup can make a new one the Studio's owner. */
-const owns = (S) => S.place?.state === 'in' && S.place.role === 'owner';
 /** When the last backup that can do that was saved: '' for none, or on a phone that is not the owner's. */
 export const lastBackup = (S) => { const at_ = Object.values(S.me.good?.backups ?? {}).map((b) => b.at).filter(Boolean).sort().at(-1); return owns(S) ? (at_ ? `the last one ${when(at_)}` : 'none yet') : ''; };
 
@@ -99,7 +99,7 @@ export const devicePages = {
       try {
         S.saveRoles(setRole(S.roles(), p.id, sel.value, S.user)); // read fresh: another tab may have changed them
         if (p.id === S.user) S.open(); // your own role: its keys and tabs now
-        await S.ctx.refresh(); S.ctx.toast(`${p.name} is now ${ROLES[sel.value].name}.`);
+        await S.whole.note('role', { title: `${p.name}: ${ROLES[sel.value].name}` }); await S.ctx.refresh(); S.ctx.toast(`${p.name} is now ${ROLES[sel.value].name}.`);
       } catch (e) { sel.value = now; S.ctx.toast(e.message); }
     });
     return h('label', { class: 'cell st-person' }, h('span', { class: 'cell-label', text: `${p.name}${p.id === S.user ? ' (you)' : ''}` }), sel);
@@ -107,21 +107,19 @@ export const devicePages = {
   backup(S) {
     const save = async (v) => {
       const back = owns(S) ? { ...(await B.backupPair()), root: S.me.root } : null, text = await at_(() => B.backup(S.whole, S.all, v.pass, { back }));
-      await S.ctx.deliver(new Blob([text], { type: 'application/json' }), `tdr-studio-backup-${today()}.json`);
+      await S.ctx.deliver(new Blob([text], { type: 'application/json' }), `tdr-studio-backup-${today()}.json`); await S.whole.note('backup');
       const sorry = back && await remoteOf(S).then((rem) => K.addBackup(rem, S.me, back)).then(() => '', (e) => e.message);
       return sorry ? `Backup saved: it opens your records, but it cannot make a new phone the Studio's owner. Save one again later for that. (${sorry})` : 'Backup saved: the records stay encrypted; the passphrase opens it.';
     };
     return formPage(S, 'backup', 'Save a backup', { sub: lastBackup(S), cls: 'st-backup-form', save: 'Save the backup file', saveCls: 'st-backup', run: save }, h('div', { class: 'group' }, field('Passphrase', input('pass', { type: 'password', autocomplete: 'new-password', placeholder: '10 or more characters' }))),
-      note(`Everything in the Studio, encrypted: the records, the photos and their keys. Keep the passphrase apart from the file: without it nothing in the file can be read.${owns(S) ? ' If this phone is lost, a new one with the backup is the Studio\'s owner again.' : ''}`));
+      note(`Everything in the Studio, encrypted: the records, the photos, the audit log and their keys. Keep the passphrase apart from the file: without it nothing in the file can be read.${owns(S) ? ' If this phone is lost, a new one with the backup is the Studio\'s owner again.' : ''}`));
   },
   restore(S) {
     const restore = async (v, _, el) => {
       const f = el.querySelector('[name="file"]').files[0];
       need(f, 'file', 'Choose the backup file.'); need(v.pass, 'pass', 'Type the backup\'s passphrase.');
       const text = await f.text(), got = await at_(() => B.readBackup(text, v.pass));
-      if (S.place?.state !== 'in') { await S.setKeys(await K.keepOld(got.keys, S.all, { own: true })); await S.box.put('back', got.back); } // a new device takes the backup's keys, and is the Studio's owner again at its next sync
-      const n = await B.restoreInto(S.whole, got);
-      S.renew(); S.soon(1000);
+      const n = await putBack(S, got);
       return `Restored ${plural(n.restored, 'record')}: what was newer here is kept.${n.unread ? ` ${plural(n.unread, 'record')} could not be opened.` : ''}`;
     };
     return formPage(S, 'restore', 'Restore a backup', { cls: 'st-restore-form', save: 'Restore it', saveCls: 'st-restore', run: restore }, h('div', { class: 'group' }, fileField('Backup file', 'file', { accept: 'application/json,.json' }), field('Its passphrase', input('pass', { type: 'password', autocomplete: 'off' }))),
@@ -140,21 +138,21 @@ const remoteOf = async (S) => {
 /** Who is in and who asks. A device on the notes' Approved devices page gets its role there; any other one here. */
 async function drawDevices(S, box) {
   const rem = await remoteOf(S), file = await K.ownerFile(rem, S.me), again = () => drawDevices(S, box);
-  const run = (fn, done) => async () => { try { await fn(); await again(); S.soon(300); S.ctx.toast(done()); } catch (e) { S.ctx.toast(e.message); } };
+  const run = (fn, done, what) => async () => { try { await fn(); await S.whole.note(...what()); await again(); S.soon(300); S.ctx.toast(done()); } catch (e) { S.ctx.toast(e.message); } };
   const listed = (x) => (x.appDev && S.ctx.deviceName(x.appDev)) || '', nameOf = (d, x) => (d === S.device ? 'This device' : listed(x) || `Device ${d.slice(0, 6)}`);
   const asks = await Promise.all(Object.entries(file.requests ?? {}).map(async ([d, r]) => {
     const name = nameOf(d, r), role = select('role', roleOptions, file.presets?.[r.appDev] ?? 'seamstress', `Role for ${name}`);
     return h('div', { class: 'cell st-request' }, h('span', { class: 'cell-label', text: `${name} asks to join · safety code ${await K.requestCode(r)}` }), role,
-      button('Let in', run(() => K.giveRole(rem, S.me, { device: d }, role.value, { admit: true }), () => `${name} is in, as ${ROLES[role.value].name}.`), 'nav-text st-admit'),
-      button('Refuse', run(() => K.takeOut(rem, S.me, { device: d }, { refuse: true }), () => `${name} was refused.`), 'nav-text danger st-refuse'));
+      button('Let in', run(() => K.giveRole(rem, S.me, { device: d }, role.value, { admit: true }), () => `${name} is in, as ${ROLES[role.value].name}.`, () => ['admit', { title: `${name}, as ${ROLES[role.value].name}` }]), 'nav-text st-admit'),
+      button('Refuse', run(() => K.takeOut(rem, S.me, { device: d }, { refuse: true }), () => `${name} was refused.`, () => ['takeout', { title: `${name}: refused` }]), 'nav-text danger st-refuse'));
   }));
   const ins = await Promise.all(Object.entries(file.devices).map(async ([d, x]) => {
     const name = nameOf(d, x), label = h('span', { class: 'cell-label', text: `${name} · safety code ${await K.memberCode(x)}` });
     if (d === S.device || listed(x)) return h('div', { class: 'cell st-member' }, label, h('span', { class: 'badge', text: ROLES[x.role].name }));
     const role = select('role', roleOptions, x.role, `Role for ${name}`);
-    role.addEventListener('change', run(() => K.giveRole(rem, S.me, { device: d }, role.value), () => `${name} is now ${ROLES[role.value].name}.`));
+    role.addEventListener('change', run(() => K.giveRole(rem, S.me, { device: d }, role.value), () => `${name} is now ${ROLES[role.value].name}.`, () => ['role', { title: `${name}: ${ROLES[role.value].name}` }]));
     return h('div', { class: 'cell st-member' }, label, role, button('Take out', async () => {
-      if (confirm(`Take ${name} out of the Studio? It keeps what it has, but gets nothing new.`)) await run(() => K.takeOut(rem, S.me, { device: d }), () => `${name} is out; the Studio has new keys.`)();
+      if (confirm(`Take ${name} out of the Studio? It keeps what it has, but gets nothing new.`)) await run(() => K.takeOut(rem, S.me, { device: d }), () => `${name} is out; the Studio has new keys.`, () => ['takeout', { title: name }])();
     }, 'nav-text danger st-dismiss'));
   }));
   box.replaceChildren(...(asks.length ? group('Asking to join', ...asks) : []), ...group('In the Studio', ...ins, button('Open Approved devices', S.ctx.openDevices, 'cell cell-button st-open-devices')),
@@ -179,10 +177,10 @@ export async function studioDesk(ctx) {
   if (S.place?.role) await S.sync().then((r) => r?.changed && ctx.refresh(), (e) => { trouble = e.message; });
   const state = S.place?.state ?? 'none', owner = state === 'in' && S.role === 'owner' && S.place.role === 'owner'; // the Studio's owner on the sync branch, not only on this phone
   if (state === 'in') try { rem = await remoteOf(S); file = await (owner ? K.ownerFile : K.signedFile)(rem, S.me); } catch (e) { trouble = e.message; }
-  const act = (fn) => async (appDev, role) => { ({ file } = await fn(appDev, role)); S.soon(300); return K.deviceState(file, appDev); };
+  const act = (fn, done) => async (appDev, role) => { ({ file } = await fn(appDev, role)); await S.whole.note(done, { title: [ctx.deviceName(appDev), role && ROLES[role].name].filter(Boolean).join(', as ') }); S.soon(300); return K.deviceState(file, appDev); };
   return { here: S.appDev, code: await codeHere(S), can: owner && !!file, why: trouble || WHY[state], next: !trouble && (state === 'none' || state === 'out'),
     roles: Object.fromEntries(roleOptions), says: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, roleSays(r)])), money: Object.keys(ROLES).filter((r) => ROLES[r].finance),
     stateOf: file && ((appDev) => K.deviceState(file, appDev)),
-    give: act((appDev, role) => K.giveRole(rem, S.me, { appDev }, role)), admit: act((appDev, role) => K.giveRole(rem, S.me, { appDev }, role, { admit: true })),
-    takeOut: act((appDev) => K.takeOut(rem, S.me, { appDev })) };
+    give: act((appDev, role) => K.giveRole(rem, S.me, { appDev }, role), 'role'), admit: act((appDev, role) => K.giveRole(rem, S.me, { appDev }, role, { admit: true }), 'admit'),
+    takeOut: act((appDev) => K.takeOut(rem, S.me, { appDev }), 'takeout') };
 }

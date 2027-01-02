@@ -51,7 +51,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #edit-panel .cell > .cell-label { flex: 0 1 auto; }
 #edit-panel .cell > input[type=text] { flex: 1 1 0; width: auto; min-width: 45%; } /* a device's name and whose it is: the room their labels leave */
 .cell input[type=text]:focus { color: var(--blue); }
-.cell input.invalid { color: var(--red); }
+#fields input, #more-fields input { color: var(--label); }
+#fields input.not-taken { color: var(--label2); } /* only what a draft begins with: nobody measured it */
+.cell input.invalid, #fields input.invalid, #more-fields input.invalid { color: var(--red); }
 .cell .hint, .cell-label small { font-size: 13px; color: var(--label2); }
 .cell-label small { display: block; line-height: 1.35; }
 
@@ -718,7 +720,7 @@ label.cell > input.st-hidden { position: absolute; inset: 0; min-width: 0; opaci
 .st-two > input { flex: 1 1 60px; min-width: 0; }
 .st-unit { flex: none; color: var(--label2); }
 .st-root .st-check { justify-content: flex-start; gap: 14px; }
-.st-root .st-check > .cell-label { max-width: none; }
+.st-root .st-check > .cell-label { flex: 1; max-width: none; text-wrap: pretty; }
 .st-root .cell select { flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; text-overflow: ellipsis; }
 .st-root textarea { display: block; width: 100%; min-height: 28px; padding: 2px 0; border: 0; border-radius: 0; background: transparent; color: var(--label); font: inherit; resize: none; overflow: hidden; outline: none; }
 .st-root .st-long:focus-within > .cell-label { color: var(--blue); }
@@ -746,6 +748,7 @@ label.cell > input.st-hidden { position: absolute; inset: 0; min-width: 0; opaci
 .st-root .st-line-q > input { flex: 1 1 60px; }
 .st-root .st-line-q > select { flex: 1 1 90px; width: auto; }
 .st-line-q > .muted { flex: none; }
+.st-lines .st-need { grid-column: 1 / -1; justify-self: start; text-align: left; padding: 0; font-size: 15px; font-weight: 400; }
 .st-line-cost { grid-column: 1 / -1; font-size: 15px; font-variant-numeric: tabular-nums; }
 .st-line-cost:empty { display: none; }
 .st-line-more { grid-column: 1 / -1; }
@@ -768,6 +771,10 @@ label.cell > input.st-hidden { position: absolute; inset: 0; min-width: 0; opaci
 .st-value-n { color: var(--label2); font-size: 15px; }
 /* photos */
 .st-thumb-img { flex: none; width: 44px; height: 56px; object-fit: cover; border-radius: 6px; background: var(--fill); }
+.st-drawn { object-fit: contain; padding: 4px; }
+/* the copies on GitHub */
+.cell-button.primary { justify-content: center; background: #0058bc; color: #fff; font-weight: 600; } /* fixed, as on a form's button */
+.copy-row .cell-label { overflow-wrap: anywhere; }
 .st-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin: 8px 0 12px; }
 .st-figure { margin: 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .st-pic { width: auto; height: auto; max-width: 100%; max-height: 260px; border-radius: 8px; }
@@ -780,6 +787,11 @@ label.cell > input.st-hidden { position: absolute; inset: 0; min-width: 0; opaci
 /* archived, cancelled */
 .st-old > summary { color: var(--label2); }
 .st-gone .st-row-t, .st-gone .st-row-v { text-decoration: line-through; color: var(--label2); }
+.st-void .st-row-v { text-decoration: none; } /* it says ₱0.00, and that is so */
+/* the audit log: what a field said before, and what it says now */
+.st-was { color: var(--label2); overflow-wrap: anywhere; }
+.st-now { overflow-wrap: anywhere; }
+.st-stops { display: block; padding-block: 12px; }
 a.cell-button { text-decoration: none; display: flex; align-items: center; }
 
 .reg-scan-box { flex-direction: column; gap: 8px; } .reg-scan-box video { width: 100%; max-width: 360px; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: #000; }

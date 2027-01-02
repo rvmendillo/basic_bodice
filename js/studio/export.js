@@ -5,12 +5,13 @@ import { figures } from './quote.js';
 import { csv, journalCsv, payables } from './reports.js';
 import { USABILITY } from './inventory.js';
 import { view, statusOf } from './versions.js';
-import { MEASURES } from './measures.js';
+import { MEASURES, inOrder, measureName } from './measures.js';
 import { methodName } from './settings.js';
+import { actionName, fieldName, kindName, titleOf, valueText } from './words.js';
 import * as L from './ledger.js';
 
 const money = (s) => (s == null || s === '' ? '' : fixed(typeof s === 'string' ? fromJSON(s) : s, 2)), number = (s, places = 4) => (s == null || s === '' ? '' : fixed(typeof s === 'string' ? fromJSON(s) : s, places).replace(/\.?0+$/, ''));
-const yes = (x) => (x ? 'yes' : ''), state = (r) => (r.archived ? (r.voided ? `cancelled ${r.voided.at}${r.voided.why ? `: ${r.voided.why}` : ''}` : 'put away') : '');
+const yes = (x) => (x ? 'yes' : ''), state = (r) => (r.archived ? (r.voided ? `${r.type === 'order' ? 'cancelled' : 'void'} ${r.voided.at}${r.voided.why ? `: ${r.voided.why}` : ''}` : 'put away') : '');
 /** Fields of a record as they are: [[heading, field]]. */
 const plain = (type, cols) => (D) => [[...cols.map(([t]) => t), 'state'], ...D.all(type).map((r) => [...cols.map(([, k]) => (typeof k === 'function' ? k(r, D) : r[k] ?? '')), state(r)])];
 /** The name of record `id` (a client, a material). */
@@ -19,10 +20,10 @@ const orderOf = (r, D) => D.get(D.idOf(r))?.number ?? r.order ?? '';
 
 /** Every table: [{ id, name, money (only for roles that see it), rows(D) }], `D` as records.js reads it. The first row has the headings. */
 export const TABLES = Object.freeze([
-  ['clients', 'Clients', false, plain('client', [['name', 'name'], ['phone', 'phone'], ['email', 'email'], ['address', 'address'], ['preferences', 'prefs'], ['colours', 'colours'], ['dates', 'dates'], ['notes', 'notes'], ['since', 'created']])],
+  ['clients', 'Clients', false, plain('client', [['name', 'name'], ['phone', 'phone'], ['email', 'email'], ['address', 'address'], ['preferences', 'prefs'], ['colours', 'colours'], ['dates', 'dates'], ['next fitting', 'fitting'], ['notes', 'notes'], ['since', 'created']])],
   ['measurements', 'Measurements', false, (D) => {
-    const own = [...new Set(D.all('measurement').flatMap((m) => Object.keys(m.values)).filter((k) => k.startsWith('custom:')))];
-    return [['client', 'date', 'unit', 'order', ...MEASURES.map(([, t]) => t), ...own.map((k) => k.slice(7)), 'state'], ...D.all('measurement').map((m) => [named(m.client, D), m.date, m.unit, orderOf(m, D), ...[...MEASURES.map(([k]) => k), ...own].map((k) => number(m.values[k])), state(m)])];
+    const keys = inOrder(new Set([...MEASURES.map(([k]) => k), ...D.all('measurement').flatMap((m) => Object.keys(m.values))])); // the Studio's, then those of the drafting and of their own that were measured
+    return [['client', 'date', 'unit', 'order', ...keys.map(measureName), 'state'], ...D.all('measurement').map((m) => [named(m.client, D), m.date, m.unit, orderOf(m, D), ...keys.map((k) => number(m.values[k])), state(m)])];
   }],
   ['designs', 'Designs', false, plain('design', [['name', 'name'], ['category', 'category'], ['client', (r, D) => named(r.client, D)], ['description', 'description'], ['fabrics', 'fabrics'], ['colours', 'colours'], ['silhouette', 'silhouette'], ['neckline', 'neckline'], ['sleeves', 'sleeves'], ['skirt', 'skirt'], ['embellishment', 'embellishment'], ['construction notes', 'construction'], ['production time', 'time'], ['notes', 'notes'], ['date', 'date']])],
   ['orders', 'Orders', false, plain('order', [['number', 'number'], ['client', 'clientName'], ['garment', 'garment'], ['date', 'date'], ['stage', 'stage'], ['assigned to', 'assigned'], ['delivery date', 'due'], ['estimated completion', 'completion'], ['delivered', 'deliveredAt'], ['quotation', 'quotation'], ['references', 'refs'], ['construction notes', 'construction']])],
@@ -32,7 +33,7 @@ export const TABLES = Object.freeze([
   ['suppliers', 'Suppliers', false, plain('supplier', [['name', 'name'], ['contact', 'contact'], ['address', 'address'], ['supplies', 'supplies'], ['rating', 'rating'], ['notes', 'notes']])],
   ['stock', 'Stock moves', true, (D) => [['date', 'what', 'material', 'quantity', 'batch', 'price', 'total', 'supplier', 'paid by', 'order', 'reason', 'note', 'state'], ...D.all('stock').map((e) => [e.at, e.kind, named(e.material, D), number(e.qty), e.batch, money(e.price), money(e.total), e.supplier, e.kind === 'purchase' ? methodName(D.allMethods(), e.method || 'cash') : '', orderOf(e, D), e.reason, e.note, state(e)])]],
   ['batches', 'Batches in stock', true, (D) => [['material', 'bought on', 'batch', 'lot', 'place', 'use', 'bought', 'left', 'price', 'value'], ...[...D.state().batches.values()].map((b) => [named(b.material, D), b.at, b.id, b.lot, b.location, USABILITY.find(([k]) => k === b.status)?.[1], number(b.bought), number(b.left), money(b.price), money(mul(b.left, b.price))])]],
-  ['rates', 'Labor rates', true, (D) => [['activity', 'rate an hour', 'state'], ...D.rates().map((r) => [r.name, money(r.rate), r.archived ? 'put away' : ''])]],
+  ['rates', 'Labor rates', true, (D) => [['activity', 'rate an hour', 'state'], ...D.rates().filter((r) => !r.gone).map((r) => [r.name, money(r.rate), r.archived ? 'put away' : ''])]],
   ['labor', 'Hours logged', true, (D) => [['date', 'order', 'activity', 'hours', 'rate', 'state'], ...D.all('costing').filter((c) => c.kind === 'labor').map((l) => [l.date, orderOf(l, D), D.rates().find((r) => r.id === l.activity)?.name ?? l.activity, number(l.hours), money(l.rate), state(l)])]],
   ['costings', 'Costings kept', true, (D) => [['date', 'name', 'client', 'materials', 'labor', 'other', 'state'], ...D.all('costing').filter((c) => c.kind === 'sheet').map((c) => [c.date, c.name, named(c.client, D), money(c.material), money(c.laborCost), money(c.other), state(c)])]],
   ['quotations', 'Quotations', true, (D) => [['number', 'date', 'client', 'garment', 'total', 'status', 'valid until', 'estimated completion', 'fittings', 'sent', 'approved', 'declined'], ...D.live('quotation').flatMap((q) => D.versions(q).map((v) => { const f = figures(view(q, v)); return [v.number, v.date, view(q, v).client.name, v.garment?.name, money(f.total), statusOf(q, v, D.day), f.validUntil, v.completion, v.fittings, v.sentAt, v.approvedAt, v.declinedAt]; }))]],
@@ -57,9 +58,16 @@ export const tableCsv = (t, D) => (t.id === 'journal' ? journalCsv(t.rows(D), L.
 /** Whether a table has anything but its headings. */
 export const filled = (t, D) => t.rows(D).length > (t.id === 'journal' ? 0 : 1);
 
-/** Everything as one JSON text: every record the person may see with its history, photos and documents too. */
+/** The audit log as a table (`log`: store.js history()): a line for each thing that was done, in words. */
+export const logTable = (log) => Object.freeze({ id: 'audit', name: 'Audit log', money: true, rows: (D) => {
+  const nameOf = (id) => { const r = D.kept(id); return r ? titleOf(r.type, r) || kindName(r.type, r.kind) : null; }, one = (x) => [x.at, x.name ?? x.user ?? '', x.role ?? '', x.where ?? x.device, actionName(x.action), x.type ? kindName(x.type, x.kind).toLowerCase() : '', x.title ?? nameOf(x.id) ?? '',
+    (x.changes ?? []).map(([k, was, now]) => `${fieldName(k)}: ${was === null ? '' : `${valueText(x.type, k, was, { nameOf })} → `}${valueText(x.type, k, now, { nameOf })}`).join('; '), x.why ?? ''];
+  return [['time', 'person', 'role', 'device', 'done', 'what', 'name', 'before and after', 'why'], ...log.flatMap((x) => (x.action === 'before' ? x.old.map(([at, user, action, type, id]) => ({ at, user, device: x.device, action, type, id })) : [x])).map(one)];
+} });
+
+/** Everything as one JSON text: every record the person may see, photos and documents too, and the log. What was deleted is only in the log. */
 export async function everything(st, types, now = new Date().toISOString()) {
-  return JSON.stringify({ kind: 'tdr-studio-export', made: now, records: await st.lists(types, { archived: true }), history: await st.audit() }, null, 1);
+  return JSON.stringify({ kind: 'tdr-studio-export', made: now, records: await st.lists(types, { archived: true }), history: await st.history() }, null, 1);
 }
 
 // ---------- a .zip of the tables (stored, not compressed: they are small) ----------

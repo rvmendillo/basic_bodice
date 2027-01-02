@@ -14,6 +14,8 @@ import { signed, sign, follow, ownerKey } from './word.js';
 import { url64, from64, safetyCode } from '../studio.js';
 import { openPair } from '../keybox.js';
 import { SCOPES, TYPES, newScopeKey, sealJSON, openJSON, openScoped, b64, unb64 } from './store.js';
+import { kv as store } from '../kv.js';
+export { memoryKv } from '../kv.js';
 
 export const KEYS_PATH = 'keys.json';
 const changesAad = (scope) => `studio-changes:${scope}`, oldAad = (scope) => `studio-old-key:${scope}`;
@@ -26,21 +28,8 @@ export async function openChanges(keys, text) {
   return keys[f.scope] ? openScoped(keys, f.scope, changesAad(f.scope), f) : null;
 }
 
-/** A small key-value store in IndexedDB (`bodice-studio-sync`): this device's id and key pair, its place in the Studio, what was seen. */
-export function kv(name = 'bodice-studio-sync', idb = globalThis.indexedDB) {
-  const run = (mode, fn) => new Promise((ok, no) => {
-    const r = idb.open(name, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('kv');
-    r.onsuccess = r.onerror = () => {
-      if (r.error) { no(r.error); return; }
-      const db = r.result, t = db.transaction('kv', mode), q = fn(t.objectStore('kv'));
-      t.oncomplete = t.onerror = () => { db.close(); if (t.error) no(t.error); else ok(q.result); };
-    };
-  });
-  return { get: (k) => run('readonly', (s) => s.get(k)), put: (k, v) => run('readwrite', (s) => s.put(v, k)) };
-}
-/** The same, in memory (tests). */
-export function memoryKv() { const m = new Map(); return { get: async (k) => structuredClone(m.get(k)), put: async (k, v) => { m.set(k, structuredClone(v)); } }; }
+/** This device's id and key pair, its place in the Studio, and what was seen (js/kv.js). */
+export const kv = (name = 'bodice-studio-sync') => store(name);
 
 // ---------- the keys file ----------
 /** This device's keys from the keys file, the older ones with them: { studio, finance?, owner?, old }, or null when it is not in. `pair`: in use, or as it is kept. */

@@ -13,7 +13,8 @@ import * as X from '../js/studio/export.js';
 import * as M from '../js/studio/message.js';
 import { readAll, movePrices, DEFAULT_STAGES } from '../js/studio/records.js';
 import { photosOf, photoField } from '../js/studio/photos.js';
-import { MEASURES, MEASURE_GROUPS, measureName } from '../js/studio/measures.js';
+import { MEASURES, measureName } from '../js/studio/measures.js';
+import { MORE } from '../js/measures.js';
 import * as V from '../js/studio/versions.js';
 
 const day = '2027-02-20';
@@ -87,7 +88,7 @@ test('photos: each a field of its own, so two devices add without losing one; th
   assert.deepEqual(photosOf(r).map((p) => [p.key, p.file ?? null, p.w]), [['image', null, 1], ['photo:file-b', 'file-b', 3], ['photo:file-a', 'file-a', 5]]);
   assert.equal(photosOf(r)[1].url, undefined); assert.deepEqual(photosOf({}), []); assert.match(Object.values(photoField('x', { w: 1, h: 1 }))[0].at, /^\d{4}-/);
 });
-test('every table as CSV: headings, exact amounts, names instead of ids, what was cancelled marked', async () => {
+test('every table as CSV: headings, exact amounts, names instead of ids, what was voided marked', async () => {
   const { st } = await business(), D = await readAll(st, { day }), t = Object.fromEntries(X.TABLES.map((x) => [x.id, parse(X.tableCsv(x, D))]));
   assert.equal(X.TABLES.length, 22);
   for (const x of X.TABLES) { assert.ok(X.filled(x, D), `${x.id} has a row`); assert.ok(t[x.id].every((r) => r.length >= t[x.id][0].length), x.id); }
@@ -98,7 +99,7 @@ test('every table as CSV: headings, exact amounts, names instead of ids, what wa
   assert.deepEqual(t.batches[1].slice(3), ['L1', 'Shelf 2', 'Good', '10', '7', '250.00', '1750.00']); assert.equal(t.labor[1][2], 'Garment construction'); assert.equal(t.labor[1][3], '1.5');
   assert.deepEqual(t.quotations[1].slice(0, 7), ['TDR-2027-001', '2027-01-05', 'Made-up Client', 'Evening gown', '27171.00', 'expired', '2027-01-15']);
   assert.deepEqual(t.receivables[1], ['ORD-2027-001', 'Made-up Client', '27171.00', '10000.00', '17171.00', '2027-02-10', 'late']);
-  assert.deepEqual(t.payments.slice(1).map((r) => [r[3], r[4], r.at(-1)]), [['10000.00', 'GCash', ''], ['500.00', 'Cash', 'cancelled 2027-01-10: typed twice']]);
+  assert.deepEqual(t.payments.slice(1).map((r) => [r[3], r[4], r.at(-1)]), [['10000.00', 'GCash', ''], ['500.00', 'Cash', 'void 2027-01-10: typed twice']]);
   assert.deepEqual(t.bills[1], ['Dye Works', 'INV 7', '2027-01-07', '800.00', '300.00', '500.00', '2027-01-30', 'overdue']);
   assert.ok(t.journal.some((r) => r.includes('Accounts receivable'))); assert.equal(t.checks[1][3], 'fit'); assert.equal(t.posts[1][3], 'Bridal fair'); assert.equal(t.fittings[1][5], '14:30');
   const none = await readAll(openStore({ backend: memoryBackend(), keys: { studio: await newScopeKey(), finance: await newScopeKey() } }), { day });
@@ -109,7 +110,7 @@ test('a record with little in it is a row all the same', async () => {
   await st.create('stock', { kind: 'purchase', material: 'gone', batch: 'b', qty: '1', price: '1', total: '1', at: day, method: 'setting-gone' }); await st.create('costing', { kind: 'labor', activity: 'own', order: 'ORD-7', hours: '1', rate: '1', date: day }); await st.create('payment', { order: 'ORD-7', amount: '1', method: 'cash', date: day });
   const k = await st.create('client', { name: 'Put away' }); await st.archive(k.id); const e = await st.create('expense', { category: 'rent', amount: '1', date: day }); await st.archive(e.id, { voided: { at: day } });
   const D = await readAll(st, { day }), of = (id) => parse(X.tableCsv(X.TABLES.find((x) => x.id === id), D));
-  assert.equal(of('stock')[1][8], 'Other'); assert.deepEqual(of('labor')[1].slice(1, 3), ['ORD-7', 'own']); assert.equal(of('payments')[1][2], ''); assert.equal(of('clients')[1].at(-1), 'put away'); assert.equal(of('expenses')[1].at(-1), `cancelled ${day}`);
+  assert.equal(of('stock')[1][8], 'Other'); assert.deepEqual(of('labor')[1].slice(1, 3), ['ORD-7', 'own']); assert.equal(of('payments')[1][2], ''); assert.equal(of('clients')[1].at(-1), 'put away'); assert.equal(of('expenses')[1].at(-1), `void ${day}`);
 });
 test('everything as JSON: every record with its history; nothing about money without the finance key', async () => {
   const { st, backend, keys } = await business(), all = JSON.parse(await X.everything(st, Object.keys(TYPES), '2027-02-20T00:00:00Z'));
@@ -131,6 +132,6 @@ test('messages: a reminder, an update, ready for pick-up, a balance: in the clie
   assert.equal(M.KINDS.length, 4);
 });
 test('measurements: every one in a group, with its name', () => {
-  assert.equal(MEASURE_GROUPS.flatMap(([, l]) => l).length, MEASURES.length); assert.deepEqual(MEASURE_GROUPS[1][1][0], ['highHip', 'High hip']);
+  assert.deepEqual([MEASURES.length, MORE.length], [25, 21]); assert.deepEqual(MEASURES.filter((x) => !MORE.includes(x)).map(([k]) => k), ['bust', 'waist', 'hip', 'waistToHip'], 'what the blocks ask for');
   assert.equal(measureName('bust'), 'Bust'); assert.equal(measureName('custom:Bicep'), 'Bicep');
 });

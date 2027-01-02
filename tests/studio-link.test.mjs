@@ -319,14 +319,6 @@ test('older keys: the ones in use are not kept twice, a device\'s own from befor
   assert.equal(await K.openChanges({ studio: a.studio }, await K.sealChanges(b.finance, 'finance', [1])), null);
 });
 
-test('the key-value store in IndexedDB', async () => {
-  const rows = new Map(), idb = { open: () => { const r = { result: null, error: null }; queueMicrotask(() => {
-    const made2 = !r.result; r.result = { createObjectStore() {}, close() {}, transaction() { const t = { error: null, objectStore: () => ({ get: (k) => { const q = {}; queueMicrotask(() => { q.result = rows.get(k); t.oncomplete(); }); return q; }, put: (v, k) => { rows.set(k, v); queueMicrotask(() => t.oncomplete()); return {}; } }) }; return t; } };
-    if (made2) r.onupgradeneeded(); r.onsuccess(); }); return r; } };
-  const box = K.kv('t', idb); await box.put('a', 1); assert.equal(await box.get('a'), 1);
-  const bad = K.kv('t', { open: () => { const r = { error: new Error('no storage') }; queueMicrotask(() => r.onerror()); return r; } }); await assert.rejects(bad.get('a'), /no storage/);
-});
-
 test('an order keeps no money: a price from before 1.50 moves to the money scope; without that key it stays for the owner', async () => {
   const { readAll, movePrices } = await import('../js/studio/records.js');
   const keys = await made(), backend = memoryBackend(), st = openStore({ backend, keys });

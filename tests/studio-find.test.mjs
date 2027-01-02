@@ -34,7 +34,7 @@ const got = (role, text) => { const { places, kinds } = F.find(D, role, text); r
 test('every page has a screen, every screen a rule for who may open it, and every place, form and record found leads to one', async () => {
   globalThis.document = { addEventListener() {} }; globalThis.window = { addEventListener() {} };
   try {
-    const names = ['clients', 'designs', 'costing', 'stock', 'orders', 'quotes', 'money', 'books', 'growth', 'settings', 'devices', 'find'], pages = [];
+    const names = ['clients', 'designs', 'costing', 'stock', 'orders', 'quotes', 'money', 'books', 'growth', 'settings', 'devices', 'find', 'delete', 'audit'], pages = [];
     for (const n of names) { const m = await import(`../js/studio/${n}-ui.js`); pages.push(...Object.keys(m[Object.keys(m).find((k) => k.endsWith('Pages'))])); }
     assert.equal(new Set(pages).size, pages.length, 'no two screens under one name');
     assert.deepEqual([...F.PAGE_NAMES].sort(), pages.sort());
@@ -80,10 +80,10 @@ test('what was opened last: the kinds of records Find knows; gone when archived 
 });
 test('Add offers first what belongs to what is open, by the nearest page that takes something', () => {
   const at = (role, ...under) => { const a = F.addsHere(D, role, under.map(([page, x]) => ({ page, id: x }))); return a && [a.title, ...a.adds.map((x) => x.page)]; };
-  assert.deepEqual(at('owner', ['order', id.order]), ['Ivory column gown, Mara Halimbawa', 'payment-new', 'fitting-new', 'hours-new', 'use', 'order-qc', 'expense-new', 'measure']);
+  assert.deepEqual(at('owner', ['order', id.order]), ['Ivory column gown, Mara Halimbawa', 'payment-new', 'fitting-new', 'hours-new', 'use', 'order-qc', 'expense-new', 'measures']);
   assert.deepEqual(at('seamstress', ['order-qc', id.order]), ['Ivory column gown, Mara Halimbawa', 'fitting-new', 'order-qc'], 'an order\'s pages are about the order; a role adds what it may');
-  assert.deepEqual(at('owner', ['measures', id.mara]), ['Mara Halimbawa', 'measure', 'sheet', 'design-new']); assert.deepEqual(at('designer', ['client', id.mara]), ['Mara Halimbawa', 'measure', 'design-new']);
-  assert.deepEqual(at('owner', ['design', id.barong], ['client', id.mara]), ['Modern barong', 'sheet']); assert.deepEqual(at('designer', ['design', id.barong], ['client', id.mara]), ['Mara Halimbawa', 'measure', 'design-new'], 'the next one, when the nearest takes nothing');
+  assert.deepEqual(at('owner', ['measures', id.mara]), ['Mara Halimbawa', 'measures', 'sheet', 'design-new']); assert.deepEqual(at('designer', ['client', id.mara]), ['Mara Halimbawa', 'measures', 'design-new']);
+  assert.deepEqual(at('owner', ['design', id.barong], ['client', id.mara]), ['Modern barong', 'sheet']); assert.deepEqual(at('designer', ['design', id.barong], ['client', id.mara]), ['Mara Halimbawa', 'measures', 'design-new'], 'the next one, when the nearest takes nothing');
   assert.deepEqual(at('owner', ['material', id.satin]), ['Duchess satin', 'buy', 'use', 'count', 'waste']); assert.deepEqual(at('owner', ['campaign', id.fair]), ['Bridal fair', 'inquiry-new', 'post-new']);
   assert.deepEqual(at('owner', ['bill', id.bill]), ['Bill from Dye Works', 'bill-pay']); assert.deepEqual(at('owner', ['bill', id.nameless])[0], 'This');
   assert.equal(at('owner', ['client', id.gone]), null); assert.equal(at('owner', ['order-list', undefined], ['settings', undefined]), null); assert.equal(at('owner'), null);

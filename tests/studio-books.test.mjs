@@ -1,9 +1,9 @@
-// The atelier's books (story 11.2; spec studio-accounting): the journal from every record, what was cancelled taken back on its
+// The atelier's books (story 11.2; spec studio-accounting): the journal from every record, what was voided taken back on its
 // day, the ledger with a running balance, periods, receivables with their deposit, and stock equal to its value in the books.
 // Made-up amounts only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { php, R, ZERO } from '../js/studio/money.js';
+import { php, R, toJSON, ZERO } from '../js/studio/money.js';
 import * as L from '../js/studio/ledger.js';
 import { journalFrom, stockCheck, receivables, totalOf, periodOf, PERIODS } from '../js/studio/books.js';
 import { replay, valuation } from '../js/studio/inventory.js';
@@ -41,7 +41,7 @@ test('the journal from every record: balanced, on its day, stock equal to its va
   assert.deepEqual(money(L.incomeStatement(j)), { sales: '₱25,000.00', cogs: '₱2,300.00', gross: '₱22,700.00', expenses: '₱3,800.00', net: '₱18,900.00' });
   assert.deepEqual(journalFrom({}), []); assert.equal(php(stockCheck([], ZERO).books), '₱0.00');
 });
-test('a cancelled record is taken back on the day it was cancelled; what is over does not change', () => {
+test('a voided record is taken back on the day it was voided; what is over does not change', () => {
   const before = journalFrom(data), gone = (list, id, voided, updated) => list.map((r) => (r.id === id ? { ...r, archived: true, voided, updated } : r));
   const j = journalFrom({ ...data, orders: gone(orders, 'o2', { at: '2027-02-03', why: 'the client moved away' }), payments: gone(data.payments, 'p2', { at: '2027-02-03' }), expenses: gone(data.expenses, 'e1', { at: '2027-01-01', why: 'typed twice' }),
     stock: gone(stock, 'w1', null, new Date(2027, 1, 4, 12).getTime()) });
@@ -52,7 +52,7 @@ test('a cancelled record is taken back on the day it was cancelled; what is over
   assert.equal(j.find((e) => e.id === 'void:exp:e1').date, '2027-01-05', 'never before the day it was recorded');
   assert.equal(j.find((e) => e.id === 'void:use:w1').date, '2027-02-04', 'from before 1.55: the day it was put away');
   assert.ok(L.trialBalance(j).balanced); assert.ok(!L.balances(j)[1040]?.n, 'the payment too');
-  const f = L.cashFlow(j); assert.equal(php(f.inflow), '₱60,000.00', 'a cancelled payment is not money out'); assert.equal(php(f.outflow), '₱4,500.00');
+  const f = L.cashFlow(j); assert.equal(php(f.inflow), '₱60,000.00', 'a voided payment is not money out'); assert.equal(php(f.outflow), '₱4,500.00');
   assert.equal(php(L.cashFlow(j, periodOf('month', '2027-02-20')).inflow), '−₱1,000.00');
 });
 test('a bill from before 1.55 did not say what it was for: posted as it was; stock that was used twice posts what there was', () => {
@@ -95,4 +95,18 @@ test('periods: the first and last day of each', () => {
   assert.equal(on('quarter'), '2027-01-01…2027-03-31'); assert.equal(on('last-quarter'), '2026-10-01…2026-12-31');
   assert.equal(on('year'), '2027-01-01…2027-12-31'); assert.equal(on('last-year'), '2026-01-01…2026-12-31'); assert.equal(on('month', '2028-02-10'), '2028-02-01…2028-02-29');
   assert.deepEqual(periodOf('all', '2027-02-15'), { from: '', to: '9999' }); assert.equal(PERIODS.length, 7);
+});
+
+test('a payment of last month put right this month: last month stays as it was, and this month has the difference; within a month it counts once', () => {
+  const order = { id: 'o', number: 'ORD-1', date: '2026-12-01', price: '10000' }, pay = (id, amount, date, more = {}) => ({ id, orderId: 'o', order: 'ORD-1', amount, method: 'cash', date, ...more }), gone = (at) => ({ archived: true, voided: { at, why: 'Put right by a new entry' } });
+  const month = (ps, m, es = []) => { const c = L.cashFlow(journalFrom({ orders: [order], payments: ps, expenses: es }), periodOf('month', `${m}-15`)); return `${toJSON(c.inflow)} ${toJSON(c.outflow)}`; };
+  const twice = [pay('a', '5000', '2026-12-20', gone('2027-01-02')), pay('b', '6000', '2026-12-20', { replaces: 'a' })]; assert.equal(month(twice, '2026-12'), '5000 0'); assert.equal(month(twice, '2027-01'), '1000 0');
+  // put right again in February: January has what it had
+  const thrice = [twice[0], { ...twice[1], ...gone('2027-02-03') }, pay('c', '5500', '2026-12-20', { replaces: 'b' })]; assert.deepEqual(['2026-12', '2027-01', '2027-02'].map((m) => month(thrice, m)), ['5000 0', '1000 0', '-500 0']);
+  // in the same month, and one whose day was wrong: at its own day, unless that is in a month that is over
+  const same = [pay('a', '5000', '2027-01-05', gone('2027-01-09')), pay('b', '6000', '2027-01-06', { replaces: 'a' })]; assert.equal(month(same, '2027-01'), '6000 0'); assert.ok(journalFrom({ orders: [order], payments: same }).some((e) => e.id === 'pay:b' && e.date === '2027-01-06'));
+  const back = [pay('a', '5000', '2027-01-05', gone('2027-01-09')), pay('b', '5000', '2026-12-30', { replaces: 'a' })]; assert.deepEqual([month(back, '2026-12'), month(back, '2027-01')], ['0 0', '5000 0']);
+  // the one that was wrong deleted since: nothing of it is in the books, and the other is at its own day
+  assert.equal(month([twice[1]], '2026-12'), '6000 0');
+  const spent = [{ id: 'x', amount: '300', category: 'rent', method: 'cash', date: '2026-12-10', ...gone('2027-01-02') }, { id: 'y', amount: '350', category: 'rent', method: 'cash', date: '2026-12-10', replaces: 'x' }]; assert.deepEqual([month([], '2026-12', spent), month([], '2027-01', spent)], ['0 300', '0 50']);
 });

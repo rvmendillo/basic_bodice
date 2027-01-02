@@ -26,6 +26,8 @@ export function fakeGitHub({ name = 'me/app', branch = 'main', files = { 'index.
     json: (path, ref) => JSON.parse(gh.text(path, ref)),
     /** Everything ever written, as text: nothing readable may be in it. */
     everything: () => [...blobs.values()].map((b) => Buffer.from(b, 'base64').toString('latin1')).join('\n'),
+    /** GitHub clears away files that are in no branch's history any more. */
+    sweep(keep = () => false) { const live = new Set(); for (const r of refs.values()) for (let c = [r]; c.length;) { const x = commits.get(c.pop()); for (const s of trees.get(x.tree).values()) live.add(s); c.push(...x.parents); } for (const s of [...blobs.keys()]) if (!live.has(s) && !keep(s)) blobs.delete(s); return blobs.size; },
     /** Write a file as another program would. */
     write(path, text, ref = 'studio-data') { const m = new Map(filesAt(ref)); m.set(path, blob(b64(text))); refs.set(ref, commit(tree(m), [refs.get(ref)], 'by hand')); },
     /** Answer one request: { status, body }. `path` with its query, from the repository on ('/contents/keys.json?ref=…'). */
@@ -62,12 +64,18 @@ export function fakeGitHub({ name = 'me/app', branch = 'main', files = { 'index.
     if (p === '') return { status: 200, body: { default_branch: branch } };
     if (p.startsWith('/git/ref/heads/')) { const r = refs.get(decodeURIComponent(p.slice(15))); return r ? { status: 200, body: { object: { sha: r } } } : no(404, 'Not Found'); }
     if (p === '/git/refs') { const b = body.ref.replace('refs/heads/', ''); if (refs.has(b)) return no(422, 'Reference already exists'); refs.set(b, body.sha); return { status: 201, body: {} }; }
+    if (p.startsWith('/git/matching-refs/heads/')) return { status: 200, body: [...refs].filter(([b]) => b.startsWith(p.slice(25))).map(([b, sha]) => ({ ref: `refs/heads/${b}`, object: { sha } })) };
+    if (p === '/git/blobs') return { status: 201, body: { sha: blob(body.encoding === 'base64' ? body.content : b64(body.content)) } };
     if (p.startsWith('/git/refs/heads/')) {
       const b = p.slice(16);
+      if (method === 'DELETE') return refs.delete(b) ? { status: 204, body: null } : no(422, 'Reference does not exist');
+      if (!refs.has(b)) return no(422, 'Reference does not exist');
       if (!body.force && !commits.get(body.sha).parents.includes(refs.get(b))) return no(422, 'Update is not a fast forward');
       refs.set(b, body.sha); return { status: 200, body: {} };
     }
     if (p === '/git/trees') {
+      const lost = body.tree.find((e) => e.sha && !blobs.has(e.sha));
+      if (lost) return no(422, `tree.sha ${lost.sha} is not a valid blob`);
       const map = new Map(body.base_tree ? trees.get(body.base_tree) : []);
       for (const e of body.tree) if (e.sha === null) map.delete(e.path); else map.set(e.path, e.sha ?? blob(b64(e.content)));
       return { status: 201, body: { sha: tree(map) } };

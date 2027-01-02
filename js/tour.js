@@ -15,7 +15,7 @@ export const ready = !globalThis.document ? Promise.resolve() : new Promise((res
 export const TOURS = Object.freeze({
   dressmaker: Object.freeze([
     { view: 'view-measure', target: '#view-measure .seg-mode', title: 'Three layouts', text: 'Dressmaker, Designer or Studio: the tabs change to fit your work. Switch any time.' },
-    { view: 'view-measure', target: '#fields .cell', title: 'Your measurements', text: 'Type each one in inches (36 1/2 works). The pattern is drafted again as you type, step by step from the class notes.' },
+    { view: 'view-measure', target: '#fields .cell', title: 'Your measurements', text: 'Type each one in inches (36 1/2 works). In grey: the class sample, until you type the client\'s own. The pattern is drafted again as you type.' },
     { view: 'view-measure', target: '#btn-style', title: 'Choose a style', text: 'The bodice and skirt blocks from the class notes, and the styles drafted from them.' },
     { view: 'view-measure', target: '.tab[data-view="view-steps"]', title: 'Draft', text: 'Every step of the draft, with its numbers. Tap Draft.', act: 'click' },
     { view: 'view-steps', target: '#btn-see-pattern', title: 'See the pattern', text: 'The pieces, drawn to scale. Tap it.', act: 'click' },
@@ -23,7 +23,7 @@ export const TOURS = Object.freeze({
     { view: 'view-pattern', target: '.tab[data-view="view-cut"]', title: 'Cut', text: 'What to cut and how much fabric to buy. Tap Cut.', act: 'click' },
     { view: 'view-cut', target: '#cut-table', title: 'What to cut', text: 'Each piece, how many, and which go on the fold.' },
     { view: 'view-cut', target: '#btn-table', title: 'At the cutting table', text: 'Big type, one piece at a time, and the screen kept awake while you cut.' },
-    { view: 'view-cut', target: '.tab[data-view="view-clients"]', title: 'Your clients', text: 'A profile for each client, with the next fitting and your notes. That is the tour: About › Take the tour shows it again.' },
+    { view: 'view-cut', target: '.tab[data-view="view-clients"]', title: 'Your clients', text: 'A profile for each client, with the next fitting and your notes. The Studio has the same clients. That is the tour: About › Take the tour shows it again.' },
   ]),
   designer: Object.freeze([
     { view: 'view-styles', target: '#view-styles .seg-mode', title: 'Three layouts', text: 'Dressmaker, Designer or Studio: the tabs change to fit your work. Switch any time.' },
@@ -39,14 +39,14 @@ export const TOURS = Object.freeze({
     { view: 'view-st-today', target: '#view-st-today .seg-mode', title: 'Three layouts', text: 'Dressmaker, Designer or Studio: the tabs change to fit your work. Switch any time.' },
     { view: 'view-st-today', target: '#st-today .st-cards', title: 'Today', text: 'What needs you: fittings, deliveries, money owed, materials running low. Tap a figure or a line to open it.' },
     { view: 'view-st-today', target: '#view-st-today .st-tools', title: 'Find and Add', text: 'At the top of every tab. Find knows every name, number, fabric and place, such as backup. + adds anything, first what belongs to what is open.' },
-    { view: 'view-st-today', target: '.tab[data-view="view-st-clients"]', title: 'Clients', text: 'The same clients as the Dressmaker\'s. Tap Clients.', act: 'click' },
-    { view: 'view-st-clients', target: '#st-clients .st-seg', title: 'Clients and designs', text: 'Tap a client for their measurements, orders and designs. Back, at the top or with a swipe, leads to where you were.' },
+    { view: 'view-st-today', target: '.tab[data-view="view-st-clients"]', title: 'Clients', text: 'The same clients as the Dressmaker\'s, with the same measurements and next fitting. Tap Clients.', act: 'click' },
+    { view: 'view-st-clients', target: '#st-clients .st-seg', title: 'Clients and designs', text: 'Tap a client for their measurements, orders and designs, and what you drafted for them. Back, at the top or with a swipe, leads to where you were.' },
     { view: 'view-st-clients', target: '.tab[data-view="view-st-costing"]', title: 'Costing', text: 'Your stock, your rates, and what a garment costs. Tap Costing.', act: 'click' },
-    { view: 'view-st-costing', target: '#st-costing .st-seg', title: 'What a piece costs', text: 'Materials, labor and overhead, then the price. The client never sees these figures.' },
+    { view: 'view-st-costing', target: '#st-costing .st-seg', title: 'What a piece costs', text: 'Materials, labor and overhead, then the price. A client\'s draft says how much fabric it needs. The client never sees these figures.' },
     { view: 'view-st-costing', target: '.tab[data-view="view-st-orders"]', title: 'Orders', text: 'From the quotation to the delivery. Tap Orders.', act: 'click' },
     { view: 'view-st-orders', target: '#st-orders .st-seg', title: 'The quotation document', text: 'Under Quotations, open one and tap Open the PDF: the design\'s photo, the price and the terms, ready to send or print. Once approved it becomes an order.', tab: 'view-st-costing' },
     { view: 'view-st-orders', target: '.tab[data-view="view-st-money"]', title: 'Money', text: 'What clients owe and what you owe. Tap Money.', act: 'click' },
-    { view: 'view-st-money', target: '#st-money .st-seg', title: 'The books', text: 'Payments, bills and expenses keep the books by themselves. Statements, reports and exports are here too.' },
+    { view: 'view-st-money', target: '#st-money .st-seg', title: 'The books', text: 'Payments, bills and expenses keep the books by themselves. Statements and exports are here too, and the Audit log: who did what, and how to bring back what was deleted.' },
     { view: 'view-st-today', target: '#view-st-today .st-tool-settings', title: 'Settings', text: 'Your other devices, and for the owner prices, stages and backup, in one place. That is the tour: About › Take the tour shows it again.' },
   ]),
 });

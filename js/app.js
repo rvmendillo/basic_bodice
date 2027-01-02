@@ -5,14 +5,14 @@ import { bookChapters, bookPages, styleChapters, voiceName, VOICE_TYPE, VOICE_UN
 import { DEFAULTS, fieldsFor, compute, fmt, parseInches, CURVE_FIELDS, CURVE_DEFAULTS, cleanCurves } from './calc.js';
 import { computeSkirt } from './skirt.js';
 import { STYLES, FAMILIES, styleById, styleFields, loadStyles, garmentOf } from './styles/index.js';
-import { pieceOutlines, buildOps, saleOps, saleSizeLine, toSVG, contentBounds, placeLabels, applyPlacement, withLabelsPlaced, helveticaEm, FONT_STACK } from './draw.js';
+import { smallDrawing, buildOps, saleOps, saleSizeLine, toSVG, contentBounds, placeLabels, applyPlacement, withLabelsPlaced, helveticaEm, FONT_STACK } from './draw.js';
 import { assemble, fitPage, tiledPages, textPages, tilePlan, patternBounds, printedBy } from './pdf.js';
 import { pngWithDpi } from './png.js';
 import { toDXF } from './dxf.js';
 import { VERSION } from './version.js';
 import { updates } from './update.js';
 import { BRAND, logoSVG } from './brand.js';
-import { makeBackup, readBackup, restoreInto, backupKeyFrom, makeFaceBackup, readFaceBackup, backupInfo, keepAutoBackup, autoBackups, dropAutoBackups } from './backup.js';
+import { makeBackup, readBackup, restoreInto, backupKeyFrom, copyKeyFrom, makeFaceBackup, readFaceBackup, backupInfo, keepAutoBackup, autoBackups, dropAutoBackups } from './backup.js';
 import { readJSON, writeJSON, storageAvailable, protect, unprotect, prime, removeKey } from './store.js';
 import { today, shortDay } from './day.js';
 import { onDemand, stopped, view3dModule } from './ondemand.js';
@@ -27,8 +27,9 @@ import { deviceKey, useDeviceSlot } from './devicekey.js';
 import { cleanLook, HAIRSTYLES, PRESETS } from './look.js';
 import {
   DATA_KEY, LEGACY_KEY, LEGACY_DONE_KEY, MIN_IN, MAX_IN,
-  sanitize, migrateV1, defaultData, SAMPLE_NAME, PROFILES_MAX, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement, cleanClient, daysTo, clientOrder,
+  sanitize, migrateV1, defaultData, SAMPLE_NAME, PROFILES_MAX, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement, cleanClient, cleanBody, give, take, daysTo, clientOrder, stepKey,
 } from './profiles.js';
+import { MORE, OWN } from './measures.js';
 import { cuttingList, layOut, yardage, eighths } from './cutting.js';
 import { SIZES, DEFAULT_RULES, cleanRules, grade, baseSize } from './grading.js';
 
@@ -101,7 +102,7 @@ const saveDone = save;
 
 // ---------- measurements view ----------
 function buildFields() {
-  const g = $('#fields');
+  const g = $('#fields'), p = current(), sample = p.name === SAMPLE_NAME;
   g.innerHTML = '';
   for (const [k, label, dflt] of [...fieldsFor(state.garment, !!styleById(state.style)?.bodice), ...styleFields(state.style)]) {
     if (dflt != null && !(k in state.m)) state.m[k] = dflt; // a style's own measure starts at the notes' example
@@ -112,6 +113,7 @@ function buildFields() {
     g.appendChild(cell);
     const inp = cell.querySelector('input');
     inp.value = fmt(state.m[k], 16);
+    inp.classList.toggle('not-taken', !sample && !p.taken?.includes(k) && state.m[k] === (dflt ?? DEFAULTS[k])); // only what a draft begins with
     inp.setAttribute('aria-describedby', 'field-msg');
     inp.addEventListener('input', () => {
       const v = parseInches(inp.value);
@@ -120,7 +122,7 @@ function buildFields() {
       inp.setAttribute('aria-invalid', String(!ok));
       $('#field-msg').textContent = ok || !inp.value.trim() ? ''
         : `${label}: enter ${MIN_IN} to ${MAX_IN} inches, like 35 4/8, 35.5 or 90 cm.`;
-      if (ok) { state.m[k] = v; update(); }
+      if (ok) { state.m[k] = v; take(p, [k]); inp.classList.remove('not-taken'); update(); }
     });
     inp.addEventListener('blur', () => {
       inp.value = fmt(state.m[k], 16); inp.classList.remove('invalid'); inp.removeAttribute('aria-invalid');
@@ -134,6 +136,61 @@ function buildFields() {
       if (next) next.focus(); else inp.blur();
     });
   }
+}
+
+/**
+ * More measurements (js/measures.js): those the drafting does not ask for, in the same inches, kept with the client and in the
+ * Studio. One that the chosen style asks for stands among the others above, and not here too. Made when they are opened.
+ */
+function buildMore() {
+  const box = $('#more-fields'), p = current(), taken = Object.values(p.body ?? {}).filter((v) => v != null).length;
+  $('#more-count').textContent = taken ? `${taken} taken` : ''; box.replaceChildren(); $('#more-msg').textContent = '';
+  if (!$('#more').open) return;
+  const asked = new Set(styleFields(state.style).map(([k]) => k)), parts = {};
+  const keep = (k, v) => { p.body = cleanBody({ ...p.body, [k]: v }); save(); };
+  const group = (title) => {
+    const t = document.createElement('div'), g = document.createElement('div');
+    t.className = 'group-title'; t.textContent = title; g.className = 'group'; box.append(t, g);
+    return g;
+  };
+  const field = (to, label, get, set) => {
+    const cell = document.createElement('label'), name = document.createElement('span'), inp = document.createElement('input');
+    cell.className = 'cell'; name.className = 'cell-label'; name.textContent = label;
+    Object.assign(inp, { type: 'text', autocomplete: 'off', spellcheck: false, enterKeyHint: 'next', placeholder: '—' });
+    inp.setAttribute('aria-describedby', 'more-msg');
+    const show = () => { const v = get(); inp.value = v == null ? '' : fmt(v, 16); inp.classList.remove('invalid'); inp.removeAttribute('aria-invalid'); };
+    inp.addEventListener('input', () => {
+      const typed = inp.value.trim(), v = parseInches(typed), ok = !typed || validMeasurement(v);
+      inp.classList.toggle('invalid', !ok); inp.setAttribute('aria-invalid', String(!ok));
+      $('#more-msg').textContent = ok ? '' : badSize(label);
+      if (ok && (typed || get() != null)) set(typed ? v : null); // emptied: it is none of theirs any more
+    });
+    inp.addEventListener('blur', () => { show(); $('#more-msg').textContent = ''; });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const all = $$('#more-fields input'), next = all[all.indexOf(inp) + 1];
+      if (next) next.focus(); else inp.blur();
+    });
+    show(); cell.append(name, inp); to.append(cell);
+  };
+  for (const [k, label, part, drafted] of MORE) {
+    if (drafted?.some((d) => asked.has(d))) continue;
+    const g = (parts[part] ??= group(part));
+    if (drafted) field(g, label, () => drafted.map((d) => state.m[d]).find((v) => v != null), (v) => { for (const d of drafted) if (v == null) delete state.m[d]; else state.m[d] = v; take(p, drafted); save(); });
+    else field(g, label, () => p.body?.[k], (v) => keep(k, v));
+  }
+  const own = Object.keys(p.body ?? {}).filter((k) => k.startsWith(OWN) && p.body[k] != null);
+  if (own.length) { const g = group('Your own'); for (const k of own) field(g, k.slice(OWN.length), () => p.body?.[k], (v) => keep(k, v)); }
+}
+const badSize = (label) => `${label}: enter ${MIN_IN} to ${MAX_IN} inches, like 14 4/8, 14.5 or 37 cm.`;
+/** Another measurement, by a name of one's own. */
+function addMeasure() {
+  const name = $('#more-name'), size = $('#more-size'), called = cleanName(name.value, ''), v = parseInches(size.value), p = current();
+  if (!called) { $('#more-msg').textContent = 'Type what you measured.'; name.focus(); return; }
+  if (!validMeasurement(v)) { $('#more-msg').textContent = badSize(called); size.focus(); return; }
+  p.body = cleanBody({ ...p.body, [OWN + called]: v }); save(); buildMore();
+  name.value = size.value = ''; name.focus();
 }
 
 /** Curve settings: standard values, editable per profile. */
@@ -197,7 +254,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const stepLines = (s) => s.lines.map((l) => `<div class="step-line"><span>${esc(l.label)}<span class="f">${esc(l.formula)}</span>${l.extra ? `<span class="x">${esc(l.extra)}</span>` : ''}</span><span class="v">${esc(l.display)}${l.display ? '"' : ''}</span></div>`).join('');
 
 /** Tick key of a step: skirt steps are kept apart from bodice steps of the same number. */
-const tick = (n) => (state.style ? `${state.style}:${n}` : state.garment === 'skirt' ? `skirt:${n}` : n);
+const tick = (n) => stepKey(state, n);
 const expanded = new Set(); // finished steps opened again on the Steps tab (this session only)
 /** Smooth scrolling, unless the user asked for reduced motion. */
 const scrollBehavior = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
@@ -662,18 +719,8 @@ function styleThumb(id) {
   const key = `${id}|${JSON.stringify(state.m)}|${JSON.stringify(state.curves)}`;
   if (!styleLib && !styleById(id)?.block) { needStyles(); return ''; } // drawn once the drafting code is here
   if (!thumbs.has(key)) {
-    let svg;
-    try {
-      const s = styleById(id), o = { den: 8, removeSecondDart: true, curves: state.curves, seam: 0 };
-      const c = s.block ? (s.family === 'skirt' ? computeSkirt(state.m, o) : compute(state.m, o)) : draftStyle(id, state.m, o);
-      const all0 = pieceOutlines(c), pcs = c.pieces ? (c.garment === 'skirt' ? all0.slice(0, -1) : all0) : all0.filter((pc) => pc.pts.length > 4); // no waist band
-      const all = pcs.flatMap((pc) => pc.pts), x0 = Math.min(...all.map((q) => q.x)), x1 = Math.max(...all.map((q) => q.x));
-      const y0 = Math.min(...all.map((q) => q.y)), y1 = Math.max(...all.map((q) => q.y)), w = x1 - x0, h = y1 - y0;
-      const colour = (pc, i) => (pc.kinds ? (c.pieces[i]?.color === 'back' ? 'var(--back, #0a84ff)' : 'var(--front, #ff375f)') : i === 0 ? '#0a84ff' : '#ff375f');
-      const paths = pcs.map((pc, i) => `<path d="M${pc.pts.map((q) => `${(q.x - x0).toFixed(2)} ${(y1 - q.y).toFixed(2)}`).join('L')}Z" fill="none" stroke="${colour(pc, i)}" stroke-width="${(Math.max(w, h) / 90).toFixed(3)}"/>`).join('');
-      svg = `<svg viewBox="-0.5 -0.5 ${(w + 1).toFixed(2)} ${(h + 1).toFixed(2)}" aria-hidden="true">${paths}</svg>`;
-    } catch { svg = ''; }
-    thumbs.set(key, svg);
+    const c = draftOf(id, { den: 8, removeSecondDart: true, curves: state.curves, seam: 0 });
+    thumbs.set(key, c ? smallDrawing(c) : '');
   }
   return thumbs.get(key);
 }
@@ -699,7 +746,7 @@ function chooseStyle(id) {
   const s = styleById(id);
   state.garment = garmentOf(s.family); state.style = s.block ? '' : s.id; state.upto = null;
   if (!s.block) needStyles(true);
-  buildFields(); buildCurves(); update();
+  buildFields(); buildMore(); buildCurves(); update();
   closeSheet('#sheet-style');
   toast(`${s.name}: drafted from your measurements`);
 }
@@ -1433,34 +1480,46 @@ const studioTab = () => ($('#app-lock').hidden && $('.view.active')?.id.match(/^
 const studioCtx = () => ({ version: VERSION, user: lockRec?.id ?? 'owner', deviceId: async () => (await deviceKey()).id, people: () => users.map((u) => ({ id: u.id, name: u.name })),
   toast, address: addressNow, deliver, during, token: githubToken, tokenShared: () => sharedIn(notesText || publishedUsers), repo: async () => (await publisher()).repoOf(), // sync through the app's GitHub token (story 11.0 G2)
   onScreen: () => !!studioTab(), typing: (root) => halfTyped(root), refresh: async () => { await studioTabs(); if (studioTab()) await renderStudio(studioTab()); },
-  deviceName: (dev) => vaultRecipients(notesText || publishedUsers).find((d) => d.dev === dev)?.name, openDevices: () => openNotesSheet('devices'),
+  changed: () => copies?.soon(), deviceName: (dev) => vaultRecipients(notesText || publishedUsers).find((d) => d.dev === dev)?.name, openDevices: () => openNotesSheet('devices'),
   // one list of clients (the Dressmaker's profiles are the Studio's clients, js/studio/people.js): read them, add one, follow a change
   defaults: DEFAULTS, isSample: (p) => p.name === SAMPLE_NAME && Object.keys(DEFAULTS).every((k) => p.m[k] === DEFAULTS[k]),
-  profiles: () => { save(); return data.profiles.map((p) => ({ id: p.id, name: p.name, m: { ...p.m } })); },
-  newProfile: (name, m) => {
+  profiles: () => data.profiles.map((p) => ({ ...p, m: { ...p.m }, fitting: p.client?.fitting ?? '', seam: state.seam })), // what is on screen is in its profile already: every change saves it
+  newProfile: (name, { m, body }, fitting = '') => {
     if (data.profiles.length >= PROFILES_MAX) return null;
-    const p = makeProfile(uniqueName(name, data.profiles), { ...DEFAULTS, ...m }); data.profiles.push(p); save(); renderProfileHeader();
+    const p = makeProfile(uniqueName(name, data.profiles));
+    give(p, m); p.body = cleanBody(body);
+    if (fitting) p.client = cleanClient({ fitting });
+    data.profiles.push(p); save(); renderProfileHeader(); clientsNow();
     return { id: p.id, name: p.name };
   },
   changeProfile,
-  draft: (name, m, id = null) => { // story 11.0 2B: the client's own profile (one list of clients), with these measurements
-    setLayout('dressmaker');
-    if (data.profiles.some((x) => x.id === id)) { changeProfile(id, { m }); switchProfile(id); } else addProfile(name, { ...DEFAULTS, ...m });
+  openProfile: (id, view) => { // a client's place in the Dressmaker, or in the Designer's spec sheet
+    cameFrom = `view-st-${studioTab()}`; setLayout(view === 'view-spec' ? 'designer' : 'dressmaker'); switchProfile(id);
+    if (view === 'view-clients') openClients.add(id);
+    showView(view);
+  },
+  draft: (name, { m, body }, id = null) => { // story 11.0 2B: the client's own profile (one list of clients), with these measurements
+    cameFrom = `view-st-${studioTab()}`; setLayout('dressmaker');
+    if (data.profiles.some((x) => x.id === id)) { changeProfile(id, { m, body }); switchProfile(id); } else { addProfile(name, { ...DEFAULTS, ...m }); changeProfile(data.current, { body }); }
     showView('view-measure'); toast(`Drafting for ${current().name}: the client's measurements are in Measure.`);
   } });
-/** A client renamed or measured in the Studio, or on another device: their profile here follows. Returns { id, name } as it is now. */
-function changeProfile(id, { name, m }) {
+/** The Dressmaker's list of clients, when it is on screen and nobody is writing in it. */
+const clientsNow = () => { if ($('#view-clients').classList.contains('active') && !$('#client-list').contains(document.activeElement)) renderClients(); };
+/** A client renamed, measured or given a fitting in the Studio, or on another device: their profile here follows. Returns { id, name } as it is now. */
+function changeProfile(id, { name, m, body, fitting }) {
   save(); // what is on screen goes into its profile first
   const p = data.profiles.find((x) => x.id === id);
   if (name) p.name = uniqueName(name, data.profiles.filter((x) => x !== p));
-  if (m) { p.m = { ...p.m, ...m }; p.updated = Date.now(); }
+  if (m) { give(p, m); p.updated = Date.now(); }
+  if (body) p.body = cleanBody({ ...p.body, ...body });
+  if (fitting !== undefined) p.client = cleanClient({ ...p.client, fitting });
   if (p === current()) showProfile();
-  save(); renderProfileHeader();
+  save(); renderProfileHeader(); clientsNow();
   return { id, name: p.name };
 }
 async function renderStudio(tab) {
   const root = $(`#st-${tab}`);
-  try { await (await studio()).render(tab, root, studioCtx()); } catch (e) { root.textContent = `The Studio could not open: ${stopped(e)}`; }
+  try { const ui = await studio(); if (studioTab() === tab) await ui.render(tab, root, studioCtx()); } catch (e) { root.textContent = `The Studio could not open: ${stopped(e)}`; }
 }
 /** Only the tabs the user's role opens, in the Studio layout. */
 async function studioTabs() {
@@ -1474,21 +1533,25 @@ function applyLayout() {
   $$('.seg-mode button').forEach((b) => { const on = b.dataset.v === state.layout; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
   $('#pattern-back').textContent = d ? '‹ Styles' : '‹ Draft';
   $('#export-back').hidden = d; // the designer's Export is a tab of its own
-  $('#measure-back').hidden = !d; // the designer's measurements sit inside Spec
+  const back = $('#measure-back'); // the designer's measurements sit inside Spec; the Studio's clients are measured here
+  back.hidden = !d && !cameFrom; back.textContent = d ? '‹ Spec' : '‹ Studio';
   studioTabs();
 }
+let cameFrom = ''; // the Studio's tab that a client was opened from, here or in the Designer: one goes back to it
 function setLayout(v) {
   if (v === state.layout) return;
   state.layout = v === 'designer' || v === 'studio' ? v : 'dressmaker';
   touring?.stop(false); // its steps are the other layout's
-  save(); applyLayout(); showView(FIRST[state.layout]);
+  const to = (state.layout === 'studio' && cameFrom) || FIRST[state.layout];
+  if (state.layout === 'studio') cameFrom = '';
+  save(); applyLayout(); showView(to);
   if (!offerTour()) toast(state.layout === 'designer' ? 'Designer: Styles, 3D, Spec and Export' : state.layout === 'studio' ? 'Studio: Today, Clients, Costing, Orders and Money' : 'Dressmaker: Clients, Measure, Draft and Cut');
 }
 let lbFamily = null;
 const compared = []; // up to three style ids, side by side
-/** The draft of style `id` at the current measurements (seam allowance as set), or null when it cannot be drafted yet. */
-function draftOf(id) {
-  const s = styleById(id), o = { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves, seam: state.seam };
+/** The draft of style `id` at the current measurements (`o`: the options set, when no others are given), or null when it cannot be drafted yet. */
+function draftOf(id, o = { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves, seam: state.seam }) {
+  const s = styleById(id);
   try { return s.block ? (s.family === 'skirt' ? computeSkirt(state.m, o) : compute(state.m, o)) : draftStyle(id, state.m, o); } catch { return null; }
 }
 function renderLookbook() {
@@ -1531,7 +1594,7 @@ function bindLookbook() {
   });
   $('#btn-see-pattern-d').onclick = () => { state.upto = null; showView('view-pattern'); renderPattern(); };
   $$('.seg-mode').forEach((g) => g.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setLayout(b.dataset.v); }));
-  $('#measure-back').onclick = () => showView('view-spec');
+  $('#measure-back').onclick = () => (state.layout === 'designer' ? showView('view-spec') : setLayout('studio'));
   for (const at of ['d', 's']) { // the Designer's home (Styles) and the Studio's (Today) have the same About and Class notes
     $(`#btn-about-${at}`).onclick = () => $('#btn-about').click();
     $(`#btn-notes-${at}`).onclick = () => $('#btn-notes').click();
@@ -1715,7 +1778,7 @@ function switchProfile(id) {
 /** Redraw everything from the current profile. */
 function showProfile() {
   applyProfile();
-  buildFields();
+  buildFields(); buildMore();
   syncDen();
   syncPattern();
   buildCurves();
@@ -1747,6 +1810,10 @@ function bindProfiles() {
   $('#btn-dup').onclick = () => {
     const c = current();
     const p = addProfile(`${c.name} copy`, state.m, { den: state.den, removeSecondDart: state.removeSecondDart, curves: state.curves, garment: state.garment });
+    if (c.taken) p.taken = [...c.taken];
+    if (c.cleared) p.cleared = true;
+    if (c.body) p.body = { ...c.body };
+    save(); showProfile();
     closeSheet('#sheet-profiles'); toast(`Added “${p.name}”`);
   };
   $('#btn-del').onclick = () => {
@@ -3108,7 +3175,10 @@ function init() {
   const updated = updater?.updated(); // restarted into a new version
   if (updated) setTimeout(() => toast(`Updated to version ${updated}.`), 500);
   load();
-  buildFields();
+  buildFields(); buildMore();
+  $('#more').addEventListener('toggle', buildMore);
+  $('#more-add').onclick = addMeasure;
+  $('#more-size').addEventListener('keydown', (e) => { if (e.key === 'Enter') addMeasure(); });
   buildCurves();
   $$('.tab').forEach((t) => t.addEventListener('click', () => { if (t.dataset.st && studioUi && $('.view.active').id === t.dataset.view) studioUi.home(); else showView(t.dataset.view); })); // the Studio's tab on screen, tapped again: back to its list
   window.addEventListener('scroll', onScroll, { passive: true });
@@ -3214,7 +3284,8 @@ function init() {
     if (Date.now() - Number(b.dataset.armed) < 500) return; // an accidental double-tap is not a confirmation
     clearTimeout(resetTimer);
     delete b.dataset.armed; b.textContent = 'Reset to Size 8';
-    state.m = { ...DEFAULTS }; buildFields(); update();
+    Object.assign(current(), { taken: [], cleared: true }); // the class's sample is nobody's: what this client had is taken out, in the Studio too
+    state.m = { ...DEFAULTS }; buildFields(); buildMore(); update();
   };
   bindExports();
   bindProfiles();
@@ -3407,7 +3478,7 @@ function appLock(approvals = { text: '', mine: [] }, { register = false } = {}) 
         const { record, K } = await makeLock(JSON.stringify(readJSON(DATA_KEY) ?? defaultData()), { face: { id: r.id, prf2: r.prf2 } });
         lockRec = { id: newUserId(), name: cleanUserName(r.entry.owner || r.entry.name, 'Owner'), device: r.entry.group ?? r.entry.id, ...record };
         users = [...users.filter((u) => !isOpenUser(u)), lockRec]; saveUsers(); removeKey(DATA_KEY);
-        approvedHere = true; $('#lock-restore-pin').value = '';
+        approvedHere = true; hereName = r.entry.name; $('#lock-restore-pin').value = '';
         await useFaceBackups(r);
         toast('Restored with Face ID.');
         await finish(K, { id: r.id, prf: r.prf });
@@ -3623,21 +3694,39 @@ async function restoreNow() {
     if (applyRestore(back, $('#restore-how').value)) { $('#restore-pass').value = ''; $('#restore-file').value = ''; $('#restore-name').textContent = 'Choose'; }
   } catch (err) { toast(faceError(err, 'the backup')); }
 }
+/** Other saved data take the place of these, on the device and on screen. */
+function showData(next) {
+  data = next;
+  writeJSON(DATA_KEY, data);
+  applyProfile(); renderProfileHeader(); buildFields(); buildMore(); buildCurves(); update(); clientsNow();
+}
 /** Put a backup's profiles in ("replace" asks first); true when done. */
 function applyRestore(back, how) {
   if (how === 'replace' && !window.confirm(`Replace your ${data.profiles.length} profile(s) on this device with the ${back.profiles.length} in the backup?`)) return false;
-  data = restoreInto(data, back, how);
-  if (!data.profiles.some((p) => p.id === data.current)) data.current = data.profiles[0].id;
-  writeJSON(DATA_KEY, data);
-  applyProfile(); renderProfileHeader(); buildFields(); buildCurves(); update();
+  const next = restoreInto(data, back, how);
+  if (!next.profiles.some((p) => p.id === next.current)) next.current = next.profiles[0].id;
+  showData(next);
   toast(how === 'replace' ? `Restored ${back.profiles.length} profile(s) from the backup.` : `Added ${back.profiles.length} profile(s) from the backup.`);
   return true;
 }
 // ---------- Automatic backups (1.36.0): after changes, sealed with the Face ID backup key, the last 10 kept on this device ----------
-let backupFace = null; // { key, id } while the app is open after Face ID: the backup key (from the lock's Face ID secret) and its passkey
+let backupFace = null; // { key, copy, id } while the app is open after Face ID: the backups' key and the copies' (both from the lock's Face ID secret), and its passkey
 let backupTimer = 0, lastBacked = '';
 async function useFaceBackups({ id, prf2 }) {
-  backupFace = { key: await backupKeyFrom(prf2), id };
+  backupFace = { key: await backupKeyFrom(prf2), copy: await copyKeyFrom(prf2), id };
+}
+// ---------- the person's own copies on GitHub (1.56.0; js/owncopy.js, js/copies.js) ----------
+let copies = null, hereName = ''; // once loaded; what this device is called among the approved ones
+/** The Studio of the person in, without its screens; null where nobody has used it on this device, unless `make`. */
+async function studioHere(make = false) {
+  if (!make && !(await indexedDB.databases()).some((d) => d.name === 'bodice-studio-data')) return null;
+  return (await import('./studio/session.js')).session(studioCtx());
+}
+async function ownCopy() {
+  const { ownCopies } = await import('./owncopy.js');
+  return (copies ??= ownCopies({ me: () => (backupFace && lockRec ? { user: lockRec.id, passkey: backupFace.id, key: backupFace.copy } : null), face: async () => ({ key: await copyKeyFrom((await faceBoth([])).prf2) }),
+    approved: () => approvedHere, token: githubToken, repo: async () => (await publisher()).repoOf(), data: () => data, put: showData, studio: studioHere, where: () => [hereName, users.length > 1 ? lockRec.name : ''].filter(Boolean).join(', '), version: VERSION, during, toast,
+    quiet: () => !theMoment().busy && !touring, sheet: (id, open) => (open ? openSheet : closeSheet)(`#${id}`) }));
 }
 /** The backup key of passkey `id`: this session's, or one more Face ID with that passkey (a file from another device). */
 async function faceBackupKey(id) {
@@ -3648,6 +3737,7 @@ function scheduleBackup() {
   if (!backupFace || !lockRec) return;
   clearTimeout(backupTimer);
   backupTimer = setTimeout(autoBackup, window.__backupMs ?? 30000); // a pause in the typing, not every key
+  copies?.soon();
 }
 async function autoBackup() {
   const json = JSON.stringify(data);
@@ -3683,7 +3773,7 @@ function bindAppLock() {
   });
   $('#auto-backup-save').onclick = () => deliver(new Blob([autoBackups(lockRec.id)[0].text], { type: 'application/json' }), `basic-bodice-backup-${today()}.json`);
   segmented('#seg-lockafter', () => data.prefs.lockAfter, (v) => { data.prefs.lockAfter = Number(v); save(); });
-  $('#btn-about').addEventListener('click', () => { $('#lock-setup').hidden = true; renderUsers(); renderAutoBackups(); renderOldPasskeys(); renderPublishing(); if (users.length || $('#lock-app').checked) fetchLockIds(); });
+  $('#btn-about').addEventListener('click', () => { $('#lock-setup').hidden = true; renderUsers(); renderAutoBackups(); renderOldPasskeys(); renderPublishing(); ownCopy().then((c) => c.draw()).catch(Boolean); if (users.length || $('#lock-app').checked) fetchLockIds(); });
   $('#gh-token-save').onclick = keepGitHubToken;
   $('#gh-token-unshare').onclick = unshareGitHubToken;
   $('#gh-token-forget').onclick = async () => {
@@ -3771,7 +3861,7 @@ function bindAppLock() {
     if (!b) return;
     const u = users.find((x) => x.id === b.dataset.id);
     if (!window.confirm(`Remove ${u.name} and their saved measurements on this device? This cannot be undone.`)) return;
-    users = users.filter((x) => x.id !== u.id); saveUsers(); dropAutoBackups(u.id);
+    users = users.filter((x) => x.id !== u.id); saveUsers(); dropAutoBackups(u.id); import('./owncopy.js').then((m) => m.dropCopies(u.id)).catch(Boolean);
     publisher().then((P) => { P.forgetToken(u.id); P.forgetToken(sharedSlot(u.id)); }).catch(Boolean); // offline before first use: the token stays, but it opened only with their lock key, now gone
     renderUsers();
     toast(`Removed ${u.name}.`);
@@ -3884,7 +3974,7 @@ async function boot() {
   followUpdates(); // before the lock screen: a new version starts there, with nothing open yet
   users = loadUsers(readJSON, (list) => { writeJSON(USERS_KEY, { v: 1, users: list }); removeKey(LOCK_KEY); });
   const approvals = await bootApprovals();
-  approvedHere = approvals.mine.length > 0;
+  approvedHere = approvals.mine.length > 0; hereName = approvals.mine[0]?.name ?? '';
   publishedUsers = approvals.text; // About › Older passkeys
   if (approvals.gated && !approvedHere) await appLock(approvals, { register: true }); // not registered: only Register (1.39.1)
   else if (needsLockScreen(users) || approvedHere) await appLock(approvals);
@@ -3895,5 +3985,6 @@ async function boot() {
   bindAppLock();
   bindBook();
   bind3D();
+  setTimeout(() => ownCopy().then((c) => c.soon()).catch(Boolean), 2000); // after the first screen; what it is for waits longer still
 }
 boot();

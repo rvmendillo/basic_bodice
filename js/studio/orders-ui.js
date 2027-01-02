@@ -10,10 +10,12 @@ import { KINDS, messageOf } from './message.js';
 import { statusOf } from './versions.js';
 import { designFacts, thumb } from './designs-ui.js';
 import { moveRow } from './stock-ui.js';
-import { valueList } from './clients-ui.js';
+import { latest, takeThere } from './clients-ui.js';
+import { parted } from './drafting.js';
 import { quotes } from './quotes-ui.js';
 import { paymentRow } from './money-ui.js';
-import { today, h, field, input, number, area, text, fillIn, date, select, check, section, to, adds, page, line, facts, note, empty, button, changedIn, need, at, formPage, earlier, choose, fold, putAway, archiveButton, list, segments, picture, photosFor, plural, shortDay, clockTime } from './kit.js';
+import { draftBox } from './draft-ui.js';
+import { today, h, field, input, number, area, text, fillIn, date, select, check, section, to, adds, page, line, facts, note, empty, button, changedIn, need, at, formPage, earlier, choose, fold, archiveButton, deleteRow, list, segments, picture, photosFor, plural, shortDay, clockTime } from './kit.js';
 
 export const orders = (S, D) => segments(S, 'orders', 'Orders or quotations', [['orders', 'Orders', () => orderList(S, D)], ...(S.store.finance ? [['quotes', 'Quotations', () => quotes(S, D)]] : [])]);
 
@@ -47,7 +49,7 @@ const cancelled = (S, D, o) => page(o.garment, `${o.clientName} · ${o.number}`,
     for (const j of now.live('journal').filter((x) => x.kept === o.id)) await st.archive(j.id, { voided: { at: today(), why: 'The order was brought back' } });
   }
   await S.redraw(); S.ctx.toast(`${whose(o)} is back.`);
-}, 'cell cell-button st-order-back')]));
+}, 'cell cell-button st-order-back'), deleteRow(S, o)]));
 
 /** The people an order can be given to: those on this phone, and those other orders are given to. */
 const people = (S, D) => [...new Set([...S.ctx.people().map((p) => p.name), ...D.live('order').flatMap((o) => o.assigned ?? [])])].sort((a, b) => a.localeCompare(b));
@@ -85,7 +87,7 @@ export const orderPages = {
       section('', [can(S.role, 'clients') && D.get(o.client) ? to(S, { title: 'Client', value: o.clientName }, 'client', { id: o.client }) : null, part('Design and notes', 'order-about', design?.name ?? ''), part('Measurements', 'order-measures', own ? shortDay(own.date, D.day) : 'none yet'),
         part('Fittings', 'order-fittings', coming ? `next ${shortDay(coming.next, D.day)}` : fits ? String(fits) : 'none yet'), part('Quality check', 'order-qc', qc ? (qc.passed ? 'passed' : `${ticked(qc)} of ${QC_ITEMS.length}`) : 'not yet'), part('Write to the client', 'order-write')]),
       cost ? section('For you only', [part('Price and payments', 'order-pay', owed ? (left ? `${left} left` : 'paid') : 'no price yet', owed?.late ? 'st-late' : ''), left ? adds(S, 'Receive payment', 'payment-new', { order: id }, 'st-receive') : null, part('Hours', 'order-hours', cmp(cost.hours, ZERO) ? `${short(cost.hours)} h` : 'none yet'), part('Materials used', 'order-materials', cmp(cost.material, ZERO) ? php(cost.material) : 'none yet'), part('What it really cost', 'order-cost', php(cost.total))]) : null,
-      section('', [to(S, 'Change the order', 'order-edit', { id }), st.finance ? to(S, 'Cancel this order', 'order-cancel', { id }, 'danger') : null]));
+      section('', [to(S, 'Change the order', 'order-edit', { id }), st.finance ? to(S, 'Cancel this order', 'order-cancel', { id }, 'danger') : null, deleteRow(S, o)]));
   },
   'order-about': ofOrder('Design and notes', (S, D, o) => {
     const d = D.get(o.design), pics = d ? photosOf(d) : [];
@@ -93,10 +95,11 @@ export const orderPages = {
       section('', [d ? (can(S.role, 'clients') ? to(S, { title: d.name, sub: 'The design', image: thumb(d) }, 'design', { id: d.id }) : line('Design', d.name)) : null, ...facts([['Construction notes', o.construction], ['Design references', o.refs], ['Ordered', shortDay(o.date, D.day)], ['Estimated completion', o.completion]]), to(S, 'Change the order', 'order-edit', { id: o.id })]),
       d && designFacts(d).length ? section('From the design', designFacts(d)) : null);
   }),
-  'order-measures': ofOrder('Measurements', (S, D, o) => {
-    const { all, own } = setsOf(D, o), clients = can(S.role, 'clients') && D.get(o.client);
-    return page('Measurements', whose(o), own ? section('', [line('Taken', shortDay(own.date, D.day)), h('div', { class: 'cell st-values' }, ...valueList(own)), clients ? button('Draft the pattern from these', async () => S.ctx.draft(o.clientName, currentOf(all.filter((m) => m.date <= own.date)), await profileOf(S, o.client)), 'cell cell-button st-order-draft') : null], note(own.id === o.measurement ? 'The set chosen for this order.' : 'The client\'s latest.')) : section('', [empty('No measurements of this client yet.')]),
-      clients ? section('', [adds(S, own ? 'Take new measurements' : 'Take their measurements', 'measure', { id: o.client })]) : null);
+  /** What the client measured when the set that counts for this order was taken, each from the newest set up to that day. */
+  'order-measures': ofOrder('Measurements', async (S, D, o) => {
+    const { all, own } = setsOf(D, o), client = can(S.role, 'clients') && D.get(o.client), then = own && all.filter((m) => m.date <= own.date);
+    return page('Measurements', whose(o), own ? section('', [line('Taken', shortDay(own.date, D.day)), h('div', { class: 'cell st-values' }, ...latest(then, D.day)), client ? button('Draft the pattern from these', async () => S.ctx.draft(o.clientName, parted(currentOf(then)), (await profileOf(S, o.client))?.id ?? null), 'cell cell-button st-order-draft') : null], note(own.id === o.measurement ? 'The set chosen for this order.' : 'The client\'s latest.')) : section('', [empty('No measurements of this client yet.')]),
+      client ? section('', [takeThere(S, client, all)]) : null, client ? await draftBox(S, o.client) : null);
   }),
   'order-edit': ofOrder('Change an order', (S, D, o) => {
     const names = people(S, D), designs = D.live('design').filter((d) => !d.client || d.client === o.client || d.id === o.design), { all } = setsOf(D, o);
@@ -113,8 +116,12 @@ export const orderPages = {
     h('div', { class: 'group' }, field('Construction notes', area('construction', o.construction ?? '')), field('Design references', area('refs', o.refs ?? '', { rows: 2 }))));
   }),
   'order-fittings': ofOrder('Fittings', (S, D, o) => {
-    const all = D.of('fitting', o.id).sort(byDate), next = D.nextFitting(o.id);
+    const all = D.of('fitting', o.id).sort(byDate), next = D.nextFitting(o.id), client = D.get(o.client), theirs = !next && client?.fitting >= D.day ? client.fitting : null;
     return page('Fittings', whose(o), next ? section('', [line('Next appointment', nextDay(next, D), 'st-next-fitting')]) : null,
+      theirs ? section('', [line(`${o.clientName} comes on`, shortDay(theirs, D.day)), button('It is a fitting of this order', async () => {
+        await S.store.create('fitting', { order: o.number, orderId: o.id, client: o.client, date: D.day, notes: '', changes: '', next: theirs, nextTime: '' }); await S.store.update(client.id, { fitting: null });
+        await S.redraw(); S.ctx.toast(`${o.garment}: next fitting ${shortDay(theirs, D.day)}.`);
+      }, 'cell cell-button st-fit-take')], note('A day arranged for the client, in the Dressmaker or with their details.')) : null,
       section('', [adds(S, 'Record a fitting', 'fitting-new', { id: o.id }), ...all.map((f) => to(S, { title: shortDay(f.date, D.day), sub: f.changes || f.notes, value: photosOf(f).length ? plural(photosOf(f).length, 'photo') : '' }, 'fitting', { id: f.id }, 'st-fit')), all.length ? null : empty('None recorded yet.')]));
   }),
   'fitting-new': ofOrder('Record a fitting', (S, D, o) => {
@@ -148,7 +155,7 @@ export const orderPages = {
   /** A message to the client: written from the order, read and changed by the person, and sent from the share sheet. */
   'order-write': ofOrder('Write to a client', (S, D, o) => {
     const fitting = D.nextFitting(o.id), owed = S.store.finance ? D.owed().get(o.id) : null, client = D.get(o.client), kind = select('kind', KINDS.filter(([k]) => k !== 'balance' || owed), fitting ? 'reminder' : 'update', 'What it is about'), words = area('text', '', { rows: 6, 'aria-label': 'The message' });
-    const fill = () => fillIn(words, messageOf(kind.value, o, { fitting, owed })), sent = () => { words.defaultValue = words.value; };
+    const fill = () => fillIn(words, messageOf(kind.value, o, { fitting, owed })), sent = () => { words.defaultValue = words.value; S.store.note('message', { type: 'order', id: o.id, title: whose(o), why: KINDS.find(([k]) => k === kind.value)[1] }); };
     kind.addEventListener('change', fill); fill();
     return page('Write to the client', whose(o), h('div', { class: 'st-write', 'data-k': `order-write:${o.id}` }, earlier(S), h('div', { class: 'group' }, field('About', kind), h('label', { class: 'cell st-long' }, words)), h('div', { class: 'group' },
       navigator.share ? button('Send it (Messenger, Viber, Messages…)', async () => { try { await navigator.share({ text: words.value }); sent(); } catch (e) { if (e.name !== 'AbortError') throw e; } }, 'cell cell-button st-write-share') : null,
@@ -164,7 +171,7 @@ export const orderPages = {
   'order-hours': ofOrder('Hours', (S, D, o) => {
     const logs = hoursOf(D, o.id), nameIt = (id) => D.rates().find((r) => r.id === id)?.name ?? 'Labor', a = D.costOf(o);
     return page('Hours', whose(o), section('', [adds(S, 'Log hours', 'hours-new', { id: o.id }), ...logs.map((l) => fold(S, `hours:${l.id}`, { title: nameIt(l.activity), sub: `${shortDay(l.date, D.day)} · ${short(fromJSON(l.hours))} h at ${php(fromJSON(l.rate))}`, value: php(mul(fromJSON(l.hours), fromJSON(l.rate))) },
-      () => button('Logged by mistake: take these hours out', () => putAway(S, l.id, 'The hours'), 'cell cell-button danger st-labor-away'), 'st-labor-line')), logs.length ? line(`${short(a.hours)} h in all`, php(a.labor), 'st-total') : empty('None logged yet.')]));
+      () => deleteRow(S, l), 'st-labor-line')), logs.length ? line(`${short(a.hours)} h in all`, php(a.labor), 'st-total') : empty('None logged yet.')]));
   }),
   'hours-new': ofOrder('Log hours', (S, D, o) => {
     const rates = D.rates().filter((r) => !r.archived), act = select('activity', rates.map((r) => [r.id, r.name]), 'construction'), rate = number('rate', short(rates.find((r) => r.id === act.value)?.rate ?? ZERO));

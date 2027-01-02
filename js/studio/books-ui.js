@@ -5,10 +5,10 @@ import { php, toJSON, fromJSON, add, cmp, ZERO } from './money.js';
 import * as L from './ledger.js';
 import { PERIODS, periodOf, stockCheck } from './books.js';
 import { valuation } from './inventory.js';
-import { TABLES, tableCsv, filled, everything, zip } from './export.js';
+import { TABLES, tableCsv, filled, everything, logTable, zip } from './export.js';
 import { ROLES } from './roles.js';
 import { TYPES } from './store.js';
-import { today, h, paidAmount, onDay, field, number, text, date, select, section, to, adds, page, line, note, empty, button, need, formPage, cancelForm, list, shortDay } from './kit.js';
+import { today, h, paidAmount, onDay, field, number, text, date, select, section, to, adds, page, line, note, empty, button, need, formPage, voidAndDelete, list, shortDay } from './kit.js';
 
 const periodNow = (S, D) => periodOf(S.shown.period ?? 'month', D.day), periodName = (S) => PERIODS.find(([k]) => k === (S.shown.period ?? 'month'))[1];
 const periodPick = (S) => { const s = select('period', PERIODS, S.shown.period ?? 'month', 'Period'); s.addEventListener('change', () => { S.shown.period = s.value; return S.redraw(); }); return h('div', { class: 'group' }, field('Period', s)); };
@@ -20,7 +20,7 @@ export function books(S, D) {
   return [cmp(check.apart, ZERO) === 0 ? null : note(`The books have ${php(check.books)} of materials; the stock is worth ${php(check.stock)}. ${php(check.apart)} apart: look at the entries of your own for "Inventory", or a stock move to check on Today.`, 'st-apart'),
     periodPick(S), section('Statements', [to(S, { title: 'Income', value: `${php(L.incomeStatement(entries, p).net)} net` }, 'income'), to(S, { title: 'Cash', value: php(L.cashFlow(entries, p).net) }, 'cash'), to(S, { title: 'Balance sheet', value: php(L.balanceSheet(entries, p).assets) }, 'balance')]),
     section('The books', [to(S, { title: 'Journal', value: String(within(D, p).length) }, 'journal'), to(S, 'Accounts, trial balance', 'accounts'), adds(S, 'Money you put in, took out or moved', 'own-money'), adds(S, 'Another journal entry', 'entry-new')]),
-    section('', [to(S, 'Export for your accountant', 'export')]), ...notes()];
+    section('', [to(S, { title: 'Audit log', sub: 'Who did what, and when' }, 'audit'), to(S, 'Export for your accountant', 'export')]), ...notes()];
 }
 
 /** The page of the record an entry comes from: [page, id], or null. */
@@ -70,7 +70,7 @@ export const bookPages = {
     if (!e) return null;
     const { title, sub } = said(D, e);
     return page(title, sub, section('', e.lines.map((l) => line(L.CHART[l.account].name, cmp(l.debit, ZERO) > 0 ? `${php(l.debit)} debit` : `${php(l.credit)} credit`))), from ? section('', [to(S, 'What it comes from', from[0], { id: from[1] }, 'st-source')]) : null,
-      own && !own.archived && !own.kept ? cancelForm(S, own.id, 'Cancel this entry', async (voided) => { await S.store.archive(own.id, { voided }); return 'Cancelled: a second entry takes it back.'; }) : null);
+      ...(own ? voidAndDelete(S, own, { may: !own.kept }) : []));
   },
   /** Money the owner puts in, takes out, or moves from one place to another. */
   'own-money'(S, D) {
@@ -96,8 +96,8 @@ export const bookPages = {
     } }, h('div', { class: 'group' }, field('What it is for', text('memo', '', { placeholder: 'Required' })), field('Debit', select('debit', accounts, '6900')), field('Credit', select('credit', accounts, '1000')), field('Amount (₱)', number('amount')), field('Day', date('date', D.day))), note('For what has no form of its own here, as your accountant tells you.'));
   },
   /** The records out of the Studio, for the accountant or to keep: not encrypted, and it says so. */
-  export(S, D) {
-    const save = async (data, type, name) => { await S.ctx.deliver(new Blob([data], { type }), name); S.ctx.toast(`${name}: saved. It is not encrypted, so keep it safe.`); }, csv = 'text/csv', here_ = TABLES.filter((t) => filled(t, D)), pick = select('table', here_.map((t) => [t.id, t.name]), 'journal', 'Table');
+  async export(S, D) {
+    const save = async (data, type, name) => { await S.ctx.deliver(new Blob([data], { type }), name); await S.store.note('export', { scope: 'finance', title: name }); S.ctx.toast(`${name}: saved. It is not encrypted, so keep it safe.`); }, csv = 'text/csv', here_ = [...TABLES, logTable(await S.store.history())].filter((t) => filled(t, D)), pick = select('table', here_.map((t) => [t.id, t.name]), 'journal', 'Table');
     return page('Export', 'For your accountant, or to keep', here_.length ? section('', [button('Everything as tables (.zip)', () => save(zip(here_.map((t) => ({ name: `${t.id}.csv`, text: `\ufeff${tableCsv(t, D)}` }))), 'application/zip', `tdr-tables-${today()}.zip`), 'cell cell-button st-export-zip')]) : section('', [empty('Nothing recorded yet.')]),
       here_.length ? section('', [field('One table', pick), button('Save this table (CSV)', () => save(`\ufeff${tableCsv(here_.find((t) => t.id === pick.value), D)}`, csv, `tdr-${pick.value}-${today()}.csv`), 'cell cell-button st-export-table')]) : null,
       ROLES[S.role].manage ? section('', [button('Every record, with photos (JSON)', async () => save(await everything(S.store, Object.keys(TYPES)), 'application/json', `tdr-studio-${today()}.json`), 'cell cell-button st-export-json')]) : null,

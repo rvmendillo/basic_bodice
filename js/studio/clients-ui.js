@@ -1,15 +1,19 @@
 // Clients (story 11.0 §1B–C, 4C; spec studio-atelier): the list, and for one of them a page with their contact, details,
 // designs, quotations and orders, and one with their dated measurement sets. The clients are the Dressmaker's too (people.js).
 // The design library is the tab's second part.
-import { php, fromJSON, toJSON, amount, sum, short } from './money.js';
-import { MEASURE_GROUPS, MEASURES, measureName } from './measures.js';
+import { php, fromJSON, sum, short } from './money.js';
+import { inOrder, measureName } from './measures.js';
+import { parted } from './drafting.js';
+import { draftBox } from './draft-ui.js';
 import { currentOf, linkProfiles, profileOf } from './people.js';
 import { statusOf } from './versions.js';
+import { fmt } from '../calc.js';
 import { designs, thumb } from './designs-ui.js';
-import { today, h, field, input, area, text, date, select, section, to, adds, page, line, facts, empty, button, changedIn, need, at, here, formPage, choose, fold, archived, archiveButton, list, lines, segments, plural, shortDay } from './kit.js';
+import { today, h, field, input, area, text, date, section, to, adds, page, line, facts, note, empty, button, clockTime, changedIn, need, formPage, choose, fold, archived, archiveButton, deleteRow, list, segments, plural, shortDay } from './kit.js';
 
 const byName = (a, b) => a.name.localeCompare(b.name), newest = (a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created);
-const FIELDS = (c = {}) => [h('div', { class: 'group' }, field('Name', input('name', { value: c.name ?? '', autocapitalize: 'words', placeholder: 'Full name' })), field('Phone', input('phone', { type: 'tel', value: c.phone ?? '' })), field('Email', input('email', { type: 'email', value: c.email ?? '' }))),
+/** The fields about a client; `meet`: the day of their next fitting is theirs to change here, not an order's. */
+const FIELDS = (c = {}, meet = true) => [h('div', { class: 'group' }, field('Name', input('name', { value: c.name ?? '', autocapitalize: 'words', placeholder: 'Full name' })), field('Phone', input('phone', { type: 'tel', value: c.phone ?? '' })), field('Email', input('email', { type: 'email', value: c.email ?? '' })), meet ? field('Next fitting', date('fitting', c.fitting ?? '')) : null),
   h('div', { class: 'group' }, field('Address', text('address', c.address ?? '')), field('Important dates', text('dates', c.dates ?? '', { placeholder: 'Birthday, wedding…' })),
     field('Preferred colours', text('colours', c.colours ?? '')), field('Design preferences', text('prefs', c.prefs ?? '')), field('Notes', area('notes', c.notes ?? '', { rows: 2 })))];
 const named = (v) => need(v.name, 'name', 'Type the client\'s name.');
@@ -22,13 +26,14 @@ function clientList(S, D) {
   const says = (c) => { const os = orders.get(c.id) ?? [], now = os.filter((o) => o.stage !== 'Delivered').length; return [c.phone || c.email, now ? `${plural(now, 'garment')} being made` : os.length ? plural(os.length, 'order') : ''].filter(Boolean).join(' · '); };
   return [list(S, 'clients', D.live('client').sort(byName).map((c) => ({ text: [c.name, c.phone, c.email, c.address].join(' '), make: () => to(S, { title: c.name, sub: says(c) }, 'client', { id: c.id }, 'st-client') })),
     { cls: 'st-client-list', what: 'clients', none: 'No clients yet: add the first one, here or in the Dressmaker.', before: [adds(S, 'Add a client', 'client-new')] }),
-  archived(S, 'old-clients', D.all('client').filter((c) => c.archived).sort(byName), (c) => c.name, 'st-restore-client')];
+  archived(S, 'old-clients', D.all('client').filter((c) => c.archived).sort(byName), (c) => c.name, 'st-restore-client', 'client')];
 }
 
 const digits = (s) => s.replace(/[^+\d]/g, '');
 /** Call, text or write to someone, side by side. */
 const reach = (c) => (c.phone || c.email ? h('div', { class: 'st-acts' }, ...[[c.phone && `tel:${digits(c.phone)}`, 'Call', 'st-call'], [c.phone && `sms:${digits(c.phone)}`, 'Text', 'st-text-to'], [c.email && `mailto:${encodeURIComponent(c.email)}`, 'Email', 'st-email']]
   .map(([href, t, cls]) => (href ? h('a', { class: `st-act ${cls}`, href, text: t }) : null))) : null);
+const byDressmaker = (m) => (m.from ? ', in the Dressmaker' : '');
 const setsOf = (D, id) => D.all('measurement').filter((m) => m.client === id);
 
 export const clientPages = {
@@ -38,67 +43,58 @@ export const clientPages = {
     const c = await S.store.create('client', { ...v, created: today() }); await linkProfiles(S);
     return [`Added ${v.name}: also in the Dressmaker's clients.`, 'client', { id: c.id }];
   } }, ...FIELDS()),
-  'client-edit': (S, D, { id }) => formPage(S, `client-edit:${id}`, 'Change the details', { sub: D.get(id)?.name, cls: 'st-client-edit', save: 'Save the details', saveCls: 'st-client-save', run: async (v, _, el) => {
+  'client-edit': (S, D, { id }) => D.get(id) && formPage(S, `client-edit:${id}`, 'Change the details', { sub: D.get(id).name, cls: 'st-client-edit', save: 'Save the details', saveCls: 'st-client-save', run: async (v, _, el) => {
     named(v);
     const what = changedIn(el);
     if (Object.keys(what).length) { await S.store.update(id, what); await linkProfiles(S); }
     return `${v.name}: saved.`;
-  } }, ...FIELDS(D.get(id))),
-  client(S, D, { id }) {
+  } }, ...FIELDS(D.get(id), !D.fittingOf(D.get(id))?.order)), // one that an order arranges is changed there
+  async client(S, D, { id }) {
     const c = D.get(id);
     if (!c) return null;
+    const draft = await draftBox(S, id), meets = D.fittingOf(c);
     const fin = S.store.finance, now = setsOf(D, id).filter((m) => !m.archived).sort(newest)[0], mine = D.live('design').filter((d) => d.client === id), orders = D.orders().filter((o) => o.client === id);
     const quotes = D.live('quotation').filter((q) => q.client === id && !orders.some((o) => o.quotationId === q.id || o.quotation === q.number)), spent = sum(orders.filter((o) => o.price).map((o) => fromJSON(o.price)));
     const known = facts([['Phone', c.phone], ['Email', c.email], ['Address', c.address], ['Important dates', c.dates], ['Preferred colours', c.colours], ['Design preferences', c.prefs], ['Notes', c.notes], ['Client since', shortDay(String(c.created).slice(0, 10), D.day)]]);
     return page(c.name, [orders.length > 1 ? 'Repeat client' : '', orders.length ? plural(orders.length, 'order') : '', fin && orders.length ? php(spent) : ''].filter(Boolean).join(' · '), reach(c),
-      section('', [to(S, { title: 'Measurements', value: now ? shortDay(now.date, D.day) : 'none yet' }, 'measures', { id }), fin ? adds(S, 'Work out a price for them', 'sheet', { id: 'new', client: id }) : null]),
+      section('', [meets ? to(S, { title: 'Next fitting', sub: meets.order?.garment ?? '', value: [shortDay(meets.on, D.day), clockTime(meets.time)].filter(Boolean).join(', ') }, ...(meets.order ? ['order-fittings', { id: meets.order.id }] : ['client-edit', { id }]), 'st-client-meets') : null,
+        to(S, { title: 'Measurements', value: now ? shortDay(now.date, D.day) : 'none yet' }, 'measures', { id }), fin ? adds(S, 'Work out a price for them', 'sheet', { id: 'new', client: id }) : null]), draft,
       section('', [...known, to(S, known.length > 1 ? 'Change the details' : 'Add their contact and details', 'client-edit', { id })]),
       section(`Orders and quotations (${orders.length + quotes.length})`, [...orders.map((o) => to(S, { title: o.garment, sub: `${o.number} · ${o.stage}`, value: shortDay(o.date, D.day) }, 'order', { id: o.id }, 'st-client-order')),
         ...quotes.map((q) => { const v = D.versions(q).at(-1); return to(S, { title: v.garment?.name ?? 'Custom garment', sub: `${v.number} · quotation, ${statusOf(q, v, D.day)}`, value: shortDay(v.date, D.day) }, 'quote', { id: q.id }); }), quotes.length || orders.length ? null : empty('None yet.')]),
       section(`Designs (${mine.length})`, [...mine.map((d) => to(S, { title: d.name, sub: [d.category, d.colours].filter(Boolean).join(' · '), image: thumb(d) }, 'design', { id: d.id }, 'st-design')), adds(S, 'Add a design', 'design-new', { id: '', client: id })]),
       archiveButton(S, c, 'client', { cls: 'st-client-archive' }));
   },
-  measures(S, D, { id }) {
-    const c = D.get(id), sets = setsOf(D, id).sort(newest), live = sets.filter((m) => !m.archived), now = live[0], earlier = sets.filter((m) => m !== now);
-    if (!c) return null;
-    return page('Measurements', c.name,
-      now ? section('', [line('Taken', shortDay(now.date, D.day)), h('div', { class: 'cell st-values' }, ...valueList(now)), button('Draft from these measurements', async () => S.ctx.draft(c.name, currentOf(live), await profileOf(S, id)), 'cell cell-button st-draft')]) : null,
-      section('', [adds(S, now ? 'Take new measurements' : 'Take their measurements', 'measure', { id }), now ? button('Leave these out: they were a mistake', () => leaveOut(S, now), 'cell cell-button st-set-away') : null]),
-      earlier.length ? section(`Earlier (${earlier.length})`, earlier.map((m) => fold(S, `set:${m.id}`, { title: shortDay(m.date, D.day), sub: [m.order, m.archived ? 'left out' : ''].filter(Boolean).join(' · ') }, () => [h('div', { class: 'cell st-values' }, ...valueList(m)),
-        m.archived ? button('Count them again', () => countAgain(S, m), 'cell cell-button st-set-back') : button('Leave these out: they were a mistake', () => leaveOut(S, m), 'cell cell-button st-set-away')], `st-mset${m.archived ? ' st-gone' : ''}`))) : null);
-  },
-  measure(S, D, p) {
+  /** A client's measurements as the Dressmaker has them, here or on another device, and what they were before. They are taken there and nowhere else. */
+  measures(S, D, p) {
     const { id } = p, c = D.get(id);
     if (!id) return choose(S, p, 'Whose measurements', D.live('client').sort(byName).map((x) => ({ id: x.id, title: x.name, sub: x.phone || x.email })), { what: 'clients', none: 'No clients yet: add the client first.' });
     if (!c) return null;
-    const last = setsOf(D, id).filter((m) => !m.archived).sort(newest)[0], orders = D.orders().filter((o) => o.client === id), was = (k) => (last?.values[k] ? short(fromJSON(last.values[k])) : '');
-    const others = lines({ cls: 'st-other', what: 'this measurement', more: 'Add another measurement', rows: Object.keys(last?.values ?? {}).filter((k) => k.startsWith('custom:')).map((k) => ({ name: k.slice(7), was: was(k) })),
-      make: (o) => [input('other', { value: o.name ?? '', placeholder: 'Its name', 'aria-label': 'Name of the measurement' }), input('size', { onkeydown: onward, placeholder: o.was || '—', 'aria-label': o.name ? `Size: ${o.name}` : 'Its size' })] });
-    return formPage(S, `measure:${id}`, 'New measurements', { sub: c.name, cls: 'st-measure-form', save: 'Save these measurements', saveCls: 'st-measure-save', run: async (v, D2) => {
-      need(v.date, 'date', 'Choose the day they were taken.');
-      const values = {};
-      for (const [k, t] of MEASURES) if (v[k]) values[k] = toJSON(at(k, () => amount(v[k], t)));
-      for (const { el, v: o } of others.read()) if (o.size) { if (!o.other) here(el, 'other', () => { throw new Error('Name this measurement.'); }); values[`custom:${o.other}`] = toJSON(here(el, 'size', () => amount(o.size, o.other))); }
-      need(Object.keys(values).length, 'bust', 'Type at least one measurement.');
-      const o = D2.get(v.order);
-      await S.store.create('measurement', { client: id, date: v.date, unit: v.unit, values, ...(o ? { order: o.number, orderId: o.id } : {}) }); await linkProfiles(S);
-      return 'Measurements saved; the earlier ones are kept.';
-    } }, h('div', { class: 'group' }, field('Taken on', date('date', D.day)), field('In', select('unit', [['in', 'Inches'], ['cm', 'Centimetres']], last?.unit ?? 'in')), orders.length ? field('For the order', select('order', [['', '—'], ...orders.map((o) => [o.id, o.garment])], '')) : null),
-    h('p', { class: 'footnote', text: `Write 35.5 or 35 4/8. ${last ? 'In grey: the last ones. Leave out what you did not measure: the earlier value stays.' : 'Leave out what you did not measure.'}` }),
-    ...MEASURE_GROUPS.map(([name, ks]) => section(name, ks.map(([k, t]) => field(t, input(k, { enterkeyhint: 'next', onkeydown: onward, placeholder: was(k) || '—' }))))), section('Others', others.cells)); // no number pad: an iPhone's has no space and no /
+    const sets = setsOf(D, id).sort(newest), live = sets.filter((m) => !m.archived), now = live[0], earlier = sets.filter((m) => m !== now), shows = now ? latest(live, D.day) : [];
+    return page('Measurements', c.name,
+      now ? section('', shows.length ? [line('Last taken', `${shortDay(now.date, D.day)}${byDressmaker(now)}`), h('div', { class: 'cell st-values' }, ...shows)] : [empty(`None now: reset in the Dressmaker, ${shortDay(now.date, D.day)}.`)]) : null,
+      section('', [takeThere(S, c, live), now ? button('Leave these out: they were a mistake', () => leaveOut(S, now), 'cell cell-button st-set-away') : null, now ? deleteRow(S, now) : null]), note('Measurements are taken in the Dressmaker. What is typed there is here at once, and the earlier ones are kept with their day.'),
+      earlier.length ? section(`Earlier (${earlier.length})`, earlier.map((m) => fold(S, `set:${m.id}`, { title: shortDay(m.date, D.day), sub: [m.order, m.from ? 'from the Dressmaker' : '', m.archived ? 'left out' : ''].filter(Boolean).join(' · ') }, () => [h('div', { class: 'cell st-values' }, ...valueList(m)),
+        m.archived ? button('Count them again', () => countAgain(S, m), 'cell cell-button st-set-back') : button('Leave these out: they were a mistake', () => leaveOut(S, m), 'cell cell-button st-set-away'), deleteRow(S, m)], `st-mset${m.archived ? ' st-gone' : ''}`))) : null);
   },
 };
 
-/** The keyboard's Next goes to the next measurement: the form is saved by its button, not halfway. */
-const onward = (e) => {
-  if (e.key !== 'Enter') return;
-  e.preventDefault();
-  const all = [...e.target.form.querySelectorAll('input:not([type=date]), [type=submit]')]; all[all.indexOf(e.target) + 1].focus();
-};
-const unitMark = (m) => (m.unit === 'cm' ? ' cm' : '"');
+/** The way to where measurements are taken: the client in the Dressmaker, with what is known of them when this device has no profile of theirs any more. */
+export const takeThere = (S, c, live) => button(live.length ? 'Measure in the Dressmaker' : 'Take their measurements in the Dressmaker', async () => {
+  const p = await profileOf(S, c.id);
+  if (p) S.ctx.openProfile(p.id, 'view-measure'); else S.ctx.draft(c.name, parted(currentOf(live)));
+}, 'cell cell-button st-measure-there');
+/** A size as the Dressmaker writes it: 28 2/8"; in centimetres for a set that was taken in them. */
+const sizeOf = (m, k) => { const v = fromJSON(m.values[k]); return m.unit === 'cm' ? `${short(v)} cm` : `${fmt(Number(v.n) / Number(v.d), 16)}"`; };
 /** A set's measurements, as small figures side by side, in the order they are taken. */
-export const valueList = (m) => [...MEASURES.map(([k]) => k).filter((k) => m.values[k]), ...Object.keys(m.values).filter((k) => k.startsWith('custom:'))]
-  .map((k) => h('span', { class: 'st-value' }, h('span', { class: 'st-value-n', text: measureName(k) }), h('span', { text: `${short(fromJSON(m.values[k]))}${unitMark(m)}` })));
+const figure = (k, m, day = '') => h('span', { class: 'st-value' }, h('span', { class: 'st-value-n', text: [measureName(k), day].filter(Boolean).join(', ') }), h('span', { text: sizeOf(m, k) }));
+export const valueList = (m) => inOrder(Object.keys(m.values).filter((k) => m.values[k])).map((k) => figure(k, m));
+/** Every measurement as it is now, each from the newest of the sets `live` (newest first) that says something of it; an earlier one says from which day, and one that was taken out is not there. */
+export function latest(live, today_) {
+  const from = new Map();
+  for (const m of live) for (const k of Object.keys(m.values)) if (!from.has(k)) from.set(k, m);
+  return inOrder([...from.keys()].filter((k) => from.get(k).values[k])).map((k) => figure(k, from.get(k), from.get(k).date === live[0].date ? '' : shortDay(from.get(k).date, today_)));
+}
 const countAgain = async (S, m) => { await S.store.restore(m.id); await linkProfiles(S); await S.redraw(); S.ctx.toast('The measurements count again.'); };
 async function leaveOut(S, m) {
   await S.store.archive(m.id); await linkProfiles(S); await S.redraw();

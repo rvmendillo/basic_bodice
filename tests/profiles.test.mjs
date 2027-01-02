@@ -7,7 +7,7 @@ import { pdfText, fitPage, assemble, printedBy } from '../js/pdf.js';
 import { VERSION } from '../js/version.js';
 import { BRAND, logoSVG, logoPathD } from '../js/brand.js';
 import {
-  sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement, SAMPLE_NAME, NAME_MAX, cleanClient, daysTo, clientOrder, FABRICS,
+  sanitize, migrateV1, defaultData, makeProfile, uniqueName, cleanName, encodeShare, decodeShare, validMeasurement, SAMPLE_NAME, NAME_MAX, cleanBody, give, take, cleanClient, daysTo, clientOrder, FABRICS,
 } from '../js/profiles.js';
 import { FABRIC_WIDTHS } from '../js/cutting.js';
 
@@ -316,4 +316,12 @@ test('clients (1.39.0): a fitting date and notes cleaned, days to the fitting, t
 test('checkmarks: a block\'s, a skirt\'s and a style\'s steps are kept; anything else is dropped', () => {
   const d = sanitize({ profiles: [{ m: { ...DEFAULTS }, done: ['7', '4a', 'skirt:3', 'skirt-panel:12', '<b>', 'x'.repeat(60), 5] }] });
   assert.deepEqual(d.profiles[0].done, ['7', '4a', 'skirt:3', 'skirt-panel:12']);
+});
+
+test('more measurements (1.56.0): known ones and a person\'s own, in range, by a clean name; one that was taken out stays said', () => {
+  assert.deepEqual(cleanBody({ neck: 14, wrist: null, 'custom:Nape  to waist': 15.5, bust: 36, hipp: 3, thigh: 'wide', knee: 0.2, 'custom:': 4, 'custom: ': 5 }), { neck: 14, wrist: null, 'custom:Nape to waist': 15.5 });
+  assert.deepEqual([cleanBody(), cleanBody(null)], [{}, {}]); assert.equal(Object.keys(cleanBody(Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`custom:${i}`, 9])))).length, 60);
+  const p = makeProfile('Ana'), [kept, plain] = sanitize({ v: 2, profiles: [{ ...p, body: { neck: 14, junk: 1 } }, makeProfile('Bea')] }).profiles; assert.deepEqual([kept.body, 'body' in plain], [{ neck: 14 }, false]);
+  const typed = sanitize({ v: 2, profiles: [{ ...p, taken: ['hip', 'hip', 'nothing', 7] }] }).profiles[0]; assert.deepEqual([typed.taken, 'taken' in kept], [['hip'], false], 'which ones somebody typed'); take(typed, ['bust', 'hip']); assert.deepEqual(typed.taken, ['hip', 'bust']);
+  give(typed, { bust: 38, hip: null, cuff: 9 }); give(typed, { cuff: null }); assert.deepEqual([typed.m.bust, typed.m.hip, 'cuff' in typed.m, typed.taken], [38, DEFAULTS.hip, false, ['bust']], 'given from elsewhere, or none any more'); assert.deepEqual([sanitize({ v: 2, profiles: [{ ...p, cleared: true }] }).profiles[0].cleared, 'cleared' in kept], [true, false]);
 });

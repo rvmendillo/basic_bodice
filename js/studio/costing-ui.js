@@ -8,6 +8,7 @@ import { UNITS, unitOf, unitsFor, amountOf } from './units.js';
 import { readPricing } from './settings.js';
 import { createQuote, fromDesign } from './versions.js';
 import { materials, suppliers, nameOf } from './stock-ui.js';
+import { draftFor, offered, needLine } from './draft-ui.js';
 import { today, clientOptions, h, say, field, input, area, select, suggest, check, section, to, adds, page, note, button, valuesOf, need, here, shut, earlier, archived, archiveButton, list, lines, segments, shortDay } from './kit.js';
 
 export const costing = (S, D) => segments(S, 'costing', 'Part of costing', [['costing', 'Costing', () => costings(S, D)], ['materials', 'Materials', () => materials(S, D)], ['suppliers', 'Suppliers', () => suppliers(S, D)]]);
@@ -18,7 +19,7 @@ function costings(S, D) {
   const kept = D.live('costing').filter((c) => c.kind === 'sheet').sort((a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created));
   return [list(S, 'sheets', kept.map((c) => ({ text: [c.name, D.get(c.client)?.name].join(' '), make: () => to(S, { title: c.name, sub: [D.get(c.client)?.name, shortDay(c.date, D.day)].filter(Boolean).join(' · '), value: c.price ? php(fromJSON(c.price)) : '' }, 'sheet', { id: c.id }, 'st-sheet') })),
     { cls: 'st-sheet-list', what: 'costings', none: 'No costings kept yet. A costing works out what a garment costs and what to charge.', before: [adds(S, begun(S) ? 'Go on with the costing you began' : 'New costing', 'sheet', { id: 'new' }, 'st-sheet-new')] }),
-  archived(S, 'old-sheets', D.all('costing').filter((c) => c.kind === 'sheet' && c.archived), (c) => c.name)];
+  archived(S, 'old-sheets', D.all('costing').filter((c) => c.kind === 'sheet' && c.archived), (c) => c.name, 'st-restore', 'sheet')];
 }
 
 export const costingPages = {
@@ -33,14 +34,19 @@ export const costingPages = {
 function calculator(S, D, p, c) {
   const { id } = p, design = D.get(p.design ?? c.design), result = h('div', { class: 'st-result', 'aria-live': 'polite' }), wrong = h('p', { class: 'footnote st-wrong', role: 'alert', hidden: true });
   const own = D.live('material').sort((a, b) => a.name.localeCompare(b.name)), set = { ...D.pricing(), ...c.settings }, rates = D.rates();
+  let draft = null; // what the client has in the Dressmaker here
+  const drafts = [];
   const material = (l) => {
-    const old = l.material && D.get(l.material), choice = old?.archived ? [old, ...own] : own, first = old ?? choice[0], units = (x) => unitsFor(x); // one that was archived since stays what this costing used
+    const old = l.material && D.kept(l.material), choice = old?.archived ? [old, ...own] : own, first = old ?? choice[0], units = (x) => unitsFor(x); // one that was archived or deleted since stays what this costing used
     const mat = select('material', choice.map((x) => [x.id, nameOf(x)]), first.id, 'Material'), unit = select('unit', units(first), l.unit, 'Unit used'), whole = h('span', { class: 'cell-label' }), more = h('details', { class: 'st-line-more', open: !!(l.cost || l.whole) });
     const says = (x) => { whole.textContent = `Charge whole ${UNITS[x.unit].name}s: what is left over is paid too`; };
     unit.dataset.own = ''; says(first);
     more.append(h('summary', { class: 'nav-text' }, 'More'), h('label', { class: 'st-check' }, h('input', { type: 'checkbox', name: 'whole', checked: !!l.whole }), whole), field('Another cost (₱)', input('cost', { value: l.cost ? fixed(fromJSON(l.cost), 2) : '', inputmode: 'decimal' })), field('Why', input('note', { value: l.note ?? '' })));
-    mat.addEventListener('change', async () => { const x = (await S.data()).get(mat.value); unit.replaceChildren(...units(x).map(([k, t]) => h('option', { value: k }, t))); says(x); work(); });
-    return [mat, h('span', { class: 'st-line-q' }, input('qty', { value: l.qty ?? '', inputmode: 'decimal', placeholder: 'Qty', 'aria-label': 'Quantity used' }), unit), h('span', { class: 'st-line-cost muted' }), more];
+    const qty = input('qty', { value: l.qty ?? '', inputmode: 'decimal', placeholder: 'Qty', 'aria-label': 'Quantity used' }), takes = needLine(qty, unit, 'nav-text'); // how much of it the draft needs
+    const follow = async () => takes.follow(draft, (await S.data()).kept(mat.value));
+    drafts.push(follow); follow();
+    mat.addEventListener('change', async () => { const x = (await S.data()).kept(mat.value); unit.replaceChildren(...units(x).map(([k, t]) => h('option', { value: k }, t))); says(x); follow(); work(); });
+    return [mat, h('span', { class: 'st-line-q' }, qty, unit), takes, h('span', { class: 'st-line-cost muted' }), more];
   };
   const activity = (l) => {
     const use = l.activity ?? 'construction', known = rates.filter((r) => !r.archived || r.id === use), act = select('activity', known.map((r) => [r.id, r.name]), known.some((r) => r.id === use) ? use : known[0]?.id, 'Labor activity');
@@ -50,10 +56,14 @@ function calculator(S, D, p, c) {
   };
   const mats = lines({ cls: 'st-line', what: 'this material', more: 'Add a material', rows: c.lines?.length ? c.lines : [{}], make: own.length || c.lines?.length ? material : () => [] }), labor = lines({ cls: 'st-labor', what: 'this labor', more: 'Add labor', rows: c.labor?.length ? c.labor : [{}], make: activity });
   const head = h('div', { class: 'group st-sheet-head' }, field('Garment', suggest('garment', D.live('design').map((d) => d.name), { value: c.name ?? design?.name ?? '', placeholder: 'Required' })), field('Client', select('client', clientOptions(D), p.client ?? c.client ?? design?.client ?? '')));
+  const garment = head.querySelector('[name=garment]'), whose = head.querySelector('[name=client]'), from = h('div', { class: 'st-from' });
+  /** The client is another one: what their draft offers. */
+  const ofClient = async () => { const id_ = whose.value, d = await draftFor(S, id_); if (whose.value !== id_) return; draft = d; from.replaceChildren(...(d ? [offered(d, garment)] : [])); for (const f of drafts) f(); };
+  whose.addEventListener('change', ofClient); ofClient();
   const settings = h('div', { class: 'group st-sheet-set' }, field('Other direct costs (₱)', input('other', { value: c.other ? fixed(fromJSON(c.other), 2) : '0', inputmode: 'decimal' })), field('Material markup (%)', input('materialMarkup', { value: set.materialMarkup, inputmode: 'decimal' })), field('Overhead (% of labor)', input('overhead', { value: set.overhead, inputmode: 'decimal' })),
     field('Profit (% of production cost)', input('profit', { value: set.profit, inputmode: 'decimal' })), field('Labor multipliers', input('multipliers', { value: set.multipliers.join(', ') })), check('overheadOnMultiplier', 'Add overhead to the multiplier prices too', set.overheadOnMultiplier));
   const notes = area('notes', c.notes ?? '', { rows: 2 });
-  const el = h('div', { class: 'st-form st-sheet-form', 'data-k': `sheet:${id}` }, earlier(S), head,
+  const el = h('div', { class: 'st-form st-sheet-form', 'data-k': `sheet:${id}` }, earlier(S), head, from,
     own.length || c.lines?.length ? section('Materials', mats.cells) : section('Materials', [button('No materials yet: add what you bought', () => S.go('material-new'), 'cell cell-button st-no-materials')]), section('Labor', labor.cells),
     h('details', { class: 'st-fold st-sheet-more' }, h('summary', { class: 'cell cell-button' }, h('span', { class: 'cell-label', text: 'Other costs and percentages' }), h('span', { class: 'chev st-here', 'aria-hidden': 'true', text: '›' })), settings, note('For this costing only: your usual ones are in Settings. A material with its own markup keeps it.')),
     result, wrong, h('div', { class: 'group' }, field('Notes for you', notes)), h('div', { class: 'group' }, button(id === 'new' ? 'Keep this costing' : 'Save the changes', () => said(keep), 'cell cell-button st-sheet-keep')));
@@ -62,7 +72,7 @@ function calculator(S, D, p, c) {
   const read = async () => {
     const now = await S.data(), typed = valuesOf(settings), pricing = readPricing(typed), other = amount(typed.other || '0', 'Other costs');
     const ls = mats.read().filter(({ v }) => v.qty).map(({ el: x, v }) => {
-      const mat = now.get(v.material), its = now.material(mat.id), qty = here(x, 'qty', () => amount(v.qty, 'How much')), pu = unitOf(mat);
+      const mat = now.kept(v.material), its = now.material(mat.id), qty = here(x, 'qty', () => amount(v.qty, 'How much')), pu = unitOf(mat);
       if (v.cost && !v.note) here(x, 'note', () => { throw new Error('Say why this cost is used.'); });
       const override = v.cost ? { cost: here(x, 'cost', () => amount(v.cost, 'The cost')), note: v.note } : null;
       const costOf = (units) => costFrom(now.state(), mat.id, units, its.price)?.cost ?? here(x, 'qty', () => { throw new Error(`${mat.name} has no price yet: record a purchase, or type its price under Materials.`); });
@@ -127,7 +137,7 @@ function calculator(S, D, p, c) {
   const quote = async (method) => {
     const w = await read(), v = valuesOf(head), client = w.now.get(v.client), x = w.sheet.methods.find((y) => y.id === method);
     need(client, 'client', 'Choose the client first.');
-    const q = await createQuote(S.store, w.now.all('quotation'), { client, garment: v.garment, price: x.price, method: x.id, inputs: snapshot(w, x), date: today(), ...await fromDesign(S.store, design) });
+    const q = await createQuote(S.store, w.now.ever('quotation'), { client, garment: v.garment, price: x.price, method: x.id, inputs: snapshot(w, x), date: today(), ...await fromDesign(S.store, design) });
     if (id === 'new') { shut(S, el); await S.done('quote', { id: q.id }); } else await S.go('quote', { id: q.id });
     S.ctx.toast(`Quotation ${q.number} made (${x.name}): check it, then send it.`);
   };

@@ -25,13 +25,29 @@ export const conflicted = (e) => e.status === 409 || e.status === 422;
 const SKIP = '[skip ci]'; // the sync's own commits start no build
 const num = (seq) => String(seq).padStart(8, '0');
 
-/** The repository side, through the app's GitHub token. */
-export function remote({ token, repo, fetchFn = globalThis.fetch?.bind(globalThis), branch = 'studio-data' }) {
+/** GitHub's REST calls for one repository: { api, okJson, send }. What goes wrong is said in words: `what` failed, or `offline`. */
+export function github({ token, repo, fetchFn = globalThis.fetch?.bind(globalThis), what = 'Sync', offline = 'Sync needs the internet: your changes stay saved here.' }) {
   const api = (path, init = {}) => fetchFn(`https://api.github.com/repos/${repo.owner}/${repo.repo}${path}`, { ...init, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) } })
-    .catch(() => { throw new GitHubError('Sync needs the internet: your changes stay saved here.', 0); });
-  const okJson = async (r, what) => { if (!r.ok) throw new GitHubError(`Sync: ${what} failed (GitHub ${r.status}${WHY[r.status] ? `: ${WHY[r.status]}` : ''}).`, r.status); return r.json(); };
-  const send = (method, path, body, what) => api(path, { method, body: JSON.stringify(body) }).then((r) => okJson(r, what));
-  const tree = async (sha, deep) => okJson(await api(`/git/trees/${sha}${deep ? '?recursive=1' : ''}`), 'listing the changes');
+    .catch(() => { throw new GitHubError(offline, 0); });
+  const okJson = async (r, doing) => { if (!r.ok) throw new GitHubError(`${what}: ${doing} failed (GitHub ${r.status}${WHY[r.status] ? `: ${WHY[r.status]}` : ''}).`, r.status); return r.json(); };
+  const send = (method, path, body, doing) => api(path, { method, body: JSON.stringify(body) }).then((r) => okJson(r, doing));
+  return { api, okJson, send };
+}
+/** The repository side, through the app's GitHub token. */
+export function remote({ token, repo, fetchFn, branch = 'studio-data' }) {
+  const { api, okJson, send } = github({ token, repo, fetchFn });
+  const trees = new Map(), tree = (sha, deep = false) => { // what a tree holds never changes: each is read once
+    const k = `${sha} ${deep}`;
+    if (!trees.has(k)) trees.set(k, api(`/git/trees/${sha}${deep ? '?recursive=1' : ''}`).then((r) => okJson(r, 'listing the changes')).catch((e) => { trees.delete(k); throw e; }));
+    return trees.get(k);
+  };
+  const folder = async (head, name) => (await tree(head)).tree.find((x) => x.path === name && x.type === 'tree')?.sha ?? null;
+  /** Every file under tree `sha`, two folders deep: [{ m: what `pattern` finds in its path, path, sha }]. */
+  const filesIn = async (sha, pattern) => {
+    const all = await tree(sha, true), rows = all.truncated ? [] : all.tree;
+    if (all.truncated) for (const d of (await tree(sha)).tree) rows.push(...(await tree(d.sha)).tree.map((x) => ({ ...x, path: `${d.path}/${x.path}` })));
+    return rows.map((x) => ({ m: x.type === 'blob' && x.path.match(pattern), path: x.path, sha: x.sha })).filter((x) => x.m);
+  };
   return {
     /** The branch's newest commit, or null when there is no such branch yet. */
     async head() {
@@ -47,14 +63,20 @@ export function remote({ token, repo, fetchFn = globalThis.fetch?.bind(globalThi
     },
     /** Every change file at commit `head`: [{ device, seq, sha }], each device's oldest first. */
     async list(head) {
-      const ops = (await tree(head)).tree.find((x) => x.path === 'ops' && x.type === 'tree');
-      if (!ops) return [];
-      const all = await tree(ops.sha, true), rows = all.truncated ? [] : all.tree;
-      if (all.truncated) for (const d of (await tree(ops.sha)).tree) rows.push(...(await tree(d.sha)).tree.map((x) => ({ ...x, path: `${d.path}/${x.path}` })));
-      return rows.map((x) => ({ m: x.type === 'blob' && x.path.match(/^([^/]+)\/(\d+)\.json$/), sha: x.sha })).filter((x) => x.m)
-        .map((x) => ({ device: x.m[1], seq: Number(x.m[2]), sha: x.sha })).sort((a, b) => a.device.localeCompare(b.device) || a.seq - b.seq);
+      const ops = await folder(head, 'ops');
+      return ops ? (await filesIn(ops, /^([^/]+)\/(\d+)\.json$/)).map((x) => ({ device: x.m[1], seq: Number(x.m[2]), sha: x.sha })).sort((a, b) => a.device.localeCompare(b.device) || a.seq - b.seq) : [];
     },
-    /** One change file's text. */
+    /** The log's files at commit `head` (logsync.js): { tree, files: [{ device, from, to, path, sha }] }; `files` null when nothing changed there since the folder was `known`. */
+    async logFiles(head, known) {
+      const log = head && await folder(head, 'audit');
+      if (log && log === known) return { tree: log, files: null };
+      return { tree: log || null, files: log ? (await filesIn(log, /^([^/]+)\/(\d+)-(\d+)\.json$/)).map((x) => ({ device: x.m[1], from: Number(x.m[2]), to: Number(x.m[3]), path: `audit/${x.path}`, sha: x.sha })) : [] };
+    },
+    /** Write a log file, over version `sha` of it or as a new one (refused, `conflicted`, when it is not so); returns its sha. */
+    async putLog(path, text, sha = null) {
+      return (await send('PUT', `/contents/${path}`, { message: `Studio: the log ${SKIP}`, content: btoa(text), branch, ...(sha ? { sha } : {}) }, 'sending the log')).content.sha;
+    },
+    /** One file's text. */
     async read({ sha }) { return atob((await okJson(await api(`/git/blobs/${sha}`), 'fetching changes')).content.replace(/\s/g, '')); },
     /** Write this device's change file number `seq` (refused, `conflicted`, when it is there already). */
     async push(device, seq, text) {
@@ -62,10 +84,16 @@ export function remote({ token, repo, fetchFn = globalThis.fetch?.bind(globalThi
     },
     /** In one commit after `head`: write this device's files `parts` ([{ seq, text }]) and take away its files `old`, whose content is in them. */
     async replace(device, parts, old, head) {
-      const base = await okJson(await api(`/git/commits/${head}`), 'reading the sync branch'), at = (seq) => ({ path: `ops/${device}/${num(seq)}.json`, mode: '100644', type: 'blob' });
-      const t = await send('POST', '/git/trees', { base_tree: base.tree.sha, tree: [...parts.map((p) => ({ ...at(p.seq), content: p.text })), ...old.map((n) => ({ ...at(n), sha: null }))] }, 'tidying the changes');
-      const c = await send('POST', '/git/commits', { message: `Studio: ${old.length} change files made one ${SKIP}`, tree: t.sha, parents: [head] }, 'tidying the changes');
-      await send('PATCH', `/git/refs/heads/${branch}`, { sha: c.sha, force: false }, 'tidying the changes');
+      const at = (seq) => `ops/${device}/${num(seq)}.json`;
+      await this.commit(parts.map((p) => ({ path: at(p.seq), text: p.text })), old.map(at), `Studio: ${old.length} change files made one`, head);
+    },
+    /** In one commit after `head` (or after the newest one): write `parts` ([{ path, text }]) and take away the files `old` (their paths). */
+    async commit(parts, old, message, head = null) {
+      head ??= await this.head();
+      const base = await okJson(await api(`/git/commits/${head}`), 'reading the sync branch'), at = (path) => ({ path, mode: '100644', type: 'blob' });
+      const t = await send('POST', '/git/trees', { base_tree: base.tree.sha, tree: [...parts.map((p) => ({ ...at(p.path), content: p.text })), ...old.map((p) => ({ ...at(p), sha: null }))] }, 'tidying the sync branch');
+      const c = await send('POST', '/git/commits', { message: `${message} ${SKIP}`, tree: t.sha, parents: [head] }, 'tidying the sync branch');
+      await send('PATCH', `/git/refs/heads/${branch}`, { sha: c.sha, force: false }, 'tidying the sync branch');
     },
     /** A JSON file on the sync branch (the keys file): { json, sha }, or null when there is none yet. One that is not JSON reads as empty. */
     async getJSON(path) {

@@ -1,13 +1,14 @@
 // Materials and suppliers (story 11.0 §1D–H, 11.2; spec studio-inventory): each material with what is on hand, its purchase
 // batches and everything recorded, and the suppliers with what was bought from them. Moves are recorded, never edited
-// (inventory.js): a wrong one is cancelled, when nothing recorded later needs it.
+// (inventory.js): a wrong one is voided or deleted, when nothing recorded later needs it.
 import { php, short, amount, toJSON, fromJSON, round, mul, sub, cmp, sum, ZERO } from './money.js';
 import { stockOf, batchesOf, takeFrom, neededBy, refused, lowStock, USABILITY } from './inventory.js';
 import { UNITS, unitOf, unitsFor, amountOf, inPurchaseUnits, purchaseUnit } from './units.js';
 import { saveMaterialPricing } from './settings.js';
 import { supplierComparison } from './reports.js';
+import { draftFor, needLine } from './draft-ui.js';
 import { b64, unb64 } from './store.js';
-import { today, orderOptions, h, field, two, input, number, area, text, date, select, suggest, section, to, adds, page, line, facts, note, empty, button, plural, changedIn, need, at, formPage, cancelForm, archived, archiveButton, choose, list, few, picture, photo, pickFiles, shortDay } from './kit.js';
+import { today, orderOptions, h, field, two, input, number, area, text, date, select, suggest, section, to, adds, page, line, facts, note, empty, button, plural, changedIn, need, at, formPage, voidAndDelete, archived, archiveButton, choose, list, few, picture, photo, pickFiles, shortDay } from './kit.js';
 
 /** The kinds of material (§1D–E). */
 export const CATEGORIES = Object.freeze(['Chiffon', 'Organza', 'Duchess satin', 'Silk charmeuse', 'Crepe', 'Tulle', 'Mesh', 'Lace', 'Lining', 'Coutil', 'Gina fabric', 'Other fabric', 'Zipper', 'Buttons', 'Eyelets', 'Hooks', 'Boning', 'Horsehair braid', 'Elastic', 'Bias tape', 'Thread', 'Beads', 'Pearls', 'Rhinestones', 'Sequins', 'Embroidery appliqués', 'Other accessory']);
@@ -27,7 +28,7 @@ export function materials(S, D) {
     return to(S, { title: nameOf(m), sub: [m.category, has(s.value) ? php(s.value) : ''].filter(Boolean).join(' · '), value: `${low.has(m.id) ? 'Low: ' : ''}${amountOf(m, s.usable)}`, tone: low.has(m.id) ? 'st-late' : '' }, 'material', { id: m.id }, 'st-material');
   } });
   return [list(S, 'materials', [...all.filter((m) => low.has(m.id)), ...all.filter((m) => !low.has(m.id))].map(one), { cls: 'st-material-list', what: 'materials', none: 'No materials yet: add what you bought, and what it cost.', before: [adds(S, 'Add a material', 'material-new')] }),
-    archived(S, 'old-materials', D.all('material').filter((m) => m.archived), nameOf, 'st-restore-material')];
+    archived(S, 'old-materials', D.all('material').filter((m) => m.archived), nameOf, 'st-restore-material', 'material')];
 }
 /** The materials that run low, for Today: one row each. */
 export const lowRows = (S, D) => lowStock(D.state(), D.live('material')).map((x) => { const m = D.get(x.material); return () => to(S, { title: nameOf(m), sub: m.supplier ?? '', value: `${amountOf(m, x.qty)} left` }, 'material', { id: m.id }, 'st-low'); });
@@ -38,7 +39,7 @@ const compared = (D) => { const by = [...comparison(D).values()]; return D.live(
 export function suppliers(S, D) {
   const by = comparison(D), items = D.live('supplier').sort(byName).map((s) => ({ text: [s.name, s.contact, s.supplies, s.notes].join(' '), make: () => { const c = by.get(s.name); return to(S, { title: s.name, sub: [s.supplies, c?.purchases ? `${plural(c.purchases, 'purchase')}, ${php(c.spent)}` : 'nothing bought yet'].filter(Boolean).join(' · '), value: s.rating ? '★'.repeat(s.rating) : '' }, 'supplier', { id: s.id }, 'st-supplier'); } }));
   return [list(S, 'suppliers', items, { cls: 'st-supplier-list', what: 'suppliers', none: 'No suppliers yet: add one here, or type the name when you record a purchase.', before: [adds(S, 'Add a supplier', 'supplier-new'), compared(D).length ? to(S, 'Compare their prices', 'prices') : null] }),
-    archived(S, 'old-suppliers', D.all('supplier').filter((s) => s.archived), (s) => s.name, 'st-restore-supplier')];
+    archived(S, 'old-suppliers', D.all('supplier').filter((s) => s.archived), (s) => s.name, 'st-restore-supplier', 'supplier')];
 }
 
 // ---------- buying ----------
@@ -131,7 +132,11 @@ async function readReceipt(f) {
 }
 function receipts(S, D, m, b) {
   const docs = Object.entries(D.get(b.id) ?? {}).filter(([k, v]) => k.startsWith(DOC) && v).map(([k, v]) => ({ file: k.slice(DOC.length), ...v })), picker = h('input', { type: 'file', accept: 'image/*,application/pdf', hidden: true, 'aria-label': 'Receipt' });
-  return section('Receipts', [...docs.map((d) => (d.mime === 'application/pdf' ? button(`Open ${d.name}`, async () => { const f = await S.store.get(d.file); await S.ctx.deliver(new Blob([unb64(f.url.split(',')[1])], { type: d.mime }), d.name); }, 'cell cell-button st-receipt') : h('div', { class: 'cell st-receipt' }, picture(S, d, d.name, 'st-pic st-pic-wide')))),
+  const away = (d) => button('Delete', async () => {
+    if (!confirm(`Delete ${d.name}?`)) return;
+    await S.store.save('batch', b.id, { [`${DOC}${d.file}`]: null }); await S.store.remove([d.file]); await S.redraw(); S.ctx.toast('Receipt deleted.');
+  }, 'nav-text danger st-receipt-away');
+  return section('Receipts', [...docs.flatMap((d) => [(d.mime === 'application/pdf' ? button(`Open ${d.name}`, async () => { const f = await S.store.get(d.file); await S.ctx.deliver(new Blob([unb64(f.url.split(',')[1])], { type: d.mime }), d.name); }, 'cell cell-button st-receipt') : h('div', { class: 'cell st-receipt' }, picture(S, d, d.name, 'st-pic st-pic-wide'))), h('div', { class: 'cell st-receipt-name' }, h('span', { class: 'cell-label', text: d.name }), away(d))]),
     button(docs.length ? 'Add another receipt' : 'Add the receipt (photo or PDF)', async () => {
       const [f] = await pickFiles(picker);
       if (!f) return;
@@ -139,20 +144,15 @@ function receipts(S, D, m, b) {
       await S.store.save('batch', b.id, { [`${DOC}${doc.id}`]: r }); await S.redraw(); S.ctx.toast('Receipt kept, encrypted.');
     }, 'cell cell-button st-receipt-add'), picker]);
 }
-/** Cancelling something recorded, when nothing recorded later needs it; a purchase with its bill. */
-function cancelMove(S, D, e, title) {
-  const bill = D.live('payable').find((p) => p.stock === e.id);
-  return cancelForm(S, e.id, title, async (voided, now) => {
-    const why = neededBy(now.moves(), e.id);
-    need(!why, 'why', `It cannot be cancelled: something recorded later needs it. ${why}`);
-    need(!bill || !now.live('payable').some((p) => p.bill === bill.id), 'why', 'A payment for its bill is recorded: cancel that first, under Money.');
-    if (bill) await S.store.archive(bill.id, { voided });
-    await S.store.archive(e.id, { voided });
-    return 'Cancelled: it stays in the history.';
-  });
-}
+/** Voiding a move, when nothing recorded later needs it (a purchase with its bill), and deleting it. */
+const undone = (S, D, e) => voidAndDelete(S, e, { run: async (voided, now) => {
+  const why = neededBy(now.moves(), e.id), bill = now.live('payable').find((p) => p.stock === e.id);
+  need(!why, 'why', `It cannot be voided: something recorded later needs it. ${why}`);
+  need(!bill || !now.live('payable').some((p) => p.bill === bill.id), 'why', 'A payment for its bill is recorded: void that first, under Money.');
+  if (bill) await S.store.archive(bill.id, { voided });
+} });
 const payName = (D, id) => [...D.allMethods(), ...paidBy({ methods: () => [] })].find(([k]) => k === (id || 'cash'))?.[1] ?? 'Other';
-const voided = (e, D) => ['Cancelled', e.voided ? `${shortDay(e.voided.at, D.day)}: ${e.voided.why}` : ''];
+const voided = (e, D) => ['Void', e.voided ? `${shortDay(e.voided.at, D.day)}: ${e.voided.why}` : ''];
 
 // ---------- suppliers ----------
 const RATING = [['', '—'], ...[5, 4, 3, 2, 1].map((n) => [String(n), '★'.repeat(n)])];
@@ -202,12 +202,14 @@ export const stockPages = {
   use: move('Use a material', 'materials', inStock, 'Nothing is in stock: record a purchase first.', (S, D, m, p) => {
     const making = orderOptions(D, null);
     if (!making.length) return page('Use it for an order', nameOf(m), section('', [empty('No orders yet: an approved quotation becomes an order.')]));
+    const whose = select('order', making, making.some(([k]) => k === p.order) ? p.order : making[0][0], 'Order'), how = much('How much', m), takes = needLine(how.querySelector('input'), how.querySelector('select'), 'cell cell-button'), ofOrder = async () => takes.follow(await draftFor(S, D.get(whose.value).client), m);
+    whose.addEventListener('change', ofOrder); ofOrder();
     return stockForm(S, 'use', m, 'Use it for an order', { save: 'Take it from stock', run: async (v, now) => {
       const qty = typed(m, v), when = onDay(v), left = stockOf(now.state(), m.id).usable;
       need(has(qty), 'qty', 'Type how much was used.'); need(v.batch || cmp(qty, left) <= 0, 'qty', `Only ${amountOf(m, left)} is left.`);
       await record(S, m, (v.batch ? [{ batch: v.batch, qty }] : takeFrom(now.state(), m.id, qty)).map((t) => ({ kind: 'withdrawal', batch: t.batch, qty: t.qty, order: v.order, at: when })));
       return `${amountOf(m, qty)} of ${m.name} taken for ${now.get(v.order).garment}.`;
-    } }, field('For', select('order', making, making.some(([k]) => k === p.order) ? p.order : making[0][0], 'Order')), much('How much', m), field('From', select('batch', [['', 'The oldest first'], ...batchesOf(D.state(), m.id).map((b) => [b.id, batchName(D, m, b)])], '')), day(D));
+    } }, field('For', whose), how, takes, field('From', select('batch', [['', 'The oldest first'], ...batchesOf(D.state(), m.id).map((b) => [b.id, batchName(D, m, b)])], '')), day(D));
   }),
   remnant: move('Put back what was left over', 'materials', (D, m, p) => usedFor(D, m.id, p.order).length > 0, 'Nothing was used for an order yet.', (S, D, m, p) => {
     const used = usedFor(D, m.id, p.order);
@@ -243,14 +245,14 @@ export const stockPages = {
     const qty = fromJSON(e.qty);
     return page(STOCK_KINDS[e.kind], nameOf(m), section('', [line('How much', `${amountOf(m, has(qty) ? qty : mul(qty, -1))}${e.kind === 'adjustment' ? (has(qty) ? ' more' : ' less') : ''}`), line('Day', shortDay(e.at, D.day)), order ? to(S, { title: 'For', value: order.garment }, 'order', { id: order.id }) : null,
       ...facts([['Supplier', e.supplier], ['Price', e.price ? `${php(fromJSON(e.price))} per ${per(m)}` : ''], ['Total', e.total ? php(fromJSON(e.total)) : ''], ['Reason', e.reason], ['Note', e.note], voided(e, D)]), to(S, { title: 'The material', value: m.name }, 'material', { id: m.id })]),
-    e.archived ? null : cancelMove(S, D, e, 'Cancel this'));
+    ...undone(S, D, e));
   },
   batch(S, D, { id }) {
     const b = D.state().batches.get(id), e = D.live('stock').find((x) => x.kind === 'purchase' && x.batch === id), m = e && D.get(e.material), s = e && D.supplierOf(e);
     if (!b || !m) return null;
     return page(`Bought ${shortDay(b.at, D.day)}`, nameOf(m), section('', [line('Left', `${amountOf(m, b.left)} of ${amountOf(m, b.bought)}`), line(`Price per ${per(m)}`, php(b.price)), line('Total', php(fromJSON(e.total))), line('Paid by', payName(D, e.method)), s ? to(S, { title: 'Supplier', value: s.name }, 'supplier', { id: s.id }) : line('Supplier', e.supplier || '—'), to(S, { title: 'The material', value: m.name }, 'material', { id: m.id })]),
       section('', [...facts([['Its use', USABILITY.find(([k]) => k === b.status)[1]], ['Batch or lot', b.lot], ['Kept', b.location], ['Note', b.note]]), to(S, 'Change its use, lot or place', 'batch-edit', { id })]),
-      receipts(S, D, m, b), cancelMove(S, D, e, 'Cancel this purchase'));
+      receipts(S, D, m, b), ...undone(S, D, e));
   },
   'batch-edit'(S, D, { id }) {
     const b = D.state().batches.get(id);
@@ -287,6 +289,6 @@ export const stockPages = {
 export function moveRow(S, D, e, { named = false, value = '' } = {}) {
   const m = D.get(e.material), qty = fromJSON(e.qty), order = D.get(D.idOf(e)), live = e.kind === 'purchase' && !e.archived;
   const much_ = `${m ? amountOf(m, has(qty) ? qty : mul(qty, -1)) : ''}${e.kind === 'adjustment' ? (has(qty) ? ' more' : ' less') : ''}`;
-  return to(S, { title: named && m ? nameOf(m) : STOCK_KINDS[e.kind], sub: [shortDay(e.at, D.day), ...(named ? [`${STOCK_KINDS[e.kind].toLowerCase()}: ${much_}`] : [order?.garment ?? e.supplier]), e.archived ? 'cancelled' : ''].filter(Boolean).join(' · '), value: value || much_ },
+  return to(S, { title: named && m ? nameOf(m) : STOCK_KINDS[e.kind], sub: [shortDay(e.at, D.day), ...(named ? [`${STOCK_KINDS[e.kind].toLowerCase()}: ${much_}`] : [order?.garment ?? e.supplier]), e.archived ? 'void' : ''].filter(Boolean).join(' · '), value: value || much_ },
     live ? 'batch' : 'move', { id: live ? e.batch : e.id }, `st-move${e.archived ? ' st-gone' : ''}`);
 }

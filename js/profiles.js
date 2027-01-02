@@ -2,6 +2,7 @@
 import { cleanLook } from './look.js';
 import { cleanRules } from './grading.js';
 import { DEFAULTS, FIELDS, cleanCurves, CURVE_DEFAULTS, CURVE_FIELDS, SEAMS } from './calc.js';
+import { BODY_KEYS, OWN } from './measures.js';
 
 export const DATA_KEY = 'bodice.v2';
 export const LEGACY_KEY = 'bodice.v1';
@@ -65,11 +66,30 @@ export const STYLE_KEYS = Object.freeze(['godetStart', 'floorLength', 'ballGore'
   'pWaist', 'pHip', 'pRiser', 'pWaistHip', 'pWaistKnee', 'pWaistHem', 'pKnee', 'pHem', 'pEase', 'sArmhole', 'sPahd', 'sLength', 'sCuff', 'sDrop']);
 /** A style id as stored (checked against the library when drafting): letters, digits and dashes, or ''. */
 export const cleanStyle = (s) => (typeof s === 'string' && /^[a-z0-9-]{1,40}$/.test(s) ? s : '');
+/** What a ticked step of profile `p` is kept as (`done`): a block's by its number, a skirt's and a style's apart from those. */
+export const stepKey = (p, n) => (p.style ? `${p.style}:${n}` : p.garment === 'skirt' ? `skirt:${n}` : n);
 /** A client's fitting date (YYYY-MM-DD, or '') and notes (up to 1000 characters). */
 export const cleanClient = (c) => ({
   fitting: typeof c?.fitting === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.fitting) && !Number.isNaN(Date.parse(c.fitting)) ? c.fitting : '',
   notes: typeof c?.notes === 'string' ? c.notes.slice(0, 1000) : '',
 });
+const BODY_MAX = 60;
+/** A client's other measurements (measures.js), in inches: { neck: 14, 'custom:Nape to waist': 15.5 }. null: it was taken out, and is none of theirs any more. */
+export function cleanBody(b) {
+  const out = {};
+  for (const [k, v] of Object.entries(b ?? {}).slice(0, BODY_MAX)) {
+    const name = k.startsWith(OWN) ? cleanName(k.slice(OWN.length), '') : '', key = name ? OWN + name : k;
+    if ((name || BODY_KEYS.has(k)) && (v === null || validMeasurement(v))) out[key] = v;
+  }
+  return out;
+}
+/** Measurements `keys` of profile `p` are its own, whatever they come to. */
+export const take = (p, keys) => { p.taken = [...new Set([...(p.taken ?? []), ...keys])]; };
+/** Give profile `p` measurements that were taken elsewhere, as its own; null: it has none of that any more, and begins with the sample's again. */
+export function give(p, m, defaults = DEFAULTS) {
+  for (const [k, v] of Object.entries(m)) if (v !== null) p.m[k] = v; else if (k in defaults) p.m[k] = defaults[k]; else delete p.m[k];
+  take(p, Object.keys(m)); p.taken = p.taken.filter((k) => m[k] !== null);
+}
 /** Days from `today` to fitting date `d` (both YYYY-MM-DD; whole days, negative when past), or null without a date. */
 export const daysTo = (d, today) => (d ? Math.round((Date.parse(d) - Date.parse(today)) / 864e5) : null);
 /** Clients in order: the next fitting first (soonest first), then the rest by name. */
@@ -90,6 +110,9 @@ function cleanProfile(p, used) {
     id, name: cleanName(p.name), m, den: p.den === 16 ? 16 : 8, removeSecondDart: typeof p.removeSecondDart === 'boolean' ? p.removeSecondDart : true,
     curves: cleanCurves(p.curves), garment: cleanGarment(p.garment), style: cleanStyle(p.style), saleSize: typeof p.saleSize === 'string' ? p.saleSize.slice(0, 40) : '',
     done: Array.isArray(p.done) ? [...new Set(p.done.filter((d) => typeof d === 'string' && /^[a-z0-9:-]{1,48}$/i.test(d)))] : [], // a block's step ("7"), a skirt's ("skirt:3") or a style's ("a-line:4")
+    ...(p.body ? { body: cleanBody(p.body) } : {}), // what the drafting does not ask for (1.56.0)
+    ...(Array.isArray(p.taken) ? { taken: [...new Set(p.taken.filter((k) => Object.hasOwn(m, k)))] } : {}), // the measurements that somebody typed: the others may be only what every draft begins with (1.56.0)
+    ...(p.cleared === true ? { cleared: true } : {}), // reset to the class's Size 8: what is not typed since is none of theirs any more
     ...(p.look ? { look: cleanLook(p.look) } : {}), // the 3D person (js/look.js), once customized
     ...(p.client ? { client: cleanClient(p.client) } : {}), // the dressmaker's: the next fitting and notes (1.39.0)
     ...(typeof p.spec?.materials === 'string' ? { spec: { materials: p.spec.materials.slice(0, 2000) } } : {}), // the designer's materials and notions (1.40.0)
@@ -125,6 +148,35 @@ export function sanitize(raw) {
     ...(r.gradeRules ? { gradeRules: cleanRules(r.gradeRules) } : {}), // the designer's grade rules, once changed
   };
   return { v: 2, current, profiles, prefs };
+}
+
+/** Whether profile `p` has only measurements: nobody chose, ticked or wrote anything in it. */
+const untouched = (p) => !p.style && p.garment === 'bodice' && !p.done.length && !p.saleSize && !p.look && !p.spec && !p.client?.notes;
+/** Whether these data are as a new device has them: only the class sample, unchanged. */
+export const isFresh = ({ profiles: [p, ...more] }) => !more.length && p.name === SAMPLE_NAME && untouched(p) && Object.keys(DEFAULTS).every((k) => p.m[k] === DEFAULTS[k]);
+/**
+ * This device's `data` with the profiles of a copy (`copy`, sanitized; story 11.6). One that is in both stays the newer of
+ * the two. `same` { its id: { id, keys, body } }: a profile here of the same client, made apart, with the measurements (`keys`,
+ * and `body`) the Studio keeps for them: untouched, it takes what the copy's has and keeps those measurements; else both stay. A new device
+ * takes the copy's settings too. Nothing here is deleted. Returns { data, ids: { an id in the copy: its id here } }.
+ */
+export function mergeProfiles(data, copy, same = {}) {
+  const fresh = isFresh(data), profiles = fresh ? [] : [...data.profiles], ids = {};
+  for (const p of copy.profiles) {
+    const at = profiles.findIndex((q) => q.id === p.id), twin = same[p.id], t = twin ? profiles.findIndex((q) => q.id === twin.id) : -1;
+    ids[p.id] = p.id;
+    if (at >= 0) { if (p.updated > profiles[at].updated) profiles[at] = { ...p, ...(profiles[at].look ? { look: profiles[at].look } : {}) }; } // the 3D person stays this device's: the copy has no face
+    else if (t >= 0 && untouched(profiles[t])) {
+      const q = profiles[t];
+      const body = { ...p.body, ...Object.fromEntries(twin.body.filter((k) => k in (q.body ?? {})).map((k) => [k, q.body[k]])) };
+      profiles[t] = { ...p, id: q.id, name: q.name, m: { ...p.m, ...Object.fromEntries(twin.keys.filter((k) => k in q.m).map((k) => [k, q.m[k]])) }, ...(Object.keys(body).length ? { body } : {}), ...(q.client || p.client ? { client: { ...p.client, ...cleanClient(q.client), notes: p.client?.notes ?? '' } } : {}) };
+      ids[p.id] = q.id;
+    } else if (profiles.length < PROFILES_MAX) profiles.push({ ...p, name: uniqueName(p.name, profiles) });
+    else delete ids[p.id]; // no room
+  }
+  if (!profiles.length) return { data, ids };
+  const current = [data.current, ids[copy.current], profiles[0].id].find((id) => profiles.some((p) => p.id === id));
+  return { data: { ...data, profiles, current, ...(fresh ? { prefs: copy.prefs } : {}) }, ids };
 }
 
 /** v1.0 stored one measurement set and the checkmarks separately. */

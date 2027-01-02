@@ -1,6 +1,6 @@
 // The atelier's books (story 11.2; spec studio-accounting): the journal made from the records, what clients and suppliers
 // owe, and the periods a statement is for. Nothing here is typed in or kept: every figure comes from the records each
-// time. A record that was cancelled keeps its entry, and a second one takes it back on the day it was cancelled, so a
+// time. A record that was voided keeps its entry, and a second one takes it back on the day it was voided, so a
 // month that is over does not change.
 import { add, mul, sub, sum, cmp, fromJSON, round, ZERO } from './money.js';
 import { replay } from './inventory.js';
@@ -18,17 +18,25 @@ export function orderIds(orders) {
 /** A recorded stock move with exact amounts, as inventory.js reads it. */
 export const fromStock = (e) => ({ ...e, qty: fromJSON(e.qty), ...(e.price ? { price: fromJSON(e.price) } : {}) });
 
-const cancelledOn = (r) => r.voided?.at ?? dayOf(new Date(r.updated));
-/** A record's entry, and what takes it back when the record was cancelled. */
-const posted = (r, e) => (r.archived ? [e, L.reverse(e, { date: cancelledOn(r), memo: r.voided?.why })] : [e]);
+const voidedOn = (r) => r.voided?.at ?? dayOf(new Date(r.updated));
+/** A record's entry, and what takes it back when the record was voided. One that was deleted has none: it is not among the records. */
+const posted = (r, e, word) => (r.archived ? [e, L.reverse(e, { date: voidedOn(r), memo: r.voided?.why, word })] : [e]);
+/**
+ * The day each of `records` goes into the books: its own. One that puts another right (`replaces`), dated in a month that was
+ * over by then: the day that was done, when the other one is taken back too. So that month stays as it was.
+ */
+function bookedOn(records) {
+  const by = new Map(records.map((r) => [r.id, r]));
+  return (r) => { const on = by.get(r.replaces)?.voided?.at; return on && r.date.slice(0, 7) < on.slice(0, 7) ? on : r.date; };
+}
 const method = (m) => (m === 'account' ? null : m || 'cash');
 
 /**
- * The journal: `data` holds every record of each type, the cancelled ones too: { orders (with their price), payments,
+ * The journal: `data` holds every record of each type, the voided ones too: { orders (with their price), payments,
  * expenses, payables, stock, journals, materials }. A stock move posts on the day it was made, at its batches' own cost.
  */
 export function journalFrom({ orders = [], payments = [], expenses = [], payables = [], stock = [], journals = [], materials = [] }) {
-  const out = [], book = (r, post, e) => { if (cmp(round(e.amount), ZERO) !== 0) out.push(...posted(r, post(e))); }; // what moves no money (an order at ₱0, a fraction of a centavo) is no entry
+  const out = [], book = (r, post, e, word) => { if (cmp(round(e.amount), ZERO) !== 0) out.push(...posted(r, post(e), word)); }; // what moves no money (an order at ₱0, a fraction of a centavo) is no entry
   const idOf = orderIds(orders), order = new Map(orders.map((o) => [o.id, o])), name = (id) => materials.find((m) => m.id === id)?.name ?? 'Material';
   for (const p of stock) if (p.kind === 'purchase') book(p, L.postPurchase, { id: p.id, date: p.at, amount: fromJSON(p.total), method: method(p.method), supplier: p.supplier });
   for (const b of payables) {
@@ -38,13 +46,14 @@ export function journalFrom({ orders = [], payments = [], expenses = [], payable
   for (const o of orders) {
     if (!o.price) continue;
     const steps = o.cost?.changes ?? [], prices = [...steps.map((c) => round(fromJSON(c.from))), fromJSON(o.price)]; // the price it was made with, and after each change
-    book(o, L.postSale, { id: o.id, date: o.date, order: o.number, amount: prices[0] });
-    steps.forEach((c, i) => book(o, L.postPriceChange, { id: `${o.id}:${i + 1}`, date: c.at, order: o.number, version: c.version, amount: sub(prices[i + 1], prices[i]) }));
+    book(o, L.postSale, { id: o.id, date: o.date, order: o.number, amount: prices[0] }, 'Cancelled');
+    steps.forEach((c, i) => book(o, L.postPriceChange, { id: `${o.id}:${i + 1}`, date: c.at, order: o.number, version: c.version, amount: sub(prices[i + 1], prices[i]) }, 'Cancelled'));
   }
-  for (const p of payments) book(p, L.postPayment, { id: p.id, date: p.date, order: p.order, amount: fromJSON(p.amount), method: p.method });
-  for (const e of expenses) book(e, L.postExpense, { id: e.id, date: e.date, amount: fromJSON(e.amount), category: e.category, method: e.method, memo: e.memo });
+  const paidOn = bookedOn(payments), spentOn = bookedOn(expenses);
+  for (const p of payments) book(p, L.postPayment, { id: p.id, date: paidOn(p), order: p.order, amount: fromJSON(p.amount), method: p.method });
+  for (const e of expenses) book(e, L.postExpense, { id: e.id, date: spentOn(e), amount: fromJSON(e.amount), category: e.category, method: e.method, memo: e.memo });
   for (const j of journals) out.push(...posted(j, L.entry({ id: `own:${j.id}`, date: j.date, memo: j.memo, lines: j.lines.map((l) => ({ account: l.account, debit: fromJSON(l.debit ?? '0'), credit: fromJSON(l.credit ?? '0') })) })));
-  // materials: each move once, with what it took from its batches; a cancelled one as it was before it was cancelled
+  // materials: each move once, with what it took from its batches; a voided one as it was before it was voided
   const events = stock.map((e) => ({ ...fromStock(e), order: idOf(e) })), now = replay(events.filter((e) => !e.archived)), then = events.some((e) => e.archived) ? replay(events) : now;
   for (const e of events) {
     if (e.kind === 'purchase') continue;
